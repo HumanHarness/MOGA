@@ -14,21 +14,25 @@
     const w = Math.sqrt(k);
     if (z >= 1) {
       if (z === 1) return 1 - Math.exp(-w * s) * (1 + w * s);
-      const r = Math.sqrt(z * z - 1), a = -w * (z - r), b = -w * (z + r);
+      const r = Math.sqrt(z * z - 1),
+        a = -w * (z - r),
+        b = -w * (z + r);
       return 1 - (b * Math.exp(a * s) - a * Math.exp(b * s)) / (b - a);
     }
     const wd = w * Math.sqrt(1 - z * z);
-    return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + (z * w / wd) * Math.sin(wd * s));
+    return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + ((z * w) / wd) * Math.sin(wd * s));
   }
   // seconds until the response stays within eps of 1 (memoised)
   const settleCache = new Map();
   function settleTime(k, z, eps = 0.001) {
     const key = k + ':' + z + ':' + eps;
     if (settleCache.has(key)) return settleCache.get(key);
-    const dt = 1 / 240; let last = 0;
+    const dt = 1 / 240;
+    let last = 0;
     for (let s = 0; s < 10; s += dt) if (Math.abs(1 - spring(s, k, z)) > eps) last = s;
     const out = +(last + dt).toFixed(3);
-    settleCache.set(key, out); return out;
+    settleCache.set(key, out);
+    return out;
   }
 
   // ---------------------------------------------------------------- tokens
@@ -51,11 +55,36 @@
   }
 
   // ---------------------------------------------------------------- colours
-  const hex = (h) => { h = h.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
-  const toHex = (c) => '#' + c.map(x => Math.round(clamp(x, 0, 255)).toString(16).padStart(2, '0')).join('');
+  const hex = (h) => {
+    h = h.replace('#', '');
+    if (h.length === 3)
+      h = h
+        .split('')
+        .map((c) => c + c)
+        .join('');
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  };
+  const toHex = (c) =>
+    '#' +
+    c
+      .map((x) =>
+        Math.round(clamp(x, 0, 255))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('');
   const isColor = (v) => typeof v === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v);
-  function luminance(c) { const [r, g, b] = hex(c).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
-  function contrast(a, b) { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
+  function luminance(c) {
+    const [r, g, b] = hex(c).map((x) => {
+      x /= 255;
+      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  }
 
   // ---------------------------------------------------------------- document
   const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0 };
@@ -65,18 +94,20 @@
     const tokens = flattenTokens(tokenTree);
     const assets = doc.assets || {};
     const scenes = (doc.scenes || []).map((s, i) => ({
-      ...s, index: i,
+      ...s,
+      index: i,
       layers: (s.layers || []).map((l) => {
         const a = l.use ? assets[l.use] : null;
         return {
-          ...(a || {}), ...l,
+          ...a,
+          ...l,
           type: l.type || (a && a.type),
-          props: { ...LAYER_DEFAULTS, ...((a && a.props) || {}), ...(l.props || {}) },
+          props: { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props },
           anim: [...((a && a.anim) || []), ...(l.anim || [])],
         };
       }),
     }));
-    return { doc, tokens, scenes, meta: { fps: 30, width: 1920, height: 1080, theme: 'light', ...(doc.meta || {}) } };
+    return { doc, tokens, scenes, meta: { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta } };
   }
 
   function easeSpec(seg, tokens) {
@@ -87,7 +118,10 @@
       return null;
     }
     if (e && typeof e === 'object' && e.stiffness) return { kind: 'spring', k: e.stiffness, z: e.damping, settle: settleTime(e.stiffness, e.damping) };
-    if (e === 'linear' || (e && e.linear)) { const d = (e && e.linear) || seg.dur || 0.5; return { kind: 'linear', d, settle: d }; }
+    if (e === 'linear' || (e && e.linear)) {
+      const d = (e && e.linear) || seg.dur || 0.5;
+      return { kind: 'linear', d, settle: d };
+    }
     return null;
   }
   function easeAt(spec, s) {
@@ -96,9 +130,14 @@
     return clamp(s / spec.d);
   }
   function lerp(a, b, p, tokens, theme) {
-    a = resolve(a, tokens, theme); b = resolve(b, tokens, theme);
+    a = resolve(a, tokens, theme);
+    b = resolve(b, tokens, theme);
     if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * p;
-    if (isColor(a) && isColor(b)) { const x = hex(a), y = hex(b); return toHex(x.map((v, i) => v + (y[i] - v) * p)); }
+    if (isColor(a) && isColor(b)) {
+      const x = hex(a),
+        y = hex(b);
+      return toHex(x.map((v, i) => v + (y[i] - v) * p));
+    }
     return p < 0.5 ? a : b;
   }
 
@@ -131,15 +170,19 @@
       if (t >= s.start && t < tailEnd) {
         const tr = s.transition && s.transition.type !== 'cut' && i > 0 ? s.transition : null;
         const pin = tr ? clamp((t - s.start) / (tr.dur || 0.001)) : 1;
-        let pout = 0, outType = null;
-        if (next && next.transition && next.transition.type !== 'cut' && t >= next.start) { pout = clamp((t - next.start) / (next.transition.dur || 0.001)); outType = next.transition.type; }
+        let pout = 0,
+          outType = null;
+        if (next && next.transition && next.transition.type !== 'cut' && t >= next.start) {
+          pout = clamp((t - next.start) / (next.transition.dur || 0.001));
+          outType = next.transition.type;
+        }
         out.push({ scene: s, lt: t - s.start, pin, inType: tr && tr.type, pout, outType });
       }
     });
     return out;
   }
 
-  const duration = (c) => Math.max(0, ...c.scenes.map(s => s.end));
+  const duration = (c) => Math.max(0, ...c.scenes.map((s) => s.end));
 
   // ---------------------------------------------------------------- lint (data level)
   // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
@@ -164,7 +207,8 @@
     const issues = [];
     const add = (rule, where, msg, fix) => issues.push({ rule, severity: RULES[rule].sev, ...where, message: msg, fix });
     const walk = (v, where, prop) => {
-      if (isRef(v) && !c.tokens[v.slice(1, -1)]) add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
+      if (isRef(v) && !c.tokens[v.slice(1, -1)])
+        add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
       if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {color.*} token.');
     };
     let cursor = 0;
@@ -174,39 +218,75 @@
       cursor = s.end;
       if (c.meta.bpm) {
         const beat = 60 / c.meta.bpm;
-        for (const edge of [s.start, s.end]) { const off = Math.abs(edge / beat - Math.round(edge / beat)) * beat; if (off > 0.5 / c.meta.fps) add('timeline/beat', W, `edge ${edge}s is ${(off * 1000).toFixed(0)} ms off the beat`, `Snap to ${(Math.round(edge / beat) * beat).toFixed(3)}s.`); }
+        for (const edge of [s.start, s.end]) {
+          const off = Math.abs(edge / beat - Math.round(edge / beat)) * beat;
+          if (off > 0.5 / c.meta.fps)
+            add('timeline/beat', W, `edge ${edge}s is ${(off * 1000).toFixed(0)} ms off the beat`, `Snap to ${(Math.round(edge / beat) * beat).toFixed(3)}s.`);
+        }
       }
-      if (i > 0 && (!s.transition || s.transition.type === 'cut')) add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
+      if (i > 0 && (!s.transition || s.transition.type === 'cut'))
+        add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
       const len = s.end - s.start;
       const busy = [];
       s.layers.forEach((l) => {
         const L = { scene: s.id, layer: l.id };
         for (const [k, v] of Object.entries(l.props)) walk(v, L, k);
         l.anim.forEach((seg, j) => {
-          walk(seg.to, L, `anim[${j}].${seg.prop}`); walk(seg.from, L, `anim[${j}].${seg.prop}`);
-          if (seg.ease && !isRef(seg.ease) && seg.ease !== 'linear') add('token/raw-ease', L, `anim[${j}] uses an inline ease`, 'Use a {motion.spring.*} token.');
+          walk(seg.to, L, `anim[${j}].${seg.prop}`);
+          walk(seg.from, L, `anim[${j}].${seg.prop}`);
+          if (seg.ease && !isRef(seg.ease) && seg.ease !== 'linear')
+            add('token/raw-ease', L, `anim[${j}] uses an inline ease`, 'Use a {motion.spring.*} token.');
           const e = easeSpec(seg, c.tokens);
-          if (!e) { add('token/unresolved', L, `anim[${j}].ease ${JSON.stringify(seg.ease)} does not resolve`, 'Use a {motion.spring.*} token.'); return; }
-          if (seg.at + e.settle > len + 1e-3) add('motion/unsettled', { ...L, t: s.start + seg.at }, `${seg.prop} settles at ${(seg.at + e.settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`, `Start it by ${(len - e.settle).toFixed(2)}s or use a faster spring.`);
+          if (!e) {
+            add('token/unresolved', L, `anim[${j}].ease ${JSON.stringify(seg.ease)} does not resolve`, 'Use a {motion.spring.*} token.');
+            return;
+          }
+          if (seg.at + e.settle > len + 1e-3)
+            add(
+              'motion/unsettled',
+              { ...L, t: s.start + seg.at },
+              `${seg.prop} settles at ${(seg.at + e.settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`,
+              `Start it by ${(len - e.settle).toFixed(2)}s or use a faster spring.`,
+            );
           busy.push([seg.at, seg.at + e.settle]);
         });
         if (l.idle) busy.push([0, len]);
         if (l.type === 'text' && l.props.text) {
           const txt = String(l.props.text);
           const cjk = (txt.match(/[㐀-鿿]/g) || []).length;
-          const words = txt.replace(/[㐀-鿿]/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+          const words = txt
+            .replace(/[㐀-鿿]/g, ' ')
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean).length;
           const need = 0.6 + cjk / 7 + words / 3.5;
-          const inAt = Math.min(...l.anim.filter(a => a.prop === 'opacity').map(a => a.at), 0) || 0;
+          const inAt = Math.min(...l.anim.filter((a) => a.prop === 'opacity').map((a) => a.at), 0) || 0;
           const shown = len - Math.max(0, inAt) + ((c.scenes[i + 1] && c.scenes[i + 1].transition && c.scenes[i + 1].transition.dur) || 0) / 2;
-          if (shown < need) add('text/reading-time', L, `"${txt.slice(0, 24)}" is on screen ${shown.toFixed(1)}s, needs ~${need.toFixed(1)}s`, 'Lengthen the scene or shorten the copy.');
+          if (shown < need)
+            add(
+              'text/reading-time',
+              L,
+              `"${txt.slice(0, 24)}" is on screen ${shown.toFixed(1)}s, needs ~${need.toFixed(1)}s`,
+              'Lengthen the scene or shorten the copy.',
+            );
         }
       });
       // dead holds: longest gap with no motion in the scene
       busy.sort((a, b) => a[0] - b[0]);
-      let edge = s.transition && s.transition.dur ? s.transition.dur : 0, worst = [0, 0];
-      for (const [a, b] of busy) { if (a - edge > worst[1] - worst[0]) worst = [edge, a]; edge = Math.max(edge, b); }
+      let edge = s.transition && s.transition.dur ? s.transition.dur : 0,
+        worst = [0, 0];
+      for (const [a, b] of busy) {
+        if (a - edge > worst[1] - worst[0]) worst = [edge, a];
+        edge = Math.max(edge, b);
+      }
       if (len - edge > worst[1] - worst[0]) worst = [edge, len];
-      if (worst[1] - worst[0] > maxHold) add('motion/dead-hold', { scene: s.id, t: s.start + worst[0] }, `static for ${(worst[1] - worst[0]).toFixed(1)}s (${worst[0].toFixed(1)}–${worst[1].toFixed(1)}s)`, 'Add an idle drift ("idle": true) or a slow push, or shorten the scene.');
+      if (worst[1] - worst[0] > maxHold)
+        add(
+          'motion/dead-hold',
+          { scene: s.id, t: s.start + worst[0] },
+          `static for ${(worst[1] - worst[0]).toFixed(1)}s (${worst[0].toFixed(1)}–${worst[1].toFixed(1)}s)`,
+          'Add an idle drift ("idle": true) or a slow push, or shorten the scene.',
+        );
     });
     return issues;
   }

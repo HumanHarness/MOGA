@@ -1,13 +1,25 @@
 // Stand-in for the M3 Expressive kit: framework-free custom elements, purely property driven.
 // Each component publishes a static `schema` (the inspector and lint read it) and renders from attributes only.
 class M3Button extends HTMLElement {
-  static schema = { label: { type: 'string', default: 'Button' }, variant: { type: 'enum', values: ['filled', 'tonal', 'outlined'], default: 'filled' }, pressed: { type: 'number', min: 0, max: 1, default: 0, animatable: true } };
-  static get observedAttributes() { return ['label', 'variant', 'pressed']; }
-  attributeChangedCallback() { this.renderAt(); }
-  connectedCallback() { this.renderAt(); }
+  static schema = {
+    label: { type: 'string', default: 'Button' },
+    variant: { type: 'enum', values: ['filled', 'tonal', 'outlined'], default: 'filled' },
+    pressed: { type: 'number', min: 0, max: 1, default: 0, animatable: true },
+  };
+  static get observedAttributes() {
+    return ['label', 'variant', 'pressed'];
+  }
+  attributeChangedCallback() {
+    this.renderAt();
+  }
+  connectedCallback() {
+    this.renderAt();
+  }
   renderAt() {
-    const p = +(this.getAttribute('pressed') || 0), v = this.getAttribute('variant') || 'filled';
-    const bg = v === 'filled' ? 'var(--color-primary)' : v === 'tonal' ? 'color-mix(in srgb, var(--color-primary) 18%, var(--color-surfaceContainer))' : 'transparent';
+    const p = +(this.getAttribute('pressed') || 0),
+      v = this.getAttribute('variant') || 'filled';
+    const bg =
+      v === 'filled' ? 'var(--color-primary)' : v === 'tonal' ? 'color-mix(in srgb, var(--color-primary) 18%, var(--color-surfaceContainer))' : 'transparent';
     const fg = v === 'filled' ? 'var(--color-onPrimary)' : 'var(--color-primary)';
     // M3 Expressive shape morph: fully round at rest, squarer while pressed
     const r = 999 - p * (999 - 16);

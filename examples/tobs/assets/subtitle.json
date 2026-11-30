@@ -1,0 +1,14 @@
+{
+  "description": "Secondary line under a headline",
+  "type": "text",
+  "props": {
+    "fontSize": "{type.body}",
+    "fontWeight": 500,
+    "color": "{color.onSurfaceVariant}"
+  },
+  "preview": {
+    "props": {
+      "text": "一支自己的 Bot 团队"
+    }
+  }
+}

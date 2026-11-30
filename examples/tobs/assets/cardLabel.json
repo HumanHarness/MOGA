@@ -1,0 +1,15 @@
+{
+  "description": "Label on a coloured card",
+  "type": "text",
+  "props": {
+    "fontSize": "{type.headline}",
+    "fontWeight": 700,
+    "color": "{color.onPrimary}"
+  },
+  "preview": {
+    "props": {
+      "text": "托布"
+    },
+    "background": "{color.primary}"
+  }
+}

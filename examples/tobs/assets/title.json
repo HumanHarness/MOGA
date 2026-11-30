@@ -1,0 +1,14 @@
+{
+  "description": "Display headline, onSurface",
+  "type": "text",
+  "props": {
+    "fontSize": "{type.displayLarge}",
+    "fontWeight": 800,
+    "color": "{color.onSurface}"
+  },
+  "preview": {
+    "props": {
+      "text": "Team of Bots"
+    }
+  }
+}
