@@ -60,6 +60,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'warn',
     doc: "A scene background is not one of the product's fill colours ({md.sys.color.surface*}, containers, key colours), e.g. a raw hex that nearly matches one.",
   },
+  'motion/weak-blur': {
+    sev: 'review',
+    doc: 'A blur move peaks under 4 px (at 1080p): too little to read as a blur at all. The reference defocuses characters by about 10 px and shots by about 40 px.',
+  },
   'motion/stagger': { sev: 'warn', doc: 'Two layers enter together. Overlapping action: start entrances one after another.' },
   'motion/exit-slower': { sev: 'warn', doc: 'A layer leaves more slowly than it arrived. Exits are quicker than entrances.' },
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
@@ -368,6 +372,17 @@ export function lintDoc(
       });
       if (l.idle) busy.push([0, len]);
       auditMotion(l, s.start, L);
+      // a blur too faint to see (L-17)
+      for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {
+        const peak = Math.max(Number(resolve(g.from, c.tokens)) || 0, Number(resolve(g.to, c.tokens)) || 0) / (c.meta.height / 1080);
+        if (peak > 0 && peak < 4)
+          add(
+            'motion/weak-blur',
+            { ...L, t: +(s.start + g.at).toFixed(3) },
+            `${g.preset || 'hand-keyed'}: ${g.prop} peaks at ${peak.toFixed(1)}px, which reads as no blur`,
+            'Blur characters by about 10 px and whole shots by about 40 px, or drop the blur.',
+          );
+      }
       // the product's name, not a placeholder or someone else's (L-1)
       for (const bad of opts.product?.forbiddenNames || []) {
         const re = new RegExp(`(^|[^A-Za-z0-9])${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9])`, 'iu');

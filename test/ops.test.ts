@@ -322,3 +322,21 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('a blur too faint to see is flagged for review', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  ask.anim = [{ prop: 'blur', from: 2, to: 0, at: 0.6, ease: '{md.sys.motion.spring.standard.effects.default}' }];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    let r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/weak-blur' && x.layer === 'ask'));
+    ask.anim[0].from = 12;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!r.issues.some((x: any) => x.rule === 'motion/weak-blur'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
