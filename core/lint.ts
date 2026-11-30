@@ -33,7 +33,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'motion/too-fast': { sev: 'warn', doc: 'An edge moves faster than the speed limit; it strobes at video frame rates and the eye cannot follow it.' },
   'motion/block-text': {
     sev: 'review',
-    doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-rise or chars-focus.',
+    doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-in, chars-rise or chars-focus.',
   },
   'motion/early': { sev: 'warn', doc: 'A layer starts moving in the first half of the transition into its scene, before the eye has landed on the new shot.' },
   'continuity/early-transition': {
@@ -442,7 +442,7 @@ export function lintDoc(
           'motion/block-text',
           { ...L, t: +(s.start + Math.min(...enters.map((g) => g.at))).toFixed(3) },
           `"${text.slice(0, 24)}" enters as one block (${[...new Set(enters.map((g) => g.preset || 'hand-keyed'))].join(', ')})`,
-          'Split it ("split": "char", or "word" for Latin) and use chars-rise or chars-focus.',
+          'Split it ("split": "char", or "word" for Latin) and use chars-in, chars-rise or chars-focus.',
         );
       // moving while the cut into the scene is still happening (L-12): the eye has not landed yet
       const tin = i > 0 && s.transition && s.transition.type !== 'cut' ? s.transition.dur || 0 : 0;

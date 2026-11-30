@@ -76,6 +76,13 @@ motion:
       steps:
         - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
         - { prop: 'char:blur', from: 12, to: 0, ease: '{md.sys.motion.spring.standard.effects.default}' }
+    chars-in:
+      role: enter
+      description: 'Each character fades in, sharpens from a 10 px blur and rises 14 px, all three together on the soft measured spring, about one frame apart (split text). The finest of the per-character entrances.'
+      steps:
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{video.motion.spring.soft}' }
+        - { prop: 'char:blur', from: 10, to: 0, ease: '{video.motion.spring.soft}' }
+        - { prop: 'char:y', from: '+14', ease: '{video.motion.spring.soft}' }
     tracking-in:
       role: enter
       description: Letters arrive piled together and spread to their spacing. For a short word or a name.
