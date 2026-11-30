@@ -348,6 +348,28 @@ test('a blur too faint to see is flagged for review', async () => {
   }
 });
 
+test('a press that morphs the shape back and forth is flagged (L-5)', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  const ease = '{md.sys.motion.spring.standard.spatial.fast}';
+  ask.anim = [
+    { prop: 'radius', from: 28, to: 12, at: 0.6, ease },
+    { prop: 'radius', to: 28, at: 0.9, ease },
+  ];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    let r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.layer === 'ask'));
+    ask.anim[1].at = 2;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!r.issues.some((x: any) => x.rule === 'motion/shape-morph'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
 test('taste from feedback: good and bad notes become a proposed rule, accepted into TASTE.md, linted and kept honest', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');

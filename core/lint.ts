@@ -64,6 +64,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: 'A blur move peaks under 4 px (at 1080p): too little to read as a blur at all. The reference defocuses characters by about 10 px and shots by about 40 px.',
   },
+  'motion/shape-morph': {
+    sev: 'warn',
+    doc: 'A shape grows and shrinks its corner radius within a second (L-5). A press is a state layer plus a squish; the shape stays put.',
+  },
   'motion/stagger': { sev: 'warn', doc: 'Two layers enter together. Overlapping action: start entrances one after another.' },
   'motion/exit-slower': { sev: 'warn', doc: 'A layer leaves more slowly than it arrived. Exits are quicker than entrances.' },
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
@@ -383,6 +387,26 @@ export function lintDoc(
             `${g.preset || 'hand-keyed'}: ${g.prop} peaks at ${peak.toFixed(1)}px, which reads as no blur`,
             'Blur characters by about 10 px and whole shots by about 40 px, or drop the blur.',
           );
+      }
+      // a shape that morphs back and forth (L-5)
+      {
+        let r = Number(resolve(l.props?.radius, c.tokens)) || 0;
+        let last: { at: number; sign: number } | undefined;
+        for (const g of l.anim.filter((g) => g.prop === 'radius').sort((a, b) => a.at - b.at)) {
+          const from = g.from === undefined ? r : Number(resolve(g.from, c.tokens)) || 0;
+          const to = Number(resolve(g.to, c.tokens)) || 0;
+          r = to;
+          const sign = Math.sign(to - from);
+          if (!sign) continue;
+          if (last && last.sign !== sign && g.at - last.at < 1)
+            add(
+              'motion/shape-morph',
+              { ...L, t: +(s.start + g.at).toFixed(3) },
+              `radius turns back ${((g.at - last.at) * 1000).toFixed(0)} ms after it changed`,
+              'Keep the shape; show the press with the press or squish preset.',
+            );
+          last = { at: g.at, sign };
+        }
       }
       // the product's name, not a placeholder or someone else's (L-1)
       for (const bad of opts.product?.forbiddenNames || []) {
