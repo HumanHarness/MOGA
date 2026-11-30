@@ -1,4 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
+import { radiusVars } from '@astryxdesign/core/theme/tokens.stylex';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AspectRatio } from '@astryxdesign/core/AspectRatio';
 import { VStack } from '@astryxdesign/core/VStack';
@@ -15,7 +16,7 @@ type StageWindow = Window & {
 const styles = stylex.create({
   frame: { position: 'absolute', top: 0, left: 0, borderWidth: 0, transformOrigin: '0 0', pointerEvents: 'none' },
   size: (k: number) => ({ width: 1920, height: 1080, transform: `scale(${k})` }),
-  clip: { overflow: 'hidden', borderRadius: 16 },
+  clip: { overflow: 'hidden', borderRadius: radiusVars['--radius-container'] },
 });
 
 export function Preview(props: {

@@ -1,5 +1,5 @@
 {
   "printWidth": 160,
   "singleQuote": true,
-  "ignorePatterns": ["examples/**/golden/**", "app/dist/**", "out/**", "pnpm-lock.yaml"]
+  "ignorePatterns": ["examples/**/golden/**", "app/dist/**", "out/**", "pnpm-lock.yaml", "docs/design.md"]
 }

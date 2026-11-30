@@ -1,4 +1,5 @@
-import { test, after } from 'node:test';
+// Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.mjs (local only).
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.mjs';
 import { createContext } from '../ops/context.mjs';
@@ -6,7 +7,6 @@ import { tmpProject } from './helpers.mjs';
 
 const ctx = createContext(tmpProject());
 const run = (name, input) => registry.run(name, input, ctx);
-after(() => ctx.renderer.close());
 
 test('info lists the example project', async () => {
   const i = await run('info', {});
@@ -33,13 +33,11 @@ test('set_keyframe late in a scene trips motion/unsettled; moving it back clears
   assert.equal(r.errors, 0);
 });
 
-test('set_props with a raw colour is flagged, a token is not', async () => {
+test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
-  const r = await run('lint', { composition: 'teaser' });
-  assert.ok(r.issues.some((x) => x.rule === 'token/raw-color'));
-  assert.ok(r.issues.some((x) => x.rule === 'a11y/contrast'));
+  assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x) => x.rule === 'token/raw-color'));
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{color.onSurface}' } });
-  assert.equal((await run('lint', { composition: 'teaser' })).issues.length, 0);
+  assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
 test('patch_composition applies JSON Patch and refuses a broken result', async () => {
@@ -54,11 +52,4 @@ test('notes round-trip: add, list open, resolve', async () => {
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 1);
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: 'pressed at 1.65s' });
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 0);
-});
-
-test('still renders PNGs headlessly for compositions and assets', async () => {
-  const s = await run('still', { composition: 'teaser', t: [4.4] });
-  assert.match(s[0].file, /\.png$/);
-  const a = await run('still', { asset: 'botCard', t: [1.5], theme: 'dark' });
-  assert.match(a[0].file, /dark\.png$/);
 });
