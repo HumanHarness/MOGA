@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -430,4 +431,22 @@ test('taste from feedback: good and bad notes become a proposed rule, accepted i
     fs.writeFileSync(tasteFile, tasteKeep);
     await run('put_composition', { name: 'teaser', composition: keep });
   }
+});
+
+test('compare: frame curves give lag, arrival and softness in plain words', () => {
+  const ramp = (start: number, frames: number, sharpFrom: number): FrameStats[] =>
+    Array.from({ length: 30 }, (_, f) => {
+      const u = Math.min(1, Math.max(0, (f - start) / frames));
+      return { ink: 0.1 * u, cx: 0.5, cy: 0.5, edge: 0.1 * u * (f >= sharpFrom ? 20 : 4) };
+    });
+  assert.deepEqual(arrival(ramp(5, 4, 0).map((s) => s.ink)), { start: 6, land: 9 });
+  // the reference blurs in from frame 5 over 4 frames; the candidate does the same 3 frames later and sharp
+  const ref = ramp(5, 4, 9);
+  const r = compareSeries(ref, ramp(8, 4, 0), 30);
+  assert.equal(r.lag, 3);
+  assert.ok(r.findings.some((f) => /3 frames \(100 ms\) late/.test(f)));
+  assert.ok(r.findings.some((f) => /arrives sharp where the reference arrives blurred/.test(f)));
+  // slow: the candidate takes 12 frames
+  assert.ok(compareSeries(ref, ramp(5, 12, 9), 30).findings.some((f) => /too slow/.test(f)));
+  assert.deepEqual(compareSeries(ref, ref, 30).findings, []);
 });

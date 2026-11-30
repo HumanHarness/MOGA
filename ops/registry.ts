@@ -11,6 +11,7 @@ import { layerMoves } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
 import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
+import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -760,6 +761,49 @@ export const OPERATIONS: Operation[] = [
       'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare with golden frames, write contact sheets and out/ci/report.json. update=true rewrites the goldens.',
     input: { type: 'object', properties: { update: { type: 'boolean', default: false }, composition: S.composition } },
     run: (ctx, i) => ci(ctx, i),
+  },
+  {
+    name: 'compare',
+    fr: 'FR5',
+    description:
+      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). region crops both to [x, y, w, h] fractions, e.g. around one headline.',
+    input: {
+      type: 'object',
+      required: ['composition', 'reference', 't', 'ref_t', 'dur'],
+      properties: {
+        composition: S.composition,
+        reference: { type: 'string', description: 'Reference video: a path in the project (media/ref.mov) or an absolute path' },
+        t: { ...S.time, description: 'Start in the composition' },
+        ref_t: { type: 'number', minimum: 0, description: 'Start in the reference, seconds' },
+        dur: { type: 'number', exclusiveMinimum: 0, maximum: 10, description: 'Seconds to compare' },
+        region: { type: 'array', items: { type: 'number', minimum: 0, maximum: 1 }, minItems: 4, maxItems: 4 },
+        theme: S.theme,
+        rows: { type: 'boolean', default: false, description: 'Include the per-frame measurements' },
+      },
+    },
+    positional: ['composition', 'reference'],
+    run: async (ctx, i) => {
+      const c = ctx.project.compiled(target(i));
+      const fps = c.meta.fps;
+      const first = toFrame(ctx, i, i.t);
+      const n = Math.min(Math.round(i.dur * fps), c.frames - first);
+      const ref = path.isAbsolute(i.reference) ? i.reference : path.join(ctx.project.dir, i.reference);
+      const region = i.region as Region | undefined;
+      const stills = await ctx.renderer.stills(
+        target(i),
+        Array.from({ length: n }, (_, k) => first + k),
+        { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
+      );
+      const r = compareSeries(
+        videoFrames(ref, i.ref_t, n, fps, region).map(measure),
+        imageFrames(
+          stills.map((s) => s.file),
+          region,
+        ).map(measure),
+        fps,
+      );
+      return i.rows ? r : { ...r, rows: undefined };
+    },
   },
   {
     name: 'judge',

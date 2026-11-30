@@ -217,6 +217,18 @@ test('render of a range is frame-exact and full size', async () => {
   assert.deepEqual(probe(r.out), { w: 1920, h: 1080, frames: 20 });
 });
 
+test('compare: a render matches its own composition; a shifted one is called late', async () => {
+  // the teaser's opening rendered to footage stands in for the reference
+  const r = await run('render', { composition: 'teaser', from: 0, to: 1.5 });
+  const same = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0, dur: 1.5 });
+  assert.equal(same.lag, 0);
+  assert.deepEqual(same.findings, []);
+  // against footage 6 frames further on, the composition is 6 frames late
+  const late = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0.2, dur: 1.2 });
+  assert.equal(late.lag, 6);
+  assert.ok(late.findings.includes('the candidate is 6 frames (200 ms) late'));
+});
+
 test('stills name frames, and seconds, frames and beats hit the same frame', async () => {
   const s = await run('still', { composition: 'teaser', t: [2.667, '80f', '4b'] });
   assert.deepEqual(
