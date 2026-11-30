@@ -203,8 +203,30 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
       'style/line',
       m.index,
       `${m[0]} draws a line`,
-      'Separate with a tonal surface (bg-surface-container-low … -highest, a 1 px gap between blocks) and show a state with a fill (selected:bg-secondary-container, bg-primary/20).',
+      'Separate with a tonal surface (bg-surface-container-low … -highest, a gap between blocks) and show a state with a fill (selected:bg-secondary-container, bg-primary/20).',
     );
+  // every spacing, type size and corner comes from a token (studio/theme.json, from the m3e-kit tokens)
+  const V = '(?<![\\w(-])-?(?:[a-z-]+:)*';
+  for (const m of code.matchAll(new RegExp(`${V}[a-z-]+-\\[[^\\]\\s]+\\]`, 'g')))
+    add(
+      'style/arbitrary',
+      m.index,
+      `${m[0]} is an arbitrary value`,
+      'Use a token: a spacing (--space-*), type (--type-*) or corner (--radius-*) variable, or compute it in style={{ }} from a named constant.',
+    );
+  for (const m of code.matchAll(
+    new RegExp(
+      `${V}(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|gap-x|gap-y|inset|inset-x|inset-y|top|left|right|bottom)-(?:px|0\\.5|[1-9]\\d*(?:\\.5)?)(?![\\w.-])`,
+      'g',
+    ),
+  ))
+    add('style/space', m.index, `${m[0]} is a raw spacing step`, 'Use an M3 spacing token: p-(--space-3) is 8 px, gap-(--space-2) 4 px (studio/theme.json).');
+  for (const m of code.matchAll(
+    new RegExp(`${V}(?:text-(?:xs|sm|base|lg|[2-9]?xl)|leading-(?:\\d+|none|tight|snug|normal|relaxed|loose)|tracking-[a-z]+)(?![\\w-])`, 'g'),
+  ))
+    add('style/type', m.index, `${m[0]} is a raw type size`, 'Use an M3 type role: text-(length:--type-body-small) leading-(--type-body-small-line).');
+  for (const m of code.matchAll(new RegExp(`${V}rounded(?:-[trblse]{1,2})?(?:-(?:none|xs|sm|md|lg|[2-4]?xl|full))?(?![\\w(-])`, 'g')))
+    add('style/radius', m.index, `${m[0]} is a raw corner`, 'Use an M3 corner token: rounded-(--radius-sm) … rounded-(--radius-xl), rounded-(--radius-full).');
   return out;
 }
 

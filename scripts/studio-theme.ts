@@ -10,6 +10,21 @@ type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string
 const kit = JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8'));
 const color = kit.md.sys.color as Record<string, Tok>;
 const corner = kit.md.sys.shape.corner as Record<string, Tok>;
+const spacing = kit.md.sys.spacing as Record<string, Tok>;
+const typescale = kit.md.sys.typescale as Record<string, { $value: { fontSize: string; lineHeight: string } }>;
+// the M3 type roles the Studio uses: sizes and line heights as variables, read by classes like
+// text-(length:--type-body-small) leading-(--type-body-small-line) (scripts/design-lint.ts allows only these)
+export const TYPE_ROLES = [
+  'label-small',
+  'label-medium',
+  'label-large',
+  'body-small',
+  'body-medium',
+  'body-large',
+  'title-small',
+  'title-medium',
+  'title-large',
+];
 const pick = (role: string, mode: 'light' | 'dark', seed = 'classic-blue') =>
   color[role].$extensions?.['m3e.modes']?.[`${seed}/tonal-spot/${mode}`] ?? color[role].$value;
 
@@ -73,6 +88,14 @@ const theme = {
       'radius-lg': corner.large.$value,
       'radius-xl': corner['extra-large'].$value,
       'radius-full': '9999px',
+      // M3 spacing: space-1 is 2px, space-3 8px, space-5 16px, ... (p-(--space-3), gap-(--space-2))
+      ...Object.fromEntries(Object.entries(spacing).map(([k, v]) => [`space-${k}`, v.$value])),
+      ...Object.fromEntries(
+        TYPE_ROLES.flatMap((r) => [
+          [`type-${r}`, typescale[r].$value.fontSize],
+          [`type-${r}-line`, typescale[r].$value.lineHeight],
+        ]),
+      ),
     },
     light: vars('light'),
     dark: vars('dark'),

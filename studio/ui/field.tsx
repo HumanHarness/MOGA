@@ -26,14 +26,14 @@ export function TextField(props: {
       submitBehavior={props.multiline ? 'newline' : 'submit'}
       autoFocus={props.autoFocus}
       testID={props.testID}
-      class={`rounded-(--radius) bg-muted px-3 text-sm text-foreground placeholder:text-muted-foreground focus:bg-surface-container-highest ${props.multiline ? 'py-2.5 min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-9' : ''}`}
+      class={`rounded-(--radius) bg-muted px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground focus:bg-surface-container-highest ${props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   if (!props.icon) return input;
   return (
     <View class="relative justify-center">
       {input}
-      <View class="absolute left-3" style={{ pointerEvents: 'none' }}>
+      <View class="absolute left-(--space-4)" style={{ pointerEvents: 'none' }}>
         <Icon name={props.icon} size={16} tone="muted-foreground" />
       </View>
     </View>

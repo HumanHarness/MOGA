@@ -80,11 +80,27 @@ test('scoped packages: effect only in the render pipeline', () => {
 });
 
 test('the desktop Studio separates with tonal blocks, never lines', () => {
-  const bad = `<View class="border-b border-border px-3" /><Press class="selected:border-2 focus:ring-2" /><View class="divide-y" />`;
+  const bad = `<View class="border-b border-border px-(--space-4)" /><Press class="selected:border-2 focus:ring-2" /><View class="divide-y" />`;
   assert.deepEqual(
     checkStudioStyle('studio/X.tsx', bad).map((f) => f.message),
     ['border-b draws a line', 'border-border draws a line', 'selected:border-2 draws a line', 'focus:ring-2 draws a line', 'divide-y draws a line'],
   );
-  const good = `<View class="mb-px bg-surface-container-lowest selected:bg-primary bg-outline" /><Button variant="outlined" />`;
+  const good = `<View class="mb-(--space-1) bg-surface-container-lowest selected:bg-primary bg-outline" /><Button variant="outlined" />`;
+  assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
+});
+
+test('studio classes take spacing, type sizes and corners only from tokens', () => {
+  const bad = `<View class="p-2 hover:gap-1.5 -ml-3 text-xs leading-5 rounded-lg rounded-t w-[37px]" />`;
+  assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), [
+    'style/arbitrary',
+    'style/radius',
+    'style/radius',
+    'style/space',
+    'style/space',
+    'style/space',
+    'style/type',
+    'style/type',
+  ]);
+  const good = `<View class="p-(--space-3) hover:gap-(--space-2) inset-0 h-10 w-40 text-(length:--type-body-small) leading-(--type-body-small-line) rounded-(--radius-lg) rounded-t-(--radius-sm)" />`;
   assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
 });

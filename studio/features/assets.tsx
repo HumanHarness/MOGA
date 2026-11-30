@@ -26,19 +26,19 @@ function ExampleCard(props: { e: Example }) {
     await refresh();
   };
   return (
-    <View class="flex-row gap-3 rounded-(--radius-lg) bg-card p-2.5" testID={`example-${e.verdict}`}>
+    <View class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)" testID={`example-${e.verdict}`}>
       <View class="w-28 overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
         {e.still ? <Image src={`${server()}/${e.still}`} class="h-full w-full object-cover" /> : <Icon name="film" tone="muted-foreground" />}
       </View>
-      <View class="flex-1 gap-1">
-        <View class="flex-row flex-wrap items-center gap-1.5">
+      <View class="flex-1 gap-(--space-2)">
+        <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <Chip label={e.verdict === 'good' ? '正例' : '反例'} icon={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={e.verdict} />
-          <Text class="text-xs text-muted-foreground">
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
             {SCOPE[e.scope]} · {where(e)}
           </Text>
         </View>
-        <Text class="text-sm text-foreground">{e.note}</Text>
-        <View class="flex-row flex-wrap items-center gap-1">
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{e.note}</Text>
+        <View class="flex-row flex-wrap items-center gap-(--space-2)">
           {e.verdict === 'bad' ? (
             e.guard ? (
               <Chip label={`规则 ${e.guard.rule} 已守住`} icon="shield-check" />
@@ -62,7 +62,7 @@ function ExampleCard(props: { e: Example }) {
           </If>
         </View>
         <If when={naming()}>
-          <View class="flex-row items-center gap-2">
+          <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
               <TextField value={name()} onChange={name.set} onSubmit={promote} autoFocus placeholder="名字，比如 cardTrio" testID="promote-name" />
             </View>
@@ -84,7 +84,7 @@ function Library() {
   );
   return (
     <View class="flex-1">
-      <View class="flex-row items-center justify-between px-3 py-2">
+      <View class="flex-row items-center justify-between px-(--space-4) py-(--space-3)">
         <Segmented
           value={filter()}
           onChange={filter.set}
@@ -96,7 +96,7 @@ function Library() {
         />
       </View>
       <If when={list().length} else={<Empty icon="thumbs-up" title="还没有存档的例子" body="在时间线或画面上选中一处，点“好”或“不好”。" />}>
-        <Scroll class="flex-1" contentClass="gap-2 px-3 pb-3" testID="library">
+        <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="library">
           {list().map((e) => (
             <ExampleCard e={e} />
           ))}
@@ -113,13 +113,13 @@ function Templates() {
       when={templates().length}
       else={<Empty icon="layout-template" title="还没有模板" body="把一个正例“存成可复用”：图层变成素材，场景、片段和轨道变成模板。" />}
     >
-      <Scroll class="flex-1" contentClass="gap-2 p-3">
+      <Scroll class="flex-1" contentClass="gap-(--space-3) p-(--space-4)">
         {templates().map((t) => (
-          <View class="flex-row items-center gap-3 rounded-(--radius-lg) bg-card p-3">
+          <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-4)">
             <Icon name="layout-template" tone="primary" />
-            <View class="flex-1 gap-0.5">
-              <Text class="text-sm font-medium text-foreground">{t.name}</Text>
-              <Text class="text-xs text-muted-foreground">
+            <View class="flex-1 gap-(--space-1)">
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{t.name}</Text>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                 {KIND[t.kind]} · {t.duration.toFixed(1)} s · {t.description}
               </Text>
             </View>
@@ -145,7 +145,7 @@ export function AssetsPane() {
   return (
     <View class="flex-1">
       <SectionTitle title={view() === 'library' ? '正例可复用，反例会一直被检查' : '从正例存下来的模板'} />
-      <View class="px-3 pb-2">
+      <View class="px-(--space-4) pb-(--space-3)">
         <Segmented
           value={view()}
           onChange={view.set}

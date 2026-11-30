@@ -44,10 +44,14 @@ export function Button(props: {
       onPress={props.onPress}
       disabled={props.disabled}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-2 rounded-(--radius-full) ${sm ? 'h-8 px-3' : 'h-10 px-5'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`flex-row items-center justify-center gap-(--space-3) rounded-(--radius-full) ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
-      <Text class={`${sm ? 'text-xs' : 'text-sm'} font-medium ${LABEL[v()]}`}>{props.label}</Text>
+      <Text
+        class={`${sm ? 'text-(length:--type-body-small) leading-(--type-body-small-line)' : 'text-(length:--type-body-medium) leading-(--type-body-medium-line)'} font-medium ${LABEL[v()]}`}
+      >
+        {props.label}
+      </Text>
     </BaseButton>
   );
 }

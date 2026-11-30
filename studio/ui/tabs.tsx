@@ -10,14 +10,16 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
-          class="group flex-1 h-12 flex-row items-center justify-center gap-2 hover:bg-accent"
+          class="group flex-1 h-12 flex-row items-center justify-center gap-(--space-3) hover:bg-accent"
         >
           {it.icon ? (
             <View>
               <Icon name={it.icon} size={18} tone={props.value === it.value ? 'primary' : 'muted-foreground'} />
             </View>
           ) : null}
-          <Text class="text-sm font-medium text-muted-foreground group-selected:text-primary">{it.label}</Text>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground group-selected:text-primary">
+            {it.label}
+          </Text>
         </Tab>
       ))}
     </BaseTabs>
@@ -27,14 +29,16 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
 /** M3 segmented buttons, for a filter or a mode inside a pane. */
 export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <View class="h-8 flex-row gap-0.5 self-start rounded-(--radius-full) bg-surface-container-high p-0.5">
+    <View class="h-8 flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)">
       {props.items.map((it) => (
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
-          class="group justify-center rounded-(--radius-full) px-3 hover:bg-surface-container-highest selected:bg-secondary-container"
+          class="group justify-center rounded-(--radius-full) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container"
         >
-          <Text class="text-xs font-medium text-foreground group-selected:text-on-secondary-container">{it.label}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
+            {it.label}
+          </Text>
         </Tab>
       ))}
     </View>

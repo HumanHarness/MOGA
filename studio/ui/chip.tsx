@@ -29,9 +29,9 @@ export function Chip(props: {
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
   const body = (
-    <View class={`h-7 flex-row items-center gap-1.5 rounded-(--radius-sm) px-2 ${BOX[tone()]}`}>
+    <View class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) ${BOX[tone()]}`}>
       {props.icon ? <Icon name={props.icon} size={16} tone={ICON[tone()]} /> : null}
-      <Text class={`text-xs font-medium ${TEXT[tone()]}`}>{props.label}</Text>
+      <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${TEXT[tone()]}`}>{props.label}</Text>
       {props.onRemove ? (
         <Button
           onPress={props.onRemove}

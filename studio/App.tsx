@@ -16,7 +16,7 @@ function App() {
   return (
     <ResizablePanelGroup
       axis="horizontal"
-      class="flex-1 bg-surface-container-highest p-2"
+      class="flex-1 bg-surface-container-highest p-(--space-3)"
       handleClass="w-2 rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
       handleAccessibilityLabel="调整左栏宽度"
     >

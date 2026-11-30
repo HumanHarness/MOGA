@@ -220,8 +220,8 @@ function Box(p: { box: Region; name: string; strong: boolean; k: number }) {
       class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
       style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
     >
-      <View class={`absolute -top-5 left-0 h-5 justify-center rounded-t-(--radius-sm) px-1.5 ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
-        <Text class="text-[11px] font-medium text-primary-foreground">{p.name}</Text>
+      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
       </View>
     </View>
   );
@@ -274,41 +274,41 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
     <View
-      class="absolute gap-2 rounded-(--radius-lg) bg-surface-container-high p-2.5 shadow-lg"
+      class="absolute gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
       style={{ left: pos().left, top: pos().top, width: W }}
       onLayout={(e) => measured.set(e.bounds.size.height)}
       testID="feedback-card"
     >
-      <View class="flex-row flex-wrap items-center gap-1 pr-8">
+      <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
         {levels().map((l, i) => (
           <>
-            {i ? <Text class="text-xs text-muted-foreground">›</Text> : null}
+            {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
             <Press
               onPress={l.go}
               selected={l.active}
-              class="h-6 flex-row items-center gap-1 rounded-(--radius-sm) px-1.5 hover:bg-accent selected:bg-secondary-container"
+              class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
               accessibilityLabel={`${l.detail} ${l.label}`}
               testID={`level-${l.key}`}
             >
-              <Text class="text-[11px] text-muted-foreground">{l.detail}</Text>
-              <Text class="text-xs font-medium text-foreground">{l.label}</Text>
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
             </Press>
           </>
         ))}
       </View>
-      <View class="absolute right-1.5 top-1.5">
+      <View class="absolute right-(--space-2) top-(--space-2)">
         <IconButton icon="x" label="取消选中" size="sm" onPress={() => selection.set(null)} />
       </View>
-      <View class="flex-row items-center gap-1.5">
+      <View class="flex-row items-center gap-(--space-2)">
         <Icon name="film" size={16} tone="muted-foreground" />
-        <Text class="text-xs text-foreground" testID="feedback-span">
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
           {spanText()}
         </Text>
         <View class="flex-1" />
         <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
         <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
       </View>
-      <View class="flex-row items-center gap-1">
+      <View class="flex-row items-center gap-(--space-2)">
         <If when={selection()?.layer}>
           <Button
             label={isSolo() ? '看全部' : '只看这个'}
@@ -359,7 +359,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
         />
       </View>
       <If when={writing()}>
-        <View class="flex-row items-center gap-1.5">
+        <View class="flex-row items-center gap-(--space-2)">
           <View class="flex-1">
             <TextField
               value={draft()}
@@ -388,20 +388,24 @@ function Tabs() {
   const title = (t: Tab) => (t.kind === 'composition' ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name) : t.name);
   return (
     <Scroll horizontal class="flex-1">
-      <View class="flex-row items-center gap-1">
+      <View class="flex-row items-center gap-(--space-2)">
         {tabs().map((t, i) => (
           <View
-            class={`h-9 flex-row items-center rounded-(--radius-full) pr-1 ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+            class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
             testID={`tab-${t.kind}-${t.name}`}
           >
             <Press
               onPress={() => switchTab(i)}
               selected={i === active()}
-              class="h-9 flex-row items-center gap-1.5 pl-3 pr-1"
+              class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
               accessibilityLabel={`${t.kind === 'composition' ? '合成' : '素材'} ${title(t)}`}
             >
               <Icon name={t.kind === 'composition' ? 'clapperboard' : 'shapes'} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-              <Text class={`max-w-48 truncate text-sm ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}>{title(t)}</Text>
+              <Text
+                class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+              >
+                {title(t)}
+              </Text>
             </Press>
             <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
           </View>
@@ -431,7 +435,7 @@ function Toolbar() {
     return { label: '检查通过', tone: 'good' as const };
   });
   return (
-    <View class="h-14 flex-row items-center gap-2 px-4">
+    <View class="h-14 flex-row items-center gap-(--space-3) px-(--space-5)">
       <Tabs />
       <View class="flex-1" />
       <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
@@ -458,7 +462,10 @@ export function PreviewPane() {
   return (
     <View class="flex-1 bg-surface-container">
       <Toolbar />
-      <View class="flex-1 items-center justify-center px-6" onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}>
+      <View
+        class="flex-1 items-center justify-center px-(--space-7)"
+        onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+      >
         <View style={{ width: size().width, height: size().height }}>
           <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
             <If when={stageHtml()}>
@@ -483,8 +490,8 @@ export function PreviewPane() {
           </If>
         </View>
       </View>
-      <View class="gap-2 px-6 pb-2 pt-2">
-        <View class="flex-row items-center gap-3">
+      <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+        <View class="flex-row items-center gap-(--space-4)">
           <IconButton
             icon={playing() ? 'pause' : 'play'}
             label={playing() ? '暂停' : '播放'}
@@ -509,7 +516,7 @@ export function PreviewPane() {
               thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
             />
           </View>
-          <Text class="w-28 text-right text-xs text-muted-foreground" testID="clock">
+          <Text class="w-28 text-right text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="clock">
             {fmt(playhead(), timeline()?.fps ?? 30)}
           </Text>
           <Button

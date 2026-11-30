@@ -69,13 +69,13 @@ function Header() {
     watchSessions();
   };
   return (
-    <View class="h-14 flex-row items-center gap-1 px-2">
+    <View class="h-14 flex-row items-center gap-(--space-2) px-(--space-3)">
       <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label="所有对话" onPress={open} testID="sessions" />}>
-        <Text class="pl-2 text-sm font-semibold text-foreground">所有对话</Text>
+        <Text class="pl-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">所有对话</Text>
       </If>
       <View class="flex-1">
         <If when={!sessionsOpen()}>
-          <Text class="truncate text-sm font-medium text-foreground" testID="chat-title">
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground" testID="chat-title">
             {chat()?.title ?? '新对话'}
           </Text>
         </If>
@@ -112,21 +112,30 @@ function Sessions() {
     return chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
   });
   return (
-    <View class="flex-1 gap-2 px-3 pb-3">
+    <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
       <TextField value={query()} onChange={query.set} placeholder="搜索对话" icon="search" testID="session-search" />
-      <Scroll class="flex-1" contentClass="gap-1" testID="session-list">
+      <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
         <If when={shown().length} else={<Empty icon="message-square" title="还没有对话" body="点右上角开一个新对话。" />}>
           {shown().map((c) => (
             <View
-              class={`flex-row items-center gap-1 rounded-(--radius-lg) pr-1 ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
               testID={`session-${c.id}`}
             >
-              <Press onPress={() => openChat(c.id)} class="flex-1 flex-row items-start gap-3 py-2.5 pl-3" accessibilityLabel={`打开对话 ${c.title}`}>
-                <View class="pt-1.5">
+              <Press
+                onPress={() => openChat(c.id)}
+                class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
+                accessibilityLabel={`打开对话 ${c.title}`}
+              >
+                <View class="pt-(--space-2)">
                   <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
                 </View>
-                <View class="flex-1 gap-0.5">
-                  <If when={renaming() === c.id} else={<Text class="truncate text-sm font-medium text-foreground">{c.title}</Text>}>
+                <View class="flex-1 gap-(--space-1)">
+                  <If
+                    when={renaming() === c.id}
+                    else={
+                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
+                    }
+                  >
                     <TextField
                       value={title()}
                       onChange={title.set}
@@ -138,8 +147,10 @@ function Sessions() {
                       testID="session-title"
                     />
                   </If>
-                  <Text class="truncate text-xs text-muted-foreground">{c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}</Text>
-                  <Text class="text-xs text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}
+                  </Text>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton
@@ -175,13 +186,15 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
   const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), timeline()?.notes);
   const e = q.kind === 'example' ? examples().find((x) => x.id === q.id) : undefined;
   const card = (
-    <View class={`flex-row items-center gap-2 rounded-(--radius-sm) px-2 py-1 ${props.mine ? 'bg-surface-container-lowest/50' : 'bg-surface-container-high'}`}>
+    <View
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) ${props.mine ? 'bg-surface-container-lowest/50' : 'bg-surface-container-high'}`}
+    >
       <Icon
         name={q.kind === 'moment' ? 'scan' : q.kind === 'example' ? (e?.verdict === 'good' ? 'thumbs-up' : 'thumbs-down') : 'quote'}
         size={16}
         tone="muted-foreground"
       />
-      <Text class="line-clamp-2 flex-1 text-xs text-muted-foreground">{text}</Text>
+      <Text class="line-clamp-2 flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{text}</Text>
     </View>
   );
   return q.kind === 'moment' ? (
@@ -195,11 +208,11 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
 
 // a reply's Markdown at the conversation's size: body text, small headings, compact lists and code
 const MD = {
-  paragraph: 'text-sm leading-5',
-  heading: 'mt-2 text-sm font-semibold',
-  list: 'gap-0.5',
-  code: 'rounded-(--radius-sm) bg-surface-container-high px-1 text-xs',
-  codeBlock: 'rounded-(--radius) text-xs',
+  paragraph: 'text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+  heading: 'mt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold',
+  list: 'gap-(--space-1)',
+  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
+  codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
 
 /** The tools a turn used, once each, with how many times; a failed one in the error tone. */
@@ -210,10 +223,12 @@ function Tools(props: { tools: NonNullable<Message['tools']> }) {
     used.set(t.name, { n: u.n + 1, failed: u.failed || t.ok === false });
   }
   return (
-    <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 pt-1">
+    <View class="flex-row flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) pt-(--space-2)">
       <Icon name="wrench" size={16} tone="muted-foreground" />
       {[...used].map(([name, u]) => (
-        <Text class={`text-[11px] ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}>{`${TOOL_NAME[name] ?? name}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
+        <Text
+          class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}
+        >{`${TOOL_NAME[name] ?? name}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
       ))}
     </View>
   );
@@ -223,13 +238,13 @@ function Bubble(props: { m: Message }) {
   const m = props.m;
   const mine = m.role === 'user';
   return (
-    <View class={`gap-1.5 ${mine ? 'items-end pl-10' : 'items-start pr-6'}`} testID={`message-${m.role}`}>
-      <View class={`max-w-full gap-2 rounded-(--radius-lg) px-3.5 py-2.5 ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
+    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-start pr-(--space-7)'}`} testID={`message-${m.role}`}>
+      <View class={`max-w-full gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
         {(m.quotes ?? []).map((q) => (
           <QuoteCard q={q} mine={mine} />
         ))}
         <If when={m.skill || m.refs?.length}>
-          <View class="flex-row flex-wrap gap-1">
+          <View class="flex-row flex-wrap gap-(--space-2)">
             {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
             {(m.refs ?? []).map((r) => (
               <Chip label={r.focus ? `正在看 ${tabTitle(r.kind, r.id)}` : (r.label ?? r.id)} icon={r.focus ? 'app-window' : REF_ICON[r.kind]} />
@@ -238,29 +253,36 @@ function Bubble(props: { m: Message }) {
         </If>
         <If when={m.text}>
           {mine ? (
-            <Text class="text-sm leading-5 text-on-primary-container">{m.text}</Text>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
           ) : (
-            <TextView markdown={m.text} options={{ streaming: m.status === 'running' }} class="text-sm leading-5 text-foreground" classes={MD} />
+            <TextView
+              markdown={m.text}
+              options={{ streaming: m.status === 'running' }}
+              class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+              classes={MD}
+            />
           )}
         </If>
         <If when={m.status === 'running' && !m.text}>
-          <Text class="text-sm text-muted-foreground">正在看画面和文档…</Text>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">正在看画面和文档…</Text>
         </If>
         <If when={m.error}>
-          <Text class="text-xs text-destructive">{m.error}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
         </If>
         <If when={m.tools?.length}>
           <Tools tools={m.tools ?? []} />
         </If>
       </View>
-      <View class="flex-row items-center gap-1 px-1">
-        <Text class="text-[11px] text-muted-foreground">{mine ? '我' : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}</Text>
+      <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+          {mine ? '我' : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
+        </Text>
         <Press
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
           accessibilityLabel="引用这条消息"
-          class="rounded-(--radius-sm) px-1.5 py-0.5 hover:bg-accent"
+          class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
         >
-          <Text class="text-[11px] font-medium text-primary">引用</Text>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">引用</Text>
         </Press>
       </View>
     </View>
@@ -385,26 +407,32 @@ function Composer() {
     await send(t || `/${s}`, s || undefined);
   };
   return (
-    <View class="gap-2 p-3">
+    <View class="gap-(--space-3) p-(--space-4)">
       <If when={options().length}>
-        <View class="gap-0.5 rounded-(--radius-lg) bg-surface-container-high p-1" testID="suggestions">
+        <View class="gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2)" testID="suggestions">
           {options().map((o, i) => (
             <>
-              {o.group !== options()[i - 1]?.group ? <Text class="px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">{o.group}</Text> : null}
+              {o.group !== options()[i - 1]?.group ? (
+                <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {o.group}
+                </Text>
+              ) : null}
               <Press
                 onPress={() => pick(o)}
-                class="flex-row items-center gap-3 rounded-(--radius-sm) px-3 py-2 hover:bg-accent"
+                class="flex-row items-center gap-(--space-4) rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent"
                 accessibilityLabel={`@${o.label}`}
               >
                 <Icon name={o.icon} size={16} tone="muted-foreground" />
-                <Text class="truncate text-sm font-medium text-foreground">{o.label}</Text>
-                <Text class="flex-1 truncate text-right text-xs text-muted-foreground">{o.detail}</Text>
+                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                <Text class="flex-1 truncate text-right text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {o.detail}
+                </Text>
               </Press>
             </>
           ))}
         </View>
       </If>
-      <View class="flex-row flex-wrap gap-1.5" testID="draft-chips">
+      <View class="flex-row flex-wrap gap-(--space-2)" testID="draft-chips">
         <If when={focusRef()}>
           <Chip
             label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
@@ -427,7 +455,7 @@ function Composer() {
           <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
         ))}
       </View>
-      <View class="flex-row items-end gap-2">
+      <View class="flex-row items-end gap-(--space-3)">
         <View class="flex-1">
           <TextField
             value={text()}
@@ -460,7 +488,7 @@ export function ChatPane() {
                 title="和 agent 一起改片子"
                 body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
               />
-              <View class="flex-row flex-wrap justify-center gap-2 px-6 pb-6">
+              <View class="flex-row flex-wrap justify-center gap-(--space-3) px-(--space-7) pb-(--space-7)">
                 {skills().map((s) => (
                   <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
                 ))}
@@ -468,7 +496,7 @@ export function ChatPane() {
             </View>
           }
         >
-          <Scroll class="flex-1" contentClass="gap-4 p-4" testID="messages">
+          <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">
             {(chat()?.messages ?? []).map((m) => (
               <Bubble m={m} />
             ))}
