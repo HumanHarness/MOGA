@@ -1,0 +1,81 @@
+// The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import { signal, Storage } from 'nsh';
+
+export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
+export const server = signal(DEFAULT_SERVER);
+Storage.getItem('moga.server').then((v) => v && server.set(v));
+
+export async function op<T>(name: string, input: object = {}): Promise<T> {
+  const r = await fetch(`${server()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const body = (await r.json()) as { ok: boolean; result: T; error?: string };
+  if (!body.ok) throw new Error(body.error);
+  return body.result;
+}
+
+// ---- what the operations return (see ops/registry.ts)
+export type Region = { x: number; y: number; w: number; h: number };
+export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset';
+export type Example = {
+  id: string;
+  verdict: 'good' | 'bad';
+  scope: Scope;
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  track?: string;
+  layer?: string;
+  t?: number;
+  from?: number;
+  to?: number;
+  region?: Region;
+  layers?: string[];
+  note: string;
+  tags: string[];
+  still?: string;
+  guard?: { rule: string; how?: string };
+  promoted?: { asset?: string; template?: string };
+  createdAt: string;
+};
+export type Timeline = {
+  composition: string;
+  duration: number;
+  fps: number;
+  width: number;
+  height: number;
+  scenes: { id: string; start: number; end: number; transition: string }[];
+  tracks: { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+  examples: Example[];
+};
+export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
+export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
+export type Lint = {
+  errors: number;
+  warnings: number;
+  reviews?: number;
+  issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
+};
+export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template'; id: string; scene?: string; label?: string };
+export type Quote =
+  | { kind: 'message'; message: string; excerpt?: string }
+  | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
+  | { kind: 'example'; id: string };
+export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+export type Message = {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  at: string;
+  refs?: Ref[];
+  quotes?: Quote[];
+  skill?: string;
+  engine?: string;
+  model?: string;
+  tools?: ToolCall[];
+  status?: 'running' | 'done' | 'error';
+  error?: string;
+};
+export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
+export type ChatSummary = { id: string; title: string; engine: EngineId; count: number; last: string };
+export type EngineId = 'claude' | 'codex' | 'deepseek';
+export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
+export type Skill = { name: string; description: string };

@@ -11,10 +11,12 @@
   "scripts": {
     "m3e:sync": "node scripts/sync-m3e.ts",
     "serve": "node cli/moga.ts serve --project examples/tobs",
+    "studio": "cd studio && nsh run",
+    "studio:shots": "cd studio && nsh test --target web test/shots.test.tsx",
     "dev": "vite --config app/vite.config.ts",
     "build": "vite build --config app/vite.config.ts",
     "prepare": "git config core.hooksPath .githooks || true",
-    "lint": "oxlint && node scripts/design-lint.ts",
+    "lint": "oxlint && node scripts/design-lint.ts && node scripts/studio-theme.ts --check",
     "design": "node scripts/design-lint.ts --write",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

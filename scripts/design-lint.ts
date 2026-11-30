@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'app/src', 'tokens'];
+const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'agent', 'app/src', 'studio', 'tokens'];
 const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
 
 export type FR = { id: string; fr: string; dp: string; level?: number; modules?: string[]; dependsOn?: string[]; children?: FR[] };
@@ -289,8 +289,10 @@ function sourceFiles() {
     if (!fs.existsSync(path.join(REPO, d))) return;
     for (const e of fs.readdirSync(path.join(REPO, d), { withFileTypes: true })) {
       const rel = path.posix.join(d, e.name);
-      if (e.isDirectory()) walk(rel);
-      else if (SOURCE_EXT.test(e.name) && e.name !== 'package.json') out.push({ rel, text: fs.readFileSync(path.join(REPO, rel), 'utf8') });
+      // generated and built files (NSH's .nsh/ and target/) are nobody's source
+      if (e.isDirectory()) {
+        if (!e.name.startsWith('.') && e.name !== 'target') walk(rel);
+      } else if (SOURCE_EXT.test(e.name) && e.name !== 'package.json') out.push({ rel, text: fs.readFileSync(path.join(REPO, rel), 'utf8') });
     }
   };
   SOURCE_DIRS.forEach(walk);

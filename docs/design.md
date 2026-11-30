@@ -34,7 +34,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.8** Keep every judgement a person makes about a video, good or bad, with exactly what was judged.
     DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`)
 - **FR4** Turn a video into pictures and footage without a screen.
@@ -54,7 +54,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub, judge and talk about a video.
-  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`)
+  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`)
 
 ## Design matrix
 

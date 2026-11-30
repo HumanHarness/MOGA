@@ -4,6 +4,7 @@
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //   GET  /files/*                                 → the project's out/ folder
+//   GET  /library/examples/<id>.png                → the frame an example was judged on
 //   GET  /*                                       → app/dist (Studio)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +20,12 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
   const appDir = path.join(REPO, 'app/dist');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
+    // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
+    res.setHeader('access-control-allow-origin', '*');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type' }).end();
+      return;
+    }
     try {
       if (serveStage(project, req, res, u)) return;
       if (u.pathname === '/api/events') {
@@ -51,6 +58,12 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         } catch (e) {
           return json(res, 400, { ok: false, error: (e as Error).message });
         }
+      }
+      // the frames judged examples were made on
+      if (u.pathname.startsWith('/library/')) {
+        const lib = path.join(project.dir, 'library');
+        const f = path.join(lib, path.normalize(u.pathname.slice(9)));
+        if (f.startsWith(lib + path.sep) && f.endsWith('.png') && sendFile(res, f)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
         const f = path.join(ctx.outDir, path.normalize(u.pathname.slice(7)));

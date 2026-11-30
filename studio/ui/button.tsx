@@ -1,0 +1,91 @@
+// M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
+// Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
+import { Text, View } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
+import { Icon, type IconName, type Tone } from './icon';
+
+type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
+const SURFACE: Record<Variant, string> = {
+  filled: 'bg-primary hover:bg-primary/90 active:bg-primary/80',
+  tonal: 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70',
+  outlined: 'border border-input hover:bg-accent active:bg-muted',
+  text: 'hover:bg-accent active:bg-muted',
+  danger: 'bg-bad hover:bg-bad/80 active:bg-bad/70',
+};
+const LABEL: Record<Variant, string> = {
+  filled: 'text-primary-foreground',
+  tonal: 'text-secondary-foreground',
+  outlined: 'text-primary',
+  text: 'text-primary',
+  danger: 'text-bad-foreground',
+};
+const TONE: Record<Variant, Tone> = {
+  filled: 'primary-foreground',
+  tonal: 'secondary-foreground',
+  outlined: 'primary',
+  text: 'primary',
+  danger: 'bad-foreground',
+};
+
+export function Button(props: {
+  label: string;
+  variant?: Variant;
+  icon?: IconName;
+  size?: 'sm' | 'md';
+  disabled?: boolean;
+  onPress?: () => void;
+  testID?: string;
+}) {
+  // read in the markup, so a variant that follows a signal (a chosen verdict) restyles the button
+  const v = () => props.variant ?? 'filled';
+  const sm = props.size === 'sm';
+  return (
+    <BaseButton
+      onPress={props.onPress}
+      disabled={props.disabled}
+      testID={props.testID}
+      class={`flex-row items-center justify-center gap-2 rounded-(--radius-full) ${sm ? 'h-8 px-3' : 'h-10 px-5'} ${SURFACE[v()]} disabled:opacity-40`}
+    >
+      {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
+      <Text class={`${sm ? 'text-xs' : 'text-sm'} font-medium ${LABEL[v()]}`}>{props.label}</Text>
+    </BaseButton>
+  );
+}
+
+type IconVariant = 'standard' | 'tonal' | 'filled';
+export function IconButton(props: {
+  icon: IconName;
+  label: string;
+  variant?: IconVariant;
+  selected?: boolean;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  onPress?: () => void;
+  testID?: string;
+}) {
+  const v = () => props.variant ?? 'standard';
+  const surface = () =>
+    props.selected
+      ? 'bg-primary active:bg-primary/80'
+      : v() === 'filled'
+        ? 'bg-primary hover:bg-primary/90 active:bg-primary/80'
+        : v() === 'tonal'
+          ? 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70'
+          : 'hover:bg-accent active:bg-muted';
+  const tone = (): Tone => (props.selected || v() === 'filled' ? 'primary-foreground' : v() === 'tonal' ? 'secondary-foreground' : 'muted-foreground');
+  const box = props.size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
+  return (
+    <BaseButton
+      onPress={props.onPress}
+      disabled={props.disabled}
+      selected={props.selected}
+      accessibilityLabel={props.label}
+      testID={props.testID}
+      class={`items-center justify-center rounded-(--radius-full) ${box} ${surface()} disabled:opacity-40`}
+    >
+      <View>
+        <Icon name={props.icon} size={props.size === 'sm' ? 16 : 20} tone={tone()} />
+      </View>
+    </BaseButton>
+  );
+}

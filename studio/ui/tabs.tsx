@@ -1,0 +1,42 @@
+// M3 secondary tabs on nsh/base Tabs: a label (and icon) per section, an indicator under the selected one.
+import { Text, View } from 'nsh';
+import { Tab, Tabs as BaseTabs } from 'nsh/base';
+import { Icon, type IconName } from './icon';
+
+export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
+  return (
+    <BaseTabs class="flex-row border-b border-border" indicatorClass="bottom-0 h-0.5 rounded-(--radius-full) bg-primary">
+      {props.items.map((it) => (
+        <Tab
+          selected={props.value === it.value}
+          onPress={() => props.onChange(it.value)}
+          class="group flex-1 h-12 flex-row items-center justify-center gap-2 hover:bg-accent"
+        >
+          {it.icon ? (
+            <View>
+              <Icon name={it.icon} size={18} tone={props.value === it.value ? 'primary' : 'muted-foreground'} />
+            </View>
+          ) : null}
+          <Text class="text-sm font-medium text-muted-foreground group-selected:text-primary">{it.label}</Text>
+        </Tab>
+      ))}
+    </BaseTabs>
+  );
+}
+
+/** M3 segmented buttons, for a filter or a mode inside a pane. */
+export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <View class="h-8 flex-row self-start overflow-hidden rounded-(--radius-full) border border-input">
+      {props.items.map((it, k) => (
+        <Tab
+          selected={props.value === it.value}
+          onPress={() => props.onChange(it.value)}
+          class={`group justify-center px-3 ${k ? 'border-l border-input' : ''} hover:bg-accent selected:bg-secondary`}
+        >
+          <Text class="text-xs font-medium text-foreground group-selected:text-secondary-foreground">{it.label}</Text>
+        </Tab>
+      ))}
+    </View>
+  );
+}

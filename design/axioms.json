@@ -76,7 +76,7 @@
       "fr": "Show any moment of a video, the same way every time.",
       "dp": "DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.",
       "level": 2,
-      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/protocol.ts", "ops/stage-server.ts"],
+      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/protocol.ts", "runtime/host.ts", "ops/stage-server.ts"],
       "dependsOn": ["DP1"]
     },
     {
@@ -148,7 +148,7 @@
       "fr": "Let a person watch, scrub, judge and talk about a video.",
       "dp": "DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.",
       "level": 7,
-      "modules": ["app/src/"],
+      "modules": ["app/src/", "studio/"],
       "dependsOn": ["DP1", "DP2", "DP6"]
     }
   ],
