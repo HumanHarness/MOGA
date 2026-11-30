@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // MOGA CLI, generated from the operation registry: `moga <operation> [args] [--flag value]`.
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
-import { registry, OPS } from '../ops/registry.mjs';
-import { createContext } from '../ops/context.mjs';
-import { createHandler, listen } from '../server/http.mjs';
+import { registry, OPS } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { createHandler, listen } from '../server/http.ts';
+import type { CheckResult } from '../ops/verify.ts';
+
+type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
 
 const argv = process.argv.slice(2);
-const flags = {};
-const pos = [];
+const flags: Record<string, string | true> = {};
+const pos: string[] = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a.startsWith('--')) {
@@ -16,11 +19,11 @@ for (let i = 0; i < argv.length; i++) {
   } else pos.push(a);
 }
 const cmd = (pos.shift() || 'help').replace(/-/g, '_');
-const camel = (k) => k.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
-function coerce(v, schema = {}) {
+function coerce(v: unknown, schema: Schema = {}): unknown {
   if (typeof v !== 'string') return v;
-  if (schema.type === 'array') return v.split(',').map((x) => coerce(x, schema.items));
+  if (schema.type === 'array') return v.split(',').map((x): unknown => coerce(x, schema.items));
   if (schema.type === 'string') return v;
   try {
     return JSON.parse(v);
@@ -29,11 +32,11 @@ function coerce(v, schema = {}) {
   }
 }
 
-function help(name) {
+function help(name?: string) {
   if (name && OPS[name]) {
     const o = OPS[name];
     console.log(`moga ${name.replace(/_/g, '-')} ${(o.positional || []).map((p) => `<${p}>`).join(' ')}\n\n${o.description}\n`);
-    for (const [k, s] of Object.entries(o.input.properties || {}))
+    for (const [k, s] of Object.entries(o.input.properties as Record<string, Schema>))
       console.log(
         `  --${k.padEnd(12)} ${(s.type || (s.enum ? s.enum.join('|') : 'json')).toString().padEnd(8)} ${(o.input.required || []).includes(k) ? 'required ' : ''}${s.description || ''}`,
       );
@@ -46,7 +49,7 @@ function help(name) {
   );
 }
 
-function printLint(r) {
+function printLint(r: CheckResult) {
   if (!r.issues.length) return console.log(`✓ ${r.target.asset ? 'asset ' + r.target.asset : r.target.composition}: no lint issues`);
   for (const i of r.issues)
     console.log(
@@ -56,12 +59,14 @@ function printLint(r) {
 
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
-  if (cmd === 'mcp') return (await import('../mcp/server.mjs')).serveStdio(flags.project);
-  const ctx = createContext(flags.project);
+  const project = typeof flags.project === 'string' ? flags.project : undefined;
+  if (cmd === 'mcp') return (await import('../mcp/server.ts')).serveStdio(project);
+  const ctx = { ...createContext(project), surface: 'cli' as const };
   if (cmd === 'serve') {
     const srv = await listen(createHandler(ctx.project, { registry, ctx }), +(flags.port || 8790));
-    ctx.renderer.baseUrl = `http://127.0.0.1:${srv.address().port}`;
-    console.log(`MOGA Studio → http://127.0.0.1:${srv.address().port}/  (${ctx.project.dir})`);
+    const port = (srv.address() as { port: number }).port;
+    ctx.renderer.baseUrl = `http://127.0.0.1:${port}`;
+    console.log(`MOGA Studio → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
   const op = OPS[cmd];
@@ -70,16 +75,17 @@ function printLint(r) {
     process.exitCode = 2;
     return;
   }
-  const input = flags.input ? JSON.parse(flags.input) : {};
-  (op.positional || []).forEach((k, j) => pos[j] !== undefined && (input[k] = coerce(pos[j], op.input.properties[k])));
-  for (const [k, v] of Object.entries(flags)) if (!['input', 'project', 'json'].includes(k)) input[camel(k)] = coerce(v, op.input.properties[camel(k)]);
+  const input: Record<string, unknown> = typeof flags.input === 'string' ? JSON.parse(flags.input) : {};
+  const props = op.input.properties as Record<string, Schema>;
+  (op.positional || []).forEach((k, j) => pos[j] !== undefined && (input[k] = coerce(pos[j], props[k])));
+  for (const [k, v] of Object.entries(flags)) if (!['input', 'project', 'json'].includes(k)) input[camel(k)] = coerce(v, props[camel(k)]);
   try {
-    const r = await registry.run(cmd, input, ctx);
+    const r = (await registry.run(cmd, input, ctx)) as CheckResult & { verdict?: string };
     if (cmd === 'lint' && !flags.json) printLint(r);
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail')) process.exitCode = 1;
   } catch (e) {
-    console.error('error: ' + e.message);
+    console.error('error: ' + (e as Error).message);
     process.exitCode = 2;
   } finally {
     await ctx.renderer.close();

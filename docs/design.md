@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.js`, `ops/project.mjs`, `tokens/`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `ops/project.ts`, `tokens/`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element across videos.
@@ -26,19 +26,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.4** Put every change on an exact frame.
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.js`, `runtime/components.js`, `ops/stage-server.mjs`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/components.ts`, `runtime/protocol.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
-  DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint. (`core/lint.js`, `runtime/inspect.js`)
+  DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`)
 - **FR4** Turn a video into pictures and footage without a screen.
-  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.mjs`)
+  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`)
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report. (`ops/verify.mjs`)
+  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`)
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.mjs`, `ops/context.mjs`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub and leave timed review notes.
   DP7 Studio: assets and compositions, a live stage preview, notes. It calls only operations. (`app/src/`)
 
@@ -54,6 +54,6 @@ fix DPs in order DP1 → DP7 and each FR can be adjusted without breaking the on
 | **FR2** | X | **X** |  |  |  |  |  |
 | **FR3** | X | X | **X** |  |  |  |  |
 | **FR4** | X | X |  | **X** |  |  |  |
-| **FR5** | X |  | X | X | **X** |  |  |
+| **FR5** | X | X | X | X | **X** |  |  |
 | **FR6** | X | X |  | X | X | **X** |  |
 | **FR7** | X | X |  |  |  | X | **X** |

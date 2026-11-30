@@ -4,11 +4,14 @@ Project-specific guidance for AI coding agents.
 
 ## MOGA rules
 
-- **Operation first.** Every capability is an operation in `ops/registry.mjs` (name, `fr`, description, JSON Schema, run). The CLI (`cli/moga.mjs`), the MCP server (`mcp/server.mjs`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
+- **Operation first.** Every capability is an operation in `ops/registry.ts` (name, `fr`, description, JSON Schema, run). The CLI (`cli/moga.ts`), the MCP server (`mcp/server.ts`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
 - **The UI stays small.** The Studio shows assets and compositions, plays them, and takes review notes. Editing, linting detail, rendering and CI belong to the CLI and MCP. Add UI only when a person must see or judge something.
 - **The document is the truth.** Compositions and assets are JSON files in a project (`moga.json`, `assets/`, `compositions/`). Times are data; eases are `{motion.spring.*}` tokens; colours are `{color.*}` tokens.
 - **Frame-exact time.** Times in a document are seconds, `"80f"` or `"4b"`; compile snaps them to whole frames. Code that renders addresses frame numbers (`renderFrameIndex(n)`), never accumulated float seconds. Look at a part with `moga preview <composition> --scene <id>` (or `--from/--to`) before rendering it in full.
 - **Headless always.** Anything you build must run with no display and no GPU.
+- **TypeScript, no build.** Everything is strict TypeScript. Node runs `.ts` directly, so imports name the `.ts` file and only erasable syntax is allowed (no enums, namespaces or parameter properties). The stage page gets `core/` and `runtime/` with types stripped by the stage server. Shared document types live in `core/types.ts`.
+- **Effect stays in the render pipeline.** `ops/render.ts` uses Effect for pages, encoders, workers, retries and cancellation; every other module calls it through promises or jobs. The design lint rejects `effect` (and `playwright`) imports anywhere else. Inside it: acquire every process or page with `Effect.acquireRelease`, fail with `RenderError`, use `Effect.gen({ self: this }, ...)` in methods.
+- **Renders go through the frame cache.** `render` and `preview` reuse frames whose on-screen content did not change; long renders over MCP/HTTP take `background: true`, then `jobs` / `cancel`.
 - Stack: React 19, StyleX, Astryx (`@astryxdesign/core`), Lucide icons through Astryx `Icon`, Oxlint, oxfmt. The Studio theme extends Astryx neutral with the M3 Expressive tokens in `tokens/tokens.json`.
 
 ## Axiomatic design (the spec for every feature)
@@ -35,7 +38,7 @@ The Studio is styled only through StyleX and design tokens, so an agent can neve
 
 ## Checks: what runs where
 
-`pnpm lint` runs Oxlint and `scripts/design-lint.mjs`, which fails on:
+`pnpm lint` runs Oxlint and `scripts/design-lint.ts`, which fails on:
 
 | Rule                                                         | Catches                                      |
 | ------------------------------------------------------------ | -------------------------------------------- |
@@ -52,7 +55,7 @@ The Studio is styled only through StyleX and design tokens, so an agent can neve
 Keep CI light and do the heavy work locally:
 
 - **GitHub CI** runs `pnpm check:fast`: format, lint (with the design lint), types, fast tests. No browser, no ffmpeg.
-- **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark) and the headless Studio test. `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.mjs ci --project examples/tobs --update` and commit the new goldens with the reason.
+- **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark) and the headless Studio test. `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.ts ci --project examples/tobs --update` and commit the new goldens with the reason.
 
 <!-- ASTRYX:START -->
 

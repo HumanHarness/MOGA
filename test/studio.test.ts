@@ -5,21 +5,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { chromium } from 'playwright';
-import { registry } from '../ops/registry.mjs';
-import { createContext } from '../ops/context.mjs';
-import { createHandler, listen } from '../server/http.mjs';
-import { REPO, tmpProject } from './helpers.mjs';
+import { chromium, type Browser, type Page } from 'playwright';
+import type { Server } from 'node:http';
+import type { Context } from '../ops/context.ts';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { createHandler, listen } from '../server/http.ts';
+import { REPO, tmpProject } from './helpers.ts';
 
 const shots = path.join(REPO, 'out/studio');
-let srv, browser, page, ctx, base;
-const errors = [];
+let srv: Server, browser: Browser, page: Page, ctx: Context, base: string;
+const errors: string[] = [];
 
 before(async () => {
   fs.mkdirSync(shots, { recursive: true });
   ctx = createContext(tmpProject());
   srv = await listen(createHandler(ctx.project, { registry, ctx }));
-  base = `http://127.0.0.1:${srv.address().port}`;
+  base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
   ctx.renderer.baseUrl = base;
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'light' });
@@ -58,14 +60,14 @@ test('a review note left in the UI lands in the composition on disk', async () =
   await page.getByRole('textbox').fill('按钮按下太快，晚半拍');
   await page.getByRole('button', { name: '留言' }).click();
   await page.getByRole('button', { name: /按钮按下太快/ }).waitFor();
-  const notes = await registry.run('list_notes', { composition: 'teaser', status: 'open' }, ctx);
+  const notes: any = await registry.run('list_notes', { composition: 'teaser', status: 'open' }, ctx);
   assert.equal(notes.length, 1);
   assert.equal(notes[0].author, 'human');
 });
 
 test('an agent edit through the CLI shows up live, and lint reacts', async () => {
   execFileSync(process.execPath, [
-    path.join(REPO, 'cli/moga.mjs'),
+    path.join(REPO, 'cli/moga.ts'),
     'set-keyframe',
     '--project',
     ctx.project.dir,
@@ -88,7 +90,7 @@ test('an agent edit through the CLI shows up live, and lint reacts', async () =>
   ]);
   await page.getByTestId('lint-status').filter({ hasText: '错误' }).waitFor({ timeout: 15000 });
   execFileSync(process.execPath, [
-    path.join(REPO, 'cli/moga.mjs'),
+    path.join(REPO, 'cli/moga.ts'),
     'set-keyframe',
     '--project',
     ctx.project.dir,
@@ -139,7 +141,7 @@ test('dark mode themes the chrome and the stage', async () => {
   const bg = await page
     .frameLocator('[data-testid=stage]')
     .locator('body')
-    .evaluate(() => getComputedStyle([...document.querySelectorAll('.scene')].find((e) => e.style.display !== 'none')).backgroundColor);
+    .evaluate(() => getComputedStyle([...document.querySelectorAll<HTMLElement>('.scene')].find((e) => e.style.display !== 'none')!).backgroundColor);
   assert.equal(bg, 'rgb(18, 19, 22)');
   await page.screenshot({ path: path.join(shots, 'composition-dark.png') });
   await page

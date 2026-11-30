@@ -26,7 +26,7 @@
       "fr": "Describe a video as editable data.",
       "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
       "level": 1,
-      "modules": ["core/core.js", "ops/project.mjs", "tokens/"],
+      "modules": ["core/core.ts", "core/types.ts", "ops/project.ts", "tokens/"],
       "dependsOn": [],
       "children": [
         {
@@ -56,7 +56,7 @@
       "fr": "Show any moment of a video, the same way every time.",
       "dp": "DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.",
       "level": 2,
-      "modules": ["runtime/stage.html", "runtime/runtime.js", "runtime/components.js", "ops/stage-server.mjs"],
+      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/components.ts", "runtime/protocol.ts", "ops/stage-server.ts"],
       "dependsOn": ["DP1"]
     },
     {
@@ -64,7 +64,7 @@
       "fr": "Find craft problems before a person looks.",
       "dp": "DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint.",
       "level": 3,
-      "modules": ["core/lint.js", "runtime/inspect.js"],
+      "modules": ["core/lint.ts", "runtime/inspect.ts"],
       "dependsOn": ["DP1", "DP2"]
     },
     {
@@ -72,7 +72,7 @@
       "fr": "Turn a video into pictures and footage without a screen.",
       "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
       "level": 4,
-      "modules": ["ops/render.mjs"],
+      "modules": ["ops/render.ts"],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {
@@ -92,15 +92,15 @@
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
       "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report.",
       "level": 5,
-      "modules": ["ops/verify.mjs"],
-      "dependsOn": ["DP1", "DP3", "DP4"]
+      "modules": ["ops/verify.ts"],
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4"]
     },
     {
       "id": "FR6",
       "fr": "Let any actor perform every action through one contract.",
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
-      "modules": ["ops/registry.mjs", "ops/context.mjs", "cli/", "mcp/", "server/"],
+      "modules": ["ops/registry.ts", "ops/context.ts", "cli/", "mcp/", "server/"],
       "dependsOn": ["DP1", "DP2", "DP4", "DP5"]
     },
     {
@@ -143,5 +143,11 @@
     "registry",
     "lint",
     "token"
-  ]
+  ],
+  "packages": {
+    "$comment": "Packages only these DPs may import. Effect stays in the render pipeline; the kernel stays dependency-free.",
+    "effect": ["DP4"],
+    "playwright": ["DP4"],
+    "@modelcontextprotocol/sdk": ["DP6"]
+  }
 }

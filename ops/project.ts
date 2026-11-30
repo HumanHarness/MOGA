@@ -4,23 +4,27 @@
 //   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import * as MG from '../core/core.ts';
+import type { Asset, Compiled, Doc, TokenTree } from '../core/types.ts';
 
-const require = createRequire(import.meta.url);
-export const MG = require('../core/core.js');
+export { MG };
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-const readJSON = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
-const writeJSON = (p, v) => {
+export type Kind = 'assets' | 'compositions';
+export type Target = { composition: string; asset?: undefined } | { asset: string; composition?: undefined };
+type Config = { name?: string; tokens?: string };
+
+const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
+const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
 };
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const checkName = (n, kind) => {
+const checkName = (n: string, kind: string) => {
   if (!NAME.test(n || '')) throw new Error(`invalid ${kind} name "${n}" (letters, digits, _ and -)`);
 };
 
-export function findProject(start = process.cwd()) {
+export function findProject(start = process.cwd()): string | null {
   let d = path.resolve(start);
   for (;;) {
     if (fs.existsSync(path.join(d, 'moga.json'))) return d;
@@ -31,22 +35,24 @@ export function findProject(start = process.cwd()) {
 }
 
 export class Project {
-  constructor(dir) {
+  dir: string;
+  config: Config;
+  constructor(dir: string) {
     this.dir = path.resolve(dir);
     this.config = readJSON(path.join(this.dir, 'moga.json'));
   }
-  get name() {
+  get name(): string {
     return this.config.name || path.basename(this.dir);
   }
-  tokens() {
+  tokens(): TokenTree {
     const p = this.config.tokens ? path.resolve(this.dir, this.config.tokens) : path.join(REPO, 'tokens/tokens.json');
     return readJSON(p);
   }
-  file(kind, name) {
+  file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');
     return path.join(this.dir, kind, name + '.json');
   }
-  list(kind) {
+  list(kind: Kind): string[] {
     const d = path.join(this.dir, kind);
     return fs.existsSync(d)
       ? fs
@@ -56,29 +62,31 @@ export class Project {
           .sort()
       : [];
   }
-  get(kind, name) {
+  get(kind: 'assets', name: string): Asset;
+  get(kind: 'compositions', name: string): Doc;
+  get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(`${kind === 'assets' ? 'asset' : 'composition'} "${name}" not found`);
     return readJSON(f);
   }
-  put(kind, name, value) {
+  put<T>(kind: Kind, name: string, value: T): T {
     writeJSON(this.file(kind, name), value);
     return value;
   }
-  remove(kind, name) {
+  remove(kind: Kind, name: string): void {
     fs.rmSync(this.file(kind, name));
   }
-  assets() {
+  assets(): Record<string, Asset> {
     return Object.fromEntries(this.list('assets').map((n) => [n, this.get('assets', n)]));
   }
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
-  stageDoc(composition) {
+  stageDoc(composition: string): Doc {
     const doc = this.get('compositions', composition);
     return { ...doc, assets: { ...this.assets(), ...doc.assets } };
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
-  assetDoc(name) {
+  assetDoc(name: string): Doc {
     const a = this.get('assets', name);
     const tokens = MG.flattenTokens(this.tokens());
     const c = MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }, this.tokens());
@@ -97,27 +105,29 @@ export class Project {
       notes: [],
     };
   }
-  compiled(target) {
-    const doc = target.asset ? this.assetDoc(target.asset) : this.stageDoc(target.composition);
+  compiled(target: Target): Compiled {
+    const doc = target.asset !== undefined ? this.assetDoc(target.asset) : this.stageDoc(target.composition);
     return MG.compile(doc, this.tokens());
   }
 }
 
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits.
-export function applyPatch(doc, ops) {
+export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
+export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
   const out = structuredClone(doc);
   for (const op of ops) {
     const keys = op.path
       .split('/')
       .slice(1)
       .map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
-    const last = keys.pop();
-    let parent = out;
+    const last = keys.pop() ?? '';
+    // JSON documents are untyped trees here; the result is validated by compiling it
+    let parent: any = out;
     for (const k of keys) {
       if (parent[k] === undefined) throw new Error(`patch path ${op.path} does not exist`);
       parent = parent[k];
     }
-    const idx = Array.isArray(parent) ? (last === '-' ? parent.length : Number(last)) : last;
+    const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : Number(last)) : last;
     if (op.op === 'add') {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;

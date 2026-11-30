@@ -1,12 +1,13 @@
-// Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.mjs (local only).
+// Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.ts (local only).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registry } from '../ops/registry.mjs';
-import { createContext } from '../ops/context.mjs';
-import { tmpProject } from './helpers.mjs';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
 
 const ctx = createContext(tmpProject());
-const run = (name, input) => registry.run(name, input, ctx);
+// results are checked by value here, so they are typed loosely
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('info lists the example project', async () => {
   const i = await run('info', {});
@@ -16,7 +17,7 @@ test('info lists the example project', async () => {
 
 test('list_assets reports where each asset is used', async () => {
   const a = await run('list_assets', {});
-  assert.deepEqual(a.find((x) => x.name === 'botCard').usedBy, ['teaser']);
+  assert.deepEqual(a.find((x: any) => x.name === 'botCard').usedBy, ['teaser']);
 });
 
 test('inputs are validated against the schema', async () => {
@@ -27,7 +28,7 @@ test('inputs are validated against the schema', async () => {
 test('set_keyframe late in a scene trips motion/unsettled; moving it back clears it', async () => {
   await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 2.5, index: 0 });
   let r = await run('lint', { composition: 'teaser', render: false });
-  assert.ok(r.issues.some((x) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
+  assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
   await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 0.3, index: 0 });
   r = await run('lint', { composition: 'teaser', render: false });
   assert.equal(r.errors, 0);
@@ -35,7 +36,7 @@ test('set_keyframe late in a scene trips motion/unsettled; moving it back clears
 
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
-  assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x) => x.rule === 'token/raw-color'));
+  assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{color.onSurface}' } });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
@@ -55,7 +56,7 @@ test('notes round-trip: add, list open, resolve', async () => {
 });
 
 test('times snap to whole frames; seconds, frames and beats agree', async () => {
-  const { MG } = await import('../ops/project.mjs');
+  const { MG } = await import('../ops/project.ts');
   const c = ctx.project.compiled({ composition: 'teaser' });
   assert.equal(c.frames, 320);
   assert.equal(MG.duration(c), 320 / 30);
@@ -67,7 +68,7 @@ test('times snap to whole frames; seconds, frames and beats agree', async () => 
 test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
   await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: 0.15, index: 0 });
   const r = await run('lint', { composition: 'teaser', render: false });
-  const x = r.issues.find((i) => i.rule === 'timeline/off-frame');
+  const x = r.issues.find((i: any) => i.rule === 'timeline/off-frame');
   assert.match(x.fix, /"5f"/);
   await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: '5f', index: 0 });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);

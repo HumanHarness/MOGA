@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDesign, checkImports, checkStyle, REPO } from '../scripts/design-lint.mjs';
+import { checkDesign, checkImports, checkStyle, REPO } from '../scripts/design-lint.ts';
 
 const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
-const rules = (xs) => xs.map((x) => x.rule).sort();
+const rules = (xs: { rule: string }[]) => xs.map((x) => x.rule).sort();
 
 test('the repo design is valid', () => {
   assert.deepEqual(checkDesign(design), []);
@@ -30,19 +30,19 @@ test('an operation without a known FR is rejected', () => {
 
 test('imports must point down the matrix and be declared', () => {
   const files = [
-    { rel: 'core/core.js', text: "const r = require('../ops/registry.mjs');" },
-    { rel: 'ops/render.mjs', text: "import { createHandler } from '../server/http.mjs';" },
-    { rel: 'ops/render.mjs', text: "import { check } from './verify.mjs';" },
-    { rel: 'ops/newthing.mjs', text: '' },
+    { rel: 'core/core.ts', text: "const r = require('../ops/registry.ts');" },
+    { rel: 'ops/render.ts', text: "import { createHandler } from '../server/http.ts';" },
+    { rel: 'ops/render.ts', text: "import { check } from './verify.ts';" },
+    { rel: 'ops/newthing.ts', text: '' },
   ];
   assert.deepEqual(rules(checkImports(design, files)), ['axiom/orphan', 'axiom/upward-import', 'axiom/upward-import', 'axiom/upward-import']);
-  assert.deepEqual(checkImports(design, [{ rel: 'ops/verify.mjs', text: "import { MG } from './project.mjs';" }]), []);
+  assert.deepEqual(checkImports(design, [{ rel: 'ops/verify.ts', text: "import { MG } from './project.ts';" }]), []);
 });
 
 test('import cycles are found', () => {
   const files = [
-    { rel: 'ops/registry.mjs', text: "import './context.mjs';" },
-    { rel: 'ops/context.mjs', text: "import './registry.mjs';" },
+    { rel: 'ops/registry.ts', text: "import './context.ts';" },
+    { rel: 'ops/context.ts', text: "import './registry.ts';" },
   ];
   assert.deepEqual(rules(checkImports(design, files)), ['axiom/cycle']);
 });
@@ -68,4 +68,13 @@ const n = useState<number>(0);
   const good = `const styles = stylex.create({ a: { padding: spacingVars['--spacing-4'], borderRadius: radiusVars['--radius-container'] } });
 export const X = () => <VStack xstyle={styles.a}><Text>hi</Text></VStack>;`;
   assert.deepEqual(checkStyle('app/src/X.tsx', good), []);
+});
+
+test('scoped packages: effect only in the render pipeline', () => {
+  const files = [
+    { rel: 'core/core.ts', text: "import { Effect } from 'effect';" },
+    { rel: 'ops/registry.ts', text: "import { Effect } from 'effect';" },
+    { rel: 'ops/render.ts', text: "import { Effect } from 'effect';" },
+  ];
+  assert.deepEqual(rules(checkImports(design, files)), ['axiom/package-scope', 'axiom/package-scope']);
 });

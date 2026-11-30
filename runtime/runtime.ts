@@ -1,23 +1,31 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs and the m3e-kit): window.ready, window.TOTAL, window.renderFrame(t).
 // Frame-exact: window.FRAMES and window.renderFrameIndex(n).
-// Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.js, injected only by checks.
-(function () {
-  const { compile, layerProps, scenesAt, duration, clamp } = window.MG;
-  const stage = document.getElementById('stage');
-  let C = null,
-    theme = 'light',
-    nodes = new Map(),
-    sceneEls = new Map(),
+// Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
+// Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
+import { compile, layerProps, scenesAt, duration, clamp, resolve } from '../core/core.ts';
+import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import './components.ts';
+import './protocol.ts';
+
+type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void } };
+type Theme = 'light' | 'dark';
+
+{
+  const stage = document.getElementById('stage') as HTMLDivElement;
+  let C = null as unknown as Compiled,
+    theme: Theme = 'light',
+    nodes = new Map<string, LayerEl>(),
+    sceneEls = new Map<string, HTMLDivElement>(),
     lastT = 0;
 
-  const eIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+  const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 
   function cssVars() {
     // expose colour tokens as CSS variables for components (m3e-kit consumes the same names)
     for (const [path, tok] of Object.entries(C.tokens)) {
       if (tok.type !== 'color') continue;
-      stage.style.setProperty('--' + path.replace(/\./g, '-'), theme === 'dark' && tok.dark ? tok.dark : tok.value);
+      stage.style.setProperty('--' + path.replace(/\./g, '-'), String(theme === 'dark' && tok.dark ? tok.dark : tok.value));
     }
   }
 
@@ -37,17 +45,16 @@
       stage.appendChild(se);
       sceneEls.set(s.id, se);
       for (const l of s.layers) {
-        let e;
-        e = document.createElement('div');
+        const e: LayerEl = document.createElement('div');
         if (l.type === 'component') {
-          e._c = document.createElement(l.props.tag || 'div');
+          e._c = document.createElement(String(l.props.tag || 'div'));
           e.appendChild(e._c);
         }
         e.classList.add('layer', l.type);
         e.dataset.layer = l.id;
         if (l.type === 'image') {
           const img = document.createElement('img');
-          img.src = l.props.src;
+          img.src = String(l.props.src);
           e.appendChild(img);
         }
         se.appendChild(e);
@@ -56,17 +63,17 @@
     }
   }
 
-  function paintLayer(e, l, p, lt) {
+  function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number) {
     const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const w = p.w || 0,
       h = p.h || 0;
     e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
-    e.style.opacity = clamp(p.opacity);
+    e.style.opacity = String(clamp(p.opacity));
     e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
     if (l.type === 'text') {
       e.textContent = p.text;
       e.style.fontSize = p.fontSize + 'px';
-      e.style.fontWeight = p.fontWeight || 700;
+      e.style.fontWeight = String(p.fontWeight || 700);
       e.style.color = p.color;
       e.style.textAlign = p.align || 'center';
       if (w) {
@@ -80,22 +87,22 @@
       e.style.borderRadius = (p.radius || 0) + 'px';
       if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
     } else if (l.type === 'component') {
-      const ce = e._c;
-      for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, v);
+      const ce = e._c!;
+      for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
       for (const k of Object.keys(p)) if (k.startsWith('attr:')) ce.setAttribute(k.slice(5), p[k]);
       if (ce.renderAt) ce.renderAt(lt);
     }
   }
 
-  function renderFrame(t) {
+  function renderFrame(t: number) {
     lastT = t;
     const live = scenesAt(C, t);
     const ids = new Set(live.map((x) => x.scene.id));
     for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
     live.forEach(({ scene, lt, pin, inType, pout, outType }) => {
-      const se = sceneEls.get(scene.id);
+      const se = sceneEls.get(scene.id)!;
       se.style.display = '';
-      se.style.zIndex = scene.index;
+      se.style.zIndex = String(scene.index);
       const W = C.meta.width;
       let tr = '',
         op = 1;
@@ -110,15 +117,13 @@
       if (outType === 'push') tr += `translateX(${-ko * W * 0.35}px)`;
       if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
       se.style.transform = tr;
-      se.style.opacity = op;
-      se.style.background = scene.background
-        ? window.MG.resolve(scene.background, C.tokens, theme)
-        : window.MG.resolve(C.meta.background || '{color.surface}', C.tokens, theme);
-      for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id), l, layerProps(l, lt, C, theme), lt);
+      se.style.opacity = String(op);
+      se.style.background = scene.background ? resolve(scene.background, C.tokens, theme) : resolve(C.meta.background || '{color.surface}', C.tokens, theme);
+      for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt);
     });
   }
 
-  async function load(doc, tokens) {
+  async function load(doc: Doc, tokens: TokenTree) {
     C = compile(doc, tokens);
     theme = C.meta.theme || theme;
     build();
@@ -137,7 +142,7 @@
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
     renderFrame(lastT);
   }
-  function setTheme(th) {
+  function setTheme(th: Theme) {
     theme = th;
     cssVars();
     renderFrame(lastT);
@@ -145,7 +150,7 @@
 
   window.renderFrame = renderFrame;
   // frame-exact entry point for renders: frame n is always t = n / fps
-  window.renderFrameIndex = (n) => renderFrame(n / C.meta.fps);
+  window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);
   window.MOGA = {
     load,
     setTheme,
@@ -160,15 +165,14 @@
   // stand-alone mode: stage.html?composition=teaser | ?asset=botCard [&theme=dark]  (served by moga serve)
   const q = new URLSearchParams(location.search);
   window.ready = (async () => {
-    const key = q.get('asset')
-      ? 'asset=' + encodeURIComponent(q.get('asset'))
-      : q.get('composition')
-        ? 'composition=' + encodeURIComponent(q.get('composition'))
-        : null;
+    const asset = q.get('asset'),
+      composition = q.get('composition');
+    const key = asset ? 'asset=' + encodeURIComponent(asset) : composition ? 'composition=' + encodeURIComponent(composition) : null;
     if (!key) return;
-    const { doc, tokens } = await fetch('/api/stage?' + key).then((r) => r.json());
-    if (q.get('theme')) doc.meta = { ...doc.meta, theme: q.get('theme') };
+    const { doc, tokens } = (await fetch('/api/stage?' + key).then((r) => r.json())) as { doc: Doc; tokens: TokenTree };
+    const th = q.get('theme');
+    if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
     await load(doc, tokens);
-    if (q.get('t')) renderFrame(+q.get('t'));
+    if (q.get('t')) renderFrame(Number(q.get('t')));
   })();
-})();
+}

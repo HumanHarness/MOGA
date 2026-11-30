@@ -5,10 +5,12 @@ import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { registry, OPS } from '../ops/registry.mjs';
-import { createContext } from '../ops/context.mjs';
+import { registry, OPS } from '../ops/registry.ts';
+import { createContext, type Context } from '../ops/context.ts';
 
-export function createMcpServer(ctx) {
+type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
+
+export function createMcpServer(ctx: Context) {
   const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: registry.operations.map((o) => ({
@@ -22,24 +24,24 @@ export function createMcpServer(ctx) {
     const { name, arguments: args } = req.params;
     try {
       const result = await registry.run(name, args || {}, { ...ctx, surface: 'mcp' });
-      const content = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
+      const content: Content[] = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
       if (OPS[name] && OPS[name].image) {
         const files = (Array.isArray(result) ? result : [result])
-          .map((r) => r.file)
-          .filter(Boolean)
+          .map((r) => (r as { file?: string })?.file)
+          .filter((f): f is string => !!f)
           .slice(0, 4);
         for (const f of files)
           content.push({ type: 'image', mimeType: 'image/png', data: fs.readFileSync(path.resolve(ctx.project.dir, f)).toString('base64') });
       }
       return { content };
     } catch (e) {
-      return { isError: true, content: [{ type: 'text', text: e.message }] };
+      return { isError: true, content: [{ type: 'text', text: (e as Error).message }] };
     }
   });
   return server;
 }
 
-export async function serveStdio(projectDir) {
+export async function serveStdio(projectDir?: string) {
   const ctx = createContext(projectDir);
   const server = createMcpServer(ctx);
   await server.connect(new StdioServerTransport());

@@ -3,7 +3,7 @@
 **Make Motion Graphic Easy to Adjust.** 动效是一份 JSON 文档，渲染是纯函数，所有能力都是带 JSON Schema 的操作：同一份注册表生成 CLI、MCP server 和 Studio 用的 HTTP API。Agent 做绝大部分工作，人在 Studio 里看 asset 和 composition、留评审意见。全部能在无头云端跑。
 
 ```
-ops/registry.mjs  ──►  moga <op> …            CLI（Agent、CI）
+ops/registry.ts  ──►  moga <op> …            CLI（Agent、CI）
    19 个操作      ──►  moga mcp               MCP server（每个操作一个 tool，渲染结果以图片返回）
    JSON Schema    ──►  POST /api/ops/<op>      Studio（React）只用这些
 ```
@@ -45,14 +45,14 @@ golden/                   CI 的基准帧
 
 按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
 
-| 层  | DP           | 路径                                                                                        |
-| --- | ------------ | ------------------------------------------------------------------------------------------- |
-| 1   | 场景文档模型 | `core/core.js`, `ops/project.mjs`, `tokens/`                                                |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.js`, `runtime/components.js`, `ops/stage-server.mjs` |
-| 3   | 规则集       | `core/lint.js`（数据级）, `runtime/inspect.js`（渲染级，检查时才注入）                      |
-| 4   | 无头渲染     | `ops/render.mjs`                                                                            |
-| 5   | 验证         | `ops/verify.mjs`（lint 汇总、golden 帧、报告）                                              |
-| 6   | 操作入口     | `ops/registry.mjs`, `ops/context.mjs`, `cli/`, `mcp/`, `server/`                            |
-| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）                                  |
+| 层  | DP           | 路径                                                                                       |
+| --- | ------------ | ------------------------------------------------------------------------------------------ |
+| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `tokens/`                                                |
+| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `runtime/components.ts`, `ops/stage-server.ts` |
+| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                     |
+| 4   | 无头渲染     | `ops/render.ts`                                                                            |
+| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                              |
+| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                             |
+| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）                                 |
 
-工具：`scripts/design-lint.mjs`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
+工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
