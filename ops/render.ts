@@ -138,6 +138,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     p.on('pageerror', (e) => p.errors.push(e.message));
     const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
     if (theme) q.set('theme', theme);
+    if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
     await p.evaluate(() => window.ready);
     return p;

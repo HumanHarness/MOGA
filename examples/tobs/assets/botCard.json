@@ -4,12 +4,12 @@
   "props": {
     "w": 420,
     "h": 520,
-    "radius": "{shape.corner.extraLarge}",
+    "radius": "{md.sys.shape.corner.extra-large}",
     "shadow": true
   },
   "preview": {
     "props": {
-      "fill": "{color.primary}"
+      "fill": "{md.sys.color.primary}"
     }
   }
 }

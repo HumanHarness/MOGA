@@ -8,7 +8,8 @@
       "label": {
         "type": "string",
         "description": "Label text",
-        "default": "Get started"
+        "default": "Get started",
+        "x-m3e-text": true
       },
       "icon": {
         "type": "string",
@@ -178,7 +179,8 @@
           "Month"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "variant": {
@@ -258,7 +260,8 @@
       "label": {
         "type": "string",
         "description": "Label",
-        "default": "Send"
+        "default": "Send",
+        "x-m3e-text": true
       },
       "icon": {
         "type": "string",
@@ -332,7 +335,8 @@
       "label": {
         "type": "string",
         "description": "Label (extended FAB when set)",
-        "default": ""
+        "default": "",
+        "x-m3e-text": true
       },
       "size": {
         "type": "string",
@@ -398,7 +402,8 @@
           "users:New group"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "color": {
@@ -574,12 +579,14 @@
       "message": {
         "type": "string",
         "description": "Message",
-        "default": "已保存到记忆"
+        "default": "已保存到记忆",
+        "x-m3e-text": true
       },
       "action": {
         "type": "string",
         "description": "Action label",
-        "default": "撤销"
+        "default": "撤销",
+        "x-m3e-text": true
       },
       "icon": {
         "type": "string",
@@ -781,7 +788,8 @@
       "label": {
         "type": "string",
         "description": "Label",
-        "default": "工程师"
+        "default": "工程师",
+        "x-m3e-text": true
       },
       "icon": {
         "type": "string",
@@ -834,17 +842,20 @@
       "title": {
         "type": "string",
         "description": "Title",
-        "default": "技术小队"
+        "default": "技术小队",
+        "x-m3e-text": true
       },
       "subtitle": {
         "type": "string",
         "description": "Subtitle",
-        "default": "3 个 Bot · 刚刚活跃"
+        "default": "3 个 Bot · 刚刚活跃",
+        "x-m3e-text": true
       },
       "body": {
         "type": "string",
         "description": "Body",
-        "default": "架构师和测试工程师正在评审第二轮修改。"
+        "default": "架构师和测试工程师正在评审第二轮修改。",
+        "x-m3e-text": true
       },
       "media": {
         "type": "string",
@@ -927,12 +938,14 @@
       "title": {
         "type": "string",
         "description": "Title",
-        "default": "允许托布创建 Bot？"
+        "default": "允许托布创建 Bot？",
+        "x-m3e-text": true
       },
       "body": {
         "type": "string",
         "description": "Body",
-        "default": "托布会创建「架构师」和「测试工程师」，并把它们拉进 #技术小队。"
+        "default": "托布会创建「架构师」和「测试工程师」，并把它们拉进 #技术小队。",
+        "x-m3e-text": true
       },
       "actions": {
         "type": "array",
@@ -942,7 +955,8 @@
           "始终允许"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "scrim": {
@@ -969,7 +983,8 @@
           "flask-conical|测试工程师|跑完 128 个用例"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "selected": {
@@ -1015,7 +1030,8 @@
           "user:我"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "active": {
@@ -1122,7 +1138,8 @@
           "设置"
         ],
         "items": {
-          "type": "string"
+          "type": "string",
+          "x-m3e-text": true
         }
       },
       "active": {
@@ -1159,12 +1176,14 @@
       "placeholder": {
         "type": "string",
         "description": "Placeholder",
-        "default": "搜索 Bot 和聊天"
+        "default": "搜索 Bot 和聊天",
+        "x-m3e-text": true
       },
       "query": {
         "type": "string",
         "description": "Query typed in",
-        "default": "测试工程师"
+        "default": "测试工程师",
+        "x-m3e-text": true
       },
       "typed": {
         "type": "number",
@@ -1184,7 +1203,8 @@
       "avatar": {
         "type": "string",
         "description": "Avatar letter (\"\" for none)",
-        "default": "V"
+        "default": "V",
+        "x-m3e-text": true
       },
       "width": {
         "type": "number",
@@ -1221,12 +1241,14 @@
       "label": {
         "type": "string",
         "description": "Label",
-        "default": "Bot 名字"
+        "default": "Bot 名字",
+        "x-m3e-text": true
       },
       "value": {
         "type": "string",
         "description": "Value typed in",
-        "default": "测试工程师"
+        "default": "测试工程师",
+        "x-m3e-text": true
       },
       "typed": {
         "type": "number",
@@ -1254,7 +1276,8 @@
       "supporting": {
         "type": "string",
         "description": "Supporting text",
-        "default": ""
+        "default": "",
+        "x-m3e-text": true
       },
       "icon": {
         "type": "string",
@@ -1396,7 +1419,8 @@
       "text": {
         "type": "string",
         "description": "Text",
-        "default": "一句话，组一支小队"
+        "default": "一句话，组一支小队",
+        "x-m3e-text": true
       },
       "role": {
         "type": "string",

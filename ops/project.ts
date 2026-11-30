@@ -1,19 +1,21 @@
 // A MOGA project on disk:
-//   moga.json                 { name, tokens: "<path to DTCG tokens.json>" }
+//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over the kit's>" }
+//   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
 //   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
 // Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
+import { translate, type Messages } from '../core/i18n.ts';
 import type { Asset, Compiled, Components, Doc, TokenTree } from '../core/types.ts';
 
 export { MG };
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 export type Kind = 'assets' | 'compositions';
-export type Target = { composition: string; asset?: undefined } | { asset: string; composition?: undefined };
-type Config = { name?: string; tokens?: string };
+export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
+type Config = { name?: string; tokens?: string; lang?: string };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
 const writeJSON = (p: string, v: unknown) => {
@@ -46,8 +48,9 @@ export class Project {
     return this.config.name || path.basename(this.dir);
   }
   tokens(): TokenTree {
-    const p = this.config.tokens ? path.resolve(this.dir, this.config.tokens) : path.join(REPO, 'tokens/tokens.json');
-    return readJSON(p);
+    // m3e-kit's tokens, MOGA's video additions, then the project's own (moga.json "tokens")
+    const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
+    return MG.mergeTokens(readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')), readJSON(path.join(REPO, 'tokens/tokens.json')), own);
   }
   // the component kit: m3e-kit custom elements and their prop schemas (scripts/sync-m3e.ts)
   components(): Components {
@@ -85,33 +88,68 @@ export class Project {
     return Object.fromEntries(this.list('assets').map((n) => [n, this.get('assets', n)]));
   }
 
+  // ---- languages: documents are written in the source language; locales/<lang>.json translate them
+  get sourceLang(): string {
+    return this.config.lang || 'zh';
+  }
+  langs(): string[] {
+    const d = path.join(this.dir, 'locales');
+    const more = fs.existsSync(d)
+      ? fs
+          .readdirSync(d)
+          .filter((f) => f.endsWith('.json'))
+          .map((f) => f.slice(0, -5))
+      : [];
+    return [this.sourceLang, ...more.filter((l) => l !== this.sourceLang).sort()];
+  }
+  localeFile(lang: string): string {
+    if (!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang)) throw new Error(`invalid language "${lang}" (BCP 47, e.g. en, ja, zh-TW)`);
+    return path.join(this.dir, 'locales', lang + '.json');
+  }
+  messages(lang: string): Messages {
+    const f = this.localeFile(lang);
+    return fs.existsSync(f) ? readJSON(f) : {};
+  }
+  putMessages(lang: string, m: Messages): void {
+    writeJSON(this.localeFile(lang), Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b))));
+  }
+  // The doc in a language; the source language (or none) returns it unchanged.
+  localize(doc: Doc, lang?: string): Doc {
+    if (!lang || lang === this.sourceLang) return doc;
+    if (!this.langs().includes(lang)) throw new Error(`no translations for "${lang}" (add locales/${lang}.json; languages: ${this.langs().join(', ')})`);
+    return translate(doc, this.components(), this.messages(lang)).doc;
+  }
+
   // The stage runs a single self-contained doc: inline the assets a composition uses.
-  stageDoc(composition: string): Doc {
+  stageDoc(composition: string, lang?: string): Doc {
     const doc = this.get('compositions', composition);
-    return { ...doc, assets: { ...this.assets(), ...doc.assets } };
+    return this.localize({ ...doc, assets: { ...this.assets(), ...doc.assets } }, lang);
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
-  assetDoc(name: string): Doc {
+  assetDoc(name: string, lang?: string): Doc {
+    return this.localize(this.assetDocSource(name), lang);
+  }
+  assetDocSource(name: string): Doc {
     const a = this.get('assets', name);
     const tokens = MG.flattenTokens(this.tokens());
     const c = MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }, this.tokens());
     let settle = 0;
     for (const seg of c.scenes[0].layers[0].anim) {
-      const ref = seg.ease || '{motion.spring.spatial.default}';
+      const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
       const t = tokens[String(ref).slice(1, -1)];
       settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
     }
     const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
     return {
-      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{color.surface}' },
+      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
       notes: [],
     };
   }
   compiled(target: Target): Compiled {
-    const doc = target.asset !== undefined ? this.assetDoc(target.asset) : this.stageDoc(target.composition);
+    const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
     return MG.compile(doc, this.tokens());
   }
 }

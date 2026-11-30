@@ -21,7 +21,7 @@ type Box = { x: number; y: number; w: number; h: number };
     const sr = stage.getBoundingClientRect(),
       k = sr.width / W;
     for (const { scene, lt } of scenesAt(C, t)) {
-      const bg = resolve(scene.background || C.meta.background || '{color.surface}', C.tokens, theme);
+      const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
         texts: { id: string; box: Box }[] = [];
       for (const l of scene.layers) {

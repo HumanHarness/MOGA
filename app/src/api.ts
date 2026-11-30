@@ -4,7 +4,7 @@ export type Asset = { name: string; type: string | null; description: string; us
 export type Issue = { rule: string; severity: 'error' | 'warn'; scene?: string; layer?: string; t?: number; message: string; fix: string; theme?: string };
 export type Lint = { errors: number; warnings: number; issues: Issue[] };
 export type Note = { id: string; t: number; scene: string; layer?: string; text: string; author: string; status: 'open' | 'resolved' };
-export type Info = { name: string; compositions: Composition[]; assets: string[] };
+export type Info = { name: string; compositions: Composition[]; assets: string[]; langs: string[] };
 export type Target = { kind: 'composition' | 'asset'; name: string };
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {

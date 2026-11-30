@@ -17,7 +17,17 @@ export type Asset = { description?: string; type: LayerType; props?: Props; anim
 export type Layer = { id: string; use?: string; type?: LayerType; props?: Props; anim?: Segment[]; idle?: boolean; bleed?: boolean };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
 export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string };
-export type Meta = { title?: string; width: number; height: number; fps: number; bpm?: number; theme: 'light' | 'dark'; background?: string; seed?: string };
+export type Meta = {
+  title?: string;
+  width: number;
+  height: number;
+  fps: number;
+  bpm?: number;
+  theme: 'light' | 'dark';
+  background?: string;
+  seed?: string;
+  variant?: string;
+};
 export type Doc = { version?: number; meta?: Partial<Meta>; scenes?: Scene[]; notes?: Note[]; assets?: Record<string, Asset> };
 
 export type Token = { type?: string; value: any; dark?: any };
@@ -57,6 +67,7 @@ export type PropSchema = {
   maximum?: number;
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
+  'x-m3e-text'?: boolean;
 };
 export type ComponentSchema = { $id: string; title: string; description: string; properties: Record<string, PropSchema> };
 export type Components = Record<string, ComponentSchema>;

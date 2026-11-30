@@ -38,7 +38,7 @@ test('render rules catch low contrast; the token fixes it', async () => {
   const r = await run('lint', { composition: 'teaser' });
   assert.ok(r.issues.some((x: any) => x.rule === 'token/raw-color'));
   assert.ok(r.issues.some((x: any) => x.rule === 'a11y/contrast'));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{color.onSurface}' } });
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
   assert.equal((await run('lint', { composition: 'teaser' })).issues.length, 0);
 });
 

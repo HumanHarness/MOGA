@@ -1,10 +1,11 @@
 {
   "repo": "HumanHarness/m3e-kit",
-  "commit": "b7cde2ff07becdbd1b7e9958f3b9433bdc2d20d9",
+  "commit": "6e4e4caeebdda097588bda626afbd51d6c7af47b",
   "dirty": false,
   "files": [
     "m3e-elements.css",
     "m3e-elements.js",
-    "schemas.json"
+    "schemas.json",
+    "tokens.json"
   ]
 }

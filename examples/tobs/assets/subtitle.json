@@ -2,9 +2,9 @@
   "description": "Secondary line under a headline",
   "type": "text",
   "props": {
-    "fontSize": "{type.body}",
+    "fontSize": "{video.type.body}",
     "fontWeight": 500,
-    "color": "{color.onSurfaceVariant}"
+    "color": "{md.sys.color.on-surface-variant}"
   },
   "preview": {
     "props": {

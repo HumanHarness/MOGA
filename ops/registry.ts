@@ -9,6 +9,7 @@ import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames } from './verify.ts';
 import type { Context } from './context.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
+import { collectText, type Where } from '../core/i18n.ts';
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -37,6 +38,11 @@ const S = {
     description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
   },
   scene: { type: 'string', description: 'Scene id: limit to that scene' },
+  lang: {
+    type: 'string',
+    pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
+    description: 'Language to show (e.g. en). Default: the source language the documents are written in; others come from locales/<lang>.json',
+  },
   background: {
     type: 'boolean',
     default: false,
@@ -45,7 +51,8 @@ const S = {
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
-const target = (i: In): Target => (i.asset ? { asset: i.asset } : { composition: i.composition });
+const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
+const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
@@ -91,6 +98,7 @@ export const OPERATIONS: Operation[] = [
         };
       }),
       assets: ctx.project.list('assets'),
+      langs: ctx.project.langs(),
       tokens: Object.keys(MG.flattenTokens(ctx.project.tokens())).length,
     }),
   },
@@ -138,11 +146,19 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_tokens',
     fr: 'FR1',
-    description: 'List design tokens (DTCG) with resolved light/dark values. Springs include their settle time in seconds.',
-    input: { type: 'object', properties: { type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' } } },
+    description:
+      'List design tokens (DTCG: the m3e-kit set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+    input: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
+        seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
+        variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
+      },
+    },
     positional: ['type'],
     run: (ctx, i) =>
-      Object.entries(MG.flattenTokens(ctx.project.tokens()))
+      Object.entries(MG.flattenTokens(ctx.project.tokens(), { seed: i.seed, variant: i.variant }))
         .filter(([, v]) => !i.type || v.type === i.type)
         .map(([k, v]) => ({
           ref: `{${k}}`,
@@ -223,7 +239,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'set_props',
     fr: 'FR1',
-    description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{color.primary}".',
+    description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
@@ -240,7 +256,7 @@ export const OPERATIONS: Operation[] = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {motion.spring.*} token.',
+      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token.',
     mutates: true,
     input: {
       type: 'object',
@@ -253,7 +269,7 @@ export const OPERATIONS: Operation[] = [
         from: {},
         to: {},
         at: S.time,
-        ease: { type: 'string', default: '{motion.spring.spatial.default}' },
+        ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}' },
         index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
       },
     },
@@ -261,7 +277,13 @@ export const OPERATIONS: Operation[] = [
       mutateComposition(ctx, i.composition, (d) => {
         const l = layerIn(d, i.scene, i.layer);
         l.anim = l.anim || [];
-        const seg = { prop: i.prop, ...(i.from !== undefined ? { from: i.from } : {}), to: i.to, at: i.at, ease: i.ease || '{motion.spring.spatial.default}' };
+        const seg = {
+          prop: i.prop,
+          ...(i.from !== undefined ? { from: i.from } : {}),
+          to: i.to,
+          at: i.at,
+          ease: i.ease || '{md.sys.motion.spring.standard.spatial.default}',
+        };
         if (i.index !== undefined) {
           if (!l.anim[i.index]) throw new Error(`no segment ${i.index} on ${i.layer}`);
           l.anim[i.index] = seg;
@@ -333,13 +355,64 @@ export const OPERATIONS: Operation[] = [
       return note;
     },
   },
+  // ------------------------------------------------------------------ languages
+  {
+    name: 'list_strings',
+    fr: 'FR1',
+    description:
+      'Every readable string (text layers, component labels and titles) with where it appears and its translation in lang. missing=true lists only untranslated ones: translate those and save them with put_strings.',
+    input: {
+      type: 'object',
+      required: ['lang'],
+      properties: { lang: S.lang, composition: S.composition, missing: { type: 'boolean', default: false } },
+    },
+    positional: ['lang'],
+    run: (ctx, i) => {
+      const docs = i.composition
+        ? [ctx.project.stageDoc(i.composition)]
+        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), scenes: [] }];
+      const found = new Map<string, Where[]>();
+      for (const d of docs)
+        for (const [s, w] of collectText(d, ctx.project.components())) {
+          const all = [...(found.get(s) || []), ...w];
+          found.set(s, [...new Map(all.map((x) => [JSON.stringify(x), x])).values()]);
+        }
+      const m = i.lang === ctx.project.sourceLang ? null : ctx.project.messages(i.lang);
+      return [...found]
+        .map(([source, where]) => ({ source, translation: m ? (m[source] ?? null) : source, where }))
+        .filter((x) => !i.missing || x.translation === null);
+    },
+  },
+  {
+    name: 'put_strings',
+    fr: 'FR1',
+    description:
+      'Save translations for a language into locales/<lang>.json: { "source string": "translation" }, merged with what is there; null removes one. Keep "icon:" prefixes in labels as they are.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['lang', 'strings'],
+      properties: { lang: S.lang, strings: { type: 'object', additionalProperties: { type: ['string', 'null'] } } },
+    },
+    positional: ['lang'],
+    run: (ctx, i) => {
+      if (i.lang === ctx.project.sourceLang) throw new Error(`${i.lang} is the source language; edit the documents instead`);
+      const m: Record<string, string> = { ...ctx.project.messages(i.lang) };
+      for (const [k, v] of Object.entries(i.strings as Record<string, string | null>)) {
+        if (v === null) delete m[k];
+        else m[k] = v;
+      }
+      ctx.project.putMessages(i.lang, m);
+      return { lang: i.lang, strings: Object.keys(m).length };
+    },
+  },
   // ------------------------------------------------------------------ check & render
   {
     name: 'lint',
     fr: 'FR3',
     description:
       'Scene lint for a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, render: { type: 'boolean', default: true } } },
+    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, lang: S.lang, render: { type: 'boolean', default: true } } },
     positional: ['composition'],
     run: (ctx, i) => {
       needTarget(i);
@@ -353,13 +426,13 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['t'],
-      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme },
+      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme, lang: S.lang },
     },
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
       needTarget(i);
-      const dir = path.join(ctx.outDir, 'stills', i.asset || i.composition);
+      const dir = path.join(ctx.outDir, 'stills', (i.asset || i.composition) + langSuffix(i));
       const files = await ctx.renderer.stills(
         target(i),
         i.t.map((t: number | string) => toFrame(ctx, i, t)),
@@ -375,7 +448,7 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['composition'],
-      properties: { composition: S.composition, theme: S.theme, perScene: { type: 'integer', minimum: 1, maximum: 6, default: 3 } },
+      properties: { composition: S.composition, theme: S.theme, lang: S.lang, perScene: { type: 'integer', minimum: 1, maximum: 6, default: 3 } },
     },
     positional: ['composition'],
     image: true,
@@ -383,9 +456,9 @@ export const OPERATIONS: Operation[] = [
       const c = ctx.project.compiled(target(i));
       const files = await ctx.renderer.stills(target(i), keyFrames(c, i.perScene || 3), {
         theme: i.theme,
-        outDir: path.join(ctx.outDir, 'tmp', i.composition),
+        outDir: path.join(ctx.outDir, 'tmp', i.composition + langSuffix(i)),
       });
-      const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}-sheet${i.theme ? '-' + i.theme : ''}.png`));
+      const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}${langSuffix(i)}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
   },
@@ -403,6 +476,7 @@ export const OPERATIONS: Operation[] = [
         from: S.time,
         to: S.time,
         theme: S.theme,
+        lang: S.lang,
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
         background: S.background,
@@ -412,7 +486,7 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const rg = range(ctx, i);
       const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${langSuffix(i)}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
       const program = (onFrame?: Progress) => ctx.renderer.videoE(target(i), { out, workers: i.workers || 3, theme: i.theme, range: rg, onFrame });
       if (background(ctx, i)) return ctx.renderer.start('render', i, program);
       const r = await ctx.renderer.run(program());
@@ -433,6 +507,7 @@ export const OPERATIONS: Operation[] = [
         from: S.time,
         to: S.time,
         theme: S.theme,
+        lang: S.lang,
         scale: { type: 'number', minimum: 0.1, maximum: 1, default: 0.5, description: 'Pixel scale: 0.5 renders 960×540 for a 1080p composition' },
         strip: { type: 'integer', minimum: 0, maximum: 12, default: 6, description: 'Frames in the strip image (0 = none)' },
         video: { type: 'boolean', default: true },
@@ -444,7 +519,7 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const rg = range(ctx, i);
-      const name = `${i.asset || i.composition}-f${rg.fromFrame}-${rg.toFrame}${i.theme ? '-' + i.theme : ''}`;
+      const name = `${i.asset || i.composition}${langSuffix(i)}-f${rg.fromFrame}-${rg.toFrame}${i.theme ? '-' + i.theme : ''}`;
       const program = (onFrame?: Progress) =>
         ctx.renderer.previewE(target(i), {
           range: rg,

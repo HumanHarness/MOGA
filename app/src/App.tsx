@@ -15,11 +15,14 @@ import { Button } from '@astryxdesign/core/Button';
 import { Slider } from '@astryxdesign/core/Slider';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { TextArea } from '@astryxdesign/core/TextArea';
+import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { mogaTheme } from './theme';
 import { Preview } from './Preview';
 import { op, onProjectChange, type Asset, type Info, type Lint, type Note, type Target } from './api';
 
 // seconds and the frame number (30 fps), so a note or an agent can name the exact frame
+// a language code in its own language: zh → 中文, en → English
+const langName = (l: string) => new Intl.DisplayNames([l], { type: 'language' }).of(l) ?? l;
 const fmt = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * 30)}`;
 
 export function App() {
@@ -28,6 +31,7 @@ export function App() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [target, setTarget] = useState<Target | null>(null);
   const [version, setVersion] = useState(0);
+  const [lang, setLang] = useState('');
 
   useEffect(() => {
     const refresh = () =>
@@ -98,6 +102,9 @@ export function App() {
             key={`${target.kind}:${target.name}`}
             target={target}
             mode={mode}
+            langs={info?.langs ?? []}
+            lang={lang || info?.langs[0] || ''}
+            onLang={setLang}
             version={version}
             asset={assets.find((a) => a.name === target.name)}
             title={target.kind === 'composition' ? info?.compositions.find((c) => c.name === target.name)?.title : target.name}
@@ -108,7 +115,25 @@ export function App() {
   );
 }
 
-function Viewer({ target, mode, version, asset, title }: { target: Target; mode: 'light' | 'dark'; version: number; asset?: Asset; title?: string }) {
+function Viewer({
+  target,
+  mode,
+  langs,
+  lang,
+  onLang,
+  version,
+  asset,
+  title,
+}: {
+  target: Target;
+  mode: 'light' | 'dark';
+  langs: string[];
+  lang: string;
+  onLang: (l: string) => void;
+  version: number;
+  asset?: Asset;
+  title?: string;
+}) {
   const isComp = target.kind === 'composition';
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(!isComp);
@@ -118,9 +143,9 @@ function Viewer({ target, mode, version, asset, title }: { target: Target; mode:
   const [draft, setDraft] = useState('');
 
   useEffect(() => {
-    op<Lint>('lint', { [target.kind]: target.name }).then(setLint, () => setLint(null));
+    op<Lint>('lint', { [target.kind]: target.name, ...(lang && lang !== langs[0] ? { lang } : {}) }).then(setLint, () => setLint(null));
     if (isComp) op<Note[]>('list_notes', { composition: target.name, status: 'open' }).then(setNotes);
-  }, [target, version, isComp]);
+  }, [target, version, isComp, lang, langs]);
 
   const status = !lint
     ? { v: 'neutral' as const, s: '检查中' }
@@ -144,7 +169,14 @@ function Viewer({ target, mode, version, asset, title }: { target: Target; mode:
           label="当前项"
           startContent={<Heading level={2}>{title ?? target.name}</Heading>}
           endContent={
-            <HStack gap={1} align="center">
+            <HStack gap={3} align="center">
+              {langs.length > 1 && (
+                <SegmentedControl label="画面语言" size="sm" value={lang} onChange={onLang}>
+                  {langs.map((l) => (
+                    <SegmentedControlItem key={l} value={l} label={langName(l)} />
+                  ))}
+                </SegmentedControl>
+              )}
               <StatusDot variant={status.v} label={status.s} tooltip={lint?.issues.map((i) => `${i.rule}: ${i.message}`).join('\n') || undefined} />
               <Text type="supporting" data-testid="lint-status">
                 {status.s}
@@ -158,6 +190,7 @@ function Viewer({ target, mode, version, asset, title }: { target: Target; mode:
           <Preview
             target={target}
             mode={mode}
+            lang={lang === langs[0] ? '' : lang}
             t={t}
             onT={setT}
             playing={playing}
