@@ -3,6 +3,23 @@ extends: m3-expressive
 seed: classic-blue
 variant: tonal-spot
 maxHold: 3
+motion:
+  presets:
+    focus:
+      role: emphasis
+      description: A text field takes focus (its outline and label move).
+      steps:
+        - { prop: 'attr:focused', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+    type-on:
+      role: progress
+      description: Types a field's value at a steady pace over 0.9 s.
+      steps:
+        - { prop: 'attr:typed', from: 0, to: 1, ease: linear, dur: 0.9 }
+    caret:
+      role: progress
+      description: Runs a field's clock for 3.2 s so its caret blinks while the scene holds.
+      steps:
+        - { prop: 'attr:phase', from: 0, to: 3.2, ease: linear, dur: 3.2 }
 ---
 
 # Tobs

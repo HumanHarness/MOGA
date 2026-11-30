@@ -104,6 +104,8 @@ export type PropSchema = {
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;
+  /** Element schema of an array prop (a list of labels marks its items x-m3e-text). */
+  items?: { type: string; 'x-m3e-text'?: boolean; 'x-m3e-animatable'?: boolean };
 };
 export type ComponentSchema = { $id: string; title: string; description: string; properties: Record<string, PropSchema> };
 export type Components = Record<string, ComponentSchema>;

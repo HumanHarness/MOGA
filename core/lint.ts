@@ -219,7 +219,7 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
         if (seg.at + e.settle > len + 1e-3)
           add(
             'motion/unsettled',
-            { ...L, t: s.start + seg.at },
+            { ...L, t: +(s.start + seg.at).toFixed(3) },
             `${seg.prop} settles at ${(seg.at + e.settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`,
             `Start it by ${(len - e.settle).toFixed(2)}s or use a faster spring.`,
           );

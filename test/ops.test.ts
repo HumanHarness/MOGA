@@ -160,7 +160,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['rise', 'enter', 590, 500]);
   assert.equal(y.peakSpeed, Math.round(90 * 10.42));
   const presets = await run('list_motion', { role: 'emphasis' });
-  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'press']);
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'press']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
 });
 
@@ -196,4 +196,11 @@ test('motion rules audit curves by role: overshoot, speed, stagger, exits, linea
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
+});
+
+test('label lists in components (m3e-list rows) are translated, keeping their icons', async () => {
+  const s = await run('list_strings', { lang: 'en', composition: 'teaser-slash' });
+  assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
+  const c = await run('motion', { composition: 'teaser-slash', scene: 'slash' });
+  assert.ok(c.some((m: any) => m.layer === 'field' && m.preset === 'type-on' && m.role === 'progress'));
 });
