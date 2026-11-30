@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "meta": { "title": "Tobs teaser", "width": 1920, "height": 1080, "fps": 30, "bpm": 90, "theme": "light", "background": "{color.surface}" },
+  "assets": {
+    "title": { "type": "text", "props": { "fontSize": "{type.displayLarge}", "fontWeight": 800, "color": "{color.onSurface}" } },
+    "subtitle": { "type": "text", "props": { "fontSize": "{type.body}", "fontWeight": 500, "color": "{color.onSurfaceVariant}" } },
+    "riseIn": { "anim": [
+      { "prop": "y", "from": 80, "to": 0, "at": 0, "ease": "{motion.spring.spatial.default}" }
+    ] },
+    "botCard": { "type": "rect", "props": { "w": 420, "h": 520, "radius": "{shape.corner.extraLarge}", "shadow": true } },
+    "cardLabel": { "type": "text", "props": { "fontSize": "{type.headline}", "fontWeight": 700, "color": "{color.onPrimary}" } }
+  },
+  "scenes": [
+    { "id": "intro", "start": 0, "end": 2.667, "layers": [
+      { "id": "kicker", "type": "rect", "props": { "x": 960, "y": 380, "w": 0, "h": 14, "fill": "{color.primary}", "radius": "{shape.corner.full}" },
+        "anim": [ { "prop": "w", "from": 0, "to": 220, "at": 0.15, "ease": "{motion.spring.spatial.bouncy}" } ] },
+      { "id": "headline", "use": "title", "props": { "text": "Team of Bots", "y": 500, "opacity": 0 },
+        "anim": [ { "prop": "y", "from": 590, "to": 500, "at": 0.3, "ease": "{motion.spring.spatial.default}" },
+                  { "prop": "opacity", "from": 0, "to": 1, "at": 0.3, "ease": "{motion.spring.effects.default}" },
+                  { "prop": "scale", "from": 1, "to": 1.04, "at": 1.1, "ease": "{motion.spring.spatial.slow}" } ] },
+      { "id": "sub", "use": "subtitle", "props": { "text": "一支自己的 Bot 团队", "y": 610, "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.6, "ease": "{motion.spring.effects.slow}" },
+                  { "prop": "y", "from": 650, "to": 610, "at": 0.6, "ease": "{motion.spring.spatial.default}" } ] }
+    ] },
+    { "id": "team", "start": 2.667, "end": 5.333, "transition": { "type": "push", "dur": 0.5 }, "layers": [
+      { "id": "card1", "use": "botCard", "props": { "x": 480, "y": 540, "fill": "{color.primary}", "scale": 0 },
+        "anim": [ { "prop": "scale", "from": 0, "to": 1, "at": 0.35, "ease": "{motion.spring.spatial.bouncy}" } ], "idle": true },
+      { "id": "label1", "use": "cardLabel", "props": { "text": "托布", "x": 480, "y": 700, "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.55, "ease": "{motion.spring.effects.default}" } ] },
+      { "id": "card2", "use": "botCard", "props": { "x": 960, "y": 540, "fill": "{color.tertiary}", "scale": 0 },
+        "anim": [ { "prop": "scale", "from": 0, "to": 1, "at": 0.5, "ease": "{motion.spring.spatial.bouncy}" } ], "idle": true },
+      { "id": "label2", "use": "cardLabel", "props": { "text": "架构师", "x": 960, "y": 700, "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.7, "ease": "{motion.spring.effects.default}" } ] },
+      { "id": "card3", "use": "botCard", "props": { "x": 1440, "y": 540, "fill": "{color.secondary}", "scale": 0 },
+        "anim": [ { "prop": "scale", "from": 0, "to": 1, "at": 0.65, "ease": "{motion.spring.spatial.bouncy}" } ], "idle": true },
+      { "id": "label3", "use": "cardLabel", "props": { "text": "测试工程师", "x": 1440, "y": 700, "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.85, "ease": "{motion.spring.effects.default}" } ] }
+    ] },
+    { "id": "action", "start": 5.333, "end": 8, "transition": { "type": "fade", "dur": 0.4 }, "layers": [
+      { "id": "ask", "use": "title", "props": { "text": "一句话，组一支小队", "y": 400, "fontSize": "{type.displayMedium}", "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.2, "ease": "{motion.spring.effects.default}" },
+                  { "prop": "y", "from": 460, "to": 400, "at": 0.2, "ease": "{motion.spring.spatial.default}" } ] },
+      { "id": "cta", "type": "component", "props": { "tag": "m3-button", "attrs": { "label": "建一个技术小队", "variant": "filled" }, "attr:pressed": 0, "y": 620, "scale": 0 },
+        "anim": [ { "prop": "scale", "from": 0, "to": 1, "at": 0.5, "ease": "{motion.spring.spatial.bouncy}" },
+                  { "prop": "attr:pressed", "from": 0, "to": 1, "at": 1.4, "ease": "{motion.spring.effects.fast}" },
+                  { "prop": "attr:pressed", "to": 0, "at": 1.65, "ease": "{motion.spring.spatial.bouncy}" } ] }
+    ] },
+    { "id": "endcard", "start": 8, "end": 10.667, "transition": { "type": "zoom", "dur": 0.5 }, "background": "{color.primary}", "layers": [
+      { "id": "logo", "use": "title", "props": { "text": "Tobs", "y": 480, "color": "{color.onPrimary}", "fontSize": 160, "scale": 0.6, "opacity": 0 },
+        "anim": [ { "prop": "scale", "from": 0.6, "to": 1, "at": 0.3, "ease": "{motion.spring.spatial.bouncy}" },
+                  { "prop": "opacity", "from": 0, "to": 1, "at": 0.3, "ease": "{motion.spring.effects.fast}" } ], "idle": true },
+      { "id": "url", "use": "subtitle", "props": { "text": "github.com/BotHarness/DeepSeekBot", "y": 640, "color": "{color.onPrimary}", "opacity": 0 },
+        "anim": [ { "prop": "opacity", "from": 0, "to": 1, "at": 0.7, "ease": "{motion.spring.effects.slow}" } ] }
+    ] }
+  ],
+  "notes": []
+}

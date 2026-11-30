@@ -1,0 +1,27 @@
+{
+  "name": "moga",
+  "version": "0.0.1",
+  "private": true,
+  "description": "MOGA: agent-first motion graphics. Scene document + tokens, scene lint, headless render, visual CI, HITL review, and a thin Studio editor.",
+  "bin": {
+    "moga": "cli/moga.cjs"
+  },
+  "scripts": {
+    "dev": "node cli/moga.cjs dev examples/tobs-teaser/doc.json",
+    "lint": "node cli/moga.cjs lint examples/tobs-teaser/doc.json --render",
+    "ci": "node cli/moga.cjs ci examples/tobs-teaser/doc.json --out out/ci",
+    "render": "node cli/moga.cjs render examples/tobs-teaser/doc.json --out out/tobs-teaser.mp4 --workers 3",
+    "test:ui": "node test/studio.test.cjs out/ui",
+    "test": "npm run ci && npm run test:ui"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@fontsource/noto-sans-sc": "^5.3.1",
+    "@fontsource/roboto": "^5.3.0",
+    "pixelmatch": "^5.3.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

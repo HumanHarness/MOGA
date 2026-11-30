@@ -1,0 +1,21 @@
+name: moga-ci
+on: [push, pull_request]
+jobs:
+  scene-ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - run: npm ci || npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Scene lint + visual regression (headless, light + dark)
+        run: npm run ci
+      - name: Studio UI test (headless)
+        run: npm run test:ui
+      - name: Render preview
+        run: npm run render
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: moga-review-packet, path: out/ }
