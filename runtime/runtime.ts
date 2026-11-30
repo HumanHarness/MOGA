@@ -5,6 +5,7 @@
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS } from '../core/core.ts';
+import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 
@@ -17,6 +18,7 @@ type Theme = 'light' | 'dark';
     theme: Theme = 'light',
     nodes = new Map<string, LayerEl>(),
     sceneEls = new Map<string, HTMLDivElement>(),
+    worldEls = new Map<string, HTMLDivElement>(),
     lastT = 0;
 
   const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
@@ -36,6 +38,7 @@ type Theme = 'light' | 'dark';
     stage.innerHTML = '';
     nodes = new Map();
     sceneEls = new Map();
+    worldEls = new Map();
     const { width, height } = C.meta;
     stage.style.width = width + 'px';
     stage.style.height = height + 'px';
@@ -47,6 +50,11 @@ type Theme = 'light' | 'dark';
       se.style.display = 'none';
       stage.appendChild(se);
       sceneEls.set(s.id, se);
+      // layers live in the scene's world, which the scene camera moves; "fixed" layers stay on the frame
+      const world = document.createElement('div');
+      world.className = 'world';
+      se.appendChild(world);
+      worldEls.set(s.id, world);
       for (const l of s.layers) {
         const e: LayerEl = document.createElement('div');
         if (l.type === 'component') {
@@ -60,7 +68,10 @@ type Theme = 'light' | 'dark';
           img.src = String(l.props.src);
           e.appendChild(img);
         }
-        se.appendChild(e);
+        // a fixed layer listed before the world's layers sits behind them, one listed after sits in front
+        if (!l.fixed) world.appendChild(e);
+        else if (world.childElementCount) se.appendChild(e);
+        else se.insertBefore(e, world);
         nodes.set(s.id + '/' + l.id, e);
       }
     }
@@ -100,17 +111,66 @@ type Theme = 'light' | 'dark';
     }
   }
 
-  function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number) {
+  type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number };
+  const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0 };
+  function cameraAt(scene: CompiledScene, lt: number): Cam | null {
+    if (!scene.camera) return null;
+    const p = layerProps(scene.camera, lt, C, theme);
+    return { x: +p.x, y: +p.y, zoom: +p.zoom || 1, focus: +p.focus || 0, aperture: +p.aperture || 0 };
+  }
+  // the characters of a text typed so far (typed: 0–1), by grapheme so CJK and emoji never split
+  const graphemes = (t: string) => Array.from(t);
+  function typedText(text: string, typed: unknown): string {
+    if (typed === undefined || typed === null || typed === '') return text;
+    const g = graphemes(text);
+    return g.slice(0, Math.round(clamp(Number(typed)) * g.length)).join('');
+  }
+  const FONTS: Record<string, string> = {
+    sans: '',
+    serif: "'Noto Serif', 'Noto Sans SC', serif",
+    mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+  };
+
+  function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
     const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const w = p.w || 0,
       h = p.h || 0;
     e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
     e.style.opacity = String(clamp(p.opacity));
     e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
+    // depth: z orders layers; blur is screen pixels, plus depth-of-field blur away from the camera's focus
+    const z = Number(p.z) || 0;
+    e.style.zIndex = z ? String(Math.round(z * 100)) : '';
+    const blur = (Number(p.blur) || 0) + (l.fixed ? 0 : cam.aperture * Math.abs(z - cam.focus));
+    e.style.filter = blur > 0.05 ? `blur(${(blur / (l.fixed ? 1 : cam.zoom)).toFixed(2)}px)` : '';
     if (l.type === 'text') {
-      if (p.split) paintUnits(e, l, String(p.text ?? ''), lt);
-      else e.textContent = p.text;
+      const full = String(p.text ?? '');
+      const shown = typedText(full, p.typed);
+      const typing = shown.length < full.length && shown.length > 0;
+      // caret: solid while typing, blinking (0.5 s on, 0.5 s off) while it waits
+      const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
+      // a split line enters unit by unit; typing (typed, caret) writes it out instead
+      if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+      else if (p.caret || p.typed !== undefined) {
+        // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
+        // rest's space instead, so the typed part never moves
+        e.replaceChildren(document.createTextNode(shown));
+        if (p.caret) {
+          const c = document.createElement('span');
+          c.className = 'caret';
+          c.style.opacity = caretOn ? '1' : '0';
+          e.appendChild(c);
+        }
+        if (p.typed !== undefined && p.hold === true) {
+          const rest = document.createElement('span');
+          rest.style.visibility = 'hidden';
+          rest.textContent = full.slice(shown.length);
+          e.appendChild(rest);
+        }
+      } else e.textContent = full;
+      if (!p.split || p.caret || p.typed !== undefined) (e as LayerEl & { _units?: string })._units = undefined;
       e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
+      e.style.fontFamily = FONTS[String(p.font || 'sans')] || '';
       e.style.fontSize = p.fontSize + 'px';
       e.style.fontWeight = String(p.fontWeight || 700);
       e.style.color = p.color;
@@ -155,12 +215,27 @@ type Theme = 'light' | 'dark';
       }
       if (outType === 'push') tr += `translateX(${-ko * W * 0.35}px)`;
       if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
+      // blur swap: the next scene comes into focus over this one as it defocuses
+      let blur = 0;
+      if (inType === 'blur') {
+        blur = (1 - ki) * 28;
+        op = ki;
+      }
+      if (outType === 'blur') blur = ko * 28;
+      se.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+      // iris: the next scene opens in a circle from the centre (radius to the far corner)
+      se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
       se.style.transform = tr;
       se.style.opacity = String(op);
       se.style.background = scene.background
         ? resolve(scene.background, C.tokens, theme)
         : resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
-      for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt);
+      const cam = cameraAt(scene, lt);
+      // the camera puts world point (x, y) at the frame centre, zoomed
+      worldEls.get(scene.id)!.style.transform = cam
+        ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)`
+        : '';
+      for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
     });
   }
 
@@ -179,6 +254,9 @@ type Theme = 'light' | 'dark';
         document.fonts.load(`${w} 40px "Noto Sans SC"`, text),
         document.fonts.load(`${w} 40px "Google Sans Flex Variable"`, text),
       ]),
+    );
+    await Promise.all(
+      ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));

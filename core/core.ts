@@ -190,9 +190,12 @@ export function contrast(a: string, b: string): number {
 }
 
 // ---------------------------------------------------------------- document
-const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0 };
+const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0, z: 0, blur: 0 };
 /** Resting values of the props a preset may move without the layer setting them: a split text's per-unit props and tracking. */
 export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
+/** Camera at rest: centred on the frame, no zoom, everything in focus. */
+export const CAMERA_ID = '@camera';
+const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0 });
 
 // ---------------------------------------------------------------- time
 // Frame-accurate time. A time in a document is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm).
@@ -295,14 +298,37 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
       type: s.transition.type,
       dur: s.transition.dur === undefined ? undefined : snap(s.transition.dur, fps, bpm, { scene: s.id, field: 'transition.dur' }, offFrame) / fps,
     };
+    const { camera: _camera, ...plain } = s;
     return {
-      ...s,
+      ...plain,
       index: i,
       startFrame,
       endFrame,
       start: startFrame / fps,
       end: endFrame / fps,
       transition,
+      ...(s.camera
+        ? {
+            camera: ((): CompiledLayer => {
+              const cam = s.camera!;
+              const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
+              const where = (field: string) => ({ scene: s.id, layer: CAMERA_ID, field });
+              const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({
+                ...seg,
+                at: snap(seg.at || 0, fps, bpm, where(`anim[${j}].at`), offFrame) / fps,
+              }));
+              const moved = expandMotion(
+                cam.motion || [],
+                presets,
+                props,
+                tokens,
+                (t, field) => snap(t, fps, bpm, where(field), offFrame),
+                (use) => unknownMotion.push({ scene: s.id, layer: CAMERA_ID, use }),
+              ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
+              return { id: CAMERA_ID, type: 'rect', props, anim: [...moved, ...keyed] };
+            })(),
+          }
+        : {}),
       layers: (s.layers || []).map((l): CompiledLayer => {
         const a = l.use ? assets[l.use] : null;
         const props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };

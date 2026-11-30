@@ -516,7 +516,7 @@ export const OPERATIONS: Operation[] = [
       return c.scenes
         .filter((s) => !i.scene || s.id === i.scene)
         .flatMap((s) =>
-          s.layers.flatMap((l) =>
+          [...s.layers, ...(s.camera ? [s.camera] : [])].flatMap((l) =>
             layerMoves(c, l, s.start).map(({ curve, ...m }) => ({
               scene: s.id,
               layer: l.id,

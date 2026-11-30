@@ -241,3 +241,20 @@ test('measured curves: a bezier ease token, letter-by-letter entrances, and the 
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('a scene camera compiles like a layer: defaults, keyframes, and the motion rules audit its moves', async () => {
+  const keep = await run('get_composition', { name: 'teaser' });
+  const doc = structuredClone(keep);
+  doc.scenes[0].camera = { anim: [{ prop: 'zoom', at: 0.5, to: 3, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }] };
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const moves = await run('motion', { composition: 'teaser', scene: doc.scenes[0].id });
+    const zoom = moves.find((m: any) => m.layer === '@camera' && m.prop === 'zoom');
+    assert.equal(zoom.from, 1, 'the camera rests at zoom 1');
+    assert.ok(zoom.peakSpeed > 0, 'a zoom moves the frame edge');
+    const r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((i: any) => i.layer === '@camera' && i.rule === 'motion/too-fast'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});

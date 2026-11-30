@@ -30,7 +30,8 @@ export type MotionLimits = {
 };
 /** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
 export type MotionUse = { use: string; at?: Time; by?: number };
-export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom';
+/** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
+export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris';
 export type Transition = { type: TransitionType; dur?: Time };
 export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
@@ -45,6 +46,12 @@ export type Asset = {
   motion?: MotionUse[];
   preview?: { props?: Props; background?: string };
 };
+/**
+ * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
+ * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
+ * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
+ * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ */
 export type Layer = {
   id: string;
   use?: string;
@@ -54,9 +61,16 @@ export type Layer = {
   motion?: MotionUse[];
   idle?: boolean;
   bleed?: boolean;
+  fixed?: boolean;
   allow?: LayoutAllow;
 };
-export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
+/**
+ * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
+ * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
+ * Keyframed like a layer (anim, motion).
+ */
+export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
+export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
 export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
 export type Meta = {
   title?: string;
@@ -86,7 +100,7 @@ export type TokenTree = { [k: string]: unknown };
 export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
 export type CompiledLayer = Omit<Layer, 'props' | 'anim'> & { type: LayerType; props: Props; anim: CompiledSegment[]; description?: string };
-export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers'> & {
+export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers' | 'camera'> & {
   index: number;
   startFrame: number;
   endFrame: number;
@@ -94,6 +108,8 @@ export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers
   end: number;
   transition?: CompiledTransition;
   layers: CompiledLayer[];
+  /** The scene camera as a layer with id "@camera" (type rect, never painted); absent when the scene has none. */
+  camera?: CompiledLayer;
 };
 export type OffFrame = { scene: string; layer?: string; field: string; value: Time; frame: number; off: number };
 export type UnknownMotion = { scene: string; layer: string; use: string };

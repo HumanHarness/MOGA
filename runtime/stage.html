@@ -13,6 +13,10 @@
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/600.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/700.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/800.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/noto-serif/400.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/noto-serif/500.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/jetbrains-mono/400.css" />
+    <link rel="stylesheet" href="../node_modules/@fontsource/jetbrains-mono/500.css" />
     <link rel="stylesheet" href="../vendor/m3e-kit/m3e-elements.css" />
     <style>
       * {
@@ -41,6 +45,23 @@
         position: absolute;
         inset: 0;
         overflow: hidden;
+      }
+      .world {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 0 0;
+      }
+      .caret {
+        display: inline-block;
+        width: 0.07em;
+        height: 1em;
+        margin-left: 0.04em;
+        vertical-align: -0.12em;
+        background: currentColor;
+        border-radius: 0.04em;
       }
       .layer {
         position: absolute;

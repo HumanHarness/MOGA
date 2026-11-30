@@ -120,7 +120,16 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
       };
       // how far an edge travels: position directly, size from the centre, scale over the element's size
       const d = Math.abs(to - from);
-      const dist = /^(x|y|char:y)$/.test(seg.prop) ? d : /^(w|h)$/.test(seg.prop) ? d / 2 : seg.prop === 'scale' ? (d * size) / 2 : 0;
+      // a camera zoom moves the frame edge by the change times half the frame width
+      const dist = /^(x|y|char:y)$/.test(seg.prop)
+        ? d
+        : /^(w|h)$/.test(seg.prop)
+          ? d / 2
+          : seg.prop === 'scale'
+            ? (d * size) / 2
+            : seg.prop === 'zoom'
+              ? (d * c.meta.width) / 2
+              : 0;
       const speed = curve && Number.isFinite(dist) ? (dist * curve.peak) / px : 0;
       return {
         t: +(sceneStart + seg.at).toFixed(3),
@@ -187,9 +196,11 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
         const d = Math.abs(Number(m.to) - Number(m.from));
         const ok = (lim.maxSpeed / m.peakSpeed) * d; // the largest change of this prop that keeps under the limit
         const fix =
-          m.prop === 'scale'
-            ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
-            : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
+          m.prop === 'zoom'
+            ? `Zoom at most ${ok.toFixed(2)} in one move, or use a slower spring (a camera move this fast needs motion blur to read).`
+            : m.prop === 'scale'
+              ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
+              : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
         add('motion/too-fast', W, `${name}: ${m.prop} peaks at ${m.peakSpeed} px/s (limit ${lim.maxSpeed} px/s at 1080p)`, fix);
       }
     }
@@ -228,7 +239,8 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
     const busy: [number, number][] = [];
-    s.layers.forEach((l) => {
+    // the camera's moves are audited like a layer's (speed of the frame edge, settle, hand-keyed)
+    [...s.layers, ...(s.camera ? [s.camera] : [])].forEach((l) => {
       const L = { scene: s.id, layer: l.id };
       for (const [k, v] of Object.entries(l.props)) walk(v, L, k);
       l.anim.forEach((seg, j) => {
