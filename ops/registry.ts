@@ -152,6 +152,29 @@ export const OPERATIONS: Operation[] = [
           ...(v.type === 'spring' ? { settle: MG.settleTime(v.value.stiffness, v.value.damping) } : {}),
         })),
   },
+  {
+    name: 'list_components',
+    fr: 'FR1',
+    description:
+      'List the M3 Expressive components a "component" layer can use (props.tag), with their animatable props. Give a tag for its full prop schema; set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>".',
+    input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
+    positional: ['tag'],
+    run: (ctx, i) => {
+      const all = ctx.project.components();
+      if (i.tag) {
+        if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
+        return { tag: i.tag, ...all[i.tag] };
+      }
+      return Object.entries(all).map(([tag, s]) => ({
+        tag,
+        title: s.title,
+        description: s.description,
+        animatable: Object.entries(s.properties)
+          .filter(([, p]) => p['x-m3e-animatable'])
+          .map(([k]) => k),
+      }));
+    },
+  },
   // ------------------------------------------------------------------ write
   {
     name: 'put_asset',

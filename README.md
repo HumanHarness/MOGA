@@ -45,14 +45,14 @@ golden/                   CI 的基准帧
 
 按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
 
-| 层  | DP           | 路径                                                                                       |
-| --- | ------------ | ------------------------------------------------------------------------------------------ |
-| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `tokens/`                                                |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `runtime/components.ts`, `ops/stage-server.ts` |
-| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                     |
-| 4   | 无头渲染     | `ops/render.ts`                                                                            |
-| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                              |
-| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                             |
-| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）                                 |
+| 层  | DP           | 路径                                                                   |
+| --- | ------------ | ---------------------------------------------------------------------- |
+| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `tokens/`, `vendor/m3e-kit/`         |
+| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`      |
+| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入） |
+| 4   | 无头渲染     | `ops/render.ts`                                                        |
+| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                          |
+| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`         |
+| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）             |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。

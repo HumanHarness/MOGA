@@ -41,7 +41,7 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
-  let issues = lintDoc(c);
+  let issues = lintDoc(c, { components: ctx.project.components() });
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
   if (i.render !== false) {
     const fps = c.meta.fps;

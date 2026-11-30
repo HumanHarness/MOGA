@@ -1,7 +1,7 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
 import { isRef, isColor, easeSpec } from './core.ts';
-import type { Compiled, Issue, Severity } from './types.ts';
+import type { Compiled, CompiledLayer, Components, Issue, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
 type Where = { scene?: string; layer?: string; t?: number };
@@ -21,9 +21,31 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/text-overlap': { sev: 'error', doc: 'Two visible text layers overlap.' },
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
+  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
+  'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
 };
 
-export function lintDoc(c: Compiled, opts: { maxHold?: number } = {}): Issue[] {
+// Every prop a component layer sets: attrs{}, "attr:<name>" props, and keyframes on "attr:<name>".
+function componentProps(l: CompiledLayer): [string, unknown, string][] {
+  const out: [string, unknown, string][] = [];
+  for (const [k, v] of Object.entries((l.props.attrs as Record<string, unknown>) || {})) out.push([k, v, `attrs.${k}`]);
+  for (const [k, v] of Object.entries(l.props)) if (k.startsWith('attr:')) out.push([k.slice(5), v, k]);
+  l.anim.forEach((seg, j) => {
+    if (!seg.prop.startsWith('attr:')) return;
+    for (const v of [seg.from, seg.to]) if (v !== undefined) out.push([seg.prop.slice(5), v, `anim[${j}].${seg.prop}`]);
+  });
+  return out;
+}
+
+function badValue(v: unknown, s: PropSchema): string | null {
+  if (s.type === 'number' && !(typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v))))) return 'is not a number';
+  if (s.type === 'boolean' && typeof v !== 'boolean' && v !== 'true' && v !== 'false') return 'is not true or false';
+  if (s.type === 'array' && !Array.isArray(v) && typeof v !== 'string') return 'is not a list';
+  if (s.enum && !s.enum.includes(String(v))) return `is not one of ${s.enum.join(', ')}`;
+  return null;
+}
+
+export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Components } = {}): Issue[] {
   const maxHold = opts.maxHold || 3;
   const issues: Issue[] = [];
   const add = (rule: string, where: Where, msg: string, fix: string) => issues.push({ rule, severity: RULES[rule].sev, ...where, message: msg, fix });
@@ -79,6 +101,32 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number } = {}): Issue[] {
         busy.push([seg.at, seg.at + e.settle]);
       });
       if (l.idle) busy.push([0, len]);
+      if (l.type === 'component' && opts.components) {
+        const tag = String(l.props.tag || '');
+        const schema = opts.components[tag];
+        if (!schema)
+          add(
+            'component/unknown',
+            L,
+            `<${tag}> is not in the component kit`,
+            `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
+          );
+        else
+          for (const [name, v, where] of componentProps(l)) {
+            const s = schema.properties[name];
+            if (!s) add('component/prop', L, `${where}: <${tag}> has no prop "${name}"`, `Props: ${Object.keys(schema.properties).join(', ')}.`);
+            else {
+              const why = badValue(v, s);
+              if (why)
+                add(
+                  'component/prop',
+                  L,
+                  `${where}: ${JSON.stringify(v)} ${why}`,
+                  s.description ? `${name}: ${s.description}.` : `Check ${name} in list_components.`,
+                );
+            }
+          }
+      }
       if (l.type === 'text' && l.props.text) {
         const txt = String(l.props.text);
         const cjk = (txt.match(/[㐀-鿿]/g) || []).length;

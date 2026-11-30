@@ -2,10 +2,11 @@
 //   moga.json                 { name, tokens: "<path to DTCG tokens.json>" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
 //   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
+// Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Compiled, Doc, TokenTree } from '../core/types.ts';
+import type { Asset, Compiled, Components, Doc, TokenTree } from '../core/types.ts';
 
 export { MG };
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -47,6 +48,10 @@ export class Project {
   tokens(): TokenTree {
     const p = this.config.tokens ? path.resolve(this.dir, this.config.tokens) : path.join(REPO, 'tokens/tokens.json');
     return readJSON(p);
+  }
+  // the component kit: m3e-kit custom elements and their prop schemas (scripts/sync-m3e.ts)
+  components(): Components {
+    return readJSON(path.join(REPO, 'vendor/m3e-kit/schemas.json'));
   }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');

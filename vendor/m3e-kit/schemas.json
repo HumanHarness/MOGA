@@ -1,0 +1,1535 @@
+{
+  "m3e-button": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/button",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "description": "Label text",
+        "default": "Get started"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      },
+      "variant": {
+        "type": "string",
+        "description": "Colour style",
+        "default": "filled",
+        "enum": [
+          "filled",
+          "tonal",
+          "outlined",
+          "elevated",
+          "text"
+        ]
+      },
+      "size": {
+        "type": "string",
+        "description": "Size",
+        "default": "s",
+        "enum": [
+          "xs",
+          "s",
+          "m",
+          "l",
+          "xl"
+        ]
+      },
+      "shape": {
+        "type": "string",
+        "description": "Resting shape",
+        "default": "round",
+        "enum": [
+          "round",
+          "square"
+        ]
+      },
+      "toggle": {
+        "type": "boolean",
+        "description": "Toggle button (selected state morphs the shape)",
+        "default": false
+      },
+      "selected": {
+        "type": "number",
+        "description": "Toggle selection 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      },
+      "hovered": {
+        "type": "number",
+        "description": "Hover state layer 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      }
+    },
+    "title": "Button",
+    "description": "Common button in five sizes; squishes on press, morphs round↔square when it toggles."
+  },
+  "m3e-icon-button": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/icon-button",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": "heart"
+      },
+      "variant": {
+        "type": "string",
+        "description": "Colour style",
+        "default": "filled",
+        "enum": [
+          "standard",
+          "filled",
+          "tonal",
+          "outlined"
+        ]
+      },
+      "size": {
+        "type": "string",
+        "description": "Size",
+        "default": "s",
+        "enum": [
+          "xs",
+          "s",
+          "m",
+          "l",
+          "xl"
+        ]
+      },
+      "width": {
+        "type": "string",
+        "description": "Width",
+        "default": "default",
+        "enum": [
+          "narrow",
+          "default",
+          "wide"
+        ]
+      },
+      "shape": {
+        "type": "string",
+        "description": "Resting shape",
+        "default": "round",
+        "enum": [
+          "round",
+          "square"
+        ]
+      },
+      "toggle": {
+        "type": "boolean",
+        "description": "Toggle",
+        "default": true
+      },
+      "selected": {
+        "type": "number",
+        "description": "Toggle selection 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "Icon button",
+    "description": "Icon-only button: standard, filled, tonal, outlined; narrow, default and wide widths."
+  },
+  "m3e-button-group": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/button-group",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Labels; \"icon:name\" for icons",
+        "default": [
+          "Day",
+          "Week",
+          "Month"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "variant": {
+        "type": "string",
+        "description": "Layout",
+        "default": "connected",
+        "enum": [
+          "standard",
+          "connected"
+        ]
+      },
+      "buttonVariant": {
+        "type": "string",
+        "description": "Colour style of each button",
+        "default": "tonal",
+        "enum": [
+          "filled",
+          "tonal",
+          "outlined",
+          "elevated",
+          "text"
+        ]
+      },
+      "size": {
+        "type": "string",
+        "description": "Size",
+        "default": "s",
+        "enum": [
+          "xs",
+          "s",
+          "m",
+          "l",
+          "xl"
+        ]
+      },
+      "itemWidth": {
+        "type": "number",
+        "description": "Width of one button (px)",
+        "default": 96
+      },
+      "pressed": {
+        "type": "array",
+        "description": "Press progress per item",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "items": {
+          "type": "number",
+          "x-m3e-animatable": true
+        }
+      },
+      "selected": {
+        "type": "array",
+        "description": "Selection per item",
+        "default": [
+          1,
+          0,
+          0
+        ],
+        "items": {
+          "type": "number",
+          "x-m3e-animatable": true
+        }
+      }
+    },
+    "title": "Button group",
+    "description": "Standard groups widen the pressed button; connected groups round the selected segment."
+  },
+  "m3e-split-button": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/split-button",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "type": "string",
+        "description": "Label",
+        "default": "Send"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": "send"
+      },
+      "variant": {
+        "type": "string",
+        "description": "Colour style",
+        "default": "filled",
+        "enum": [
+          "filled",
+          "tonal",
+          "outlined",
+          "elevated"
+        ]
+      },
+      "size": {
+        "type": "string",
+        "description": "Size",
+        "default": "s",
+        "enum": [
+          "xs",
+          "s",
+          "m",
+          "l",
+          "xl"
+        ]
+      },
+      "open": {
+        "type": "number",
+        "description": "Menu open 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "pressedLeading": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      },
+      "pressedTrailing": {
+        "type": "number",
+        "description": "Trailing press 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      }
+    },
+    "title": "Split button",
+    "description": "Leading action plus a trailing menu button that turns round and flips its chevron when open."
+  },
+  "m3e-fab": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/fab",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": "pencil"
+      },
+      "label": {
+        "type": "string",
+        "description": "Label (extended FAB when set)",
+        "default": ""
+      },
+      "size": {
+        "type": "string",
+        "description": "Size",
+        "default": "fab",
+        "enum": [
+          "fab",
+          "medium",
+          "large"
+        ]
+      },
+      "color": {
+        "type": "string",
+        "description": "Colour",
+        "default": "primary",
+        "enum": [
+          "primary",
+          "secondary",
+          "tertiary",
+          "primary-solid",
+          "secondary-solid",
+          "tertiary-solid"
+        ]
+      },
+      "expanded": {
+        "type": "number",
+        "description": "Extended label 0→1",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "FAB",
+    "description": "Floating action button in three sizes; with a label it extends."
+  },
+  "m3e-fab-menu": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/fab-menu",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": "plus"
+      },
+      "items": {
+        "type": "array",
+        "description": "Items as \"icon:label\"",
+        "default": [
+          "message-circle:Message",
+          "image:Photo",
+          "users:New group"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "color": {
+        "type": "string",
+        "description": "Colour",
+        "default": "primary",
+        "enum": [
+          "primary",
+          "secondary",
+          "tertiary"
+        ]
+      },
+      "open": {
+        "type": "number",
+        "description": "Open 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      }
+    },
+    "title": "FAB menu",
+    "description": "A FAB that opens into a stack of related actions."
+  },
+  "m3e-loading-indicator": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/loading-indicator",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "phase": {
+        "type": "number",
+        "description": "Seconds on the component’s own loop (indeterminate motion). Keyframe it linearly with time.",
+        "default": 0,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "clock"
+      },
+      "contained": {
+        "type": "boolean",
+        "description": "On a primary-container circle",
+        "default": false
+      },
+      "size": {
+        "type": "number",
+        "description": "Box size (px)",
+        "default": 48
+      },
+      "color": {
+        "type": "string",
+        "description": "Fill (uncontained)",
+        "default": "{md.sys.color.primary}",
+        "x-m3e-token": "color"
+      },
+      "shapes": {
+        "type": "array",
+        "description": "Shape sequence",
+        "default": [
+          "soft-burst",
+          "cookie-9",
+          "pentagon",
+          "pill",
+          "sunny",
+          "cookie-4",
+          "oval"
+        ],
+        "items": {
+          "type": "string",
+          "enum": [
+            "circle",
+            "square",
+            "slanted",
+            "arch",
+            "oval",
+            "pill",
+            "triangle",
+            "diamond",
+            "pentagon",
+            "gem",
+            "sunny",
+            "very-sunny",
+            "cookie-4",
+            "cookie-6",
+            "cookie-7",
+            "cookie-9",
+            "cookie-12",
+            "clover-4",
+            "clover-8",
+            "burst",
+            "soft-burst",
+            "boom",
+            "soft-boom",
+            "flower",
+            "puffy",
+            "heart"
+          ]
+        }
+      }
+    },
+    "title": "Loading indicator",
+    "description": "M3 Expressive loader: a shape that morphs through seven shapes while it spins."
+  },
+  "m3e-progress": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/progress",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "type": "string",
+        "description": "Form",
+        "default": "linear",
+        "enum": [
+          "linear",
+          "circular"
+        ]
+      },
+      "value": {
+        "type": "number",
+        "description": "Progress 0→1",
+        "default": 0.6,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "indeterminate": {
+        "type": "boolean",
+        "description": "Indeterminate",
+        "default": false
+      },
+      "wavy": {
+        "type": "boolean",
+        "description": "Wavy active track",
+        "default": true
+      },
+      "phase": {
+        "type": "number",
+        "description": "Seconds; moves the wave and the indeterminate loop",
+        "default": 0,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "clock"
+      },
+      "amplitude": {
+        "type": "number",
+        "description": "Wave amplitude (px)",
+        "default": 3
+      },
+      "wavelength": {
+        "type": "number",
+        "description": "Wavelength (px)",
+        "default": 40
+      },
+      "thickness": {
+        "type": "number",
+        "description": "Track thickness (px)",
+        "default": 4
+      },
+      "length": {
+        "type": "number",
+        "description": "Width (linear) or diameter (circular) in px",
+        "default": 240
+      }
+    },
+    "title": "Progress indicator",
+    "description": "Linear and circular progress, flat or wavy, determinate or indeterminate."
+  },
+  "m3e-snackbar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/snackbar",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "message": {
+        "type": "string",
+        "description": "Message",
+        "default": "已保存到记忆"
+      },
+      "action": {
+        "type": "string",
+        "description": "Action label",
+        "default": "撤销"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      },
+      "enter": {
+        "type": "number",
+        "description": "Enter 0→1",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 344
+      }
+    },
+    "title": "Snackbar",
+    "description": "Brief message at the bottom of the screen."
+  },
+  "m3e-switch": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/switch",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "checked": {
+        "type": "number",
+        "description": "On 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      },
+      "icons": {
+        "type": "boolean",
+        "description": "Show icons in the handle",
+        "default": false
+      }
+    },
+    "title": "Switch",
+    "description": "On/off switch; the handle grows when on and further while pressed."
+  },
+  "m3e-checkbox": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/checkbox",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "checked": {
+        "type": "number",
+        "description": "Checked 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "indeterminate": {
+        "type": "boolean",
+        "description": "Indeterminate",
+        "default": false
+      },
+      "error": {
+        "type": "boolean",
+        "description": "Error",
+        "default": false
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "Checkbox",
+    "description": "Checkbox whose tick draws on."
+  },
+  "m3e-radio": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/radio",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "selected": {
+        "type": "number",
+        "description": "Selected 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "Radio button",
+    "description": "Single choice."
+  },
+  "m3e-slider": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/slider",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "value": {
+        "type": "number",
+        "description": "Value 0→1",
+        "default": 0.4,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      },
+      "size": {
+        "type": "string",
+        "description": "Track size",
+        "default": "xs",
+        "enum": [
+          "xs",
+          "s",
+          "m",
+          "l",
+          "xl"
+        ]
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 280
+      },
+      "showValue": {
+        "type": "boolean",
+        "description": "Value bubble while pressed",
+        "default": true
+      },
+      "stops": {
+        "type": "number",
+        "description": "Stop dots (0 = continuous)",
+        "default": 0
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      }
+    },
+    "title": "Slider",
+    "description": "M3 Expressive slider: a bar handle with a gap, five track sizes, optional inset icon and value bubble."
+  },
+  "m3e-chip": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/chip",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "type": "string",
+        "description": "Kind",
+        "default": "filter",
+        "enum": [
+          "assist",
+          "filter",
+          "input",
+          "suggestion"
+        ]
+      },
+      "label": {
+        "type": "string",
+        "description": "Label",
+        "default": "工程师"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      },
+      "selected": {
+        "type": "number",
+        "description": "Selected 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "elevated": {
+        "type": "boolean",
+        "description": "Elevated",
+        "default": false
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "Chip",
+    "description": "Assist, filter, input and suggestion chips; a filter chip grows a check when selected."
+  },
+  "m3e-card": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/card",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "variant": {
+        "type": "string",
+        "description": "Style",
+        "default": "elevated",
+        "enum": [
+          "filled",
+          "elevated",
+          "outlined"
+        ]
+      },
+      "title": {
+        "type": "string",
+        "description": "Title",
+        "default": "技术小队"
+      },
+      "subtitle": {
+        "type": "string",
+        "description": "Subtitle",
+        "default": "3 个 Bot · 刚刚活跃"
+      },
+      "body": {
+        "type": "string",
+        "description": "Body",
+        "default": "架构师和测试工程师正在评审第二轮修改。"
+      },
+      "media": {
+        "type": "string",
+        "description": "Media shape (\"\" for none)",
+        "default": "cookie-9",
+        "enum": [
+          "",
+          "circle",
+          "square",
+          "slanted",
+          "arch",
+          "oval",
+          "pill",
+          "triangle",
+          "diamond",
+          "pentagon",
+          "gem",
+          "sunny",
+          "very-sunny",
+          "cookie-4",
+          "cookie-6",
+          "cookie-7",
+          "cookie-9",
+          "cookie-12",
+          "clover-4",
+          "clover-8",
+          "burst",
+          "soft-burst",
+          "boom",
+          "soft-boom",
+          "flower",
+          "puffy",
+          "heart"
+        ]
+      },
+      "mediaColor": {
+        "type": "string",
+        "description": "Media background",
+        "default": "{md.sys.color.primary-container}",
+        "x-m3e-token": "color"
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 280
+      },
+      "pressed": {
+        "type": "number",
+        "description": "Press progress 0→1 (shape squish and state layer)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "press"
+      }
+    },
+    "title": "Card",
+    "description": "Filled, elevated and outlined cards."
+  },
+  "m3e-dialog": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/dialog",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "open": {
+        "type": "number",
+        "description": "Open 0→1",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "toggle"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": "shield-check"
+      },
+      "title": {
+        "type": "string",
+        "description": "Title",
+        "default": "允许托布创建 Bot？"
+      },
+      "body": {
+        "type": "string",
+        "description": "Body",
+        "default": "托布会创建「架构师」和「测试工程师」，并把它们拉进 #技术小队。"
+      },
+      "actions": {
+        "type": "array",
+        "description": "Action labels",
+        "default": [
+          "拒绝",
+          "始终允许"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "scrim": {
+        "type": "boolean",
+        "description": "Scrim behind",
+        "default": false
+      }
+    },
+    "title": "Dialog",
+    "description": "Basic dialog that unfolds from the top."
+  },
+  "m3e-list": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/list",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Rows as \"icon|headline|supporting\"",
+        "default": [
+          "bot|托布|总管 · 在线",
+          "compass|架构师|正在评审 PR",
+          "flask-conical|测试工程师|跑完 128 个用例"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "selected": {
+        "type": "array",
+        "description": "Selection per row",
+        "default": [
+          0,
+          0,
+          0
+        ],
+        "items": {
+          "type": "number",
+          "x-m3e-animatable": true
+        }
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 320
+      },
+      "segmented": {
+        "type": "boolean",
+        "description": "Segmented rows (Expressive)",
+        "default": true
+      }
+    },
+    "title": "List",
+    "description": "M3 Expressive segmented list; a selected row rounds fully."
+  },
+  "m3e-navigation-bar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/navigation-bar",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Items as \"icon:label\"",
+        "default": [
+          "message-circle:聊天",
+          "bot:Bot",
+          "store:市场",
+          "user:我"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "active": {
+        "type": "number",
+        "description": "Active index (float)",
+        "default": 0,
+        "minimum": 0,
+        "x-m3e-animatable": true
+      },
+      "badges": {
+        "type": "array",
+        "description": "Badge count per item",
+        "default": [
+          3,
+          0,
+          0,
+          0
+        ],
+        "items": {
+          "type": "number"
+        }
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 412
+      }
+    },
+    "title": "Navigation bar",
+    "description": "Bottom navigation; the pill indicator glides with a float `active`."
+  },
+  "m3e-toolbar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/toolbar",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Lucide icon names",
+        "default": [
+          "bold",
+          "italic",
+          "underline",
+          "link",
+          "image"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "active": {
+        "type": "number",
+        "description": "Active index (float)",
+        "default": 0,
+        "minimum": 0,
+        "x-m3e-animatable": true
+      },
+      "color": {
+        "type": "string",
+        "description": "Colour",
+        "default": "standard",
+        "enum": [
+          "standard",
+          "vibrant"
+        ]
+      },
+      "fab": {
+        "type": "string",
+        "description": "FAB icon (\"\" for none)",
+        "default": "plus"
+      },
+      "pressed": {
+        "type": "array",
+        "description": "Press per item",
+        "default": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "items": {
+          "type": "number",
+          "x-m3e-animatable": true
+        }
+      }
+    },
+    "title": "Toolbar",
+    "description": "Floating toolbar, standard or vibrant, with an optional FAB."
+  },
+  "m3e-tabs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/tabs",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "type": "array",
+        "description": "Tabs, \"icon:label\" or \"label\"",
+        "default": [
+          "记忆文件",
+          "记忆演化",
+          "设置"
+        ],
+        "items": {
+          "type": "string"
+        }
+      },
+      "active": {
+        "type": "number",
+        "description": "Active index (float)",
+        "default": 0,
+        "minimum": 0,
+        "x-m3e-animatable": true
+      },
+      "variant": {
+        "type": "string",
+        "description": "Variant",
+        "default": "primary",
+        "enum": [
+          "primary",
+          "secondary"
+        ]
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 360
+      }
+    },
+    "title": "Tabs",
+    "description": "Primary and secondary tabs with a sliding indicator."
+  },
+  "m3e-search-bar": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/search-bar",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "placeholder": {
+        "type": "string",
+        "description": "Placeholder",
+        "default": "搜索 Bot 和聊天"
+      },
+      "query": {
+        "type": "string",
+        "description": "Query typed in",
+        "default": "测试工程师"
+      },
+      "typed": {
+        "type": "number",
+        "description": "Typed fraction 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "phase": {
+        "type": "number",
+        "description": "Seconds; blinks the caret",
+        "default": 0,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "clock"
+      },
+      "avatar": {
+        "type": "string",
+        "description": "Avatar letter (\"\" for none)",
+        "default": "V"
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 360
+      },
+      "expanded": {
+        "type": "number",
+        "description": "Expanded into a search view 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      }
+    },
+    "title": "Search bar",
+    "description": "Search bar that types its query."
+  },
+  "m3e-text-field": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/text-field",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "variant": {
+        "type": "string",
+        "description": "Variant",
+        "default": "outlined",
+        "enum": [
+          "filled",
+          "outlined"
+        ]
+      },
+      "label": {
+        "type": "string",
+        "description": "Label",
+        "default": "Bot 名字"
+      },
+      "value": {
+        "type": "string",
+        "description": "Value typed in",
+        "default": "测试工程师"
+      },
+      "typed": {
+        "type": "number",
+        "description": "Typed fraction 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "focused": {
+        "type": "number",
+        "description": "Focus 0→1",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "phase": {
+        "type": "number",
+        "description": "Seconds; blinks the caret",
+        "default": 0,
+        "x-m3e-animatable": true,
+        "x-m3e-interaction": "clock"
+      },
+      "supporting": {
+        "type": "string",
+        "description": "Supporting text",
+        "default": ""
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 280
+      }
+    },
+    "title": "Text field",
+    "description": "Filled and outlined fields; the label floats on focus, value types on."
+  },
+  "m3e-shape": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/shape",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "type": "string",
+        "description": "Start shape",
+        "default": "cookie-9",
+        "enum": [
+          "circle",
+          "square",
+          "slanted",
+          "arch",
+          "oval",
+          "pill",
+          "triangle",
+          "diamond",
+          "pentagon",
+          "gem",
+          "sunny",
+          "very-sunny",
+          "cookie-4",
+          "cookie-6",
+          "cookie-7",
+          "cookie-9",
+          "cookie-12",
+          "clover-4",
+          "clover-8",
+          "burst",
+          "soft-burst",
+          "boom",
+          "soft-boom",
+          "flower",
+          "puffy",
+          "heart"
+        ]
+      },
+      "to": {
+        "type": "string",
+        "description": "End shape",
+        "default": "flower",
+        "enum": [
+          "circle",
+          "square",
+          "slanted",
+          "arch",
+          "oval",
+          "pill",
+          "triangle",
+          "diamond",
+          "pentagon",
+          "gem",
+          "sunny",
+          "very-sunny",
+          "cookie-4",
+          "cookie-6",
+          "cookie-7",
+          "cookie-9",
+          "cookie-12",
+          "clover-4",
+          "clover-8",
+          "burst",
+          "soft-burst",
+          "boom",
+          "soft-boom",
+          "flower",
+          "puffy",
+          "heart"
+        ]
+      },
+      "morph": {
+        "type": "number",
+        "description": "Morph 0→1 (springs overshoot)",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "rotation": {
+        "type": "number",
+        "description": "Rotation (deg)",
+        "default": 0,
+        "x-m3e-animatable": true
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 120
+      },
+      "height": {
+        "type": "number",
+        "description": "Height (px)",
+        "default": 120
+      },
+      "color": {
+        "type": "string",
+        "description": "Fill",
+        "default": "{md.sys.color.primary}",
+        "x-m3e-token": "color"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+        "default": ""
+      },
+      "iconColor": {
+        "type": "string",
+        "description": "Icon colour",
+        "default": "{md.sys.color.on-primary}",
+        "x-m3e-token": "color"
+      }
+    },
+    "title": "Shape",
+    "description": "Any of the M3 Expressive shapes, morphing between two of them."
+  },
+  "m3e-text": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/text",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "type": "string",
+        "description": "Text",
+        "default": "一句话，组一支小队"
+      },
+      "role": {
+        "type": "string",
+        "description": "Type role",
+        "default": "headline-large",
+        "enum": [
+          "display-large",
+          "display-medium",
+          "display-small",
+          "headline-large",
+          "headline-medium",
+          "headline-small",
+          "title-large",
+          "title-medium",
+          "title-small",
+          "body-large",
+          "body-medium",
+          "body-small",
+          "label-large",
+          "label-medium",
+          "label-small"
+        ]
+      },
+      "emphasized": {
+        "type": "boolean",
+        "description": "Emphasized weight",
+        "default": true
+      },
+      "color": {
+        "type": "string",
+        "description": "Colour",
+        "default": "{md.sys.color.on-surface}",
+        "x-m3e-token": "color"
+      },
+      "align": {
+        "type": "string",
+        "description": "Alignment",
+        "default": "start",
+        "enum": [
+          "start",
+          "center",
+          "end"
+        ]
+      },
+      "reveal": {
+        "type": "number",
+        "description": "Characters revealed 0→1",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 1,
+        "x-m3e-animatable": true
+      },
+      "maxWidth": {
+        "type": "number",
+        "description": "Wrap width (px), 0 = no wrap",
+        "default": 0
+      }
+    },
+    "title": "Text",
+    "description": "Type-scale text with an optional typing reveal."
+  },
+  "m3e-image": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "m3e:asset/image",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "src": {
+        "type": "string",
+        "description": "Image URL (relative to the app)",
+        "default": ""
+      },
+      "width": {
+        "type": "number",
+        "description": "Width (px)",
+        "default": 320
+      },
+      "height": {
+        "type": "number",
+        "description": "Height (px)",
+        "default": 200
+      },
+      "corner": {
+        "type": "string",
+        "description": "Corner radius token",
+        "default": "{md.sys.shape.corner.extra-large}",
+        "x-m3e-token": "shape"
+      },
+      "shape": {
+        "type": "string",
+        "description": "Clip to a shape (\"\" for none)",
+        "default": "",
+        "enum": [
+          "",
+          "circle",
+          "square",
+          "slanted",
+          "arch",
+          "oval",
+          "pill",
+          "triangle",
+          "diamond",
+          "pentagon",
+          "gem",
+          "sunny",
+          "very-sunny",
+          "cookie-4",
+          "cookie-6",
+          "cookie-7",
+          "cookie-9",
+          "cookie-12",
+          "clover-4",
+          "clover-8",
+          "burst",
+          "soft-burst",
+          "boom",
+          "soft-boom",
+          "flower",
+          "puffy",
+          "heart"
+        ]
+      },
+      "fit": {
+        "type": "string",
+        "description": "Fit",
+        "default": "cover",
+        "enum": [
+          "cover",
+          "contain"
+        ]
+      }
+    },
+    "title": "Image",
+    "description": "A screenshot or picture, with a token corner or clipped to a shape."
+  }
+}

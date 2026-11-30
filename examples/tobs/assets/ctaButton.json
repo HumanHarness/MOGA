@@ -2,10 +2,11 @@
   "description": "M3 Expressive filled button (m3e-kit)",
   "type": "component",
   "props": {
-    "tag": "m3-button",
+    "tag": "m3e-button",
     "attrs": {
       "label": "建一个技术小队",
-      "variant": "filled"
+      "variant": "filled",
+      "size": "l"
     },
     "attr:pressed": 0
   },

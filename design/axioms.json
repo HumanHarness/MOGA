@@ -26,7 +26,7 @@
       "fr": "Describe a video as editable data.",
       "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
       "level": 1,
-      "modules": ["core/core.ts", "core/types.ts", "ops/project.ts", "tokens/"],
+      "modules": ["core/core.ts", "core/types.ts", "ops/project.ts", "tokens/", "vendor/m3e-kit/"],
       "dependsOn": [],
       "children": [
         {
@@ -42,7 +42,7 @@
         {
           "id": "FR1.3",
           "fr": "Share colours, shapes and motion feel with the product.",
-          "dp": "DP1.3 Design tokens, including spring tokens."
+          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas."
         },
         {
           "id": "FR1.4",
@@ -56,7 +56,7 @@
       "fr": "Show any moment of a video, the same way every time.",
       "dp": "DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.",
       "level": 2,
-      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/components.ts", "runtime/protocol.ts", "ops/stage-server.ts"],
+      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/protocol.ts", "ops/stage-server.ts"],
       "dependsOn": ["DP1"]
     },
     {

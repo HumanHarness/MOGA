@@ -17,7 +17,7 @@ export type Asset = { description?: string; type: LayerType; props?: Props; anim
 export type Layer = { id: string; use?: string; type?: LayerType; props?: Props; anim?: Segment[]; idle?: boolean; bleed?: boolean };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
 export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string };
-export type Meta = { title?: string; width: number; height: number; fps: number; bpm?: number; theme: 'light' | 'dark'; background?: string };
+export type Meta = { title?: string; width: number; height: number; fps: number; bpm?: number; theme: 'light' | 'dark'; background?: string; seed?: string };
 export type Doc = { version?: number; meta?: Partial<Meta>; scenes?: Scene[]; notes?: Note[]; assets?: Record<string, Asset> };
 
 export type Token = { type?: string; value: any; dark?: any };
@@ -46,3 +46,17 @@ export type EaseSpec = { kind: 'spring'; k: number; z: number; settle: number } 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 export type Severity = 'error' | 'warn';
 export type Issue = { rule: string; severity: Severity; message: string; fix: string; scene?: string; layer?: string; t?: number; [k: string]: unknown };
+
+/** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json). */
+export type PropSchema = {
+  type: 'number' | 'string' | 'boolean' | 'array';
+  description?: string;
+  default?: unknown;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+  'x-m3e-animatable'?: boolean;
+  'x-m3e-token'?: string;
+};
+export type ComponentSchema = { $id: string; title: string; description: string; properties: Record<string, PropSchema> };
+export type Components = Record<string, ComponentSchema>;
