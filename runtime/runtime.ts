@@ -4,7 +4,7 @@
 // Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { compile, layerProps, scenesAt, duration, clamp, resolve } from '../core/core.ts';
+import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS } from '../core/core.ts';
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
@@ -77,6 +77,40 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
+  // scale) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
+  function units(text: string, by: string): string[] {
+    if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
+    return Array.from(text);
+  }
+  function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
+    const split = String(l.props.split);
+    const key = split + '|' + text;
+    if (e._units !== key) {
+      e.replaceChildren(
+        ...units(text, split).map((u) => {
+          if (/^\s+$/.test(u)) return document.createTextNode(u);
+          const span = document.createElement('span');
+          span.className = 'unit';
+          span.textContent = u;
+          return span;
+        }),
+      );
+      e._units = key;
+    }
+    const stagger = Number(resolve(l.props.stagger, C.tokens)) || 1 / 30;
+    let i = 0;
+    for (const span of e.querySelectorAll<HTMLSpanElement>(':scope > .unit')) {
+      const q = layerProps(l, lt - i * stagger, C, theme);
+      const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k] : Number(q[k]));
+      span.style.opacity = String(clamp(v('char:opacity')));
+      span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
+      const b = v('char:blur');
+      span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+      i++;
+    }
+  }
+
   type Cam = { x: number; y: number; zoom: number; focus: number; aperture: number };
   const NO_CAM: Cam = { x: 0, y: 0, zoom: 1, focus: 0, aperture: 0 };
   function cameraAt(scene: CompiledScene, lt: number): Cam | null {
@@ -115,7 +149,9 @@ type Theme = 'light' | 'dark';
       const typing = shown.length < full.length && shown.length > 0;
       // caret: solid while typing, blinking (0.5 s on, 0.5 s off) while it waits
       const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
-      if (p.caret || p.typed !== undefined) {
+      // a split line enters unit by unit; typing (typed, caret) writes it out instead
+      if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+      else if (p.caret || p.typed !== undefined) {
         // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
         // rest's space instead, so the typed part never moves
         e.replaceChildren(document.createTextNode(shown));
@@ -132,6 +168,8 @@ type Theme = 'light' | 'dark';
           e.appendChild(rest);
         }
       } else e.textContent = full;
+      if (!p.split || p.caret || p.typed !== undefined) (e as LayerEl & { _units?: string })._units = undefined;
+      e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
       e.style.fontFamily = FONTS[String(p.font || 'sans')] || '';
       e.style.fontSize = p.fontSize + 'px';
       e.style.fontWeight = String(p.fontWeight || 700);
