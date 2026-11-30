@@ -67,6 +67,44 @@ test('layers at rest may not collide; a stated reason opts out', async () => {
   assert.equal((await lint()).length, 0);
 });
 
+test('component text is read too: size floor, text laid on a component, contrast inside it', async () => {
+  const issues = async () => (await run('lint', { composition: 'teaser-slash' })).issues;
+  const slash = '/scenes/1';
+  const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
+  // a text field at its native size: its 12 px label is unreadable in a 1080p frame
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'test', path: `${slash}/layers/1/id`, value: 'field' },
+      { op: 'replace', path: `${slash}/layers/1/props/scale`, value: 1 },
+    ],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.layer === 'field' && x.severity === 'error'));
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/layers/1/props/scale`, value: 2 }] });
+  // a caption dropped inside the menu's box, on top of its rows
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [{ op: 'add', path: `${slash}/layers/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.layer === 'caption' && /own text/.test(x.message)));
+  // an assist chip has no surface of its own: on a dark ground its dark label disappears
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'remove', path: `${slash}/layers/3` },
+      {
+        op: 'add',
+        path: `${slash}/layers/-`,
+        value: { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 960, y: 960, scale: 2, attrs: { kind: 'assist', label: '锁屏', icon: 'lock' } } },
+      },
+      { op: 'add', path: `${slash}/background`, value: '#0d0e12' },
+    ],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.layer === 'chip'));
+  await run('put_composition', { name: 'teaser-slash', composition: original });
+  assert.equal((await issues()).length, 0);
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);
