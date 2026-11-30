@@ -26,7 +26,7 @@ Project-specific guidance for AI coding agents.
 
 ## Desktop app (NSH)
 
-The desktop Studio is `studio/`, an [NSH](https://nsh.dev) app (ADR 0007): native views for the conversation, the asset library and the timeline; a `WebView` only for the preview, which loads MOGA's own stage page (`runtime/stage.html`) so what shows is what renders. It talks to `moga serve` over HTTP (`POST /api/ops/<name>`) and to the stage through the host channel in `runtime/host.ts` (`load`, `frame`, `theme`, `hit`).
+The desktop Studio is `studio/`, an [NSH](https://nsh.dev) app (ADR 0007): native views for the conversation, the asset library and the timeline (under the preview, laid out like WeftCut's: a ruler that is the one scrub surface, lanes for scenes, comments and judgements, a row per track); a `WebView` only for the preview, which loads MOGA's own stage page (`runtime/stage.html`) so what shows is what renders. It talks to `moga serve` over HTTP (`POST /api/ops/<name>`) and to the stage through the host channel in `runtime/host.ts` (`load`, `frame`, `theme`, `hit`).
 
 - Write native components (`nsh`, `nsh/base`); write a custom native component when a control needs one. Never move UI into the web view: it shows the stage and nothing else.
 - Style with Tailwind classes over the theme in `studio/theme.json`, generated from m3e-kit by `node scripts/studio-theme.ts` (`--check` runs in `pnpm lint`). No colour literals; use the M3 roles (`bg-surface-container`, `text-on-primary-container`, `bg-bad`, `bg-good`). Icons are Lucide SVGs from `node scripts/studio-icons.ts`.

@@ -86,13 +86,13 @@ function revisit(q: Quote) {
   if (q.composition !== composition()) openComposition(q.composition);
   playing.set(false);
   playhead.set(q.t);
-  selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples()) });
+  selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples(), timeline()?.notes) });
 }
 
 function QuoteCard(props: { q: Quote; mine: boolean }) {
   const all = chat()?.messages ?? [];
   const q = props.q;
-  const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples());
+  const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), timeline()?.notes);
   const e = q.kind === 'example' ? examples().find((x) => x.id === q.id) : undefined;
   const card = (
     <View
@@ -277,7 +277,7 @@ function Composer() {
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
           {draftQuotes().map((q) => (
             <Chip
-              label={quoteLabel(q, examples())}
+              label={quoteLabel(q, examples(), timeline()?.notes)}
               icon={q.kind === 'moment' ? 'scan' : 'quote'}
               tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
               onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}

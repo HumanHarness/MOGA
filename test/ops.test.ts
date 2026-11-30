@@ -94,6 +94,16 @@ test('notes round-trip: add, list open, resolve', async () => {
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 1);
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: 'pressed at 1.65s' });
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 0);
+  // a note on a stretch keeps its end, and the timeline shows notes where they sit
+  const r = await run('add_note', { composition: 'teaser', t: 2, to: 3.2, text: '标题停太久' });
+  assert.equal(r.to, 3.2);
+  assert.deepEqual(
+    (await run('timeline', { composition: 'teaser' })).notes.map((x: { id: string; status: string }) => [x.id, x.status]),
+    [
+      [n.id, 'resolved'],
+      [r.id, 'open'],
+    ],
+  );
 });
 
 test('times snap to whole frames; seconds, frames and beats agree', async () => {

@@ -8,7 +8,6 @@ import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { server } from '../api';
 import { circling, composition, fmt, info, lint, mode, openComposition, playhead, playing, quote, selection, setMode, timeline } from '../store';
-import { JudgeBar } from './assets';
 import { regionText } from './describe';
 
 let web: WebViewRef | null = null;
@@ -173,16 +172,22 @@ function Toolbar() {
 }
 
 export function PreviewPane() {
-  const size = signal({ width: 0, height: 0 });
+  // the frame fits the room it has, by width and by height, at the composition's aspect
+  const room = signal({ width: 0, height: 0 });
+  const size = computed(() => {
+    const w = timeline()?.width ?? 16,
+      h = timeline()?.height ?? 9;
+    const k = Math.max(0, Math.min(room().width / w, room().height / h));
+    return { width: Math.floor(w * k), height: Math.floor(h * k) };
+  });
   const d = computed(() => timeline()?.duration ?? 1);
   return (
     <View class="flex-1 bg-surface-container">
       <Toolbar />
-      <View class="flex-1 justify-center px-6">
+      <View class="flex-1 items-center justify-center px-6" onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}>
         <View
-          class="w-full overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest"
-          style={{ aspectRatio: (timeline()?.width ?? 16) / (timeline()?.height ?? 9) }}
-          onLayout={(e) => size.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+          class="overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest"
+          style={{ width: size().width, height: size().height }}
           testID="stage-frame"
         >
           <If when={stageHtml()}>
@@ -202,7 +207,7 @@ export function PreviewPane() {
           </If>
         </View>
       </View>
-      <View class="gap-2 px-6 pb-4 pt-3">
+      <View class="gap-2 px-6 pb-2 pt-2">
         <View class="flex-row items-center gap-3">
           <IconButton
             icon={playing() ? 'pause' : 'play'}
@@ -241,7 +246,6 @@ export function PreviewPane() {
           />
         </View>
       </View>
-      <JudgeBar />
     </View>
   );
 }

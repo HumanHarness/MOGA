@@ -8,6 +8,7 @@ import {
   type Example,
   type Info,
   type Lint,
+  type Note,
   type Quote,
   type Ref,
   type Region,
@@ -90,6 +91,24 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
   const e = await op<Example>('mark_example', { composition: composition(), ...where, verdict, note });
   await refresh();
   return e;
+}
+
+/** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
+export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string) {
+  const n = await op<Note>('add_note', {
+    composition: composition(),
+    t: +at.t.toFixed(3),
+    ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
+    ...(at.scene ? { scene: at.scene } : {}),
+    ...(at.layer ? { layer: at.layer } : {}),
+    text,
+  });
+  await refresh();
+  return n;
+}
+export async function resolveNote(id: string) {
+  await op('resolve_note', { composition: composition(), id });
+  await refresh();
 }
 
 // ---- conversations

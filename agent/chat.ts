@@ -1,4 +1,4 @@
-// Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements and examples.
+// Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements, notes and examples.
 //   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
 //   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
 // A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
@@ -17,7 +17,8 @@ export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' 
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
-  | { kind: 'example'; id: string };
+  | { kind: 'example'; id: string }
+  | { kind: 'note'; composition: string; id: string };
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -114,7 +115,14 @@ export class Chats {
         parts.push(
           `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
         );
-      else parts.push(`<example id="${q.id}"/>`);
+      else if (q.kind === 'note') {
+        const n = (this.project.get('compositions', q.composition).notes || []).find((x) => x.id === q.id);
+        parts.push(
+          n
+            ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
+            : `<note id="${q.id}" composition="${q.composition}"/>`,
+        );
+      } else parts.push(`<example id="${q.id}"/>`);
     }
     if (m.refs?.length) parts.push(`Mentioned: ${m.refs.map((r) => `${r.kind} ${r.scene ? r.scene + '/' : ''}${r.id}`).join('; ')}`);
     parts.push(m.text);

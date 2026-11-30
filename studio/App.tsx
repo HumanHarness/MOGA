@@ -1,4 +1,5 @@
-// MOGA Studio, the desktop app: the conversation and the assets on the left, the live preview on the right.
+// MOGA Studio, the desktop app: the conversation and the assets on the left; the live preview on the right with the
+// timeline under it.
 import { colorScheme, effect, mount, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
@@ -6,6 +7,7 @@ import { Tabs } from './ui/tabs';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { PreviewPane } from './features/preview';
+import { TimelinePanel } from './features/timeline';
 import { loadChats, loadProject, mode, tab } from './store';
 
 function App() {
@@ -30,7 +32,14 @@ function App() {
         <View class="flex-1">{tab() === 'chat' ? <ChatPane /> : <AssetsPane />}</View>
       </ResizablePanel>
       <ResizablePanel>
-        <PreviewPane />
+        <ResizablePanelGroup axis="vertical" class="flex-1" handleClass="h-1 hover:bg-ring/40 active:bg-primary" handleAccessibilityLabel="调整时间线高度">
+          <ResizablePanel minSize={300}>
+            <PreviewPane />
+          </ResizablePanel>
+          <ResizablePanel size={360} minSize={180} maxSize={600} class="border-t border-border">
+            <TimelinePanel />
+          </ResizablePanel>
+        </ResizablePanelGroup>
       </ResizablePanel>
     </ResizablePanelGroup>
   );

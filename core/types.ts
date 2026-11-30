@@ -71,7 +71,18 @@ export type Layer = {
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
-export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
+/** A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. */
+export type Note = {
+  id: string;
+  t: number;
+  to?: number;
+  text: string;
+  author: string;
+  status: 'open' | 'resolved';
+  resolution?: string;
+  scene?: string;
+  layer?: string;
+};
 export type Meta = {
   title?: string;
   width: number;

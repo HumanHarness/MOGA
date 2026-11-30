@@ -394,7 +394,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'add_note',
     fr: 'FR7',
-    description: 'Leave a review note at a moment (and optionally a layer). Humans and judges both write here; agents read open notes and fix them.',
+    description:
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). Humans and judges both write here; agents read open notes and fix them.',
     mutates: true,
     input: {
       type: 'object',
@@ -402,6 +403,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         t: S.t,
+        to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1 },
         scene: { type: 'string' },
         layer: { type: 'string' },
@@ -416,6 +418,7 @@ export const OPERATIONS: Operation[] = [
         note = {
           id: 'n' + Date.now().toString(36),
           t: +i.t.toFixed(3),
+          ...(i.to !== undefined && i.to > i.t ? { to: +i.to.toFixed(3) } : {}),
           scene,
           ...(i.layer ? { layer: i.layer } : {}),
           text: i.text,
@@ -452,7 +455,7 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples are listed where they sit. Read-only.',
+      'A composition as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -481,6 +484,7 @@ export const OPERATIONS: Operation[] = [
         scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
         tracks: [...tracks.values()],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
+        notes: raw.notes || [],
       };
     },
   },

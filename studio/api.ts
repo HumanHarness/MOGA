@@ -36,6 +36,18 @@ export type Example = {
   promoted?: { asset?: string; template?: string };
   createdAt: string;
 };
+/** A review comment on a moment or a stretch (`add_note`); judges write them too. */
+export type Note = {
+  id: string;
+  t: number;
+  to?: number;
+  text: string;
+  author: string;
+  status: 'open' | 'resolved';
+  resolution?: string;
+  scene?: string;
+  layer?: string;
+};
 export type Timeline = {
   composition: string;
   duration: number;
@@ -45,6 +57,7 @@ export type Timeline = {
   scenes: { id: string; start: number; end: number; transition: string }[];
   tracks: { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
   examples: Example[];
+  notes: Note[];
 };
 export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
@@ -58,7 +71,8 @@ export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' 
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
-  | { kind: 'example'; id: string };
+  | { kind: 'example'; id: string }
+  | { kind: 'note'; composition: string; id: string };
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
 export type Message = {
   id: string;

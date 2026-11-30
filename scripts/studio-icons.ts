@@ -6,6 +6,15 @@ import path from 'node:path';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 export const ICONS = [
   'message-square',
+  'message-square-plus',
+  'sticky-note',
+  'zoom-in',
+  'zoom-out',
+  'type',
+  'image',
+  'rectangle-horizontal',
+  'component',
+  'check-check',
   'shapes',
   'play',
   'pause',

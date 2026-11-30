@@ -1,5 +1,5 @@
 // Words for what is pointed at, shared by the chat and the library.
-import type { Example, Quote, Region } from '../api';
+import type { Example, Note, Quote, Region } from '../api';
 import { fmt } from '../store';
 
 export const SCOPE: Record<Example['scope'], string> = {
@@ -32,11 +32,15 @@ export function where(e: Example): string {
   }
 }
 
-export function quoteLabel(q: Quote, examples: Example[]): string {
+export function quoteLabel(q: Quote, examples: Example[], notes: Note[] = []): string {
   if (q.kind === 'moment') return `${q.composition} · ${fmt(q.t)}${q.region ? ' · 圈选' : ''}${q.layers?.length ? ' · ' + q.layers.join('、') : ''}`;
   if (q.kind === 'example') {
     const e = examples.find((x) => x.id === q.id);
     return e ? `${e.verdict === 'good' ? '正例' : '反例'} · ${e.note}` : `例子 ${q.id}`;
+  }
+  if (q.kind === 'note') {
+    const n = notes.find((x) => x.id === q.id);
+    return n ? `批注 · ${fmt(n.t)} · ${n.text}` : `批注 ${q.id}`;
   }
   return q.excerpt ? `“${q.excerpt.slice(0, 40)}”` : '引用的消息';
 }
