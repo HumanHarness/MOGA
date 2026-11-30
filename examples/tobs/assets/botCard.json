@@ -1,0 +1,15 @@
+{
+  "description": "Bot card: extraLarge corners, shadow",
+  "type": "rect",
+  "props": {
+    "w": 420,
+    "h": 520,
+    "radius": "{shape.corner.extraLarge}",
+    "shadow": true
+  },
+  "preview": {
+    "props": {
+      "fill": "{color.primary}"
+    }
+  }
+}

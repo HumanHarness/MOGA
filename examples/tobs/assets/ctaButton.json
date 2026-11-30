@@ -1,0 +1,21 @@
+{
+  "description": "M3 Expressive filled button (m3e-kit)",
+  "type": "component",
+  "props": {
+    "tag": "m3-button",
+    "attrs": {
+      "label": "建一个技术小队",
+      "variant": "filled"
+    },
+    "attr:pressed": 0
+  },
+  "anim": [
+    {
+      "prop": "scale",
+      "from": 0,
+      "to": 1,
+      "at": 0,
+      "ease": "{motion.spring.spatial.bouncy}"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "moga": { "command": "node", "args": ["cli/moga.mjs", "mcp", "--project", "examples/tobs"] }
+  }
+}

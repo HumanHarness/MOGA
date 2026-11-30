@@ -1,0 +1,5 @@
+node_modules/
+out/
+app/dist/
+.moga-tmp/
+*.mp4

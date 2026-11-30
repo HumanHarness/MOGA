@@ -1,0 +1,51 @@
+{
+  "name": "moga",
+  "version": "0.0.1",
+  "private": true,
+  "description": "MOGA: agent-first motion graphics. One operation registry drives the CLI, the MCP server and the Studio.",
+  "license": "UNLICENSED",
+  "bin": {
+    "moga": "cli/moga.mjs"
+  },
+  "type": "module",
+  "scripts": {
+    "serve": "node cli/moga.mjs serve --project examples/tobs",
+    "dev": "vite --config app/vite.config.ts",
+    "build": "vite build --config app/vite.config.ts",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/ops.test.mjs test/mcp.test.mjs",
+    "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.mjs",
+    "scene-ci": "node cli/moga.mjs ci --project examples/tobs",
+    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test && pnpm scene-ci && pnpm test:ui"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans-sc": "^5.3.1",
+    "@fontsource/roboto": "^5.3.0",
+    "@modelcontextprotocol/sdk": "latest",
+    "ajv": "^8.20.0",
+    "pixelmatch": "^5.3.0",
+    "playwright": "1.63.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.17",
+    "@astryxdesign/core": "^0.7.17",
+    "@astryxdesign/theme-neutral": "^0.7.17",
+    "@stylexjs/stylex": "0.19.2",
+    "@stylexjs/unplugin": "^0.19.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "lucide-react": "^1.84.0",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "packageManager": "pnpm@10.28.0"
+}
