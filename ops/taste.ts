@@ -1,0 +1,204 @@
+// Styles and taste (DP1.6), after WeftCut ADR 0126.
+//   styles/<name>/STYLE.md   a reusable style package: YAML front matter (seed, variant, tokens, motion presets and
+//                            limits, maxHold) and prose that says what the style is going for. Built-ins ship in
+//                            MOGA's styles/; a project may add its own in <project>/styles/<name>/.
+//   <project>/TASTE.md       the project's taste: "extends: <style>[@<hash prefix>]", overrides, and prose.
+// MOGA only reads TASTE.md; a person or an agent edits the file. Reads never fail: a bad field is dropped with a
+// diagnostic and the style's value stands; an unknown style falls back to the default.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
+import type { MotionLimits, MotionPreset, MotionRole, TokenTree } from '../core/types.ts';
+
+export const DEFAULT_STYLE = 'm3-expressive';
+const ROLES: MotionRole[] = ['enter', 'exit', 'emphasis', 'hold', 'progress'];
+
+type Front = {
+  name?: string;
+  version?: number;
+  description?: string;
+  extends?: string;
+  seed?: string;
+  variant?: string;
+  tokens?: TokenTree;
+  maxHold?: number;
+  motion?: { presets?: Record<string, unknown>; limits?: Record<string, unknown> };
+};
+export type StyleInfo = { name: string; version: number; description: string; hash: string; builtin: boolean; dir: string };
+export type Taste = {
+  /** The style TASTE.md extends, and the pin it asked for (if any). */
+  style: StyleInfo;
+  pin?: string;
+  /** Where TASTE.md is, or null when the project has none (the default style applies). */
+  file: string | null;
+  seed?: string;
+  variant?: string;
+  tokens: TokenTree;
+  maxHold: number;
+  motion: Record<string, MotionPreset>;
+  limits: MotionLimits;
+  /** What the style and the project are going for, in words. The judge reads these. */
+  prose: { style: string; project: string };
+  diagnostics: string[];
+};
+
+const BUILTIN = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'styles');
+
+function split(text: string, where: string, diag: string[]): { front: Front; prose: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
+  if (!m) return { front: {}, prose: text.trim() };
+  try {
+    const front = parseYaml(m[1]) ?? {};
+    if (typeof front !== 'object' || Array.isArray(front)) throw new Error('front matter is not a map');
+    return { front, prose: m[2].trim() };
+  } catch (e) {
+    diag.push(`${where}: front matter ignored (${(e as Error).message.split('\n')[0]})`);
+    return { front: {}, prose: m[2].trim() };
+  }
+}
+
+// Every file in a package counts toward its identity.
+function hashDir(dir: string): string {
+  const h = crypto.createHash('sha256');
+  const walk = (d: string) => {
+    for (const n of fs.readdirSync(d).sort()) {
+      const p = path.join(d, n);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else h.update(path.relative(dir, p) + '\0').update(fs.readFileSync(p));
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+}
+
+/** Style packages a project can extend: its own, then the built-ins (a project style never shadows a built-in). */
+export function listStyles(projectDir: string): StyleInfo[] {
+  const out = new Map<string, StyleInfo>();
+  for (const [root, builtin] of [
+    [BUILTIN, true],
+    [path.join(projectDir, 'styles'), false],
+  ] as const) {
+    if (!fs.existsSync(root)) continue;
+    for (const name of fs.readdirSync(root).sort()) {
+      const dir = path.join(root, name);
+      const f = path.join(dir, 'STYLE.md');
+      if (out.has(name) || !fs.existsSync(f)) continue;
+      const { front } = split(fs.readFileSync(f, 'utf8'), f, []);
+      out.set(name, {
+        name,
+        version: Number(front.version) || 1,
+        description: String(front.description || ''),
+        hash: hashDir(dir),
+        builtin,
+        dir,
+      });
+    }
+  }
+  return [...out.values()];
+}
+
+const num = (v: unknown, ok: (n: number) => boolean) => typeof v === 'number' && Number.isFinite(v) && ok(v);
+
+function presets(raw: unknown, where: string, diag: string[]): Record<string, MotionPreset> {
+  const out: Record<string, MotionPreset> = {};
+  if (raw === undefined) return out;
+  if (!raw || typeof raw !== 'object') {
+    diag.push(`${where}: motion.presets is not a map`);
+    return out;
+  }
+  for (const [name, p] of Object.entries(raw as Record<string, any>)) {
+    const bad = (why: string) => diag.push(`${where}: motion preset "${name}" dropped (${why})`);
+    if (!/^[a-z][a-z0-9-]*$/.test(name)) bad('name: lowercase letters, digits and -');
+    else if (!p || !ROLES.includes(p.role)) bad(`role must be one of ${ROLES.join(', ')}`);
+    else if (!Array.isArray(p.steps) || !p.steps.length || p.steps.some((s: any) => !s || typeof s.prop !== 'string'))
+      bad('steps: a list of { prop, from?, to?, at?, ease }');
+    else out[name] = { role: p.role, ...(p.description ? { description: String(p.description) } : {}), steps: p.steps };
+  }
+  return out;
+}
+
+function limits(base: MotionLimits, raw: unknown, where: string, diag: string[], floorOnly: boolean): MotionLimits {
+  const out = structuredClone(base);
+  if (raw === undefined) return out;
+  if (!raw || typeof raw !== 'object') {
+    diag.push(`${where}: motion.limits is not a map`);
+    return out;
+  }
+  const r = raw as Record<string, any>;
+  for (const key of ['overshoot', 'settle'] as const)
+    for (const [role, v] of Object.entries(r[key] || {})) {
+      if (ROLES.includes(role as MotionRole) && num(v, (n) => n >= 0)) out[key][role as MotionRole] = v as number;
+      else diag.push(`${where}: motion.limits.${key}.${role} ignored (a role and a number ≥ 0)`);
+    }
+  if (r.maxSpeed !== undefined) {
+    if (!num(r.maxSpeed, (n) => n > 0)) diag.push(`${where}: motion.limits.maxSpeed ignored (a number of px/s)`);
+    else if (floorOnly && r.maxSpeed > out.maxSpeed)
+      diag.push(`${where}: motion.limits.maxSpeed ${r.maxSpeed} ignored: a taste may lower the speed limit (${out.maxSpeed}), not raise it`);
+    else out.maxSpeed = r.maxSpeed;
+  }
+  if (r.minStagger !== undefined) {
+    if (num(r.minStagger, (n) => n >= 0)) out.minStagger = r.minStagger;
+    else diag.push(`${where}: motion.limits.minStagger ignored (seconds)`);
+  }
+  return out;
+}
+
+/** The project's merged taste: its style, then TASTE.md over it. */
+export function readTaste(projectDir: string): Taste {
+  const diag: string[] = [];
+  const file = path.join(projectDir, 'TASTE.md');
+  const has = fs.existsSync(file);
+  const own = has ? split(fs.readFileSync(file, 'utf8'), 'TASTE.md', diag) : { front: {} as Front, prose: '' };
+  const styles = listStyles(projectDir);
+  const [name, pin] = String(own.front.extends || DEFAULT_STYLE).split('@');
+  let style = styles.find((s) => s.name === name);
+  if (!style) {
+    diag.push(`TASTE.md: style "${name}" not found (styles: ${styles.map((s) => s.name).join(', ')}); using ${DEFAULT_STYLE}`);
+    style = styles.find((s) => s.name === DEFAULT_STYLE)!;
+  }
+  if (pin && !style.hash.startsWith(pin))
+    diag.push(`TASTE.md: pinned ${style.name}@${pin}, but the package is now @${style.hash.slice(0, 8)}; check what changed and update the pin`);
+  const sf = path.join(style.dir, 'STYLE.md');
+  const st = split(fs.readFileSync(sf, 'utf8'), `${style.name}/STYLE.md`, diag);
+
+  const pick = <K extends 'seed' | 'variant'>(k: K) => {
+    for (const [f, w] of [
+      [own.front, 'TASTE.md'],
+      [st.front, `${style.name}/STYLE.md`],
+    ] as const) {
+      const v = f[k];
+      if (v === undefined) continue;
+      if (typeof v === 'string' && /^[a-z-]+$/.test(v)) return v;
+      diag.push(`${w}: ${k} ignored (a scheme name such as classic-blue, tonal-spot)`);
+    }
+    return undefined;
+  };
+  const tree = (v: unknown, w: string): TokenTree => {
+    if (v === undefined) return {};
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v as TokenTree;
+    diag.push(`${w}: tokens ignored (a DTCG token tree)`);
+    return {};
+  };
+  const hold = (v: unknown, w: string, fallback: number) => {
+    if (v === undefined) return fallback;
+    if (num(v, (n) => n > 0)) return v as number;
+    diag.push(`${w}: maxHold ignored (seconds)`);
+    return fallback;
+  };
+  const sw = `${style.name}/STYLE.md`;
+  return {
+    style: { ...style, dir: path.relative(projectDir, style.dir) || '.' },
+    ...(pin ? { pin } : {}),
+    file: has ? file : null,
+    seed: pick('seed'),
+    variant: pick('variant'),
+    tokens: mergeTokens(tree(st.front.tokens, sw), tree(own.front.tokens, 'TASTE.md')),
+    maxHold: hold(own.front.maxHold, 'TASTE.md', hold(st.front.maxHold, sw, 3)),
+    motion: { ...presets(st.front.motion?.presets, sw, diag), ...presets(own.front.motion?.presets, 'TASTE.md', diag) },
+    limits: limits(limits(BASE_LIMITS, st.front.motion?.limits, sw, diag, true), own.front.motion?.limits, 'TASTE.md', diag, true),
+    prose: { style: st.prose, project: own.prose },
+    diagnostics: diag,
+  };
+}

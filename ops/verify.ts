@@ -13,7 +13,7 @@ import '../runtime/protocol.ts';
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
 export type Pick1 = { composition?: string; asset?: string; lang?: string };
-export type CheckResult = { target: Target; errors: number; warnings: number; issues: Issue[] };
+export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[] };
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => path.relative(ctx.project.dir, f);
 
@@ -42,7 +42,8 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
-  let issues = lintDoc(c, { components: ctx.project.components() });
+  const taste = ctx.project.taste();
+  let issues = lintDoc(c, { components: ctx.project.components(), maxHold: taste.maxHold, limits: taste.limits });
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
@@ -75,7 +76,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   return {
     target: target(i),
     errors: issues.filter((x) => x.severity === 'error').length,
-    warnings: issues.filter((x) => x.severity !== 'error').length,
+    warnings: issues.filter((x) => x.severity === 'warn').length,
+    reviews: issues.filter((x) => x.severity === 'review').length,
     issues,
   };
 }
@@ -130,6 +132,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       target: tg,
       errors: l.errors,
       warnings: l.warnings,
+      reviews: l.reviews,
       issues: l.issues,
       visualDiffs: diffs,
       sheets,
@@ -148,6 +151,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       target: (r.target.asset ? 'asset ' + r.target.asset : r.target.composition) + (r.target.lang ? ` (${r.target.lang})` : ''),
       errors: r.errors,
       warnings: r.warnings,
+      reviews: r.reviews,
       visualDiffs: r.visualDiffs.length,
     })),
   };

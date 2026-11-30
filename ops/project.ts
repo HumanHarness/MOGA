@@ -1,5 +1,6 @@
 // A MOGA project on disk:
 //   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over the kit's>" }
+//   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
 //   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
@@ -8,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
+import { readTaste, type Taste } from './taste.ts';
 import type { Asset, Compiled, Components, Doc, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -47,10 +49,21 @@ export class Project {
   get name(): string {
     return this.config.name || path.basename(this.dir);
   }
+  // read fresh every time: a person or an agent edits TASTE.md by hand
+  taste(): Taste {
+    return readTaste(this.dir);
+  }
   tokens(): TokenTree {
-    // m3e-kit's tokens, MOGA's video additions, then the project's own (moga.json "tokens")
+    // m3e-kit's tokens, MOGA's video additions, the project's own (moga.json "tokens"), then the style's and TASTE.md's
     const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
-    return MG.mergeTokens(readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')), readJSON(path.join(REPO, 'tokens/tokens.json')), own);
+    return MG.mergeTokens(readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')), readJSON(path.join(REPO, 'tokens/tokens.json')), own, this.taste().tokens);
+  }
+  // What the stage needs from the taste, folded into a doc: the colour scheme (the doc's own meta wins) and the
+  // motion presets (a doc's own presets win).
+  private withTaste(doc: Doc): Doc {
+    const t = this.taste();
+    const scheme = { ...(t.seed ? { seed: t.seed } : {}), ...(t.variant ? { variant: t.variant } : {}) };
+    return { ...doc, meta: { ...scheme, ...doc.meta }, motion: { ...t.motion, ...doc.motion } };
   }
   // the component kit: m3e-kit custom elements and their prop schemas (scripts/sync-m3e.ts)
   components(): Components {
@@ -123,7 +136,7 @@ export class Project {
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
     const doc = this.get('compositions', composition);
-    return this.localize({ ...doc, assets: { ...this.assets(), ...doc.assets } }, lang);
+    return this.localize(this.withTaste({ ...doc, assets: { ...this.assets(), ...doc.assets } }), lang);
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string): Doc {
@@ -132,7 +145,7 @@ export class Project {
   assetDocSource(name: string): Doc {
     const a = this.get('assets', name);
     const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }, this.tokens());
+    const c = MG.compile(this.withTaste({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
     for (const seg of c.scenes[0].layers[0].anim) {
       const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
@@ -141,12 +154,12 @@ export class Project {
     }
     const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
-    return {
+    return this.withTaste({
       meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
       notes: [],
-    };
+    });
   }
   compiled(target: Target): Compiled {
     const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);

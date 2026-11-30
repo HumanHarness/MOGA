@@ -25,11 +25,19 @@ test('inputs are validated against the schema', async () => {
   await assert.rejects(run('get_asset', { name: '../etc' }), /invalid input/);
 });
 
-test('set_keyframe late in a scene trips motion/unsettled; moving it back clears it', async () => {
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 2.5, index: 0 });
+test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'headline', motion: [{ use: 'rise', at: 2.5, by: 90 }] });
   let r = await run('lint', { composition: 'teaser', render: false });
   assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 0.3, index: 0 });
+  await run('set_motion', {
+    composition: 'teaser',
+    scene: 'intro',
+    layer: 'headline',
+    motion: [
+      { use: 'rise', at: 0.3, by: 90 },
+      { use: 'breathe', at: 1.1 },
+    ],
+  });
   r = await run('lint', { composition: 'teaser', render: false });
   assert.equal(r.errors, 0);
 });
@@ -99,10 +107,93 @@ test('times snap to whole frames; seconds, frames and beats agree', async () => 
 });
 
 test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: 0.15, index: 0 });
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: 0.15 }] });
   const r = await run('lint', { composition: 'teaser', render: false });
   const x = r.issues.find((i: any) => i.rule === 'timeline/off-frame');
   assert.match(x.fix, /"5f"/);
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: '5f', index: 0 });
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
+});
+
+// ---- taste and motion presets
+const fsT = await import('node:fs');
+const pathT = await import('node:path');
+const taste = (text: string) => fsT.writeFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), text);
+
+test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the speed limit only tightens', async () => {
+  const keep = fsT.readFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), 'utf8');
+  try {
+    let t = await run('taste', {});
+    assert.equal(t.style.name, 'm3-expressive');
+    assert.match(t.prose.project, /own computer/);
+    assert.deepEqual(t.diagnostics, []);
+    taste(
+      '---\nextends: m3-expressive@0000\nmaxHold: soon\nmotion:\n  limits: { maxSpeed: 99999, overshoot: { enter: 0.3 } }\n  presets:\n    Bad: { role: enter, steps: [] }\n---\nQuiet.\n',
+    );
+    t = await run('taste', {});
+    assert.equal(t.maxHold, 3);
+    assert.equal(t.limits.maxSpeed, 1800);
+    assert.equal(t.limits.overshoot.enter, 0.3);
+    assert.equal(t.diagnostics.length, 4, t.diagnostics.join('\n'));
+    assert.ok(t.diagnostics.some((d: string) => /pinned m3-expressive@0000/.test(d)));
+    taste('---\nextends: nowhere\n---\n');
+    t = await run('taste', {});
+    assert.equal(t.style.name, 'm3-expressive');
+    assert.match(t.diagnostics[0], /"nowhere" not found/);
+    // a project's own style package
+    const dir = pathT.join(ctx.project.dir, 'styles', 'still-life');
+    fsT.mkdirSync(dir, { recursive: true });
+    fsT.writeFileSync(pathT.join(dir, 'STYLE.md'), '---\nname: still-life\nversion: 2\ndescription: Long, quiet holds.\nmaxHold: 8\n---\nLet frames rest.\n');
+    taste('---\nextends: still-life\n---\n');
+    t = await run('taste', {});
+    assert.equal(t.style.name, 'still-life');
+    assert.equal(t.maxHold, 8);
+    assert.ok((await run('list_styles', {})).some((s: any) => s.name === 'still-life' && !s.builtin));
+  } finally {
+    taste(keep);
+  }
+});
+
+test('motion presets expand into keyframes that remember their preset; the motion table measures them', async () => {
+  const rows = await run('motion', { composition: 'teaser', scene: 'intro' });
+  const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'y');
+  assert.deepEqual([y.preset, y.role, y.from, y.to], ['rise', 'enter', 590, 500]);
+  assert.equal(y.peakSpeed, Math.round(90 * 10.42));
+  const presets = await run('list_motion', { role: 'emphasis' });
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'press']);
+  assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
+});
+
+test('motion rules audit curves by role: overshoot, speed, stagger, exits, linear, hand-keyed, unknown presets', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const team = doc.scenes.find((s: any) => s.id === 'team');
+  const keep = structuredClone(doc);
+  const card = (id: string) => team.layers.find((l: any) => l.id === id);
+  card('label2').motion = [{ use: 'fade', at: 0.5 }]; // enters with card2
+  card('label1').motion = [
+    { use: 'fade', at: 0.567 },
+    { use: 'missing', at: 1 },
+  ];
+  card('card3').motion.push({ use: 'fade-out', at: 2 });
+  card('card3').anim = [{ prop: 'opacity', from: 1, to: 0.5, at: 1.5, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }];
+  card('label3').anim = [{ prop: 'x', from: 1200, to: 1440, at: 1, ease: 'linear', dur: 0.1 }];
+  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{md.sys.motion.spring.expressive.spatial.slow}' }] } };
+  card('card2').motion.push({ use: 'slow-out', at: 2 });
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const r = await run('lint', { composition: 'teaser', render: false });
+    const has = (rule: string, layer: string) => r.issues.some((x: any) => x.rule === rule && x.layer === layer);
+    assert.ok(has('motion/stagger', 'label2'));
+    assert.ok(has('motion/unknown-preset', 'label1'));
+    assert.ok(has('motion/overshoot', 'card3')); // opacity on a spatial spring
+    assert.ok(has('motion/hand-keyed', 'card3'));
+    assert.ok(has('motion/linear', 'label3'));
+    assert.ok(has('motion/too-fast', 'label3')); // 240 px in 0.1 s
+    assert.ok(has('motion/exit-slower', 'card2'));
+    assert.ok(has('motion/slow-settle', 'card2'));
+    assert.equal(r.issues.find((x: any) => x.rule === 'motion/hand-keyed').severity, 'review');
+    assert.ok(r.reviews >= 2);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
 });

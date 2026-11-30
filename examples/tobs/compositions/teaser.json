@@ -21,18 +21,15 @@
           "props": {
             "x": 960,
             "y": 380,
-            "w": 0,
+            "w": 220,
             "h": 14,
             "fill": "{md.sys.color.primary}",
             "radius": "{md.sys.shape.corner.full}"
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "w",
-              "from": 0,
-              "to": 220,
-              "at": 0.167,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "draw",
+              "at": 0.167
             }
           ]
         },
@@ -41,30 +38,17 @@
           "use": "title",
           "props": {
             "text": "Team of Bots",
-            "y": 500,
-            "opacity": 0
+            "y": 500
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "y",
-              "from": 590,
-              "to": 500,
+              "use": "rise",
               "at": 0.3,
-              "ease": "{md.sys.motion.spring.standard.spatial.default}"
+              "by": 90
             },
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.3,
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            },
-            {
-              "prop": "scale",
-              "from": 1,
-              "to": 1.04,
-              "at": 1.1,
-              "ease": "{md.sys.motion.spring.standard.spatial.slow}"
+              "use": "breathe",
+              "at": 1.1
             }
           ]
         },
@@ -73,23 +57,12 @@
           "use": "subtitle",
           "props": {
             "text": "一支自己的 Bot 团队",
-            "y": 610,
-            "opacity": 0
+            "y": 610
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.6,
-              "ease": "{md.sys.motion.spring.standard.effects.slow}"
-            },
-            {
-              "prop": "y",
-              "from": 650,
-              "to": 610,
-              "at": 0.6,
-              "ease": "{md.sys.motion.spring.standard.spatial.default}"
+              "use": "rise-soft",
+              "at": 0.6
             }
           ]
         }
@@ -110,19 +83,15 @@
           "props": {
             "x": 480,
             "y": 540,
-            "fill": "{md.sys.color.primary}",
-            "scale": 0
+            "fill": "{md.sys.color.primary}"
           },
-          "anim": [
+          "idle": true,
+          "motion": [
             {
-              "prop": "scale",
-              "from": 0,
-              "to": 1,
-              "at": 0.367,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "grow",
+              "at": 0.367
             }
-          ],
-          "idle": true
+          ]
         },
         {
           "id": "label1",
@@ -130,16 +99,12 @@
           "props": {
             "text": "托布",
             "x": 480,
-            "y": 700,
-            "opacity": 0
+            "y": 700
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.567,
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
+              "use": "fade",
+              "at": 0.567
             }
           ]
         },
@@ -149,19 +114,15 @@
           "props": {
             "x": 960,
             "y": 540,
-            "fill": "{md.sys.color.tertiary}",
-            "scale": 0
+            "fill": "{md.sys.color.tertiary}"
           },
-          "anim": [
+          "idle": true,
+          "motion": [
             {
-              "prop": "scale",
-              "from": 0,
-              "to": 1,
-              "at": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "grow",
+              "at": 0.5
             }
-          ],
-          "idle": true
+          ]
         },
         {
           "id": "label2",
@@ -169,16 +130,12 @@
           "props": {
             "text": "架构师",
             "x": 960,
-            "y": 700,
-            "opacity": 0
+            "y": 700
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.7,
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
+              "use": "fade",
+              "at": 0.7
             }
           ]
         },
@@ -188,19 +145,15 @@
           "props": {
             "x": 1440,
             "y": 540,
-            "fill": "{md.sys.color.secondary}",
-            "scale": 0
+            "fill": "{md.sys.color.secondary}"
           },
-          "anim": [
+          "idle": true,
+          "motion": [
             {
-              "prop": "scale",
-              "from": 0,
-              "to": 1,
-              "at": 0.667,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "grow",
+              "at": 0.667
             }
-          ],
-          "idle": true
+          ]
         },
         {
           "id": "label3",
@@ -208,16 +161,12 @@
           "props": {
             "text": "测试工程师",
             "x": 1440,
-            "y": 700,
-            "opacity": 0
+            "y": 700
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.867,
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
+              "use": "fade",
+              "at": 0.867
             }
           ]
         }
@@ -238,23 +187,12 @@
           "props": {
             "text": "一句话，组一支小队",
             "y": 400,
-            "fontSize": "{video.type.display-medium}",
-            "opacity": 0
+            "fontSize": "{video.type.display-medium}"
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.2,
-              "ease": "{md.sys.motion.spring.standard.effects.default}"
-            },
-            {
-              "prop": "y",
-              "from": 460,
-              "to": 400,
-              "at": 0.2,
-              "ease": "{md.sys.motion.spring.standard.spatial.default}"
+              "use": "rise",
+              "at": 0.2
             }
           ]
         },
@@ -262,29 +200,16 @@
           "id": "cta",
           "use": "ctaButton",
           "props": {
-            "y": 620,
-            "scale": 0
+            "y": 620
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "scale",
-              "from": 0,
-              "to": 1,
-              "at": 0.5,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "pop",
+              "at": 0.5
             },
             {
-              "prop": "attr:pressed",
-              "from": 0,
-              "to": 1,
-              "at": 1.4,
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
-            },
-            {
-              "prop": "attr:pressed",
-              "to": 0,
-              "at": 1.667,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+              "use": "press",
+              "at": 1.4
             }
           ]
         }
@@ -307,27 +232,15 @@
             "text": "Tobs",
             "y": 480,
             "color": "{md.sys.color.on-primary}",
-            "fontSize": 160,
-            "scale": 0.6,
-            "opacity": 0
+            "fontSize": 160
           },
-          "anim": [
+          "idle": true,
+          "motion": [
             {
-              "prop": "scale",
-              "from": 0.6,
-              "to": 1,
-              "at": 0.3,
-              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
-            },
-            {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.3,
-              "ease": "{md.sys.motion.spring.standard.effects.fast}"
+              "use": "grow",
+              "at": 0.3
             }
-          ],
-          "idle": true
+          ]
         },
         {
           "id": "url",
@@ -335,16 +248,12 @@
           "props": {
             "text": "github.com/BotHarness/DeepSeekBot",
             "y": 640,
-            "color": "{md.sys.color.on-primary}",
-            "opacity": 0
+            "color": "{md.sys.color.on-primary}"
           },
-          "anim": [
+          "motion": [
             {
-              "prop": "opacity",
-              "from": 0,
-              "to": 1,
-              "at": 0.7,
-              "ease": "{md.sys.motion.spring.standard.effects.slow}"
+              "use": "fade-slow",
+              "at": 0.7
             }
           ]
         }

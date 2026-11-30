@@ -1,0 +1,94 @@
+---
+name: m3-expressive
+version: 1
+description: Material 3 Expressive on video — the m3e-kit's colour schemes and springs, calm entrances one after another, nothing static for long.
+seed: classic-blue
+variant: tonal-spot
+maxHold: 3
+motion:
+  limits:
+    # fraction of the move a spring may swing past its target, per role
+    overshoot: { enter: 0.12, exit: 0.02, emphasis: 0.12, hold: 0.02, progress: 0 }
+    # seconds until it settles, per role: exits are quicker than entrances
+    settle: { enter: 1, exit: 0.5, emphasis: 1, hold: 4, progress: 30 }
+    # px/s for a 1080-pixel-tall frame
+    maxSpeed: 1800
+    minStagger: 0.03
+  presets:
+    fade:
+      role: enter
+      description: Fades in. For secondary copy and labels that appear on something already there.
+      steps:
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+    fade-slow:
+      role: enter
+      description: A softer fade for a closing line or a quiet caption.
+      steps:
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.slow}' }
+    rise:
+      role: enter
+      description: Rises into place while fading in. For headlines and text. by = how far it travels (px).
+      steps:
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+        - { prop: y, from: '+60', ease: '{md.sys.motion.spring.standard.spatial.default}' }
+    rise-soft:
+      role: enter
+      description: Like rise with a slower fade, for the line under a headline.
+      steps:
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.slow}' }
+        - { prop: y, from: '+40', ease: '{md.sys.motion.spring.standard.spatial.default}' }
+    pop:
+      role: enter
+      description: Grows from nothing with one overshoot. For cards, chips and buttons, not full-frame panels.
+      steps:
+        - { prop: scale, from: 0, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
+    grow:
+      role: enter
+      description: Grows from 60 % while fading in. For cards, panels and a logo, where growing from nothing would move their edges too fast.
+      steps:
+        - { prop: scale, from: 0.6, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+    draw:
+      role: enter
+      description: Draws a bar or rule out from its centre to its width.
+      steps:
+        - { prop: w, from: 0, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
+    press:
+      role: emphasis
+      description: A component is pressed and released (its pressed prop goes 0 → 1 → 0), like a tap.
+      steps:
+        - { prop: 'attr:pressed', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+        - { prop: 'attr:pressed', to: 0, at: '8f', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+    breathe:
+      role: emphasis
+      description: A slow 4 % push on something held, so the hold still breathes.
+      steps:
+        - { prop: scale, to: '+0.04', ease: '{md.sys.motion.spring.standard.spatial.slow}' }
+    fade-out:
+      role: exit
+      description: Fades away. Quicker than any entrance.
+      steps:
+        - { prop: opacity, to: 0, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+    sink:
+      role: exit
+      description: Drops a little while fading away.
+      steps:
+        - { prop: opacity, to: 0, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+        - { prop: y, to: '+30', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+---
+
+# M3 Expressive
+
+The style a project is in until its TASTE.md says otherwise. Colour, shape and type come from the m3e-kit, so a
+video matches the product it shows, in light and in dark.
+
+- **One idea per beat.** One headline at a time; the eye knows where to go within half a second of a cut.
+- **Entrances arrive one after another**, never two on the same frame: a card, then its label, then the next card.
+  Spatial springs may overshoot once (cards, chips, buttons); colour and opacity never do.
+- **Exits are quicker than entrances** and do not bounce.
+- **Nothing sits still for more than about three seconds.** A hold breathes: a slow push (`breathe`) or an idle
+  drift.
+- **Cuts are motivated**: push between chapters, zoom after a title, fade when a zoom would show an edge.
+- **The presets are examples, not a template.** Use one, or write a new one in the same vocabulary in TASTE.md:
+  springs from `md.sys.motion.spring.*`, spatial springs for position and size, effects springs for opacity and
+  colour.

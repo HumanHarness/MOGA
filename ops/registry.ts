@@ -7,6 +7,8 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames } from './verify.ts';
+import { layerMoves } from '../core/lint.ts';
+import { listStyles } from './taste.ts';
 import { judge } from './judge.ts';
 import type { Context } from './context.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
@@ -194,6 +196,56 @@ export const OPERATIONS: Operation[] = [
   },
   // ------------------------------------------------------------------ write
   {
+    name: 'taste',
+    fr: 'FR1',
+    description:
+      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const t = ctx.project.taste();
+      return {
+        ...t,
+        file: t.file && rel(ctx, t.file),
+        motion: Object.fromEntries(Object.entries(t.motion).map(([k, p]) => [k, { role: p.role, description: p.description }])),
+      };
+    },
+  },
+  {
+    name: 'list_styles',
+    fr: 'FR1',
+    description: 'Style packages a TASTE.md can extend ("extends: <name>@<hash prefix>"): the project\'s own (styles/<name>/STYLE.md) and the built-ins.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listStyles(ctx.project.dir).map((s) => ({ ...s, hash: s.hash.slice(0, 12), dir: undefined })),
+  },
+  {
+    name: 'list_motion',
+    fr: 'FR1',
+    description:
+      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, overshoot, settle seconds, peak speed per unit of travel). Layers use them with motion: [{ use, at, by }].',
+    input: { type: 'object', properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } } },
+    positional: ['role'],
+    run: (ctx, i) => {
+      const t = ctx.project.taste();
+      const tokens = MG.flattenTokens(ctx.project.tokens());
+      return Object.entries(t.motion)
+        .filter(([, p]) => !i.role || p.role === i.role)
+        .map(([name, p]) => ({
+          name,
+          role: p.role,
+          description: p.description,
+          steps: p.steps.map((st) => {
+            const e = MG.easeSpec(st, tokens);
+            const k = e && MG.curveStats(e);
+            return {
+              ...st,
+              ...(e?.kind === 'spring' ? { stiffness: e.k, damping: e.z } : {}),
+              ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
+            };
+          }),
+        }));
+    },
+  },
+  {
     name: 'put_asset',
     fr: 'FR1',
     description: 'Create or replace an asset: { description, type: text|rect|image|component, props, anim[], preview? }.',
@@ -292,6 +344,37 @@ export const OPERATIONS: Operation[] = [
       }),
   },
   // ------------------------------------------------------------------ review (HITL)
+  {
+    name: 'set_motion',
+    fr: 'FR1',
+    description:
+      "Set a layer's motion presets: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the scene start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the layer's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'scene', 'layer', 'motion'],
+      properties: {
+        composition: S.composition,
+        scene: { type: 'string' },
+        layer: { type: 'string' },
+        motion: {
+          type: ['array', 'null'],
+          items: {
+            type: 'object',
+            required: ['use'],
+            properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
+            additionalProperties: false,
+          },
+        },
+      },
+    },
+    run: (ctx, i) =>
+      mutateComposition(ctx, i.composition, (d) => {
+        const l = layerIn(d, i.scene, i.layer);
+        if (i.motion === null) delete l.motion;
+        else l.motion = i.motion;
+      }),
+  },
   {
     name: 'list_notes',
     fr: 'FR7',
@@ -418,6 +501,30 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       needTarget(i);
       return lint(ctx, i);
+    },
+  },
+  {
+    name: 'motion',
+    fr: 'FR3',
+    description:
+      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit.',
+    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, scene: S.scene } },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      needTarget(i);
+      const c = ctx.project.compiled(target(i));
+      return c.scenes
+        .filter((s) => !i.scene || s.id === i.scene)
+        .flatMap((s) =>
+          s.layers.flatMap((l) =>
+            layerMoves(c, l, s.start).map(({ curve, ...m }) => ({
+              scene: s.id,
+              layer: l.id,
+              ...m,
+              ...(curve ? { stiffness: curve.stiffness, damping: curve.damping, overshoot: curve.overshoot, settle: curve.settle } : { unresolved: true }),
+            })),
+          ),
+        );
     },
   },
   {

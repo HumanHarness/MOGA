@@ -1,7 +1,7 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
-import { isRef, isColor, easeSpec } from './core.ts';
-import type { Compiled, CompiledLayer, Components, Issue, PropSchema, Severity } from './types.ts';
+import { isRef, isColor, easeSpec, curveStats, resolve, BASE_LIMITS } from './core.ts';
+import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
 type Where = { scene?: string; layer?: string; t?: number };
@@ -13,9 +13,26 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
-  'continuity/hard-cut': { sev: 'warn', doc: 'Unmotivated hard cut. Give the scene a transition (fade, push, zoom).' },
+  'continuity/hard-cut': {
+    sev: 'review',
+    doc: 'Hard cut with no transition. Fine when the taste wants it; otherwise give the scene a transition (fade, push, zoom).',
+  },
   'motion/unsettled': { sev: 'error', doc: 'A spring is still moving when its scene ends; the cut will clip the motion.' },
-  'motion/dead-hold': { sev: 'warn', doc: 'Nothing moves for longer than the max hold (3 s). Add a moving hold or cut sooner.' },
+  'motion/dead-hold': {
+    sev: 'review',
+    doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
+  },
+  'motion/unknown-preset': { sev: 'error', doc: 'A layer uses a motion preset the style and TASTE.md do not define.' },
+  'motion/hand-keyed': {
+    sev: 'review',
+    doc: "Keyframes written by hand instead of a motion preset, so the style's rules know less about them. Confirm, or use a preset (list_motion).",
+  },
+  'motion/linear': { sev: 'warn', doc: 'Linear timing outside a progress preset. Real things ease in and out (slow in, slow out); use a spring.' },
+  'motion/overshoot': { sev: 'warn', doc: "A spring swings past its target more than the preset's role allows; opacity and colour never overshoot." },
+  'motion/slow-settle': { sev: 'warn', doc: 'A move takes longer to settle than its role allows (exits are quicker than entrances).' },
+  'motion/too-fast': { sev: 'warn', doc: 'An edge moves faster than the speed limit; it strobes at video frame rates and the eye cannot follow it.' },
+  'motion/stagger': { sev: 'warn', doc: 'Two layers enter together. Overlapping action: start entrances one after another.' },
+  'motion/exit-slower': { sev: 'warn', doc: 'A layer leaves more slowly than it arrived. Exits are quicker than entrances.' },
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
   'layout/safe-area': { sev: 'warn', doc: 'Layer sits outside the 90% title-safe area once settled.' },
   'layout/text-overlap': { sev: 'error', doc: 'Two visible text layers overlap.' },
@@ -46,8 +63,56 @@ function badValue(v: unknown, s: PropSchema): string | null {
   return null;
 }
 
-export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Components } = {}): Issue[] {
+const EFFECT_PROPS = /^(opacity|color|fill|background)$/;
+const pct = (v: number) => (v * 100).toFixed(1) + ' %';
+
+/** One keyframed move of a layer with its curve measured: what the motion rules audit and list_motion reports. */
+export type Move = {
+  t: number;
+  prop: string;
+  preset?: string;
+  role?: MotionRole;
+  ease: string;
+  from: number | string;
+  to: number | string;
+  /** Spring shape, or null when the ease does not resolve. */
+  curve: (ReturnType<typeof curveStats> & { kind: 'spring' | 'linear'; stiffness?: number; damping?: number }) | null;
+  /** Fastest an edge travels during the move, px/s at 1080p (0 for props that do not move an edge). */
+  peakSpeed: number;
+};
+export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): Move[] {
+  const px = c.meta.height / 1080;
+  const value = (v: unknown) => Number(resolve(v, c.tokens));
+  const size = Math.max(value(l.props.w) || 0, value(l.props.h) || 0);
+  const last: Record<string, number> = {};
+  return [...l.anim]
+    .sort((a, b) => a.at - b.at)
+    .map((seg): Move => {
+      const e = easeSpec(seg, c.tokens);
+      const from = seg.from !== undefined ? value(seg.from) : (last[seg.prop] ?? value(l.props[seg.prop]));
+      const to = value(seg.to);
+      last[seg.prop] = to;
+      const curve = e && { kind: e.kind, ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z } : {}), ...curveStats(e) };
+      // how far an edge travels: position directly, size from the centre, scale over the element's size
+      const d = Math.abs(to - from);
+      const dist = /^(x|y)$/.test(seg.prop) ? d : /^(w|h)$/.test(seg.prop) ? d / 2 : seg.prop === 'scale' ? (d * size) / 2 : 0;
+      const speed = curve && Number.isFinite(dist) ? (dist * curve.peak) / px : 0;
+      return {
+        t: +(sceneStart + seg.at).toFixed(3),
+        prop: seg.prop,
+        ...(seg.preset ? { preset: seg.preset, role: seg.role } : {}),
+        ease: typeof seg.ease === 'string' ? seg.ease : seg.ease ? JSON.stringify(seg.ease) : '(default)',
+        from: Number.isFinite(from) ? +from.toFixed(3) : String(seg.from),
+        to: Number.isFinite(to) ? +to.toFixed(3) : String(seg.to),
+        curve,
+        peakSpeed: Math.round(speed),
+      };
+    });
+}
+
+export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Components; limits?: MotionLimits } = {}): Issue[] {
   const maxHold = opts.maxHold || 3;
+  const lim = opts.limits || BASE_LIMITS;
   const issues: Issue[] = [];
   const add = (rule: string, where: Where, msg: string, fix: string) => issues.push({ rule, severity: RULES[rule].sev, ...where, message: msg, fix });
   const walk = (v: unknown, where: Where, prop: string) => {
@@ -61,6 +126,64 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       { scene: o.scene, ...(o.layer ? { layer: o.layer } : {}) },
       `${o.field} ${JSON.stringify(o.value)} is ${(Math.abs(o.off) * 1000).toFixed(1)} ms off a frame (${c.meta.fps} fps)`,
       `Use "${o.frame}f" or ${(o.frame / c.meta.fps).toFixed(3)}.`,
+    );
+  // Each move is audited from its curve: overshoot and settle from the spring, peak speed from spring × distance.
+  const auditMotion = (l: CompiledLayer, sceneStart: number, L: Where) => {
+    let handKeyed = 0;
+    const settle: Partial<Record<MotionRole, number>> = {};
+    for (const m of layerMoves(c, l, sceneStart)) {
+      if (!m.preset) handKeyed++;
+      if (!m.curve) continue;
+      const W = { ...L, t: m.t };
+      const name = m.preset ? `${m.preset} (${m.role})` : 'hand-keyed';
+      if (m.curve.kind === 'linear' && m.role !== 'progress')
+        add('motion/linear', W, `${name}: ${m.prop} moves at a constant speed`, 'Use a spring token, or a progress preset if it is a progress bar.');
+      const allowed = EFFECT_PROPS.test(m.prop) ? 0.005 : m.role ? lim.overshoot[m.role] : Infinity;
+      if (m.curve.overshoot > allowed + 1e-4)
+        add(
+          'motion/overshoot',
+          W,
+          `${name}: ${m.prop} overshoots ${pct(m.curve.overshoot)} (allowed ${pct(allowed)})`,
+          EFFECT_PROPS.test(m.prop)
+            ? 'Use an effects spring ({md.sys.motion.spring.*.effects.*}).'
+            : 'Use a spring with more damping, e.g. a standard spatial one.',
+        );
+      if (m.role) {
+        settle[m.role] = Math.max(settle[m.role] || 0, m.curve.settle);
+        if (m.curve.settle > lim.settle[m.role] + 1e-3)
+          add(
+            'motion/slow-settle',
+            W,
+            `${name}: ${m.prop} settles in ${m.curve.settle.toFixed(2)}s (${m.role} allows ${lim.settle[m.role]}s)`,
+            'Use a faster spring.',
+          );
+      }
+      if (m.peakSpeed > lim.maxSpeed) {
+        const d = Math.abs(Number(m.to) - Number(m.from));
+        const ok = (lim.maxSpeed / m.peakSpeed) * d; // the largest change of this prop that keeps under the limit
+        const fix =
+          m.prop === 'scale'
+            ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
+            : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
+        add('motion/too-fast', W, `${name}: ${m.prop} peaks at ${m.peakSpeed} px/s (limit ${lim.maxSpeed} px/s at 1080p)`, fix);
+      }
+    }
+    if (handKeyed)
+      add(
+        'motion/hand-keyed',
+        L,
+        `${handKeyed} keyframe${handKeyed > 1 ? 's' : ''} without a motion preset`,
+        'Use a preset from list_motion (motion: [{ use, at, by }]), or confirm.',
+      );
+    if ((settle.exit || 0) > (settle.enter ?? Infinity) + 1e-3)
+      add('motion/exit-slower', L, `leaves in ${settle.exit!.toFixed(2)}s, arrived in ${settle.enter!.toFixed(2)}s`, 'Use a faster exit preset.');
+  };
+  for (const u of c.unknownMotion || [])
+    add(
+      'motion/unknown-preset',
+      { scene: u.scene, layer: u.layer },
+      `motion preset "${u.use}" is not defined`,
+      'Use one from list_motion, or define it under motion.presets in TASTE.md.',
     );
   let cursor = 0; // frames
   c.scenes.forEach((s, i) => {
@@ -103,6 +226,7 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
         busy.push([seg.at, seg.at + e.settle]);
       });
       if (l.idle) busy.push([0, len]);
+      auditMotion(l, s.start, L);
       if (l.type === 'component' && opts.components) {
         const tag = String(l.props.tag || '');
         const schema = opts.components[tag];
@@ -149,6 +273,19 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
           );
       }
     });
+    // overlapping action: entrances of different layers start apart
+    const starts = s.layers
+      .map((l) => ({ l, at: Math.min(...l.anim.filter((a) => a.role === 'enter').map((a) => a.at)) }))
+      .filter((x) => Number.isFinite(x.at))
+      .sort((a, b) => a.at - b.at);
+    for (let k = 1; k < starts.length; k++)
+      if (starts[k].at - starts[k - 1].at < lim.minStagger - 1e-6)
+        add(
+          'motion/stagger',
+          { scene: s.id, layer: starts[k].l.id, t: s.start + starts[k].at },
+          `enters with ${starts[k - 1].l.id} at ${starts[k].at.toFixed(2)}s`,
+          `Start it ${Math.max(lim.minStagger, 0.067).toFixed(2)}s or more after ${starts[k - 1].l.id}.`,
+        );
     // dead holds: longest gap with no motion in the scene
     busy.sort((a, b) => a[0] - b[0]);
     let edge = s.transition && s.transition.dur ? s.transition.dur : 0,

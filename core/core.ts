@@ -7,8 +7,14 @@ import type {
   CompiledSegment,
   Doc,
   EaseSpec,
+  Layer,
   Live,
+  MotionLimits,
+  MotionPreset,
+  MotionUse,
   OffFrame,
+  Props,
+  UnknownMotion,
   Range,
   Segment,
   Time,
@@ -45,6 +51,37 @@ export function settleTime(k: number, z: number, eps = 0.001): number {
   for (let s = 0; s < 10; s += dt) if (Math.abs(1 - spring(s, k, z)) > eps) last = s;
   const out = +(last + dt).toFixed(3);
   settleCache.set(key, out);
+  return out;
+}
+
+/** Motion limits when no style gives any. */
+export const BASE_LIMITS: MotionLimits = {
+  overshoot: { enter: 0.12, exit: 0.02, emphasis: 0.12, hold: 0.02, progress: 0 },
+  settle: { enter: 1, exit: 0.5, emphasis: 1, hold: 4, progress: 30 },
+  maxSpeed: 1800,
+  minStagger: 0.03,
+};
+// The shape of a spring's unit step: how far past the target it swings (fraction of the move), how long until it
+// settles, and its peak speed in moves per second (multiply by the distance for px/s). Memoised.
+export type CurveStats = { overshoot: number; settle: number; peak: number };
+const statsCache = new Map<string, CurveStats>();
+export function curveStats(spec: EaseSpec): CurveStats {
+  if (spec.kind === 'linear') return { overshoot: 0, settle: spec.d, peak: 1 / spec.d };
+  const key = spec.k + ':' + spec.z;
+  const hit = statsCache.get(key);
+  if (hit) return hit;
+  const dt = 1 / 1000;
+  let max = 0,
+    peak = 0,
+    prev = 0;
+  for (let s = dt; s < spec.settle + dt; s += dt) {
+    const y = spring(s, spec.k, spec.z);
+    max = Math.max(max, y);
+    peak = Math.max(peak, Math.abs(y - prev) / dt);
+    prev = y;
+  }
+  const out = { overshoot: +Math.max(0, max - 1).toFixed(4), settle: spec.settle, peak: +peak.toFixed(2) };
+  statsCache.set(key, out);
   return out;
 }
 
@@ -176,7 +213,49 @@ export function frameRange(c: Compiled, sel: { scene?: string; from?: Time; to?:
   return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
 }
 
-// Load: flatten tokens, expand asset references, snap times to frames. Returns a "compiled" doc.
+// A preset value: a literal, a token, or "+N" / "-N" relative to where the layer rests (by replaces N).
+const REL = /^([+-])(\d+(?:\.\d+)?)$/;
+function presetValue(v: unknown, rest: unknown, tokens: Tokens, by?: number): Value {
+  const m = typeof v === 'string' ? REL.exec(v) : null;
+  if (!m) return v as Value;
+  const base = Number(resolve(rest, tokens)) || 0;
+  return base + (m[1] === '-' ? -1 : 1) * (by ?? parseFloat(m[2]));
+}
+// Motion presets used by a layer, turned into segments that remember their preset. A layer's own motion list
+// replaces its asset's (it re-times the entrance); hand-keyed anim from both is kept.
+function expandMotion(
+  uses: MotionUse[],
+  presets: Record<string, MotionPreset>,
+  props: Props,
+  tokens: Tokens,
+  frame: (t: Time, field: string) => number,
+  missing: (use: string) => void,
+): (Omit<CompiledSegment, 'at'> & { atFrame: number })[] {
+  return uses.flatMap((u, i) => {
+    const p = presets[u.use];
+    if (!p) {
+      missing(u.use);
+      return [];
+    }
+    const at = frame(u.at || 0, `motion[${i}].at`);
+    return p.steps.map((st, j) => {
+      const rest = props[st.prop] ?? (LAYER_DEFAULTS as Record<string, number>)[st.prop];
+      const to = st.to === undefined ? (rest as Value) : presetValue(st.to, rest, tokens, u.by);
+      return {
+        prop: st.prop,
+        ...(st.from !== undefined ? { from: presetValue(st.from, rest, tokens, u.by) } : {}),
+        to,
+        ...(st.ease !== undefined ? { ease: st.ease } : {}),
+        ...(st.dur !== undefined ? { dur: st.dur } : {}),
+        atFrame: at + frame(st.at || 0, `motion[${i}].${u.use}.steps[${j}].at`),
+        preset: u.use,
+        role: p.role,
+      };
+    });
+  });
+}
+
+// Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc.
 export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
   const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
@@ -184,6 +263,8 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
   const fps = meta.fps,
     bpm = meta.bpm;
   const offFrame: OffFrame[] = [];
+  const unknownMotion: UnknownMotion[] = [];
+  const presets = doc.motion || {};
   const scenes = (doc.scenes || []).map((s, i): CompiledScene => {
     const startFrame = snap(s.start, fps, bpm, { scene: s.id, field: 'start' }, offFrame);
     const endFrame = snap(s.end, fps, bpm, { scene: s.id, field: 'end' }, offFrame);
@@ -201,21 +282,26 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
       transition,
       layers: (s.layers || []).map((l): CompiledLayer => {
         const a = l.use ? assets[l.use] : null;
-        return {
-          ...a,
-          ...l,
-          type: (l.type || (a && a.type))!,
-          props: { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props },
-          anim: [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
-            ...seg,
-            at: snap(seg.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: `anim[${j}].at` }, offFrame) / fps,
-          })),
-        };
+        const props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
+        const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
+          ...seg,
+          at: snap(seg.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: `anim[${j}].at` }, offFrame) / fps,
+        }));
+        const moved = expandMotion(
+          l.motion || (a && a.motion) || [],
+          presets,
+          props,
+          tokens,
+          (t, field) => snap(t, fps, bpm, { scene: s.id, layer: l.id, field }, offFrame),
+          (use) => unknownMotion.push({ scene: s.id, layer: l.id, use }),
+        ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
+        const { motion: _m, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
+        return { ...rest, type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
       }),
     };
   });
   const frames = Math.max(0, ...scenes.map((s) => s.endFrame));
-  return { doc, tokens, scenes, meta, frames, offFrame };
+  return { doc, tokens, scenes, meta, frames, offFrame, unknownMotion };
 }
 
 export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): EaseSpec | null {

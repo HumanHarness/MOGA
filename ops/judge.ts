@@ -1,6 +1,7 @@
-// The judge (DP5.1): a vision model reviews a composition before a person does, against judge/rubric.md.
-// It sees the contact sheets (light and dark), the lint report and the storyboard, and answers with a verdict,
-// scores and timed notes. Notes go into doc.notes with author "judge", where agents and people already read them.
+// The judge (DP5.1): a vision model reviews the stills of a composition before a person does, following
+// judge/judge.md, against the project's taste (its style package's STYLE.md and its TASTE.md). It sees the contact
+// sheets (light and dark), the lint report and the storyboard, and answers with a verdict, scores and timed notes.
+// It cannot see motion: the motion rules audit that from the document's numbers. Notes go into doc.notes with author "judge", where agents and people already read them.
 // The judge never edits the document beyond its own notes.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ export const judgeModel = () => ({
   // the newest DeepSeek model with vision on OpenCode Go
   model: process.env.MOGA_JUDGE_MODEL || 'deepseek-v4.1-flash',
 });
-const CRITERIA = ['continuity', 'deadHolds', 'hierarchy', 'motion', 'brand', 'claims', 'readability'] as const;
+const CRITERIA = ['legibility', 'hierarchy', 'composition', 'taste', 'copy'] as const;
 export type Verdict = {
   verdict: 'pass' | 'revise';
   scores: Record<(typeof CRITERIA)[number], number>;
@@ -41,7 +42,10 @@ function storyboard(doc: Doc, fps: number) {
         type: l.type || a?.type,
         ...(props.text ? { text: props.text } : {}),
         ...(props.tag ? { component: props.tag, label: attrs?.label } : {}),
-        moves: [...(a?.anim || []), ...(l.anim || [])].map((x) => x.prop).filter((p, k, all) => all.indexOf(p) === k),
+        motion: (l.motion || a?.motion || []).map((m) => m.use),
+        ...(l.anim?.length || a?.anim?.length
+          ? { handKeyed: [...(a?.anim || []), ...(l.anim || [])].map((x) => x.prop).filter((p, k, all) => all.indexOf(p) === k) }
+          : {}),
       };
     }),
     fps,
@@ -81,13 +85,24 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
   const report = await check(ctx, { ...tg, render: true });
   const doc = c.doc;
   const openNotes = (doc.notes || []).filter((n) => n.status !== 'resolved' && n.author !== 'judge');
-  const rubric = fs.readFileSync(path.join(REPO, 'judge/rubric.md'), 'utf8');
+  const how = fs.readFileSync(path.join(REPO, 'judge/judge.md'), 'utf8');
+  const taste = ctx.project.taste();
 
-  const system = `${rubric}
+  const system = `${how}
+
+## The style: ${taste.style.name} (v${taste.style.version})
+
+${taste.style.description}
+
+${taste.prose.style}
+
+## The project's TASTE.md
+
+${taste.prose.project || '(none: the style alone applies)'}
 
 Answer with JSON only:
 {"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"scene":"scene id","layer":"layer id or omit","text":"what to change and why, in one or two sentences"}]}
-Scores map to the rubric in order. Give a note for every score below 4, at the moment it shows. Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;
+Scores are the five criteria above. Give a note for every score below 4, at the moment it shows. Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;
   const user = [
     {
       type: 'text',

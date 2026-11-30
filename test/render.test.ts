@@ -152,7 +152,7 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
       const answer = {
         verdict: 'revise',
         summary: 'Action holds too long.',
-        scores: { continuity: 5, deadHolds: 2, hierarchy: 4, motion: 4, brand: 5, claims: 5, readability: 9 },
+        scores: { legibility: 9, hierarchy: 4, composition: 2, taste: 5, copy: 5 },
         notes: [
           { t: 99, scene: 'action', layer: 'ask', text: 'Shorten the hold.' },
           { t: 1, text: ' ' },
@@ -171,11 +171,13 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     assert.equal(seen.url, '/v1/chat/completions');
     assert.equal(seen.headers['x-opencode-session'], 'moga-judge-teaser');
     const [system, user] = seen.body.messages;
-    assert.match(system.content, /judge rubric/);
+    assert.match(system.content, /How the judge reviews/);
+    assert.match(system.content, /m3-expressive/);
+    assert.match(system.content, /Bots run on the user's own computer/);
     assert.equal(user.content.filter((p: any) => p.type === 'image_url').length, 2);
     assert.match(user.content[0].text, /Storyboard/);
     assert.equal(r.verdict, 'revise');
-    assert.equal(r.scores.readability, 5);
+    assert.equal(r.scores.legibility, 5);
     assert.equal(r.notes.length, 1);
     assert.equal(r.sheets.length, 2);
     const notes = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge');
