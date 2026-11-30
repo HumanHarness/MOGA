@@ -1,6 +1,7 @@
 // Stage server (DP2): what a stage page needs and nothing else.
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html
 //   GET /runtime/*, /core/*, bundled fonts    → static files
+//   GET /media/*                              → the project's media/ folder (screenshots, icons for image layers)
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -20,6 +21,8 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
@@ -70,6 +73,11 @@ export function serveStage(project: Project, _req: IncomingMessage, res: Res, u:
     const doc = asset ? project.assetDoc(asset, lang) : project.stageDoc(u.searchParams.get('composition') || '', lang);
     json(res, 200, { doc, tokens: project.tokens() });
     return true;
+  }
+  if (u.pathname.startsWith('/media/')) {
+    const root = path.join(project.dir, 'media');
+    const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/media/'.length))));
+    return f.startsWith(root + path.sep) && sendFile(res, f);
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
