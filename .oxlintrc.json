@@ -9,7 +9,7 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["app/dist/**", "out/**", "node_modules/**"],
+  "ignorePatterns": ["app/dist/**", "out/**", "node_modules/**", "vendor/**"],
   "rules": {
     "react/react-in-jsx-scope": "off"
   }

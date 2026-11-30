@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/600.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/700.css" />
     <link rel="stylesheet" href="../node_modules/@fontsource/noto-sans-sc/800.css" />
+    <link rel="stylesheet" href="../vendor/m3e-kit/m3e-elements.css" />
     <style>
       * {
         box-sizing: border-box;
@@ -31,6 +32,9 @@
         overflow: hidden;
         transform-origin: 0 0;
         font-family: Roboto, 'Noto Sans SC', sans-serif;
+        /* m3e-kit components: its Latin face, our bundled CJK face */
+        --md-sys-typeface-brand: 'Google Sans Flex Variable', 'Noto Sans SC', sans-serif;
+        --md-sys-typeface-plain: 'Google Sans Flex Variable', 'Noto Sans SC', sans-serif;
         -webkit-font-smoothing: antialiased;
       }
       .scene {
@@ -63,6 +67,7 @@
   </head>
   <body>
     <div id="stage"></div>
+    <script type="module" src="../vendor/m3e-kit/m3e-elements.js"></script>
     <script type="module" src="runtime.ts"></script>
   </body>
 </html>

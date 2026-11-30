@@ -1,11 +1,11 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs and the m3e-kit): window.ready, window.TOTAL, window.renderFrame(t).
 // Frame-exact: window.FRAMES and window.renderFrameIndex(n).
+// Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import { compile, layerProps, scenesAt, duration, clamp, resolve } from '../core/core.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
-import './components.ts';
 import './protocol.ts';
 
 type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void } };
@@ -22,7 +22,10 @@ type Theme = 'light' | 'dark';
   const eIO = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 
   function cssVars() {
-    // expose colour tokens as CSS variables for components (m3e-kit consumes the same names)
+    // m3e-kit components read --md-sys-* from its token stylesheet, selected by mode and seed
+    stage.dataset.m3eMode = theme;
+    stage.dataset.m3eSeed = C.meta.seed || 'classic-blue';
+    // expose MOGA colour tokens as CSS variables too
     for (const [path, tok] of Object.entries(C.tokens)) {
       if (tok.type !== 'color') continue;
       stage.style.setProperty('--' + path.replace(/\./g, '-'), String(theme === 'dark' && tok.dark ? tok.dark : tok.value));
@@ -136,6 +139,7 @@ type Theme = 'light' | 'dark';
       ['400', '500', '600', '700', '800'].flatMap((w) => [
         document.fonts.load(`${w} 40px Roboto`, text),
         document.fonts.load(`${w} 40px "Noto Sans SC"`, text),
+        document.fonts.load(`${w} 40px "Google Sans Flex Variable"`, text),
       ]),
     );
     await document.fonts.ready;

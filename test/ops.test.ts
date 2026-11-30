@@ -41,6 +41,21 @@ test('set_props with a raw colour is flagged by the data rules, a token is not',
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
+test('component layers are checked against the m3e-kit schemas', async () => {
+  const comps = await run('list_components', {});
+  assert.ok(comps.find((c: any) => c.tag === 'm3e-button').animatable.includes('pressed'));
+  assert.ok((await run('list_components', { tag: 'm3e-switch' })).properties.checked);
+  const rules = async () => (await run('lint', { composition: 'teaser', render: false })).issues.map((x: any) => `${x.rule} ${x.message}`);
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { attrs: { label: 'Go', variant: 'glossy', colour: 'red' } } });
+  const bad = await rules();
+  assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('glossy')));
+  assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('no prop "colour"')));
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { tag: 'm3e-buton', attrs: { label: 'Go' } } });
+  assert.ok((await rules()).some((m: string) => m.startsWith('component/unknown')));
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { tag: 'm3e-button', attrs: { label: 'Go', variant: 'tonal' } } });
+  assert.deepEqual(await rules(), []);
+});
+
 test('patch_composition applies JSON Patch and refuses a broken result', async () => {
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/2/transition/type', value: 'push' }] });
   assert.equal((await run('get_composition', { name: 'teaser' })).scenes[2].transition.type, 'push');
