@@ -32,15 +32,28 @@ export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom';
 export type Transition = { type: TransitionType; dur?: Time };
 export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
+/** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
+export type LayoutAllow = { overlap?: string; crowded?: string };
 export type Asset = {
   description?: string;
+  allow?: LayoutAllow;
   type: LayerType;
   props?: Props;
   anim?: Segment[];
   motion?: MotionUse[];
   preview?: { props?: Props; background?: string };
 };
-export type Layer = { id: string; use?: string; type?: LayerType; props?: Props; anim?: Segment[]; motion?: MotionUse[]; idle?: boolean; bleed?: boolean };
+export type Layer = {
+  id: string;
+  use?: string;
+  type?: LayerType;
+  props?: Props;
+  anim?: Segment[];
+  motion?: MotionUse[];
+  idle?: boolean;
+  bleed?: boolean;
+  allow?: LayoutAllow;
+};
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
 export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
 export type Meta = {

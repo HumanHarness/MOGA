@@ -83,7 +83,7 @@
           "use": "title",
           "props": {
             "text": "输入 /，挑一个 Skill",
-            "y": 170,
+            "y": 150,
             "fontSize": "{video.type.display-medium}"
           },
           "motion": [
@@ -99,7 +99,7 @@
           "props": {
             "tag": "m3e-text-field",
             "x": 960,
-            "y": 380,
+            "y": 300,
             "scale": 2,
             "attrs": {
               "variant": "outlined",
@@ -134,7 +134,7 @@
           "props": {
             "tag": "m3e-list",
             "x": 960,
-            "y": 720,
+            "y": 690,
             "scale": 2,
             "attrs": {
               "items": [
