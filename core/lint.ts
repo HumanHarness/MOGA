@@ -179,8 +179,8 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
           m.prop === 'zoom'
             ? `Zoom at most ${ok.toFixed(2)} in one move, or use a slower spring (a camera move this fast needs motion blur to read).`
             : m.prop === 'scale'
-            ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
-            : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
+              ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
+              : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
         add('motion/too-fast', W, `${name}: ${m.prop} peaks at ${m.peakSpeed} px/s (limit ${lim.maxSpeed} px/s at 1080p)`, fix);
       }
     }

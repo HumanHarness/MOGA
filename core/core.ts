@@ -290,7 +290,10 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
               const cam = s.camera!;
               const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
               const where = (field: string) => ({ scene: s.id, layer: CAMERA_ID, field });
-              const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({ ...seg, at: snap(seg.at || 0, fps, bpm, where(`anim[${j}].at`), offFrame) / fps }));
+              const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({
+                ...seg,
+                at: snap(seg.at || 0, fps, bpm, where(`anim[${j}].at`), offFrame) / fps,
+              }));
               const moved = expandMotion(
                 cam.motion || [],
                 presets,

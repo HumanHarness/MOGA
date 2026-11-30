@@ -216,7 +216,9 @@ type Theme = 'light' | 'dark';
         document.fonts.load(`${w} 40px "Google Sans Flex Variable"`, text),
       ]),
     );
-    await Promise.all(['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]));
+    await Promise.all(
+      ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
+    );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
     renderFrame(lastT);
