@@ -3,6 +3,7 @@
 //   GET  /api/events                              → server-sent events: project files changed, render job progress
 //   GET  /api/ops                                 → every operation with its JSON schema
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
+//                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /library/examples/<id>.png                → the frame an example was judged on
 //   GET  /*                                       → app/dist (Studio)
@@ -11,7 +12,8 @@ import path from 'node:path';
 import type { RequestListener } from 'node:http';
 import { REPO, type Project } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
-import type { registry as Registry } from '../ops/registry.ts';
+import { UIStream, type registry as Registry } from '../ops/registry.ts';
+import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 
 export { listen };
@@ -54,6 +56,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         const name = u.pathname.slice('/api/ops/'.length);
         try {
           const result = await registry.run(name, body ? JSON.parse(body) : {}, { ...ctx!, surface: 'http' });
+          // chat_send with stream: the reply as it is made, in the AI SDK's UI message stream protocol
+          if (result instanceof UIStream) return pipeUIMessageStreamToResponse({ response: res, stream: result.stream });
           return json(res, 200, { ok: true, result });
         } catch (e) {
           return json(res, 400, { ok: false, error: (e as Error).message });

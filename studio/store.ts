@@ -8,6 +8,7 @@ import {
   type Example,
   type Info,
   type Lint,
+  type Message,
   type Note,
   type Quote,
   type Ref,
@@ -17,6 +18,7 @@ import {
   type Template,
   type Timeline,
 } from './api';
+import { streamTurn } from './chat-stream';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 
@@ -258,18 +260,23 @@ export async function send(text: string, skill?: string) {
     draftQuotes.set([]);
     draftRefs.set([]);
   });
-  await op('chat_send', {
-    chat: c.id,
-    text,
-    ...(skill ? { skill } : {}),
-    ...(quotes.length ? { quotes } : {}),
-    ...(refs.length ? { refs } : {}),
-    background: true,
+  // the person's message and the agent's, shown at once; the agent's fills in as the stream arrives
+  const mine: Message = { id: 'local-user', role: 'user', text, at: new Date().toISOString(), refs, quotes, ...(skill ? { skill } : {}) };
+  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: c.engine, tools: [], status: 'running' };
+  chat.set({ ...c, messages: [...c.messages, mine, reply] });
+  const id = c.id;
+  const r = await streamTurn({ chat: id, text, ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) }, (m) => {
+    const cur = chat();
+    if (cur?.id !== id) return;
+    chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
   });
-  await openChat(c.id);
-  follow(c.id);
+  if (r.error) error.set(r.error);
+  // the saved conversation is the truth: read it back, with the list and what the agent changed
+  if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  await refresh();
 }
-// the reply fills in on the server: read it until it is done
+// a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
 function follow(id: string) {
   const tick = async () => {
     if (chat()?.id !== id) return;

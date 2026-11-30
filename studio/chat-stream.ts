@@ -1,0 +1,59 @@
+// A chat turn as it is made, through the AI SDK's headless chat (AbstractChat from `ai`, the same core its React and
+// Vue bindings wrap) over NSH signals. chat_send with stream answers in the AI SDK's UI message protocol; each update
+// of the agent's message arrives here as parts (text, and a dynamic tool part per MOGA operation it ran).
+import { AbstractChat, DefaultChatTransport, type ChatState, type ChatStatus, type UIMessage } from 'ai';
+import { server, type Message, type Quote, type Ref } from './api';
+
+class SignalState implements ChatState<UIMessage> {
+  messages: UIMessage[] = [];
+  status: ChatStatus = 'ready';
+  error: Error | undefined = undefined;
+  private onReply: (m: UIMessage) => void;
+  constructor(onReply: (m: UIMessage) => void) {
+    this.onReply = onReply;
+  }
+  pushMessage = (m: UIMessage) => {
+    this.messages = [...this.messages, m];
+    if (m.role === 'assistant') this.onReply(m);
+  };
+  popMessage = () => {
+    this.messages = this.messages.slice(0, -1);
+  };
+  replaceMessage = (i: number, m: UIMessage) => {
+    this.messages = this.messages.map((x, k) => (k === i ? m : x));
+    if (m.role === 'assistant') this.onReply(m);
+  };
+  // the runtime has no structuredClone everywhere; parts are plain JSON
+  snapshot = <T>(t: T): T => JSON.parse(JSON.stringify(t)) as T;
+}
+class TurnChat extends AbstractChat<UIMessage> {}
+
+/** The agent's message in MOGA's shape, from the parts streamed so far. */
+export function fromParts(m: UIMessage): Pick<Message, 'text' | 'tools'> {
+  const text: string[] = [];
+  const tools: NonNullable<Message['tools']> = [];
+  for (const p of m.parts) {
+    if (p.type === 'text') text.push(p.text);
+    else if (p.type === 'dynamic-tool')
+      tools.push({ name: p.toolName, input: p.input, ...(p.state === 'output-error' ? { ok: false } : p.state === 'output-available' ? { ok: true } : {}) });
+  }
+  return { text: text.join('\n\n'), tools };
+}
+
+/** Sends one message and streams the reply: onReply gets the agent's message each time it grows. */
+export async function streamTurn(
+  input: { chat: string; text: string; skill?: string; quotes?: Quote[]; refs?: Ref[] },
+  onReply: (m: Pick<Message, 'text' | 'tools'>) => void,
+): Promise<{ error?: string }> {
+  const turn = new TurnChat({
+    id: input.chat,
+    state: new SignalState((m) => onReply(fromParts(m))),
+    transport: new DefaultChatTransport({
+      api: `${server()}/api/ops/chat_send`,
+      // the operation's own input, not the SDK's default body: the server keeps the conversation
+      prepareSendMessagesRequest: () => ({ body: { ...input, stream: true } }),
+    }),
+  });
+  await turn.sendMessage({ text: input.text });
+  return turn.error ? { error: turn.error.message } : {};
+}

@@ -9,6 +9,7 @@ import { tmpProject } from './helpers.ts';
 const seen: any[] = [];
 let srv: http.Server;
 let run: (name: string, input: Record<string, unknown>) => Promise<any>;
+let ctxRef: any;
 
 before(async () => {
   srv = http.createServer(async (req, res) => {
@@ -54,6 +55,7 @@ before(async () => {
   const { createContext } = await import('../ops/context.ts');
   const ctx = createContext(tmpProject());
   run = (name, input) => registry.run(name, input, ctx);
+  ctxRef = ctx;
 });
 after(() => srv?.close());
 
@@ -122,4 +124,38 @@ test('an unknown skill or an engine that is not set up is refused before anythin
   const chat = await run('new_chat', { engine: 'deepseek' });
   await assert.rejects(run('chat_send', { chat: chat.id, text: 'x', skill: 'no-such' }), /unknown skill/);
   assert.equal((await run('get_chat', { id: chat.id })).messages.length, 0);
+});
+
+test('over HTTP, chat_send with stream answers as an AI SDK UI message stream: the tool part, then the text', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { readUIMessageStream, parseJsonEventStream, uiMessageChunkSchema } = (await import('ai')) as any;
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '这里按钮按下时形状来回变形', stream: true }),
+    });
+    assert.equal(res.headers.get('x-vercel-ai-ui-message-stream'), 'v1');
+    const chunks = parseJsonEventStream({ stream: res.body, schema: uiMessageChunkSchema }).pipeThrough(
+      new TransformStream({ transform: (c: any, ctl) => (c.success ? ctl.enqueue(c.value) : ctl.error(c.error)) }),
+    );
+    let last: any;
+    for await (const m of readUIMessageStream({ stream: chunks })) last = m;
+    assert.deepEqual(
+      last.parts.map((p: any) => [p.type, p.toolName ?? p.text, p.state]),
+      [
+        ['dynamic-tool', 'mark_example', 'output-available'],
+        ['text', '已记录为反例。', 'done'],
+      ],
+    );
+    // the reply is saved as it always was
+    const saved = await run('get_chat', { id: chat.id });
+    assert.equal(saved.messages.at(-1).id, last.id);
+    assert.equal(saved.messages.at(-1).status, 'done');
+  } finally {
+    server.close();
+  }
 });

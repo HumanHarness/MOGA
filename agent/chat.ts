@@ -9,7 +9,8 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library } from '../ops/library.ts';
-import { ENGINES, type EngineId, type ToolCall, type TurnResult } from './engines.ts';
+import { createUIMessageStream, type UIMessageChunk } from 'ai';
+import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
@@ -54,6 +55,8 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
+  private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   constructor(project: Project, repo: string) {
     this.project = project;
     this.repo = repo;
@@ -248,6 +251,9 @@ When the person says something is good or bad, record it with mark_example (scop
     this.save(c);
     const abort = new AbortController();
     this.running.set(c.id, abort);
+    const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
+    this.live.set(c.id, live);
+    const tell = () => live.listeners.forEach((f) => f());
     let last = 0;
     const flush = (force = false) => {
       if (!force && Date.now() - last < 250) return;
@@ -268,6 +274,8 @@ When the person says something is good or bad, record it with mark_example (scop
         (e) => {
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
           else reply.tools!.push(e.call);
+          live.events.push(e);
+          tell();
           flush();
         },
       )
@@ -285,9 +293,51 @@ When the person says something is good or bad, record it with mark_example (scop
       .finally(() => {
         this.running.delete(c.id);
         flush(true);
+        live.end = reply;
+        tell();
+        if (this.live.get(c.id) === live) this.live.delete(c.id);
       });
     if (!i.background) await run;
     return { chat: c, reply };
+  }
+  /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
+   * as a tool part), ending when the turn does. Empty when nothing is running. */
+  stream(id: string): ReadableStream<UIMessageChunk> {
+    const live = this.live.get(id);
+    return createUIMessageStream({
+      execute: async ({ writer }) => {
+        if (!live) return;
+        writer.write({ type: 'start', messageId: live.reply });
+        let sent = 0;
+        let n = 0;
+        for (;;) {
+          for (; sent < live.events.length; sent++) {
+            const e = live.events[sent];
+            if (e.kind === 'text') {
+              const tid = `${live.reply}-t${n++}`;
+              writer.write({ type: 'text-start', id: tid });
+              writer.write({ type: 'text-delta', id: tid, delta: e.text });
+              writer.write({ type: 'text-end', id: tid });
+            } else {
+              const cid = `${live.reply}-c${n++}`;
+              writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
+              if (e.call.ok === false) writer.write({ type: 'tool-output-error', toolCallId: cid, errorText: 'failed', dynamic: true });
+              else writer.write({ type: 'tool-output-available', toolCallId: cid, output: { ok: e.call.ok ?? true }, dynamic: true });
+            }
+          }
+          if (live.end) break;
+          await new Promise<void>((r) => {
+            const f = () => {
+              live.listeners.delete(f);
+              r();
+            };
+            live.listeners.add(f);
+          });
+        }
+        if (live.end?.status === 'error') writer.write({ type: 'error', errorText: live.end.error ?? 'error' });
+        else writer.write({ type: 'finish' });
+      },
+    });
   }
   stop(id: string) {
     const a = this.running.get(id);

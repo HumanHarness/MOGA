@@ -15,6 +15,7 @@ import { judge } from './judge.ts';
 import type { Context } from './context.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
+import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
@@ -61,6 +62,13 @@ const ENGINE = {
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
+/** An operation result the HTTP surface sends as an AI SDK UI message stream instead of JSON. */
+export class UIStream {
+  readonly stream: ReadableStream<UIMessageChunk>;
+  constructor(stream: ReadableStream<UIMessageChunk>) {
+    this.stream = stream;
+  }
+}
 const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
 const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 const needTarget = (i: In) => {
@@ -787,10 +795,17 @@ export const OPERATIONS: Operation[] = [
           },
         },
         background: S.background,
+        stream: {
+          type: 'boolean',
+          description:
+            'Over HTTP: answer with the reply as it is made, as an AI SDK UI message stream (server-sent events: text parts, and a tool part per MOGA operation the agent runs). Elsewhere it is ignored.',
+        },
       },
     },
     run: async (ctx, i) => {
-      const r = await ctx.chats.send({ ...i, background: background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
+      const streaming = i.stream && ctx.surface === 'http';
+      const r = await ctx.chats.send({ ...i, background: streaming || background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
+      if (streaming) return new UIStream(ctx.chats.stream(r.chat.id));
       return { chat: r.chat.id, reply: r.reply };
     },
   },
