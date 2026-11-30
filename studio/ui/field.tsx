@@ -22,7 +22,7 @@ export function TextField(props: {
       submitBehavior={props.multiline ? 'newline' : 'submit'}
       autoFocus={props.autoFocus}
       testID={props.testID}
-      class={`rounded-(--radius) bg-muted px-3 text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-ring ${props.multiline ? 'py-2.5 min-h-11 max-h-40' : 'h-10'}`}
+      class={`rounded-(--radius) bg-muted px-3 text-sm text-foreground placeholder:text-muted-foreground focus:bg-surface-container-highest ${props.multiline ? 'py-2.5 min-h-11 max-h-40' : 'h-10'}`}
     />
   );
 }

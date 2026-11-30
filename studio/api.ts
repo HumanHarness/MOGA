@@ -70,7 +70,7 @@ export type Lint = {
 export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template'; id: string; scene?: string; label?: string };
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };

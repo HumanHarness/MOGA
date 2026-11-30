@@ -1,7 +1,9 @@
-// The preview: MOGA's own stage in a web view (the renderer's page, so what shows is what renders), a scrubber, and
-// circling: drag over the frame to pick a region; the stage says which layers are inside it.
+// The preview: MOGA's own stage in a web view (the renderer's page, so what shows is what renders) and a scrubber.
+// A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
+// second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
+// a stretch of time. Circling a region stays for what is not one component.
 import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
-import { Slider } from 'nsh/base';
+import { Button as Press, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -9,12 +11,19 @@ import type { Region } from '../api';
 import { server } from '../api';
 import { circling, composition, fmt, info, lint, mode, openComposition, playhead, playing, quote, selection, setMode, timeline } from '../store';
 import { regionText } from './describe';
+import { Icon } from '../ui/icon';
+import { TextField } from '../ui/field';
+import { draft, levels, pickLayer, quoteSelection, seek, setEnd, solo, span, spanText, submit, writing } from './feedback';
+import { frameAll, frameStretch } from './timeline';
 
 let web: WebViewRef | null = null;
 const post = (m: object) => web?.postMessage(JSON.stringify(m));
 const ready = signal(false);
 const stageHtml = signal('');
 let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
+type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+let pickWaiter: ((r: Picked) => void) | null = null;
+const hovered = signal<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 effect(() => {
@@ -26,7 +35,7 @@ effect(() => {
 });
 
 function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: string[] };
+  let m: { type: string; duration?: number; scene?: string; layers?: unknown[] };
   try {
     m = JSON.parse(data);
   } catch {
@@ -36,7 +45,12 @@ function onMessage(data: string) {
   else if (m.type === 'loaded') {
     ready.set(true);
     post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: m.layers ?? [] });
+  } else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+  else if (m.type === 'pick') {
+    const r = m as unknown as Picked & { hover: boolean };
+    if (r.hover) hovered.set(r.layers[0] ?? null);
+    else pickWaiter?.(r);
+  }
 }
 function load() {
   if (composition()) post({ type: 'load', composition: composition(), theme: mode() });
@@ -48,6 +62,9 @@ effect(() => {
   load();
 });
 effect(() => post({ type: 'theme', theme: mode() }));
+effect(() => {
+  if (ready()) post({ type: 'solo', layer: solo() });
+});
 effect(() => {
   if (ready()) post({ type: 'frame', t: playhead() });
 });
@@ -119,10 +136,7 @@ function Circling(props: { width: number; height: number }) {
       onResponderRelease={finish}
     >
       <If when={box()}>
-        <View
-          class="absolute rounded-(--radius-sm) border-2 border-primary bg-primary/10"
-          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }}
-        />
+        <View class="absolute rounded-(--radius-sm) bg-primary/25" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }} />
       </If>
     </View>
   );
@@ -135,10 +149,208 @@ function PickedRegion(props: { width: number }) {
   return (
     <If when={s()?.region && Math.abs((s()!.t ?? 0) - playhead()) < 0.02}>
       <View
-        class="absolute rounded-(--radius-sm) border-2 border-primary"
+        class="absolute rounded-(--radius-sm) bg-primary/20"
         style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k() }}
       />
     </If>
+  );
+}
+
+function pickAt(x: number, y: number) {
+  return new Promise<Picked>((resolve) => {
+    pickWaiter = resolve;
+    post({ type: 'pick', x, y });
+    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
+  });
+}
+
+/** Hover to see which component is under the pointer; click to pick it, click again to pick the one beneath. */
+function Inspector(props: { width: number }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  let last = 0;
+  return (
+    <View
+      class="absolute inset-0"
+      onMouseMove={(e) => {
+        if (playing() || Date.now() - last < 50) return;
+        last = Date.now();
+        post({ type: 'pick', x: e.position.x / k(), y: e.position.y / k(), hover: true });
+      }}
+      onMouseLeave={() => hovered.set(null)}
+      onPress={async (e) => {
+        playing.set(false);
+        const r = await pickAt(e.position.x / k(), e.position.y / k());
+        if (!r.layers.length) return selection.set(null);
+        const s = selection();
+        const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
+        const next = r.layers[(at + 1) % r.layers.length]!;
+        pickLayer(r.scene, next.layer, next.box);
+      }}
+      accessibilityLabel="在画面上选组件"
+      testID="inspector"
+    />
+  );
+}
+
+function Box(p: { box: Region; name: string; strong: boolean; k: number }) {
+  return (
+    <View
+      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
+      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
+    >
+      <View class={`absolute -top-5 left-0 h-5 justify-center rounded-t-(--radius-sm) px-1.5 ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
+        <Text class="text-[11px] font-medium text-primary-foreground">{p.name}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The component under the pointer (dashed) and the picked one (solid), each with its name on a tab. */
+function Outlines(props: { width: number }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const picked = computed(() => selection()?.box ?? null);
+  return (
+    <>
+      <If when={hovered() && hovered()!.layer !== selection()?.layer}>
+        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
+      </If>
+      <If when={picked()}>
+        <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
+      </If>
+    </>
+  );
+}
+
+/** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
+ * and the comment or judgement. */
+function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const W = 380;
+  const measured = signal(150);
+  // beside the picked component when there is room in the pane (so it never covers it), else below or above it
+  const pos = computed(() => {
+    const H = measured();
+    const padX = Math.max(0, (props.room.width - props.width) / 2) + 16;
+    const padY = Math.max(0, (props.room.height - props.height) / 2);
+    const minX = -padX + 8,
+      maxX = props.width + padX - W - 8,
+      minY = -padY + 8,
+      maxY = props.height + padY - H - 8;
+    const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
+    const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
+    const b = selection()?.box;
+    if (!b) return { left: clampX(12), top: clampY(props.height - H - 12) };
+    const x = b.x * k(),
+      y = b.y * k(),
+      w = b.w * k(),
+      h = b.h * k();
+    if (x + w + 12 <= maxX) return { left: x + w + 12, top: clampY(y) };
+    if (x - W - 12 >= minX) return { left: x - W - 12, top: clampY(y) };
+    if (y + h + 12 <= maxY) return { left: clampX(x), top: y + h + 12 };
+    return { left: clampX(x), top: Math.max(minY, y - H - 12) };
+  });
+  const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
+  return (
+    <View
+      class="absolute gap-2 rounded-(--radius-lg) bg-surface-container-high p-2.5 shadow-lg"
+      style={{ left: pos().left, top: pos().top, width: W }}
+      onLayout={(e) => measured.set(e.bounds.size.height)}
+      testID="feedback-card"
+    >
+      <View class="flex-row flex-wrap items-center gap-1 pr-8">
+        {levels().map((l, i) => (
+          <>
+            {i ? <Text class="text-xs text-muted-foreground">›</Text> : null}
+            <Press
+              onPress={l.go}
+              selected={l.active}
+              class="h-6 flex-row items-center gap-1 rounded-(--radius-sm) px-1.5 hover:bg-accent selected:bg-secondary-container"
+              accessibilityLabel={`${l.detail} ${l.label}`}
+              testID={`level-${l.key}`}
+            >
+              <Text class="text-[11px] text-muted-foreground">{l.detail}</Text>
+              <Text class="text-xs font-medium text-foreground">{l.label}</Text>
+            </Press>
+          </>
+        ))}
+      </View>
+      <View class="absolute right-1.5 top-1.5">
+        <IconButton icon="x" label="取消选中" size="sm" onPress={() => selection.set(null)} />
+      </View>
+      <View class="flex-row items-center gap-1.5">
+        <Icon name="film" size={16} tone="muted-foreground" />
+        <Text class="text-xs text-foreground" testID="feedback-span">
+          {spanText()}
+        </Text>
+        <View class="flex-1" />
+        <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
+        <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
+      </View>
+      <View class="flex-row items-center gap-1">
+        <If when={selection()?.layer}>
+          <Button
+            label={isSolo() ? '看全部' : '只看这个'}
+            icon="scan"
+            variant={isSolo() ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => {
+              if (isSolo()) {
+                solo.set(null);
+                frameAll();
+              } else {
+                solo.set(selection()!.layer!);
+                frameStretch(span().from, span().to);
+                seek(span().from);
+              }
+            }}
+            testID="solo"
+          />
+        </If>
+        <View class="flex-1" />
+        <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
+        <Button
+          label="批注"
+          icon="message-square-plus"
+          variant={writing() === 'note' ? 'filled' : 'text'}
+          size="sm"
+          onPress={() => writing.set('note')}
+          testID="card-comment"
+        />
+        <IconButton
+          icon="thumbs-up"
+          label="好"
+          variant={writing() === 'good' ? 'filled' : 'tonal'}
+          size="sm"
+          onPress={() => writing.set('good')}
+          testID="card-good"
+        />
+        <IconButton
+          icon="thumbs-down"
+          label="不好"
+          variant={writing() === 'bad' ? 'filled' : 'tonal'}
+          size="sm"
+          onPress={() => writing.set('bad')}
+          testID="card-bad"
+        />
+      </View>
+      <If when={writing()}>
+        <View class="flex-row items-center gap-1.5">
+          <View class="flex-1">
+            <TextField
+              value={draft()}
+              onChange={draft.set}
+              onSubmit={submit}
+              autoFocus
+              placeholder={
+                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？之后可以复用它' : '哪里不好？之后的检查都会对照它'
+              }
+              testID="feedback-draft"
+            />
+          </View>
+          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!draft().trim()} testID="feedback-submit" />
+        </View>
+      </If>
+    </View>
   );
 }
 
@@ -185,25 +397,27 @@ export function PreviewPane() {
     <View class="flex-1 bg-surface-container">
       <Toolbar />
       <View class="flex-1 items-center justify-center px-6" onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}>
-        <View
-          class="overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest"
-          style={{ width: size().width, height: size().height }}
-          testID="stage-frame"
-        >
-          <If when={stageHtml()}>
-            <WebView
-              ref={(r) => (web = r)}
-              html={stageHtml()}
-              baseUrl={`${server()}/runtime/stage.html`}
-              scrollable={false}
-              onMessage={(e) => onMessage(e.data)}
-              class="absolute inset-0"
-              testID="stage"
-            />
-          </If>
-          <PickedRegion width={size().width} />
-          <If when={circling()}>
+        <View style={{ width: size().width, height: size().height }}>
+          <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
+            <If when={stageHtml()}>
+              <WebView
+                ref={(r) => (web = r)}
+                html={stageHtml()}
+                baseUrl={`${server()}/runtime/stage.html`}
+                scrollable={false}
+                onMessage={(e) => onMessage(e.data)}
+                class="absolute inset-0"
+                testID="stage"
+              />
+            </If>
+            <PickedRegion width={size().width} />
+          </View>
+          <If when={circling()} else={<Inspector width={size().width} />}>
             <Circling width={size().width} height={size().height} />
+          </If>
+          <Outlines width={size().width} />
+          <If when={selection() && !circling()}>
+            <FeedbackCard width={size().width} height={size().height} room={room()} />
           </If>
         </View>
       </View>

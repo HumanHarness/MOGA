@@ -28,7 +28,7 @@ export function Picker(props: {
       itemClass="rounded-(--radius-sm) px-3 py-2 text-sm text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         <View
-          class={`h-9 flex-row items-center gap-1.5 rounded-(--radius-full) pr-2 pl-3.5 hover:bg-accent ${props.outlined ? 'border border-input' : ''} ${props.grow ? 'flex-1' : ''}`}
+          class={`h-9 flex-row items-center gap-1.5 rounded-(--radius-full) pr-2 pl-3.5 hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
         >
           <Text class={`truncate text-sm font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}>{title()}</Text>
           <Icon name="chevron-down" size={16} tone="muted-foreground" />

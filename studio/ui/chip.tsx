@@ -5,7 +5,7 @@ import { Icon, type IconName, type Tone } from './icon';
 
 type ChipTone = 'neutral' | 'primary' | 'good' | 'bad';
 const BOX: Record<ChipTone, string> = {
-  neutral: 'border border-border bg-card',
+  neutral: 'bg-surface-container-high',
   primary: 'bg-primary-container',
   good: 'bg-good',
   bad: 'bg-bad',

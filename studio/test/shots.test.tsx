@@ -14,14 +14,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`chat-${colorScheme}`));
 
-    // a layer on the timeline, judged
-    await app.press('id:part-action-cta');
-    await app.press('id:mark-bad');
-    await app.wait(400);
+    // a scene on the timeline, then a component picked on the preview inside it
+    await app.press('id:scene-action');
+    await app.wait(800);
     await app.screenshot(out(`timeline-${colorScheme}`));
+    await app.press('id:inspector');
+    await app.wait(1500);
+    await app.screenshot(out(`pick-${colorScheme}`));
+    await app.drag('id:range-to', { x: -60 });
+    await app.press('id:card-bad');
+    await app.type('id:feedback-draft', '按下时形状来回变形');
+    await app.wait(600);
+    await app.screenshot(out(`feedback-${colorScheme}`));
+    await app.press('id:solo');
+    await app.wait(1200);
+    await app.screenshot(out(`solo-${colorScheme}`));
+    await app.press('id:solo');
 
-    // a comment on a stretch, opened
-    await app.press('text:取消');
+    // a comment on a stretch, opened from its lane
+    await app.press('label:取消选中');
     await app.press('label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));

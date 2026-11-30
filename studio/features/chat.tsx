@@ -54,7 +54,7 @@ function Header() {
     engines().map((e) => ({ value: e.id, title: `${ENGINE_NAME[e.id] ?? e.label}${e.ok ? '' : '（未就绪）'}`, disabled: !e.ok })),
   );
   return (
-    <View class="h-14 flex-row items-center gap-2 border-b border-border px-3">
+    <View class="h-14 flex-row items-center gap-2 px-3">
       <View class="flex-1 flex-row">
         <Picker
           items={chats().map((c) => ({ value: c.id, title: c.title }))}
@@ -95,9 +95,7 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
   const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), timeline()?.notes);
   const e = q.kind === 'example' ? examples().find((x) => x.id === q.id) : undefined;
   const card = (
-    <View
-      class={`flex-row items-center gap-2 rounded-(--radius-sm) border-l-2 px-2 py-1 ${props.mine ? 'border-on-primary-container/50 bg-surface-container-lowest/40' : 'border-primary bg-surface-container-high'}`}
-    >
+    <View class={`flex-row items-center gap-2 rounded-(--radius-sm) px-2 py-1 ${props.mine ? 'bg-surface-container-lowest/50' : 'bg-surface-container-high'}`}>
       <Icon
         name={q.kind === 'moment' ? 'scan' : q.kind === 'example' ? (e?.verdict === 'good' ? 'thumbs-up' : 'thumbs-down') : 'quote'}
         size={16}
@@ -132,7 +130,7 @@ function Tools(props: { tools: NonNullable<Message['tools']> }) {
     used.set(t.name, { n: u.n + 1, failed: u.failed || t.ok === false });
   }
   return (
-    <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 pt-2">
+    <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1 pt-1">
       <Icon name="wrench" size={16} tone="muted-foreground" />
       {[...used].map(([name, u]) => (
         <Text class={`text-[11px] ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}>{`${TOOL_NAME[name] ?? name}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
@@ -146,7 +144,7 @@ function Bubble(props: { m: Message }) {
   const mine = m.role === 'user';
   return (
     <View class={`gap-1.5 ${mine ? 'items-end pl-10' : 'items-start pr-6'}`} testID={`message-${m.role}`}>
-      <View class={`max-w-full gap-2 rounded-(--radius-lg) px-3.5 py-2.5 ${mine ? 'bg-primary-container' : 'bg-surface-container-low'}`}>
+      <View class={`max-w-full gap-2 rounded-(--radius-lg) px-3.5 py-2.5 ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
         {(m.quotes ?? []).map((q) => (
           <QuoteCard q={q} mine={mine} />
         ))}
@@ -260,7 +258,7 @@ function Composer() {
     await send(t || `/${s}`, s || undefined);
   };
   return (
-    <View class="gap-2 border-t border-border p-3">
+    <View class="gap-2 p-3">
       <If when={options().length}>
         <View class="gap-0.5 rounded-(--radius-lg) bg-popover p-1" testID="suggestions">
           {options().map((o) => (

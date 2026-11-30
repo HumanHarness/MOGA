@@ -82,12 +82,14 @@ export type Selection = {
   to?: number;
   region?: Region;
   layers?: string[];
+  /** Where a picked component is drawn, in composition pixels: the outline on the preview. */
+  box?: Region;
 };
 export const selection = signal<Selection | null>(null);
 export const circling = signal(false);
 
 export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string) {
-  const { label: _l, ...where } = s;
+  const { label: _l, box: _b, ...where } = s;
   const e = await op<Example>('mark_example', { composition: composition(), ...where, verdict, note });
   await refresh();
   return e;

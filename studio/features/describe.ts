@@ -33,7 +33,8 @@ export function where(e: Example): string {
 }
 
 export function quoteLabel(q: Quote, examples: Example[], notes: Note[] = []): string {
-  if (q.kind === 'moment') return `${q.composition} · ${fmt(q.t)}${q.region ? ' · 圈选' : ''}${q.layers?.length ? ' · ' + q.layers.join('、') : ''}`;
+  if (q.kind === 'moment')
+    return `${q.composition} · ${fmt(q.t)}${q.to !== undefined ? ' – ' + q.to.toFixed(2) + ' s' : ''}${q.region ? ' · 圈选' : ''}${q.layers?.length ? ' · ' + q.layers.join('、') : ''}`;
   if (q.kind === 'example') {
     const e = examples.find((x) => x.id === q.id);
     return e ? `${e.verdict === 'good' ? '正例' : '反例'} · ${e.note}` : `例子 ${q.id}`;

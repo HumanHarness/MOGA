@@ -16,7 +16,7 @@ export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' 
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
-  | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
 export type Message = {
@@ -113,7 +113,7 @@ export class Chats {
         parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
       } else if (q.kind === 'moment')
         parts.push(
-          `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
+          `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
         );
       else if (q.kind === 'note') {
         const n = (this.project.get('compositions', q.composition).notes || []).find((x) => x.id === q.id);

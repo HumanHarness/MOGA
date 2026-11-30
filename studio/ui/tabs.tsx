@@ -5,7 +5,7 @@ import { Icon, type IconName } from './icon';
 
 export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
-    <BaseTabs class="flex-row border-b border-border" indicatorClass="bottom-0 h-0.5 rounded-(--radius-full) bg-primary">
+    <BaseTabs class="flex-row" indicatorClass="bottom-0 h-0.5 rounded-(--radius-full) bg-primary">
       {props.items.map((it) => (
         <Tab
           selected={props.value === it.value}
@@ -27,14 +27,14 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
 /** M3 segmented buttons, for a filter or a mode inside a pane. */
 export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <View class="h-8 flex-row self-start overflow-hidden rounded-(--radius-full) border border-input">
-      {props.items.map((it, k) => (
+    <View class="h-8 flex-row gap-0.5 self-start rounded-(--radius-full) bg-surface-container-high p-0.5">
+      {props.items.map((it) => (
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
-          class={`group justify-center px-3 ${k ? 'border-l border-input' : ''} hover:bg-accent selected:bg-secondary`}
+          class="group justify-center rounded-(--radius-full) px-3 hover:bg-surface-container-highest selected:bg-secondary-container"
         >
-          <Text class="text-xs font-medium text-foreground group-selected:text-secondary-foreground">{it.label}</Text>
+          <Text class="text-xs font-medium text-foreground group-selected:text-on-secondary-container">{it.label}</Text>
         </Tab>
       ))}
     </View>

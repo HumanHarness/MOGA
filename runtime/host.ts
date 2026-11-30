@@ -4,6 +4,9 @@
 //   → { type: "frame", t }                                   paints time t
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
+//   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
+//                                                              every layer under the point, topmost first
+//   → { type: "solo", layer | null }                        shows only that layer (null: all of them again)
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 
@@ -15,6 +18,10 @@ type Msg = {
   theme?: 'light' | 'dark';
   t?: number;
   region?: { x: number; y: number; w: number; h: number };
+  x?: number;
+  y?: number;
+  hover?: boolean;
+  layer?: string | null;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
@@ -35,6 +42,16 @@ function fit() {
 addEventListener('resize', fit);
 
 let t = 0;
+let solo: string | null = null;
+const scale = () => innerWidth / window.MOGA.compiled.meta.width;
+const visible = (l: HTMLElement) => {
+  const b = l.getBoundingClientRect();
+  return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
+};
+function applySolo() {
+  for (const l of document.querySelectorAll<HTMLElement>('.layer')) l.style.visibility = solo && l.dataset.layer !== solo ? 'hidden' : '';
+}
+
 async function handle(m: Msg) {
   if (m.type === 'load') {
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
@@ -49,8 +66,25 @@ async function handle(m: Msg) {
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     window.renderFrame(t);
+    applySolo();
   } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
-  else if (m.type === 'hit' && m.region) {
+  else if (m.type === 'solo') {
+    solo = m.layer ?? null;
+    applySolo();
+  } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
+    // the layers under a point, topmost first, each with its box in composition pixels
+    const k = scale();
+    const layers: { layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+    let scene = '';
+    for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
+      const l = (el as HTMLElement).closest<HTMLElement>('.layer');
+      if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
+      scene ||= l.closest<HTMLElement>('.scene')?.dataset.scene ?? '';
+      const b = l.getBoundingClientRect();
+      layers.push({ layer: l.dataset.layer, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
+    }
+    reply({ type: 'pick', hover: !!m.hover, scene, layers });
+  } else if (m.type === 'hit' && m.region) {
     if (typeof m.t === 'number') window.renderFrame((t = m.t));
     const k = innerWidth / window.MOGA.compiled.meta.width;
     const r = m.region;

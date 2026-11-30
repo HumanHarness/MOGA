@@ -5,19 +5,16 @@
 import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
-import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import type { Example, Note, Timeline } from '../api';
-import { addNote, fmt, markExample, playhead, playing, quote, resolveNote, selection, timeline, composition, type Selection } from '../store';
+import { composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
+import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
 const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
 const HEADER = 'w-40';
 
-const seek = (t: number) => {
-  playing.set(false);
-  playhead.set(Math.max(0, t));
-};
+type Span = { t: number; to?: number };
 const same = (a: Partial<Selection> | null, b: Partial<Selection>) =>
   !!a && a.scope === b.scope && a.scene === b.scene && a.track === b.track && a.layer === b.layer;
 
@@ -38,10 +35,10 @@ const label = (t: number, major: number) => {
 
 const TYPE_ICON: Record<string, IconName> = { text: 'type', image: 'image', rect: 'rectangle-horizontal', component: 'component' };
 const TYPE_TINT: Record<string, string> = {
-  text: 'bg-primary-container border-primary/40',
-  component: 'bg-tertiary-container border-on-tertiary-container/30',
-  image: 'bg-secondary-container border-on-secondary-container/30',
-  rect: 'bg-surface-container-highest border-outline/40',
+  text: 'bg-primary-container',
+  component: 'bg-tertiary-container',
+  image: 'bg-secondary-container',
+  rect: 'bg-surface-container-highest',
 };
 const TYPE_INK: Record<string, string> = {
   text: 'text-on-primary-container',
@@ -50,95 +47,35 @@ const TYPE_INK: Record<string, string> = {
   rect: 'text-foreground',
 };
 
-/** What a press on a lane or a block selects, with the stretch it covers (a comment on it is a ranged comment). */
-type Span = { t: number; to?: number };
-const spanOf = (tl: Timeline, s: Selection | null): Span => {
-  if (!s) return { t: playhead() };
-  if (s.scope === 'scene') {
-    const sc = tl.scenes.find((x) => x.id === s.scene);
-    if (sc) return { t: sc.start, to: sc.end };
-  }
-  if (s.scope === 'layer') {
-    const p = tl.tracks.flatMap((x) => x.parts).find((x) => x.scene === s.scene && x.layer === s.layer);
-    if (p) return { t: p.start, to: p.end };
-  }
-  if (s.scope === 'range' && s.from !== undefined) return { t: s.from, to: s.to };
-  return { t: s.t ?? playhead() };
-};
-
-// ---- what the bar above the lanes is doing: nothing, writing a comment, or judging the selection
-const writing = signal<'note' | 'good' | 'bad' | null>(null);
-const draft = signal('');
+// ---- the bar above the lanes: what is selected, the stretch it is about, and what to say about it
 const focused = signal<string | null>(null);
 
 function Bar() {
   const tl = timeline;
-  const submit = async () => {
-    const text = draft().trim();
-    const w = writing();
-    if (!text || !w) return;
-    if (w === 'note') {
-      const s = selection();
-      await addNote({ ...spanOf(tl()!, s), scene: s?.scene, layer: s?.layer }, text);
-    } else await markExample(selection() ?? { scope: 'frame', t: +playhead().toFixed(3), label: '' }, w, text);
-    writing.set(null);
-    draft.set('');
-  };
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
+  const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
-    <View class="border-b border-border">
+    <View>
       <View class="h-11 flex-row items-center gap-1 px-3">
         <Text class="text-sm font-semibold text-foreground">时间线</Text>
         <Text class="ml-2 flex-1 truncate text-xs text-muted-foreground" testID="timeline-selection">
-          {selection()?.label ?? `画面 ${fmt(playhead(), tl()?.fps ?? 30)} · 点场景、轨道或片段来选中`}
+          {selection() ? `${selection()!.label} · ${spanText()}` : `画面 ${fmt(playhead(), tl()?.fps ?? 30)} · 在画面上点组件，或在这里点场景、素材、片段`}
         </Text>
-        <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection() ?? frameAt())} testID="quote-selection" />
+        <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="quote-selection" />
         <Button
           label="批注"
           icon="message-square-plus"
           variant={writing() === 'note' ? 'filled' : 'text'}
           size="sm"
-          onPress={() => writing.set(writing() === 'note' ? null : 'note')}
+          onPress={() => start('note')}
           testID="comment"
         />
-        <Button
-          label="好"
-          icon="thumbs-up"
-          variant={writing() === 'good' ? 'filled' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('good')}
-          testID="mark-good"
-        />
-        <Button
-          label="不好"
-          icon="thumbs-down"
-          variant={writing() === 'bad' ? 'danger' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('bad')}
-          testID="mark-bad"
-        />
-        <View class="mx-1 h-5 w-px bg-border" />
-        <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoom.set(Math.max(1, zoom() / 1.5))} disabled={zoom() <= 1} testID="zoom-out" />
-        <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoom.set(Math.min(12, zoom() * 1.5))} testID="zoom-in" />
+        <Button label="好" icon="thumbs-up" variant={writing() === 'good' ? 'filled' : 'tonal'} size="sm" onPress={() => start('good')} testID="mark-good" />
+        <Button label="不好" icon="thumbs-down" variant={writing() === 'bad' ? 'danger' : 'tonal'} size="sm" onPress={() => start('bad')} testID="mark-bad" />
+        <View class="w-2" />
+        <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
+        <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </View>
-      <If when={writing()}>
-        <View class="flex-row items-center gap-2 px-3 pb-2.5">
-          <View class="flex-1">
-            <TextField
-              value={draft()}
-              onChange={draft.set}
-              onSubmit={submit}
-              autoFocus
-              placeholder={
-                writing() === 'note' ? '写一条批注，Agent 会照着改' : writing() === 'good' ? '好在哪里？之后可以复用它' : '哪里不好？之后的检查都会对照它'
-              }
-              testID="timeline-draft"
-            />
-          </View>
-          <Button label="取消" variant="text" size="sm" onPress={() => writing.set(null)} />
-          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!draft().trim()} testID="timeline-submit" />
-        </View>
-      </If>
       <If when={note()}>
         <View class="flex-row items-start gap-2 bg-surface-container-low px-3 py-2" testID="note-focus">
           <Icon name={note()!.author === 'judge' ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
@@ -162,39 +99,46 @@ function Bar() {
   );
 }
 
-const frameAt = (): Selection => ({ scope: 'frame', t: +playhead().toFixed(3), label: `画面 ${fmt(playhead(), timeline()?.fps ?? 30)}` });
-
-/** Puts what is selected into the composer, as a moment or a mention. */
-export function quoteSelection(s: Selection) {
-  const c = composition();
-  const layers = s.layer ? [s.layer] : (s.layers ?? []);
-  quote({
-    kind: 'moment',
-    composition: c,
-    t: +(s.scope === 'frame' ? (s.t ?? playhead()) : spanOf(timeline()!, s).t).toFixed(3),
-    ...(s.region ? { region: s.region } : {}),
-    ...(layers.length ? { layers } : {}),
-  });
-}
-
 // ---- the lanes: every lane draws the same window of time (zoom and the time at its left edge), so they stay in line
 const zoom = signal(1);
 const width = signal(0);
 const left = signal(0);
 const pps = computed(() => (Math.max(width() - 16, 100) / (timeline()?.duration || 1)) * zoom());
-const span = computed(() => (timeline()?.duration || 1) * pps() + 16);
+const extent = computed(() => (timeline()?.duration || 1) * pps() + 16);
+/** Zooms, keeping the playhead where it is on screen when it can. */
+function zoomTo(z: number) {
+  const d = timeline()?.duration || 1;
+  const next = Math.max(1, Math.min(24, z));
+  zoom.set(next);
+  left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
+}
+/** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
+export function frameStretch(from: number, to: number) {
+  const d = timeline()?.duration || 1;
+  if (to <= from) return;
+  const w = Math.min(d, (to - from) * 1.2);
+  zoom.set(Math.max(1, d / w));
+  left.set(Math.max(0, Math.min(d - w, from - (w - (to - from)) / 2)));
+}
+export function frameAll() {
+  zoom.set(1);
+  left.set(0);
+}
 
 function Lane(props: { row: string; children?: JSX.Element | JSX.Element[] | null; testID?: string; scrub?: (x: number) => void; label?: string }) {
   return (
-    <View class={`${props.row} relative overflow-hidden border-b border-border`} testID={props.testID}>
+    <View class={`${props.row} relative mb-px overflow-hidden bg-surface-container-lowest`} testID={props.testID}>
       <View
         class="absolute inset-y-0"
-        style={{ left: -left() * pps(), width: span() }}
+        style={{ left: -left() * pps(), width: extent() }}
         onStartShouldSetResponder={props.scrub ? () => true : undefined}
         onResponderGrant={props.scrub ? (e) => props.scrub!(e.locationX) : undefined}
         onResponderMove={props.scrub ? (e) => props.scrub!(e.locationX) : undefined}
         accessibilityLabel={props.label}
       >
+        <If when={span().to > span().from}>
+          <View class="absolute top-0 bottom-0 bg-primary/10" style={{ left: span().from * pps(), width: (span().to - span().from) * pps() }} />
+        </If>
         {props.children}
         <View class="absolute top-0 bottom-0 w-px bg-destructive" style={{ left: playhead() * pps() }} />
       </View>
@@ -209,7 +153,7 @@ function Ruler(props: { pps: number; d: number }) {
     <Lane row={ROW.ruler} scrub={at} label="时间尺" testID="ruler">
       {r().out.map((k) => (
         <>
-          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-border'}`} style={{ left: k.x }} />
+          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`} style={{ left: k.x }} />
           {k.major ? (
             <Text class="absolute top-1 text-[11px] text-muted-foreground" style={{ left: k.x + 4 }}>
               {label(k.t, r().major)}
@@ -218,7 +162,34 @@ function Ruler(props: { pps: number; d: number }) {
         </>
       ))}
       <View class="absolute top-0 h-2.5 w-2.5 -ml-[5px] rounded-b-(--radius-sm) bg-destructive" style={{ left: playhead() * props.pps }} testID="playhead" />
+      <If when={selection()}>
+        <Handle end="from" />
+        <Handle end="to" />
+      </If>
     </Lane>
+  );
+}
+
+/** One end of the selection's stretch on the ruler: drag it and the preview follows, so the end lands on the frame
+ * where the problem starts or stops. */
+function Handle(props: { end: 'from' | 'to' }) {
+  let x0 = 0;
+  let t0 = 0;
+  return (
+    <View
+      class={`absolute top-0 bottom-0 w-3 items-center ${props.end === 'from' ? '-ml-3' : ''}`}
+      style={{ left: span()[props.end] * pps() }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        t0 = span()[props.end];
+      }}
+      onResponderMove={(e) => setEnd(props.end, t0 + (e.pageX - x0) / pps())}
+      accessibilityLabel={props.end === 'from' ? '开始' : '结束'}
+      testID={`range-${props.end}`}
+    >
+      <View class={`h-full w-1.5 bg-primary ${props.end === 'from' ? 'rounded-l-(--radius-sm)' : 'rounded-r-(--radius-sm)'}`} />
+    </View>
   );
 }
 
@@ -229,10 +200,10 @@ function Scenes(props: { tl: Timeline; pps: number }) {
         <Press
           onPress={() => {
             seek(s.start);
-            selection.set({ scope: 'scene', scene: s.id, label: `场景 ${s.id} · ${s.start.toFixed(2)}–${s.end.toFixed(2)} s` });
+            pickScene(s.id);
           }}
           selected={same(selection(), { scope: 'scene', scene: s.id })}
-          class="absolute top-1 bottom-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-full) border-l-2 border-primary bg-surface-container-high px-2 hover:bg-accent selected:bg-primary selected:border-primary"
+          class="absolute top-1 bottom-1 flex-row items-center gap-1 overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-2 hover:bg-surface-container-highest selected:bg-primary"
           style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
           accessibilityLabel={`场景 ${s.id}`}
           testID={`scene-${s.id}`}
@@ -258,7 +229,7 @@ function Comments(props: { notes: Note[]; pps: number }) {
               seek(n.t);
             }}
             selected={focused() === n.id}
-            class={`absolute top-1 bottom-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-sm) px-1 ${open ? 'bg-primary-container' : 'bg-muted opacity-60'} selected:border selected:border-primary`}
+            class={`absolute top-1 bottom-1 flex-row items-center gap-1 overflow-hidden rounded-(--radius-sm) px-1 ${open ? 'bg-primary-container' : 'bg-muted opacity-60'} selected:bg-primary-container selected:opacity-100`}
             style={{ left: n.t * props.pps, width: w }}
             accessibilityLabel={`批注：${n.text}`}
             testID={`note-${n.id}`}
@@ -322,22 +293,19 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
           <Press
             onPress={() => {
               seek(p.start);
-              selection.set({
-                scope: 'layer',
-                scene: p.scene,
-                layer: p.layer,
-                label: `片段 ${p.layer} · 场景 ${p.scene} · ${p.start.toFixed(2)}–${p.end.toFixed(2)} s`,
-              });
+              pickLayer(p.scene, p.layer);
             }}
             selected={same(selection(), { scope: 'layer', scene: p.scene, layer: p.layer })}
-            class={`absolute top-1 bottom-1 justify-center gap-0.5 overflow-hidden rounded-(--radius-sm) border px-2 ${TYPE_TINT[t.type] ?? TYPE_TINT.rect} hover:opacity-90 selected:border-2 selected:border-primary`}
+            class={`absolute top-1 bottom-1 justify-center gap-0.5 overflow-hidden group rounded-(--radius-sm) px-2 ${TYPE_TINT[t.type] ?? TYPE_TINT.rect} hover:opacity-90 selected:bg-primary`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={`片段 ${p.layer}`}
             testID={`part-${p.scene}-${p.layer}`}
           >
             <View class="flex-row items-center gap-1">
               <Icon name={TYPE_ICON[t.type] ?? 'box'} size={16} tone="muted-foreground" />
-              <Text class={`flex-1 truncate text-xs font-medium ${TYPE_INK[t.type] ?? 'text-foreground'}`}>{p.layer}</Text>
+              <Text class={`flex-1 truncate text-xs font-medium ${TYPE_INK[t.type] ?? 'text-foreground'} group-selected:text-primary-foreground`}>
+                {p.layer}
+              </Text>
               {marks.map((e) => (
                 <View class={`h-2 w-2 rounded-(--radius-full) ${e.verdict === 'good' ? 'bg-good-strong' : 'bg-destructive'}`} />
               ))}
@@ -351,7 +319,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
 
 function HeaderCell(props: { title: string; icon?: IconName; row: string; onPress?: () => void; selected?: boolean; testID?: string }) {
   const body = (
-    <View class={`${props.row} flex-row items-center gap-1.5 border-b border-border px-3`}>
+    <View class={`${props.row} mb-px flex-row items-center gap-1.5 px-3`}>
       {props.icon ? <Icon name={props.icon} size={16} tone="muted-foreground" /> : null}
       <Text class="flex-1 truncate text-xs text-muted-foreground">{props.title}</Text>
     </View>
@@ -382,11 +350,14 @@ export function TimelinePanel() {
       <If when={tl()}>
         {/* the ruler family stays put; the tracks scroll under it */}
         <View class="flex-row">
-          <View class={`${HEADER} border-r border-border bg-surface-container-low`}>
+          <View class={`${HEADER} mr-px bg-surface-container`}>
             <Press
-              onPress={() => selection.set({ scope: 'composition', label: `整段 ${tl()!.composition} · ${d().toFixed(1)} s` })}
+              onPress={() => {
+                pickComposition();
+                frameAll();
+              }}
               selected={same(selection(), { scope: 'composition' })}
-              class={`${ROW.ruler} flex-row items-center gap-1.5 border-b border-border px-3 hover:bg-accent selected:bg-secondary-container`}
+              class={`${ROW.ruler} mb-px flex-row items-center gap-1.5 px-3 hover:bg-surface-container-highest selected:bg-secondary-container`}
               accessibilityLabel="选中整段"
               testID="select-composition"
             >
@@ -406,13 +377,13 @@ export function TimelinePanel() {
         </View>
         <Scroll class="flex-1">
           <View class="flex-row">
-            <View class={`${HEADER} border-r border-border bg-surface-container-low`}>
+            <View class={`${HEADER} mr-px bg-surface-container`}>
               {tl()!.tracks.map((t) => (
                 <HeaderCell
                   title={t.track}
                   icon={TYPE_ICON[t.type] ?? 'box'}
                   row={ROW.track}
-                  onPress={() => selection.set({ scope: 'track', track: t.track, label: `轨道 ${t.track}（${t.parts.length} 段）` })}
+                  onPress={() => pickTrack(t.track)}
                   selected={same(selection(), { scope: 'track', track: t.track })}
                   testID={`track-header-${t.track}`}
                 />
@@ -426,7 +397,7 @@ export function TimelinePanel() {
           </View>
         </Scroll>
         <If when={zoom() > 1}>
-          <View class="h-6 flex-row items-center border-t border-border pr-3" style={{ paddingLeft: 160 }}>
+          <View class="h-6 flex-row items-center pr-3" style={{ paddingLeft: 160 }}>
             <Slider
               value={Math.min(left(), maxLeft())}
               min={0}

@@ -1,0 +1,115 @@
+// Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
+// region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
+// follows), and what the person says about it: a comment, or good or bad.
+import { computed, signal } from 'nsh';
+import type { Region, Timeline } from '../api';
+import { addNote, composition, markExample, playhead, playing, quote, selection, timeline, type Selection } from '../store';
+
+export const seek = (t: number) => {
+  playing.set(false);
+  playhead.set(Math.max(0, t));
+};
+
+// ---- choosing: every way of pointing ends in a Selection with the stretch it covers
+const partOf = (tl: Timeline, scene: string, layer: string) =>
+  tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
+
+export function pickLayer(scene: string, layer: string, box?: Region) {
+  const tl = timeline();
+  const p = tl && partOf(tl, scene, layer);
+  selection.set({
+    scope: 'layer',
+    scene,
+    layer,
+    ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
+    ...(box ? { box } : {}),
+    label: `组件 ${layer}`,
+  });
+}
+export function pickScene(scene: string) {
+  const s = timeline()?.scenes.find((x) => x.id === scene);
+  selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: `场景 ${scene}` });
+}
+export function pickTrack(track: string) {
+  const t = timeline()?.tracks.find((x) => x.track === track);
+  const from = t ? Math.min(...t.parts.map((p) => p.start)) : undefined;
+  const to = t ? Math.max(...t.parts.map((p) => p.end)) : undefined;
+  selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: `素材 ${track}` });
+}
+export function pickComposition() {
+  const d = timeline()?.duration ?? 0;
+  selection.set({ scope: 'composition', from: 0, to: d, label: `整段 ${composition()}` });
+}
+
+/** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
+export const levels = computed(() => {
+  const s = selection();
+  const tl = timeline();
+  if (!s || !tl) return [];
+  const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
+  const layer = s.scope === 'layer' ? s.layer : undefined;
+  const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
+  if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
+  if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });
+  if (s.scene) out.push({ key: 'scene', label: s.scene, detail: '场景', active: s.scope === 'scene', go: () => pickScene(s.scene!) });
+  out.push({ key: 'composition', label: tl.composition, detail: '整段', active: s.scope === 'composition', go: pickComposition });
+  return out;
+});
+
+/** The stretch a selection is about: its own, or the playhead's frame. */
+export const span = computed(() => {
+  const s = selection();
+  if (s?.from !== undefined) return { from: s.from, to: s.to ?? s.from };
+  const t = s?.t ?? playhead();
+  return { from: t, to: t };
+});
+/** Moves one end of the selection's stretch (and the preview with it). */
+export function setEnd(end: 'from' | 'to', t: number) {
+  const s = selection();
+  const d = timeline()?.duration ?? 0;
+  const v = +Math.max(0, Math.min(d, t)).toFixed(3);
+  const cur = span();
+  const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
+  const ranged = next.to > next.from;
+  if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
+  else if (ranged) selection.set({ scope: 'range', ...next, label: '一段' });
+  else selection.set({ scope: 'frame', t: next.from, label: '画面' });
+  seek(v);
+}
+export const spanText = computed(() => {
+  const { from, to } = span();
+  return to > from ? `${from.toFixed(2)} – ${to.toFixed(2)} s` : `${from.toFixed(2)} s`;
+});
+
+// ---- saying something about it
+export const writing = signal<'note' | 'good' | 'bad' | null>(null);
+export const draft = signal('');
+
+export async function submit() {
+  const text = draft().trim();
+  const w = writing();
+  if (!text || !w) return;
+  const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
+  if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text);
+  else await markExample(s, w, text);
+  writing.set(null);
+  draft.set('');
+}
+
+/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
+export function quoteSelection(s: Selection | null) {
+  const t = s?.t ?? s?.from ?? playhead();
+  const to = s?.to !== undefined && s.to > t ? s.to : undefined;
+  const layers = s?.layer ? [s.layer] : (s?.layers ?? []);
+  quote({
+    kind: 'moment',
+    composition: composition(),
+    t: +t.toFixed(3),
+    ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
+    ...(s?.region ? { region: s.region } : {}),
+    ...(layers.length ? { layers } : {}),
+  });
+}
+
+// ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
+export const solo = signal<string | null>(null);

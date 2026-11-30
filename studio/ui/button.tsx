@@ -8,7 +8,7 @@ type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
 const SURFACE: Record<Variant, string> = {
   filled: 'bg-primary hover:bg-primary/90 active:bg-primary/80',
   tonal: 'bg-secondary hover:bg-secondary/80 active:bg-secondary/70',
-  outlined: 'border border-input hover:bg-accent active:bg-muted',
+  outlined: 'bg-surface-container-high hover:bg-surface-container-highest active:bg-muted',
   text: 'hover:bg-accent active:bg-muted',
   danger: 'bg-bad hover:bg-bad/80 active:bg-bad/70',
 };

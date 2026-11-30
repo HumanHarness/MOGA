@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkDesign, checkImports, checkStyle, REPO } from '../scripts/design-lint.ts';
+import { checkDesign, checkImports, checkStudioStyle, checkStyle, REPO } from '../scripts/design-lint.ts';
 
 const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
 const rules = (xs: { rule: string }[]) => xs.map((x) => x.rule).sort();
@@ -77,4 +77,14 @@ test('scoped packages: effect only in the render pipeline', () => {
     { rel: 'ops/render.ts', text: "import { Effect } from 'effect';" },
   ];
   assert.deepEqual(rules(checkImports(design, files)), ['axiom/package-scope', 'axiom/package-scope']);
+});
+
+test('the desktop Studio separates with tonal blocks, never lines', () => {
+  const bad = `<View class="border-b border-border px-3" /><Press class="selected:border-2 focus:ring-2" /><View class="divide-y" />`;
+  assert.deepEqual(
+    checkStudioStyle('studio/X.tsx', bad).map((f) => f.message),
+    ['border-b draws a line', 'border-border draws a line', 'selected:border-2 draws a line', 'focus:ring-2 draws a line', 'divide-y draws a line'],
+  );
+  const good = `<View class="mb-px bg-surface-container-lowest selected:bg-primary bg-outline" /><Button variant="outlined" />`;
+  assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
 });
