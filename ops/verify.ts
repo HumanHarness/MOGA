@@ -9,6 +9,7 @@ import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
+import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
@@ -59,6 +60,7 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
           fix: `put_strings { lang: "${i.lang}", strings: { ${JSON.stringify(s)}: "…" } }`,
         });
   }
+  issues.push(...badExamples(ctx, i));
   if (i.render !== false) {
     const fps = c.meta.fps;
     const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
@@ -155,4 +157,42 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       visualDiffs: r.visualDiffs.length,
     })),
   };
+}
+
+// Bad examples are failing test cases: the element a person marked bad must not come back unchanged.
+function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
+  const bad = new Library(ctx.project).examples({ verdict: 'bad' });
+  if (!bad.length) return [];
+  const assets = ctx.project.assets();
+  const issue = (e: Example, scene?: string, layer?: string): Issue => ({
+    rule: 'example/repeat',
+    severity: RULES['example/repeat'].sev,
+    ...(scene ? { scene } : {}),
+    ...(layer ? { layer } : {}),
+    example: e.id,
+    message: `${e.scope === 'asset' ? `asset ${e.asset}` : e.scope} is unchanged from bad example ${e.id}: ${e.note}`,
+    fix: `Change it so the problem is gone (get_example ${e.id} shows what was judged), or, if the judgement no longer holds, remove_example ${e.id}.`,
+  });
+  if (i.asset) {
+    const h = fingerprint(assets[i.asset]);
+    return bad.filter((e) => e.scope === 'asset' && e.hash === h).map((e) => issue(e));
+  }
+  const doc = ctx.project.get('compositions', i.composition || '');
+  return repeats(doc, assets, bad).map((r) => issue(r.example, r.scene, r.layer));
+}
+
+export type GuardProof = { example: string; rule: string; caught: boolean; issues: Issue[] };
+/** Run a bad example as its own document and show that its guard rule catches it (the regression test). */
+export async function proveGuard(ctx: VerifyContext, e: Example, rule: string): Promise<GuardProof> {
+  const name = 'zz-example-' + e.id;
+  const doc = regressionDoc(e);
+  const kind = doc ? 'compositions' : 'assets';
+  ctx.project.put(kind, name, doc ?? e.snapshot);
+  try {
+    const r = await check(ctx, { ...(doc ? { composition: name } : { asset: name }), render: true });
+    const hits = r.issues.filter((x) => x.rule === rule && x.rule !== 'example/repeat');
+    return { example: e.id, rule, caught: hits.length > 0, issues: hits };
+  } finally {
+    ctx.project.remove(kind, name);
+  }
 }

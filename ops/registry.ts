@@ -2,15 +2,18 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import fs from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
-import { check as lint, ci, keyFrames } from './verify.ts';
-import { layerMoves } from '../core/lint.ts';
+import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
+import { Library, applyTemplate, trackOf, type Example } from './library.ts';
+import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles } from './taste.ts';
 import { judge } from './judge.ts';
 import type { Context } from './context.ts';
+import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
 
@@ -52,6 +55,10 @@ const S = {
     description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
   },
 };
+const ENGINE = {
+  enum: ['claude', 'codex', 'deepseek'],
+  description: 'claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+};
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
 const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
@@ -67,7 +74,8 @@ const toFrame = (ctx: Context, i: In, t: number | string) => {
 };
 
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
-  const draft = structuredClone(ctx.project.get('compositions', name));
+  // a new name starts from an empty document (put_composition creates)
+  const draft: Doc = ctx.project.list('compositions').includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { scenes: [] };
   const next = fn(draft) || draft;
   MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
   return ctx.project.put('compositions', name, next);
@@ -437,6 +445,343 @@ export const OPERATIONS: Operation[] = [
         Object.assign(note, { status: 'resolved', ...(i.resolution ? { resolution: i.resolution } : {}) });
       });
       return note;
+    },
+  },
+  // ------------------------------------------------------------------ timeline and the library
+  {
+    name: 'timeline',
+    fr: 'FR1',
+    description:
+      'A composition as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples are listed where they sit. Read-only.',
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      const c = ctx.project.compiled({ composition: i.composition });
+      const raw = ctx.project.get('compositions', i.composition);
+      const tracks = new Map<
+        string,
+        { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
+      >();
+      for (const s of c.scenes)
+        for (const l of s.layers) {
+          const rawLayer = (raw.scenes || []).find((x) => x.id === s.id)?.layers?.find((x) => x.id === l.id);
+          const key = rawLayer ? trackOf(rawLayer) : l.id;
+          const t = tracks.get(key) || { track: key, asset: l.use ?? null, type: l.type, parts: [] };
+          const first = l.anim.length ? Math.min(...l.anim.map((a) => a.at)) : 0;
+          t.parts.push({ scene: s.id, layer: l.id, start: +(s.start + Math.min(first, 0)).toFixed(3), end: +s.end.toFixed(3) });
+          tracks.set(key, t);
+        }
+      const examples = new Library(ctx.project).examples({ composition: i.composition });
+      return {
+        composition: i.composition,
+        duration: +MG.duration(c).toFixed(3),
+        fps: c.meta.fps,
+        width: c.meta.width,
+        height: c.meta.height,
+        scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
+        tracks: [...tracks.values()],
+        examples: examples.map(({ snapshot: _s, ...e }) => e),
+      };
+    },
+  },
+  {
+    name: 'mark_example',
+    fr: 'FR1',
+    description:
+      'Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels), scene, track (an asset name, or a layer id for an inline layer), layer (scene + layer) or asset. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['verdict', 'scope', 'note'],
+      properties: {
+        verdict: { enum: ['good', 'bad'] },
+        scope: { enum: ['composition', 'range', 'frame', 'scene', 'track', 'layer', 'asset'] },
+        composition: S.composition,
+        asset: S.asset,
+        scene: { type: 'string' },
+        track: { type: 'string' },
+        layer: { type: 'string' },
+        t: S.t,
+        from: S.t,
+        to: S.t,
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
+          description: 'The circled part of the frame, in composition pixels',
+        },
+        layers: { type: 'array', items: { type: 'string' }, description: 'Layers inside the region' },
+        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
+        author: { type: 'string', default: 'human' },
+        still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
+      },
+    },
+    run: async (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const { still, ...rest } = i;
+      if (rest.region && rest.scope !== 'frame') throw new Error('a region belongs to a frame: use scope frame with t');
+      const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
+      if (still !== false) {
+        const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
+        const c = ctx.project.compiled(tg);
+        const sc = e.scene ? c.scenes.find((x) => x.id === e.scene) : undefined;
+        const t = e.t ?? (e.from !== undefined ? ((e.from ?? 0) + (e.to ?? e.from)) / 2 : sc ? (sc.start + sc.end) / 2 : (c.frames - 1) / c.meta.fps);
+        const frame = Math.min(c.frames - 1, Math.round(t * c.meta.fps));
+        const [f] = await ctx.renderer.stills(tg, [frame], { outDir: path.join(ctx.outDir, 'tmp', 'examples') });
+        const out = lib.stillPath(e.id);
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.copyFileSync(f.file, out);
+        e.still = rel(ctx, out);
+      }
+      lib.save(e);
+      const { snapshot: _s, ...shown } = e;
+      return shown;
+    },
+  },
+  {
+    name: 'list_examples',
+    fr: 'FR1',
+    description: 'Judged examples, oldest first, without their snapshots. open=true: bad ones no rule guards yet and good ones not reused yet.',
+    input: {
+      type: 'object',
+      properties: { verdict: { enum: ['good', 'bad'] }, composition: S.composition, asset: S.asset, open: { type: 'boolean' } },
+    },
+    run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
+  },
+  {
+    name: 'get_example',
+    fr: 'FR1',
+    description: 'One example with its snapshot (exactly what was judged) and its frame as an image.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    image: true,
+    run: (ctx, i) => {
+      const e = new Library(ctx.project).example(i.id);
+      return { ...e, file: e.still };
+    },
+  },
+  {
+    name: 'remove_example',
+    fr: 'FR1',
+    description: 'Delete an example whose judgement no longer holds.',
+    mutates: true,
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      new Library(ctx.project).remove(i.id);
+      return { removed: i.id };
+    },
+  },
+  {
+    name: 'guard_example',
+    fr: 'FR5',
+    description:
+      'Close a bad example: name the rule that catches it. The example is run as its own document (render rules too) and the guard is saved only if that rule fires on it, like a regression test that must fail on the bad case.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['id', 'rule'],
+      properties: { id: { type: 'string' }, rule: { type: 'string', description: 'Rule id, e.g. layout/collision' }, how: { type: 'string' } },
+    },
+    positional: ['id', 'rule'],
+    run: async (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const e = lib.example(i.id);
+      if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
+      if (!RULES[i.rule]) throw new Error(`unknown rule "${i.rule}". A lesson needs a rule first: add it, then guard the example with it.`);
+      const proof = await proveGuard(ctx, e, i.rule);
+      if (proof.caught) lib.save({ ...e, guard: { rule: i.rule, ...(i.how ? { how: i.how } : {}) } });
+      return proof;
+    },
+  },
+  {
+    name: 'check_examples',
+    fr: 'FR5',
+    description:
+      'Run every bad example as a regression test: each guarded one must still be caught by its rule; unguarded ones are listed as open lessons. Also reports where a bad element is back, unchanged, in a composition (lint reports the same as example/repeat).',
+    input: { type: 'object', properties: { composition: S.composition } },
+    run: async (ctx, i) => {
+      const bad = new Library(ctx.project).examples({ verdict: 'bad' });
+      const guarded = [];
+      for (const e of bad.filter((x) => x.guard)) {
+        const p = await proveGuard(ctx, e, e.guard!.rule);
+        guarded.push({ id: e.id, note: e.note, rule: e.guard!.rule, caught: p.caught });
+      }
+      const names = i.composition ? [i.composition] : ctx.project.list('compositions');
+      const repeated = [];
+      for (const n of names) {
+        const l = await lint(ctx, { composition: n, render: false });
+        repeated.push(
+          ...l.issues.filter((x) => x.rule === 'example/repeat').map((x) => ({ composition: n, example: x.example, scene: x.scene, layer: x.layer })),
+        );
+      }
+      return {
+        verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
+        guarded,
+        open: bad.filter((x) => !x.guard).map((e) => ({ id: e.id, scope: e.scope, note: e.note, tags: e.tags })),
+        repeated,
+      };
+    },
+  },
+  {
+    name: 'promote_example',
+    fr: 'FR1',
+    description:
+      'Make a good example reusable under a name: a layer becomes an asset (component level); a scene, range or frame becomes a clip template; a track a track template; a whole composition a composition template. Use templates with use_template.',
+    mutates: true,
+    input: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: S.name, description: { type: 'string' } } },
+    positional: ['id', 'name'],
+    run: (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const e = lib.example(i.id);
+      const r = lib.promote(e, i.name, i.description);
+      lib.save({ ...e, promoted: { ...(r.asset ? { asset: r.asset } : {}), ...(r.template ? { template: r.template } : {}) } });
+      return r;
+    },
+  },
+  {
+    name: 'list_templates',
+    fr: 'FR1',
+    description: 'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) =>
+      new Library(ctx.project).templates().map((t) => ({ name: t.name, kind: t.kind, duration: t.duration, description: t.description, from: t.from })),
+  },
+  {
+    name: 'get_template',
+    fr: 'FR1',
+    description: 'Read one template.',
+    input: { type: 'object', required: ['name'], properties: { name: S.name } },
+    positional: ['name'],
+    run: (ctx, i) => new Library(ctx.project).template(i.name),
+  },
+  {
+    name: 'use_template',
+    fr: 'FR1',
+    description:
+      'Put a template into a composition at a time (seconds). A clip or composition template inserts its scenes there and moves later scenes back; a track template lays its layers onto the scenes already there. Assets the template needs and the project lacks are added.',
+    mutates: true,
+    input: { type: 'object', required: ['template', 'composition'], properties: { template: S.name, composition: S.composition, at: { ...S.t, default: 0 } } },
+    positional: ['template', 'composition'],
+    run: (ctx, i) => {
+      const t = new Library(ctx.project).template(i.template);
+      const have = ctx.project.list('assets');
+      for (const [n, a] of Object.entries(t.assets)) if (!have.includes(n)) ctx.project.put('assets', n, a);
+      const fps = ctx.project.compiled({ composition: i.composition }).meta.fps;
+      const doc = mutateComposition(ctx, i.composition, (d) => applyTemplate(d, t, i.at ?? 0, fps));
+      return { composition: i.composition, scenes: (doc.scenes || []).map((s) => ({ id: s.id, start: s.start, end: s.end })) };
+    },
+  },
+  // ------------------------------------------------------------------ conversations with an agent
+  {
+    name: 'list_engines',
+    fr: 'FR8',
+    description:
+      'Agents a conversation can run on, and whether each is ready here: claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
+    input: { type: 'object', properties: {} },
+    run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
+  },
+  {
+    name: 'list_skills',
+    fr: 'FR8',
+    description: 'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/).',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
+  },
+  {
+    name: 'list_chats',
+    fr: 'FR8',
+    description: 'Conversations in this project, newest first.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => ctx.chats.list(),
+  },
+  {
+    name: 'get_chat',
+    fr: 'FR8',
+    description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => ctx.chats.get(i.id),
+  },
+  {
+    name: 'new_chat',
+    fr: 'FR8',
+    description: 'Start a conversation with an agent, optionally about one composition.',
+    mutates: true,
+    input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
+    run: (ctx, i) => ctx.chats.create(i.engine || 'deepseek', i.composition, i.title),
+  },
+  {
+    name: 'chat_send',
+    fr: 'FR8',
+    description:
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (asset, scene, track, layer, example, template); skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['chat', 'text'],
+      properties: {
+        chat: { type: 'string' },
+        text: { type: 'string' },
+        skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
+        engine: ENGINE,
+        refs: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['kind', 'id'],
+            properties: {
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template'] },
+              id: { type: 'string' },
+              scene: { type: 'string' },
+              label: { type: 'string' },
+            },
+          },
+        },
+        quotes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['kind'],
+            properties: {
+              kind: { enum: ['message', 'moment', 'example'] },
+              message: { type: 'string' },
+              excerpt: { type: 'string' },
+              composition: { type: 'string' },
+              t: S.t,
+              region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
+              layers: { type: 'array', items: { type: 'string' } },
+              id: { type: 'string' },
+            },
+          },
+        },
+        background: S.background,
+      },
+    },
+    run: async (ctx, i) => {
+      const r = await ctx.chats.send({ ...i, background: background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
+      return { chat: r.chat.id, reply: r.reply };
+    },
+  },
+  {
+    name: 'stop_chat',
+    fr: 'FR8',
+    description: "Stop the agent's answer in a conversation.",
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => ctx.chats.stop(i.id),
+  },
+  {
+    name: 'delete_chat',
+    fr: 'FR8',
+    description: 'Delete a conversation.',
+    mutates: true,
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      ctx.chats.remove(i.id);
+      return { removed: i.id };
     },
   },
   // ------------------------------------------------------------------ languages

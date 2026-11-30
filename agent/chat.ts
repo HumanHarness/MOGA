@@ -1,0 +1,221 @@
+// Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements and examples.
+//   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
+//   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
+// A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
+// the exact time, region and ids, and the conversation shows them as chips.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import type { Project } from '../ops/project.ts';
+import { ENGINES, type EngineId, type ToolCall, type TurnResult } from './engines.ts';
+
+export type Region = { x: number; y: number; w: number; h: number };
+/** Something the person @-mentioned. */
+export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template'; id: string; scene?: string; label?: string };
+/** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
+export type Quote =
+  | { kind: 'message'; message: string; excerpt?: string }
+  | { kind: 'moment'; composition: string; t: number; region?: Region; layers?: string[] }
+  | { kind: 'example'; id: string };
+export type Message = {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  at: string;
+  refs?: Ref[];
+  quotes?: Quote[];
+  skill?: string;
+  engine?: EngineId;
+  model?: string;
+  tools?: ToolCall[];
+  status?: 'running' | 'done' | 'error';
+  error?: string;
+};
+export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
+export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
+
+const ID = /^c[a-z0-9]{4,24}$/;
+const now = () => new Date().toISOString();
+const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
+
+export class Chats {
+  private project: Project;
+  private repo: string;
+  // turns in flight, so a person can stop one
+  private running = new Map<string, AbortController>();
+  constructor(project: Project, repo: string) {
+    this.project = project;
+    this.repo = repo;
+  }
+  private file(id: string) {
+    if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
+    return path.join(this.project.dir, 'chats', id + '.json');
+  }
+  list(): (Omit<Chat, 'messages'> & { count: number; last: string })[] {
+    const d = path.join(this.project.dir, 'chats');
+    if (!fs.existsSync(d)) return [];
+    return fs
+      .readdirSync(d)
+      .filter((f) => f.endsWith('.json'))
+      .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(({ messages, ...c }) => ({ ...c, count: messages.length, last: messages.at(-1)?.at ?? c.createdAt }));
+  }
+  get(id: string): Chat {
+    const f = this.file(id);
+    if (!fs.existsSync(f)) throw new Error(`chat ${id} not found`);
+    return JSON.parse(fs.readFileSync(f, 'utf8'));
+  }
+  private save(c: Chat) {
+    fs.mkdirSync(path.dirname(this.file(c.id)), { recursive: true });
+    fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
+    return c;
+  }
+  create(engine: EngineId, composition?: string, title?: string): Chat {
+    return this.save({ id: newId('c'), title: title || '新对话', engine, ...(composition ? { composition } : {}), createdAt: now(), messages: [] });
+  }
+  remove(id: string) {
+    fs.rmSync(this.file(id));
+  }
+
+  skills(): Skill[] {
+    const read = (dir: string, source: Skill['source']) =>
+      fs.existsSync(dir)
+        ? fs
+            .readdirSync(dir)
+            .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')))
+            .map((n) => {
+              const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8');
+              const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
+              const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string };
+              return { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
+            })
+        : [];
+    const own = read(path.join(this.project.dir, 'skills'), 'project');
+    return [...own, ...read(path.join(this.repo, 'skills'), 'moga').filter((s) => !own.some((o) => o.name === s.name))].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }
+
+  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text. */
+  compose(c: Chat, m: Message): string {
+    const parts: string[] = [];
+    if (m.skill) {
+      const s = this.skills().find((x) => x.name === m.skill);
+      if (!s) throw new Error(`unknown skill "/${m.skill}"`);
+      parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
+    }
+    for (const q of m.quotes ?? []) {
+      if (q.kind === 'message') {
+        const src = c.messages.find((x) => x.id === q.message);
+        parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
+      } else if (q.kind === 'moment')
+        parts.push(
+          `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
+        );
+      else parts.push(`<example id="${q.id}"/>`);
+    }
+    if (m.refs?.length) parts.push(`Mentioned: ${m.refs.map((r) => `${r.kind} ${r.scene ? r.scene + '/' : ''}${r.id}`).join('; ')}`);
+    parts.push(m.text);
+    return parts.join('\n\n');
+  }
+
+  system(c: Chat): string {
+    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still and preview.
+${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
+When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
+  }
+
+  /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
+  async send(i: {
+    chat: string;
+    text: string;
+    refs?: Ref[];
+    quotes?: Quote[];
+    skill?: string;
+    engine?: EngineId;
+    background?: boolean;
+  }): Promise<{ chat: Chat; reply: Message }> {
+    const c = this.get(i.chat);
+    if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
+    if (i.engine && i.engine !== c.engine) {
+      // a new engine cannot resume another engine's session
+      c.engine = i.engine;
+      delete c.session;
+    }
+    const engine = ENGINES[c.engine];
+    const ok = engine.available();
+    if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
+    const user: Message = {
+      id: newId('m'),
+      role: 'user',
+      text: i.text,
+      at: now(),
+      ...(i.refs?.length ? { refs: i.refs } : {}),
+      ...(i.quotes?.length ? { quotes: i.quotes } : {}),
+      ...(i.skill ? { skill: i.skill } : {}),
+    };
+    const prompt = this.compose(c, user);
+    // an engine without its own session gets the conversation so far
+    const history =
+      c.session || c.engine !== 'deepseek'
+        ? ''
+        : c.messages
+            // a turn that failed taught the model nothing: leave it and its question out
+            .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
+            .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
+            .join('\n');
+    const reply: Message = { id: newId('m'), role: 'agent', text: '', at: now(), engine: c.engine, tools: [], status: 'running' };
+    if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
+    c.messages.push(user, reply);
+    this.save(c);
+    const abort = new AbortController();
+    this.running.set(c.id, abort);
+    let last = 0;
+    const flush = (force = false) => {
+      if (!force && Date.now() - last < 250) return;
+      last = Date.now();
+      this.save(c);
+    };
+    const run = engine
+      .turn(
+        {
+          system: this.system(c),
+          prompt: history ? `${history}\n\n${prompt}` : prompt,
+          session: c.session,
+          conversation: c.id,
+          projectDir: this.project.dir,
+          repo: this.repo,
+          signal: abort.signal,
+        },
+        (e) => {
+          if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
+          else reply.tools!.push(e.call);
+          flush();
+        },
+      )
+      .then((r: TurnResult) => {
+        reply.text = r.text || reply.text;
+        reply.tools = r.tools;
+        reply.status = 'done';
+        if (r.model) reply.model = r.model;
+        if (r.session) c.session = r.session;
+      })
+      .catch((e: Error) => {
+        reply.status = 'error';
+        reply.error = e.message;
+      })
+      .finally(() => {
+        this.running.delete(c.id);
+        flush(true);
+      });
+    if (!i.background) await run;
+    return { chat: c, reply };
+  }
+  stop(id: string) {
+    const a = this.running.get(id);
+    a?.abort();
+    return { stopped: !!a };
+  }
+}

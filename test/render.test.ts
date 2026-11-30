@@ -257,3 +257,34 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     if (env.key === undefined) delete process.env.OPENCODE_GO_API_KEY;
   }
 });
+
+test('a bad example is a regression case: its guard rule must catch it, and keeps catching it', async () => {
+  const slash = '/scenes/1';
+  const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
+  // the field at native size: 12 px text, unreadable at 1080p
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/layers/1/props/scale`, value: 1 }] });
+  const e = await run('mark_example', {
+    composition: 'teaser-slash',
+    scope: 'frame',
+    t: 3.5,
+    region: { x: 560, y: 380, w: 800, h: 200 },
+    layers: ['field'],
+    verdict: 'bad',
+    note: '输入框文字太小，720p 下读不清',
+  });
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, e.still)), 'the judged frame is kept next to the example');
+  const wrong = await run('guard_example', { id: e.id, rule: 'layout/collision' });
+  assert.equal(wrong.caught, false);
+  assert.equal((await run('get_example', { id: e.id })).guard, undefined, 'a rule that does not catch it is not saved');
+  const right = await run('guard_example', { id: e.id, rule: 'text/too-small', how: 'every run of text renders at 24 px or more at 1080p' });
+  assert.equal(right.caught, true);
+  assert.equal((await run('get_example', { id: e.id })).guard.rule, 'text/too-small');
+  await run('put_composition', { name: 'teaser-slash', composition: original });
+  const r = await run('check_examples', {});
+  assert.equal(r.verdict, 'pass');
+  assert.deepEqual(
+    r.guarded.map((g: any) => [g.id, g.caught]),
+    [[e.id, true]],
+  );
+  assert.ok(!(await run('list_compositions', {})).some((c: any) => c.name.startsWith('zz-example-')), 'the regression document is removed');
+});

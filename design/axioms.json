@@ -26,7 +26,7 @@
       "fr": "Describe a video as editable data.",
       "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
       "level": 1,
-      "modules": ["core/core.ts", "core/types.ts", "core/i18n.ts", "ops/project.ts", "ops/taste.ts", "tokens/", "styles/", "vendor/m3e-kit/"],
+      "modules": ["core/core.ts", "core/types.ts", "core/i18n.ts", "ops/project.ts", "ops/taste.ts", "tokens/", "styles/", "vendor/m3e-kit/", "ops/library.ts"],
       "dependsOn": [],
       "children": [
         {
@@ -36,8 +36,8 @@
         },
         {
           "id": "FR1.2",
-          "fr": "Reuse an element across videos.",
-          "dp": "DP1.2 Assets referenced by name from layers."
+          "fr": "Reuse an element, a part of a timeline or a whole video in other videos.",
+          "dp": "DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time."
         },
         {
           "id": "FR1.3",
@@ -63,6 +63,11 @@
           "id": "FR1.7",
           "fr": "Say which motion each element uses, by name.",
           "dp": "DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset."
+        },
+        {
+          "id": "FR1.8",
+          "fr": "Keep every judgement a person makes about a video, good or bad, with exactly what was judged.",
+          "dp": "DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element."
         }
       ]
     },
@@ -108,7 +113,27 @@
       "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
       "level": 5,
       "modules": ["ops/verify.ts", "ops/judge.ts"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4"],
+      "children": [
+        {
+          "id": "FR5.1",
+          "fr": "Have a model review the stills before a person does.",
+          "dp": "DP5.1 The judge: contact sheets, storyboard, rules and the project's examples to a vision model, timed notes back."
+        },
+        {
+          "id": "FR5.2",
+          "fr": "Never let a failure a person pointed out come back unnoticed.",
+          "dp": "DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged."
+        }
+      ]
+    },
+    {
+      "id": "FR8",
+      "fr": "Let a person direct an agent in conversation, pointing at moments, regions, elements and examples.",
+      "dp": "DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server.",
+      "level": 5,
+      "modules": ["agent/", "skills/"],
+      "dependsOn": ["DP1"]
     },
     {
       "id": "FR6",
@@ -116,12 +141,12 @@
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
       "modules": ["ops/registry.ts", "ops/context.ts", "cli/", "mcp/", "server/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8"]
     },
     {
       "id": "FR7",
-      "fr": "Let a person watch, scrub and leave timed review notes.",
-      "dp": "DP7 Studio: assets and compositions, a live stage preview, notes. It calls only operations.",
+      "fr": "Let a person watch, scrub, judge and talk about a video.",
+      "dp": "DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.",
       "level": 7,
       "modules": ["app/src/"],
       "dependsOn": ["DP1", "DP2", "DP6"]
@@ -163,6 +188,7 @@
     "$comment": "Packages only these DPs may import. Effect stays in the render pipeline; the kernel stays dependency-free.",
     "effect": ["DP4"],
     "playwright": ["DP4"],
-    "@modelcontextprotocol/sdk": ["DP6"]
+    "@modelcontextprotocol/sdk": ["DP6"],
+    "@anthropic-ai/claude-agent-sdk": ["DP8"]
   }
 }

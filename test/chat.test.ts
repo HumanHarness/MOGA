@@ -1,0 +1,118 @@
+// Conversations: quotes, mentions and skills reach the agent as data, and the agent works through MOGA's own tools.
+// The model is a stub server speaking the OpenAI chat API; the MCP server is the real one.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpProject } from './helpers.ts';
+
+const seen: any[] = [];
+let srv: http.Server;
+let run: (name: string, input: Record<string, unknown>) => Promise<any>;
+
+before(async () => {
+  srv = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const b = JSON.parse(body);
+    seen.push({ headers: req.headers, body: b });
+    const last = b.messages.at(-1);
+    // first call: record the judgement through the tool; second call: answer
+    const message =
+      last.role === 'user'
+        ? {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'call1',
+                type: 'function',
+                function: {
+                  name: 'mark_example',
+                  arguments: JSON.stringify({
+                    verdict: 'bad',
+                    scope: 'frame',
+                    composition: 'teaser',
+                    t: 6.2,
+                    region: { x: 760, y: 620, w: 400, h: 160 },
+                    layers: ['cta'],
+                    note: '按下时形状来回变形',
+                    still: false,
+                  }),
+                },
+              },
+            ],
+          }
+        : { role: 'assistant', content: '已记录为反例。' };
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message }] }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  process.env.MOGA_AGENT_URL = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/v1`;
+  process.env.OPENCODE_GO_API_KEY ||= 'test';
+  delete process.env.NODE_USE_ENV_PROXY;
+  const { registry } = await import('../ops/registry.ts');
+  const { createContext } = await import('../ops/context.ts');
+  const ctx = createContext(tmpProject());
+  run = (name, input) => registry.run(name, input, ctx);
+});
+after(() => srv?.close());
+
+test('skills are listed from skills/', async () => {
+  const names = (await run('list_skills', {})).map((s: any) => s.name);
+  for (const n of ['review', 'mark', 'fix-notes', 'reuse', 'lesson']) assert.ok(names.includes(n), n);
+});
+
+test('a message with a circled moment, a mention and /mark reaches the model as data, and the agent records the example through MOGA', async () => {
+  const chat = await run('new_chat', { engine: 'deepseek', composition: 'teaser' });
+  const r = await run('chat_send', {
+    chat: chat.id,
+    skill: 'mark',
+    text: '这里按钮按下时形状来回变形',
+    quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 620, w: 400, h: 160 }, layers: ['cta'] }],
+    refs: [{ kind: 'layer', id: 'cta', scene: 'action' }],
+  });
+  assert.equal(r.reply.status, 'done', r.reply.error);
+  assert.equal(r.reply.text, '已记录为反例。');
+  assert.deepEqual(
+    r.reply.tools.map((t: any) => [t.name, t.ok]),
+    [['mark_example', true]],
+  );
+  const first = seen[0];
+  assert.equal(first.headers['x-opencode-session'], `moga-chat-${chat.id}`);
+  assert.equal(first.body.model, 'deepseek-v4.1-flash');
+  assert.ok(
+    first.body.tools.some((t: any) => t.function.name === 'mark_example'),
+    'MOGA operations are the tools',
+  );
+  const prompt = first.body.messages[1].content;
+  assert.match(prompt, /<skill name="mark">/);
+  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" layers="cta"\/>/);
+  assert.match(prompt, /Mentioned: layer action\/cta/);
+  const bad = await run('list_examples', { verdict: 'bad' });
+  assert.deepEqual(
+    bad.map((e: any) => [e.scope, e.t, e.layers]),
+    [['frame', 6.2, ['cta']]],
+  );
+  const saved = await run('get_chat', { id: chat.id });
+  assert.equal(saved.title, '这里按钮按下时形状来回变形');
+  assert.deepEqual(
+    saved.messages.map((m: any) => m.role),
+    ['user', 'agent'],
+  );
+});
+
+test('a second message carries the conversation so far, quoting the agent', async () => {
+  const [chat] = await run('list_chats', {});
+  const before = await run('get_chat', { id: chat.id });
+  seen.length = 0;
+  await run('chat_send', { chat: chat.id, text: '对，就是这个', quotes: [{ kind: 'message', message: before.messages[1].id }] });
+  const prompt = seen[0].body.messages[1].content;
+  assert.match(prompt, /<user>[\s\S]*这里按钮按下时形状来回变形[\s\S]*<\/user>/);
+  assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
+});
+
+test('an unknown skill or an engine that is not set up is refused before anything is saved', async () => {
+  const chat = await run('new_chat', { engine: 'deepseek' });
+  await assert.rejects(run('chat_send', { chat: chat.id, text: 'x', skill: 'no-such' }), /unknown skill/);
+  assert.equal((await run('get_chat', { id: chat.id })).messages.length, 0);
+});
