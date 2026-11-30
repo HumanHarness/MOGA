@@ -49,7 +49,9 @@ export type Note = {
   layer?: string;
 };
 export type Timeline = {
-  composition: string;
+  /** The composition this timeline is of, or null for an asset seen on its own. */
+  composition: string | null;
+  asset: string | null;
   duration: number;
   fps: number;
   width: number;

@@ -2,14 +2,34 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { Button as Press, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { server } from '../api';
-import { circling, composition, fmt, info, lint, mode, openComposition, playhead, playing, quote, selection, setMode, timeline } from '../store';
+import {
+  active,
+  asset,
+  circling,
+  closeTab,
+  composition,
+  fmt,
+  info,
+  lint,
+  mode,
+  openTab,
+  playhead,
+  playing,
+  quote,
+  selection,
+  setMode,
+  switchTab,
+  tabs,
+  timeline,
+  type Tab,
+} from '../store';
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
@@ -54,10 +74,12 @@ function onMessage(data: string) {
 }
 function load() {
   if (composition()) post({ type: 'load', composition: composition(), theme: mode() });
+  else if (asset()) post({ type: 'load', asset: asset(), theme: mode() });
 }
-// keep the stage on the composition, theme and time the app shows
+// keep the stage on the composition or asset, theme and time the app shows
 effect(() => {
   composition();
+  asset();
   ready.set(false);
   load();
 });
@@ -307,15 +329,18 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           />
         </If>
         <View class="flex-1" />
-        <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
-        <Button
-          label="批注"
-          icon="message-square-plus"
-          variant={writing() === 'note' ? 'filled' : 'text'}
-          size="sm"
-          onPress={() => writing.set('note')}
-          testID="card-comment"
-        />
+        {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
+        <If when={composition()}>
+          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
+          <Button
+            label="批注"
+            icon="message-square-plus"
+            variant={writing() === 'note' ? 'filled' : 'text'}
+            size="sm"
+            onPress={() => writing.set('note')}
+            testID="card-comment"
+          />
+        </If>
         <IconButton
           icon="thumbs-up"
           label="好"
@@ -354,6 +379,49 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
   );
 }
 
+// Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
+function Tabs() {
+  const items = computed(() => [
+    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
+    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
+  ]);
+  const title = (t: Tab) => (t.kind === 'composition' ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name) : t.name);
+  return (
+    <Scroll horizontal class="flex-1">
+      <View class="flex-row items-center gap-1">
+        {tabs().map((t, i) => (
+          <View
+            class={`h-9 flex-row items-center rounded-(--radius-full) pr-1 ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+            testID={`tab-${t.kind}-${t.name}`}
+          >
+            <Press
+              onPress={() => switchTab(i)}
+              selected={i === active()}
+              class="h-9 flex-row items-center gap-1.5 pl-3 pr-1"
+              accessibilityLabel={`${t.kind === 'composition' ? '合成' : '素材'} ${title(t)}`}
+            >
+              <Icon name={t.kind === 'composition' ? 'clapperboard' : 'shapes'} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+              <Text class={`max-w-48 truncate text-sm ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}>{title(t)}</Text>
+            </Press>
+            <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
+          </View>
+        ))}
+        <Picker
+          items={items()}
+          value={null}
+          icon="plus"
+          onChange={(v) => {
+            const [kind, ...rest] = v.split(':');
+            openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
+          }}
+          label="打开合成或素材"
+          testID="open-tab"
+        />
+      </View>
+    </Scroll>
+  );
+}
+
 function Toolbar() {
   const status = computed(() => {
     const l = lint();
@@ -364,13 +432,7 @@ function Toolbar() {
   });
   return (
     <View class="h-14 flex-row items-center gap-2 px-4">
-      <Picker
-        items={(info()?.compositions ?? []).map((c) => ({ value: c.name, title: `${c.title} · ${c.duration.toFixed(1)} s` }))}
-        value={composition() || null}
-        onChange={openComposition}
-        label="Composition"
-        testID="composition-picker"
-      />
+      <Tabs />
       <View class="flex-1" />
       <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       <IconButton

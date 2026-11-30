@@ -106,6 +106,14 @@ test('notes round-trip: add, list open, resolve', async () => {
   );
 });
 
+test('an asset has a timeline of its own, for a tab that shows it alone', async () => {
+  const tl = await run('timeline', { asset: 'ctaButton' });
+  assert.equal(tl.asset, 'ctaButton');
+  assert.equal(tl.composition, null);
+  assert.ok(tl.duration > 0 && tl.tracks.length > 0);
+  await assert.rejects(() => run('timeline', {}), /exactly one/);
+});
+
 test('times snap to whole frames; seconds, frames and beats agree', async () => {
   const { MG } = await import('../ops/project.ts');
   const c = ctx.project.compiled({ composition: 'teaser' });

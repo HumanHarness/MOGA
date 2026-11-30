@@ -42,6 +42,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(600);
     await app.screenshot(out(`circle-${colorScheme}`));
 
+    // a second tab: one asset on its own, next to the composition
+    await app.press('id:open-tab');
+    await app.press('text:素材 · ctaButton');
+    await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
+    await app.wait(1500);
+    await app.press('id:play');
+    await app.wait(1200);
+    await app.press('id:play');
+    await app.press('id:inspector');
+    await app.wait(1200);
+    await app.screenshot(out(`tabs-${colorScheme}`));
+    await app.press('label:合成 Tobs teaser');
+    await app.wait(1500);
+
     await app.press('text:素材');
     await app.waitFor('id:library', { timeout: 10000 });
     await app.wait(1200);

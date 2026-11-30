@@ -1,9 +1,9 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
-import { computed, signal } from 'nsh';
+import { computed, effect, signal } from 'nsh';
 import type { Region, Timeline } from '../api';
-import { addNote, composition, markExample, playhead, playing, quote, selection, timeline, type Selection } from '../store';
+import { active, addNote, asset, composition, markExample, playhead, playing, quote, selection, timeline, type Selection } from '../store';
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -38,7 +38,7 @@ export function pickTrack(track: string) {
 }
 export function pickComposition() {
   const d = timeline()?.duration ?? 0;
-  selection.set({ scope: 'composition', from: 0, to: d, label: `整段 ${composition()}` });
+  selection.set({ scope: 'composition', from: 0, to: d, label: composition() ? `整段 ${composition()}` : `素材 ${asset()}` });
 }
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
@@ -52,7 +52,13 @@ export const levels = computed(() => {
   if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });
   if (s.scene) out.push({ key: 'scene', label: s.scene, detail: '场景', active: s.scope === 'scene', go: () => pickScene(s.scene!) });
-  out.push({ key: 'composition', label: tl.composition, detail: '整段', active: s.scope === 'composition', go: pickComposition });
+  out.push({
+    key: 'composition',
+    label: tl.composition ?? tl.asset ?? '',
+    detail: tl.asset ? '素材' : '整段',
+    active: s.scope === 'composition',
+    go: pickComposition,
+  });
   return out;
 });
 
@@ -84,6 +90,12 @@ export const spanText = computed(() => {
 // ---- saying something about it
 export const writing = signal<'note' | 'good' | 'bad' | null>(null);
 export const draft = signal('');
+// a half-written comment belongs to the tab it was started in
+effect(() => {
+  active();
+  writing.set(null);
+  draft.set('');
+});
 
 export async function submit() {
   const text = draft().trim();

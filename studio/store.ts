@@ -20,9 +20,15 @@ import {
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 
-// ---- the project and the composition on screen
+// ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
+export type Tab = { kind: 'composition' | 'asset'; name: string };
+export const tabs = signal<Tab[]>([]);
+export const active = signal(0);
+/** The composition on screen ('' when the tab shows an asset). */
 export const composition = signal('');
+/** The asset on screen, on its own ('' when the tab shows a composition). */
+export const asset = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
 export const templates = signal<Template[]>([]);
@@ -41,30 +47,80 @@ export async function loadProject() {
     batch(() => {
       info.set(i);
       error.set('');
-      if (!composition() && i.compositions[0]) composition.set(i.compositions[0].name);
     });
-    await refresh();
+    if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
+    else await refresh();
   } catch (e) {
     error.set((e as Error).message);
   }
 }
 export async function refresh() {
-  const c = composition();
-  if (!c) return;
-  const [tl, ex, tp] = await Promise.all([op<Timeline>('timeline', { composition: c }), op<Example[]>('list_examples', {}), op<Template[]>('list_templates')]);
+  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : null;
+  if (!target) return;
+  const [tl, ex, tp] = await Promise.all([op<Timeline>('timeline', target), op<Example[]>('list_examples', {}), op<Template[]>('list_templates')]);
   batch(() => {
     timeline.set(tl);
     examples.set(ex);
     templates.set(tp);
   });
-  op<Lint>('lint', { composition: c, render: false }).then(lint.set, () => lint.set(null));
+  op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
 }
-export function openComposition(name: string) {
-  composition.set(name);
-  playhead.set(0);
-  selection.set(null);
+
+// each tab keeps where its playhead was and what was selected in it
+const views = new Map<string, { playhead: number; selection: Selection | null }>();
+const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
+function keep() {
+  const cur = tabs()[active()];
+  if (cur) views.set(keyOf(cur), { playhead: playhead(), selection: selection() });
+}
+function show(i: number) {
+  const t = tabs()[i];
+  if (!t) return;
+  const v = views.get(keyOf(t));
+  batch(() => {
+    active.set(i);
+    playing.set(false);
+    circling.set(false);
+    timeline.set(null);
+    lint.set(null);
+    composition.set(t.kind === 'composition' ? t.name : '');
+    asset.set(t.kind === 'asset' ? t.name : '');
+    playhead.set(v?.playhead ?? 0);
+    selection.set(v?.selection ?? null);
+  });
   void refresh();
 }
+/** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
+export function openTab(t: Tab) {
+  keep();
+  const i = tabs().findIndex((x) => keyOf(x) === keyOf(t));
+  if (i >= 0) return i === active() ? undefined : show(i);
+  tabs.set([...tabs(), t]);
+  show(tabs().length - 1);
+}
+export function switchTab(i: number) {
+  if (i === active()) return;
+  keep();
+  show(i);
+}
+export function closeTab(i: number) {
+  const t = tabs()[i];
+  if (!t) return;
+  views.delete(keyOf(t));
+  const next = tabs().filter((_, j) => j !== i);
+  const wasActive = i === active();
+  tabs.set(next);
+  if (!next.length)
+    return batch(() => {
+      composition.set('');
+      asset.set('');
+      timeline.set(null);
+      selection.set(null);
+    });
+  if (wasActive) show(Math.min(i, next.length - 1));
+  else if (i < active()) active.set(active() - 1);
+}
+export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
 export const playhead = signal(0);

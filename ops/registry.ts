@@ -455,12 +455,13 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
+    input: { type: 'object', properties: { composition: S.composition, asset: S.asset } },
     positional: ['composition'],
     run: (ctx, i) => {
-      const c = ctx.project.compiled({ composition: i.composition });
-      const raw = ctx.project.get('compositions', i.composition);
+      needTarget(i);
+      const c = ctx.project.compiled(target(i));
+      const raw: { scenes?: { id: string; layers?: Layer[] }[]; notes?: unknown[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
       const tracks = new Map<
         string,
         { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
@@ -474,9 +475,10 @@ export const OPERATIONS: Operation[] = [
           t.parts.push({ scene: s.id, layer: l.id, start: +(s.start + Math.min(first, 0)).toFixed(3), end: +s.end.toFixed(3) });
           tracks.set(key, t);
         }
-      const examples = new Library(ctx.project).examples({ composition: i.composition });
+      const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
       return {
-        composition: i.composition,
+        composition: i.composition ?? null,
+        asset: i.asset ?? null,
         duration: +MG.duration(c).toFixed(3),
         fps: c.meta.fps,
         width: c.meta.width,
