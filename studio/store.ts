@@ -148,7 +148,10 @@ export const circling = signal(false);
 
 export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string) {
   const { label: _l, box: _b, ...where } = s;
-  const e = await op<Example>('mark_example', { composition: composition(), ...where, verdict, note });
+  // in an asset's tab, the whole thing is the asset itself
+  const target = composition() ? { composition: composition() } : { asset: asset() };
+  const scope = !composition() && where.scope === 'composition' ? 'asset' : where.scope;
+  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, note });
   await refresh();
   return e;
 }

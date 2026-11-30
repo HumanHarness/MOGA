@@ -297,7 +297,15 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
         ))}
       </View>
       <View class="absolute right-(--space-2) top-(--space-2)">
-        <IconButton icon="x" label="取消选中" size="sm" onPress={() => selection.set(null)} />
+        <IconButton
+          icon="x"
+          label={selection() ? '取消选中' : '关闭'}
+          size="sm"
+          onPress={() => {
+            selection.set(null);
+            writing.set(null);
+          }}
+        />
       </View>
       <View class="flex-row items-center gap-(--space-2)">
         <Icon name="film" size={16} tone="muted-foreground" />
@@ -366,6 +374,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
               onChange={draft.set}
               onSubmit={submit}
               autoFocus
+              label={writing() === 'note' ? '写批注' : '写原因'}
               placeholder={
                 writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？之后可以复用它' : '哪里不好？之后的检查都会对照它'
               }
@@ -449,7 +458,17 @@ function Toolbar() {
   );
 }
 
+/** "6.2", "6.2s", "0:06.2" or "1:02" as seconds; null when it is not a time. */
+export function parseTime(text: string): number | null {
+  const m = text
+    .trim()
+    .replace(/s$/, '')
+    .match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+}
+
 export function PreviewPane() {
+  const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
   const room = signal({ width: 0, height: 0 });
   const size = computed(() => {
@@ -485,7 +504,7 @@ export function PreviewPane() {
             <Circling width={size().width} height={size().height} />
           </If>
           <Outlines width={size().width} />
-          <If when={selection() && !circling()}>
+          <If when={(selection() || writing()) && !circling()}>
             <FeedbackCard width={size().width} height={size().height} room={room()} />
           </If>
         </View>
@@ -516,9 +535,23 @@ export function PreviewPane() {
               thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
             />
           </View>
-          <Text class="w-28 text-right text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="clock">
-            {fmt(playhead(), timeline()?.fps ?? 30)}
-          </Text>
+          <View class="w-32">
+            <TextField
+              value={jump()}
+              onChange={jump.set}
+              onSubmit={() => {
+                const t = parseTime(jump());
+                if (t !== null) {
+                  playing.set(false);
+                  seek(Math.min(t, d()));
+                }
+                jump.set('');
+              }}
+              label="跳到时间（秒）"
+              placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
+              testID="clock"
+            />
+          </View>
           <Button
             label={circling() ? '取消圈选' : '圈选'}
             icon="scan"

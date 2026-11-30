@@ -10,6 +10,7 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
+          accessibilityLabel={it.label}
           class="group flex-1 h-12 flex-row items-center justify-center gap-(--space-3) hover:bg-accent"
         >
           {it.icon ? (
@@ -34,6 +35,7 @@ export function Segmented<T extends string>(props: { value: T; items: { value: T
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
+          accessibilityLabel={it.label}
           class="group justify-center rounded-(--radius-full) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container"
         >
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">

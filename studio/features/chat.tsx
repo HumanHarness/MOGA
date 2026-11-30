@@ -113,7 +113,7 @@ function Sessions() {
   });
   return (
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
-      <TextField value={query()} onChange={query.set} placeholder="搜索对话" icon="search" testID="session-search" />
+      <TextField value={query()} onChange={query.set} label="搜索对话" placeholder="搜索对话" icon="search" testID="session-search" />
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
         <If when={shown().length} else={<Empty icon="message-square" title="还没有对话" body="点右上角开一个新对话。" />}>
           {shown().map((c) => (
@@ -144,6 +144,7 @@ function Sessions() {
                         await renameChat(c.id, title());
                         renaming.set(null);
                       }}
+                      label="对话名字"
                       testID="session-title"
                     />
                   </If>
@@ -462,6 +463,7 @@ function Composer() {
             onChange={text.set}
             onSelectionChange={caret.set}
             multiline
+            label="给 agent 发消息"
             placeholder="说说哪里好、哪里不好。@ 提到素材，/ 用技能"
             testID="composer"
           />

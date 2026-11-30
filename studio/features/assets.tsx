@@ -64,7 +64,15 @@ function ExampleCard(props: { e: Example }) {
         <If when={naming()}>
           <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
-              <TextField value={name()} onChange={name.set} onSubmit={promote} autoFocus placeholder="名字，比如 cardTrio" testID="promote-name" />
+              <TextField
+                value={name()}
+                onChange={name.set}
+                onSubmit={promote}
+                autoFocus
+                label="正例的名字"
+                placeholder="名字，比如 cardTrio"
+                testID="promote-name"
+              />
             </View>
             <Button label="保存" size="sm" onPress={promote} disabled={!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name())} />
           </View>

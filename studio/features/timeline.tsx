@@ -66,20 +66,22 @@ function Bar() {
         >
           {selection() ? `${selection()!.label} · ${spanText()}` : `画面 ${fmt(playhead(), tl()?.fps ?? 30)} · 在画面上点组件，或在这里点场景、素材、片段`}
         </Text>
-        {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
-        <If when={composition()}>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="quote-selection" />
-          <Button
-            label="批注"
-            icon="message-square-plus"
-            variant={writing() === 'note' ? 'filled' : 'text'}
-            size="sm"
-            onPress={() => start('note')}
-            testID="comment"
-          />
+        {/* with something selected the card beside it carries these; here they speak about the current frame */}
+        <If when={!selection() && !writing()}>
+          <If when={composition()}>
+            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="quote-selection" />
+            <Button
+              label="批注"
+              icon="message-square-plus"
+              variant={writing() === 'note' ? 'filled' : 'text'}
+              size="sm"
+              onPress={() => start('note')}
+              testID="comment"
+            />
+          </If>
+          <Button label="好" icon="thumbs-up" variant={writing() === 'good' ? 'filled' : 'tonal'} size="sm" onPress={() => start('good')} testID="mark-good" />
+          <Button label="不好" icon="thumbs-down" variant={writing() === 'bad' ? 'danger' : 'tonal'} size="sm" onPress={() => start('bad')} testID="mark-bad" />
         </If>
-        <Button label="好" icon="thumbs-up" variant={writing() === 'good' ? 'filled' : 'tonal'} size="sm" onPress={() => start('good')} testID="mark-good" />
-        <Button label="不好" icon="thumbs-down" variant={writing() === 'bad' ? 'danger' : 'tonal'} size="sm" onPress={() => start('bad')} testID="mark-bad" />
         <View class="w-2" />
         <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
         <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />

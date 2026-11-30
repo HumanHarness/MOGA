@@ -43,6 +43,7 @@ export function Button(props: {
     <BaseButton
       onPress={props.onPress}
       disabled={props.disabled}
+      accessibilityLabel={props.label}
       testID={props.testID}
       class={`flex-row items-center justify-center gap-(--space-3) rounded-(--radius-full) ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
