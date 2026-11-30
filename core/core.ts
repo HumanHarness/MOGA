@@ -50,16 +50,46 @@ export function settleTime(k: number, z: number, eps = 0.001): number {
 
 // ---------------------------------------------------------------- tokens
 // DTCG tree -> flat map "color.primary" -> { type, value, dark }
-export function flattenTokens(tree: TokenTree, prefix = '', out: Tokens = {}): Tokens {
-  for (const [k, v] of Object.entries(tree || {})) {
-    if (k.startsWith('$')) continue;
-    const path = prefix ? prefix + '.' + k : k;
-    if (v && typeof v === 'object' && '$value' in v) {
-      const t = v as { $type?: string; $value: unknown; $extensions?: { dark?: unknown } };
-      out[path] = { type: t.$type, value: t.$value, dark: t.$extensions && t.$extensions.dark };
-    } else if (v && typeof v === 'object') flattenTokens(v as TokenTree, path, out);
-  }
+// m3e-kit tokens carry every scheme under $extensions["m3e.modes"] keyed "<seed>/<variant>/<light|dark>";
+// a document picks its scheme with meta.seed / meta.variant. Values are normalised for the stage:
+// springs to { stiffness, damping }, "12px" dimensions to numbers.
+export const DEFAULT_EASE = '{md.sys.motion.spring.standard.spatial.default}';
+export const DEFAULT_SEED = 'classic-blue';
+export const DEFAULT_VARIANT = 'tonal-spot';
+type RawToken = { $type?: string; $value: unknown; $extensions?: { dark?: unknown; 'm3e.modes'?: Record<string, unknown> } };
+function normalise(type: string | undefined, v: any): any {
+  if (type === 'spring' && v && typeof v === 'object' && 'dampingRatio' in v) return { stiffness: v.stiffness, damping: v.dampingRatio };
+  if (type === 'dimension' && typeof v === 'string' && /^-?[\d.]+px$/.test(v)) return parseFloat(v);
+  return v;
+}
+export function flattenTokens(tree: TokenTree, scheme: { seed?: string; variant?: string } = {}): Tokens {
+  const key = `${scheme.seed || DEFAULT_SEED}/${scheme.variant || DEFAULT_VARIANT}`;
+  const out: Tokens = {};
+  const walk = (node: TokenTree, prefix: string) => {
+    for (const [k, v] of Object.entries(node || {})) {
+      if (k.startsWith('$')) continue;
+      const path = prefix ? prefix + '.' + k : k;
+      if (v && typeof v === 'object' && '$value' in v) {
+        const t = v as RawToken;
+        const modes = t.$extensions?.['m3e.modes'];
+        const light = modes?.[key + '/light'] ?? t.$value;
+        const dark = modes?.[key + '/dark'] ?? t.$extensions?.dark;
+        out[path] = { type: t.$type, value: normalise(t.$type, light), dark: dark === undefined ? undefined : normalise(t.$type, dark) };
+      } else if (v && typeof v === 'object') walk(v as TokenTree, path);
+    }
+  };
+  walk(tree, '');
   return out;
+}
+/** Merge token trees, later ones winning (the kit, then MOGA's video additions, then a project's own). */
+export function mergeTokens(...trees: TokenTree[]): TokenTree {
+  const merge = (a: any, b: any): any => {
+    if (!a || typeof a !== 'object' || !b || typeof b !== 'object' || '$value' in b || '$value' in a) return b;
+    const o = { ...a };
+    for (const [k, v] of Object.entries(b)) o[k] = k in o && v && typeof v === 'object' ? merge(o[k], v) : v;
+    return o;
+  };
+  return trees.reduce((acc, t) => merge(acc, t || {}), {} as TokenTree);
 }
 export const isRef = (v: unknown): boolean => typeof v === 'string' && /^\{[^}]+\}$/.test(v);
 export function resolve(v: any, tokens: Tokens, theme: string = 'light'): any {
@@ -148,7 +178,7 @@ export function frameRange(c: Compiled, sel: { scene?: string; from?: Time; to?:
 
 // Load: flatten tokens, expand asset references, snap times to frames. Returns a "compiled" doc.
 export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
-  const tokens = flattenTokens(tokenTree);
+  const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
   const meta: Compiled['meta'] = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
   const fps = meta.fps,
@@ -189,7 +219,7 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
 }
 
 export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): EaseSpec | null {
-  const e = seg.ease || '{motion.spring.spatial.default}';
+  const e = seg.ease || DEFAULT_EASE;
   if (typeof e === 'string' && isRef(e)) {
     const t = tokens[e.slice(1, -1)];
     if (t && t.type === 'spring') return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };

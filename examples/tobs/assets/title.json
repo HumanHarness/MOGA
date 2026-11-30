@@ -2,9 +2,9 @@
   "description": "Display headline, onSurface",
   "type": "text",
   "props": {
-    "fontSize": "{type.displayLarge}",
+    "fontSize": "{video.type.display-large}",
     "fontWeight": 800,
-    "color": "{color.onSurface}"
+    "color": "{md.sys.color.on-surface}"
   },
   "preview": {
     "props": {

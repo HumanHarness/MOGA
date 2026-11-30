@@ -138,11 +138,19 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_tokens',
     fr: 'FR1',
-    description: 'List design tokens (DTCG) with resolved light/dark values. Springs include their settle time in seconds.',
-    input: { type: 'object', properties: { type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' } } },
+    description:
+      'List design tokens (DTCG: the m3e-kit set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+    input: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
+        seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
+        variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
+      },
+    },
     positional: ['type'],
     run: (ctx, i) =>
-      Object.entries(MG.flattenTokens(ctx.project.tokens()))
+      Object.entries(MG.flattenTokens(ctx.project.tokens(), { seed: i.seed, variant: i.variant }))
         .filter(([, v]) => !i.type || v.type === i.type)
         .map(([k, v]) => ({
           ref: `{${k}}`,
@@ -223,7 +231,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'set_props',
     fr: 'FR1',
-    description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{color.primary}".',
+    description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
@@ -240,7 +248,7 @@ export const OPERATIONS: Operation[] = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {motion.spring.*} token.',
+      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token.',
     mutates: true,
     input: {
       type: 'object',
@@ -253,7 +261,7 @@ export const OPERATIONS: Operation[] = [
         from: {},
         to: {},
         at: S.time,
-        ease: { type: 'string', default: '{motion.spring.spatial.default}' },
+        ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}' },
         index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
       },
     },
@@ -261,7 +269,13 @@ export const OPERATIONS: Operation[] = [
       mutateComposition(ctx, i.composition, (d) => {
         const l = layerIn(d, i.scene, i.layer);
         l.anim = l.anim || [];
-        const seg = { prop: i.prop, ...(i.from !== undefined ? { from: i.from } : {}), to: i.to, at: i.at, ease: i.ease || '{motion.spring.spatial.default}' };
+        const seg = {
+          prop: i.prop,
+          ...(i.from !== undefined ? { from: i.from } : {}),
+          to: i.to,
+          at: i.at,
+          ease: i.ease || '{md.sys.motion.spring.standard.spatial.default}',
+        };
         if (i.index !== undefined) {
           if (!l.anim[i.index]) throw new Error(`no segment ${i.index} on ${i.layer}`);
           l.anim[i.index] = seg;

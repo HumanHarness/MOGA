@@ -2,14 +2,14 @@
   "description": "Label on a coloured card",
   "type": "text",
   "props": {
-    "fontSize": "{type.headline}",
+    "fontSize": "{video.type.headline}",
     "fontWeight": 700,
-    "color": "{color.onPrimary}"
+    "color": "{md.sys.color.on-primary}"
   },
   "preview": {
     "props": {
       "text": "托布"
     },
-    "background": "{color.primary}"
+    "background": "{md.sys.color.primary}"
   }
 }

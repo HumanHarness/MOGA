@@ -197,7 +197,7 @@ export function checkStyle(rel: string, text: string): Finding[] {
       'style/raw-color',
       m.index,
       `colour literal ${m[2]}`,
-      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours go into tokens/tokens.json and the theme.',
+      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours come from the m3e-kit scheme (vendor/m3e-kit/tokens.json) through app/src/theme.ts.',
     );
   if (rel.endsWith('.tsx')) {
     for (const m of code.matchAll(/\s(className|style)=[{'"]/g))

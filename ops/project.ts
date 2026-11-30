@@ -1,5 +1,5 @@
 // A MOGA project on disk:
-//   moga.json                 { name, tokens: "<path to DTCG tokens.json>" }
+//   moga.json                 { name, tokens?: "<path to extra DTCG tokens, merged over the kit's>" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
 //   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
 // Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit.
@@ -46,8 +46,9 @@ export class Project {
     return this.config.name || path.basename(this.dir);
   }
   tokens(): TokenTree {
-    const p = this.config.tokens ? path.resolve(this.dir, this.config.tokens) : path.join(REPO, 'tokens/tokens.json');
-    return readJSON(p);
+    // m3e-kit's tokens, MOGA's video additions, then the project's own (moga.json "tokens")
+    const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
+    return MG.mergeTokens(readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')), readJSON(path.join(REPO, 'tokens/tokens.json')), own);
   }
   // the component kit: m3e-kit custom elements and their prop schemas (scripts/sync-m3e.ts)
   components(): Components {
@@ -97,14 +98,14 @@ export class Project {
     const c = MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }, this.tokens());
     let settle = 0;
     for (const seg of c.scenes[0].layers[0].anim) {
-      const ref = seg.ease || '{motion.spring.spatial.default}';
+      const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
       const t = tokens[String(ref).slice(1, -1)];
       settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
     }
     const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
     return {
-      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{color.surface}' },
+      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
       notes: [],

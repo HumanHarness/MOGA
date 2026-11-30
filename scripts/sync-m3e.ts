@@ -13,7 +13,6 @@ const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: kit, 
 
 fs.rmSync(out, { recursive: true, force: true });
 sh('pnpm', ['m3e', 'elements', `--out=${out}`]);
-fs.rmSync(path.join(out, 'tokens.json'), { force: true }); // MOGA keeps its own token set for now
 const commit = sh('git', ['rev-parse', 'HEAD']);
 const dirty = sh('git', ['status', '--porcelain', '--', 'src', 'cli', 'vite.elements.config.ts']) !== '';
 const version = { repo: 'HumanHarness/m3e-kit', commit, dirty, files: fs.readdirSync(out).sort() };

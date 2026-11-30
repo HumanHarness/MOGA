@@ -5,6 +5,7 @@
   "files": [
     "m3e-elements.css",
     "m3e-elements.js",
-    "schemas.json"
+    "schemas.json",
+    "tokens.json"
   ]
 }

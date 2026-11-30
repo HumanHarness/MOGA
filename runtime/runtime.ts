@@ -121,7 +121,9 @@ type Theme = 'light' | 'dark';
       if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
       se.style.transform = tr;
       se.style.opacity = String(op);
-      se.style.background = scene.background ? resolve(scene.background, C.tokens, theme) : resolve(C.meta.background || '{color.surface}', C.tokens, theme);
+      se.style.background = scene.background
+        ? resolve(scene.background, C.tokens, theme)
+        : resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt);
     });
   }

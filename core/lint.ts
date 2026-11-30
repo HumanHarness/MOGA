@@ -8,8 +8,8 @@ type Where = { scene?: string; layer?: string; t?: number };
 // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
-  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {color.*} so themes and the M3 kit drive it.' },
-  'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {motion.spring.*} token.' },
+  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 kit drive it.' },
+  'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
@@ -52,7 +52,7 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
   const walk = (v: unknown, where: Where, prop: string) => {
     if (typeof v === 'string' && isRef(v) && !c.tokens[v.slice(1, -1)])
       add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
-    if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {color.*} token.');
+    if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {md.sys.color.*} token.');
   };
   for (const o of c.offFrame || [])
     add(
@@ -85,10 +85,11 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       l.anim.forEach((seg, j) => {
         walk(seg.to, L, `anim[${j}].${seg.prop}`);
         walk(seg.from, L, `anim[${j}].${seg.prop}`);
-        if (seg.ease && !isRef(seg.ease) && seg.ease !== 'linear') add('token/raw-ease', L, `anim[${j}] uses an inline ease`, 'Use a {motion.spring.*} token.');
+        if (seg.ease && !isRef(seg.ease) && seg.ease !== 'linear')
+          add('token/raw-ease', L, `anim[${j}] uses an inline ease`, 'Use a {md.sys.motion.spring.*} token.');
         const e = easeSpec(seg, c.tokens);
         if (!e) {
-          add('token/unresolved', L, `anim[${j}].ease ${JSON.stringify(seg.ease)} does not resolve`, 'Use a {motion.spring.*} token.');
+          add('token/unresolved', L, `anim[${j}].ease ${JSON.stringify(seg.ease)} does not resolve`, 'Use a {md.sys.motion.spring.*} token.');
           return;
         }
         if (seg.at + e.settle > len + 1e-3)
