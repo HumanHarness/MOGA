@@ -178,7 +178,8 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
 
 /** When a layer that a pointer clicks is pressed: its first press segment's start (scene-local), or null. */
 export function pressAt(l: CompiledLayer): number | null {
-  const ps = l.anim.filter((g) => (g.prop === 'attr:pressed' && Number(g.to) > 0) || g.preset === 'press').map((g) => g.at);
+  // a component's pressed state, or any preset named for a press (press, squish, a project's own press-*)
+  const ps = l.anim.filter((g) => (g.prop === 'attr:pressed' && Number(g.to) > 0) || /press|squish/.test(g.preset || '')).map((g) => g.at);
   return ps.length ? Math.min(...ps) : null;
 }
 // fill roles a scene can sit on: surfaces, containers and the key colours themselves (not on-*, outline or shadow)

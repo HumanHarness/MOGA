@@ -161,7 +161,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
   assert.equal(y.peakSpeed, Math.round(24 * 8.26));
   const presets = await run('list_motion', { role: 'emphasis' });
-  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'press', 'shift']); // focus comes from examples/tobs/TASTE.md
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
 });
 
@@ -316,6 +316,13 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
     action.layers.push({ id: 'pointer', type: 'rect', props: { x: 972, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'ask' });
     assert.ok((await lint()).some((x) => x.rule === 'interaction/cursor-target' && /never presses/.test(x.message)));
     action.layers.at(-1).clicks = 'cta';
+    assert.ok(!has(await lint(), 'interaction/cursor-target'));
+    // a hand-pressed control (squish) counts as a press too
+    action.layers.at(-1).clicks = 'ask';
+    ask.motion = [
+      { use: 'chars-rise', at: 0.2 },
+      { use: 'squish', at: 1.4 },
+    ];
     assert.ok(!has(await lint(), 'interaction/cursor-target'));
   } finally {
     delete ctx.project.config.forbiddenNames;
