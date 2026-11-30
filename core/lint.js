@@ -12,6 +12,7 @@
     'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {color.*} so themes and the M3 kit drive it.' },
     'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {motion.spring.*} token.' },
     'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
+    'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
     'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
     'continuity/hard-cut': { sev: 'warn', doc: 'Unmotivated hard cut. Give the scene a transition (fade, push, zoom).' },
     'motion/unsettled': { sev: 'error', doc: 'A spring is still moving when its scene ends; the cut will clip the motion.' },
@@ -32,11 +33,19 @@
         add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
       if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {color.*} token.');
     };
-    let cursor = 0;
+    for (const o of c.offFrame || [])
+      add(
+        'timeline/off-frame',
+        { scene: o.scene, ...(o.layer ? { layer: o.layer } : {}) },
+        `${o.field} ${JSON.stringify(o.value)} is ${(Math.abs(o.off) * 1000).toFixed(1)} ms off a frame (${c.meta.fps} fps)`,
+        `Use "${o.frame}f" or ${(o.frame / c.meta.fps).toFixed(3)}.`,
+      );
+    let cursor = 0; // frames
     c.scenes.forEach((s, i) => {
       const W = { scene: s.id };
-      if (Math.abs(s.start - cursor) > 1e-6) add('timeline/gap', W, `scene starts at ${s.start}s, previous ended at ${cursor}s`, `Set start to ${cursor}.`);
-      cursor = s.end;
+      if (s.startFrame !== cursor)
+        add('timeline/gap', W, `scene starts at frame ${s.startFrame}, previous ended at frame ${cursor}`, `Set start to "${cursor}f".`);
+      cursor = s.endFrame;
       if (c.meta.bpm) {
         const beat = 60 / c.meta.bpm;
         for (const edge of [s.start, s.end]) {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import Ajv from 'ajv';
 import { MG, applyPatch } from './project.mjs';
 import { contactSheet } from './render.mjs';
-import { check as lint, ci, keyTimes } from './verify.mjs';
+import { check as lint, ci, keyFrames } from './verify.mjs';
 
 const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
@@ -14,12 +14,24 @@ const S = {
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
+  time: {
+    type: ['number', 'string'],
+    minimum: 0,
+    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
+    description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
+  },
+  scene: { type: 'string', description: 'Scene id: limit to that scene' },
 };
 const target = (i) => (i.asset ? { asset: i.asset } : { composition: i.composition });
 const needTarget = (i) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
 const rel = (ctx, f) => path.relative(ctx.project.dir, f);
+const range = (ctx, i) => MG.frameRange(ctx.project.compiled(target(i)), { scene: i.scene, from: i.from, to: i.to });
+const toFrame = (ctx, i, t) => {
+  const c = ctx.project.compiled(target(i));
+  return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
+};
 
 function mutateComposition(ctx, name, fn) {
   const draft = structuredClone(ctx.project.get('compositions', name));
@@ -181,7 +193,7 @@ export const OPERATIONS = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is seconds from the scene start; ease must be a {motion.spring.*} token.',
+      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {motion.spring.*} token.',
     mutates: true,
     input: {
       type: 'object',
@@ -193,7 +205,7 @@ export const OPERATIONS = [
         prop: { type: 'string' },
         from: {},
         to: {},
-        at: { type: 'number', minimum: 0 },
+        at: S.time,
         ease: { type: 'string', default: '{motion.spring.spatial.default}' },
         index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
       },
@@ -290,19 +302,23 @@ export const OPERATIONS = [
   {
     name: 'still',
     fr: 'FR4',
-    description: 'Render PNG frames of a composition or asset at the given times (headless).',
+    description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
     input: {
       type: 'object',
       required: ['t'],
-      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.t, minItems: 1 }, theme: S.theme },
+      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme },
     },
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
       needTarget(i);
       const dir = path.join(ctx.outDir, 'stills', i.asset || i.composition);
-      const files = await ctx.renderer.stills(target(i), i.t, { theme: i.theme, outDir: dir });
-      return files.map((f) => ({ t: f.t, file: rel(ctx, f.file) }));
+      const files = await ctx.renderer.stills(
+        target(i),
+        i.t.map((t) => toFrame(ctx, i, t)),
+        { theme: i.theme, outDir: dir },
+      );
+      return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   },
   {
@@ -318,7 +334,10 @@ export const OPERATIONS = [
     image: true,
     run: async (ctx, i) => {
       const c = ctx.project.compiled(target(i));
-      const files = await ctx.renderer.stills(target(i), keyTimes(c, i.perScene || 3), { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', i.composition) });
+      const files = await ctx.renderer.stills(target(i), keyFrames(c, i.perScene || 3), {
+        theme: i.theme,
+        outDir: path.join(ctx.outDir, 'tmp', i.composition),
+      });
       const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
@@ -326,17 +345,81 @@ export const OPERATIONS = [
   {
     name: 'render',
     fr: 'FR4',
-    description: 'Render a composition to MP4 (H.264, frame-exact, parallel workers).',
+    description:
+      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
-      properties: { composition: S.composition, theme: S.theme, workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 }, out: { type: 'string' } },
+      properties: {
+        composition: S.composition,
+        scene: S.scene,
+        from: S.time,
+        to: S.time,
+        theme: S.theme,
+        workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
+        out: { type: 'string' },
+      },
     },
     positional: ['composition'],
     run: async (ctx, i) => {
-      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${i.theme ? '-' + i.theme : ''}.mp4`));
-      const r = await ctx.renderer.video(target(i), { out, workers: i.workers || 3, theme: i.theme });
-      return { ...r, out: rel(ctx, r.out) };
+      const rg = range(ctx, i);
+      const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
+      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+      const r = await ctx.renderer.video(target(i), { out, workers: i.workers || 3, theme: i.theme, range: rg });
+      return { ...r, out: rel(ctx, r.out), from: +rg.from.toFixed(3), to: +rg.to.toFixed(3) };
+    },
+  },
+  {
+    name: 'preview',
+    fr: 'FR4',
+    description:
+      'Quick headless look at part of a composition or an asset: a small, fast-encoded MP4 of the range plus a strip of frames across it (returned as an image). Pick the part with scene, or from/to (seconds, "80f", "4b").',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        scene: S.scene,
+        from: S.time,
+        to: S.time,
+        theme: S.theme,
+        scale: { type: 'number', minimum: 0.1, maximum: 1, default: 0.5, description: 'Pixel scale: 0.5 renders 960×540 for a 1080p composition' },
+        strip: { type: 'integer', minimum: 0, maximum: 12, default: 6, description: 'Frames in the strip image (0 = none)' },
+        video: { type: 'boolean', default: true },
+      },
+    },
+    positional: ['composition'],
+    image: true,
+    run: async (ctx, i) => {
+      needTarget(i);
+      const rg = range(ctx, i);
+      const name = `${i.asset || i.composition}-f${rg.fromFrame}-${rg.toFrame}${i.theme ? '-' + i.theme : ''}`;
+      const dir = path.join(ctx.outDir, 'preview');
+      const t0 = Date.now();
+      const result = { from: +rg.from.toFixed(3), to: +rg.to.toFixed(3), fromFrame: rg.fromFrame, toFrame: rg.toFrame, frames: rg.frames };
+      if (i.video !== false) {
+        const v = await ctx.renderer.video(target(i), {
+          out: path.join(dir, name + '.mp4'),
+          workers: 3,
+          theme: i.theme,
+          range: rg,
+          scale: i.scale,
+          fast: true,
+        });
+        result.video = rel(ctx, v.out);
+      }
+      if (i.strip) {
+        const n = Math.min(i.strip, rg.frames);
+        const frames = [...new Set(Array.from({ length: n }, (_, k) => rg.fromFrame + Math.round(((rg.frames - 1) * k) / Math.max(1, n - 1))))];
+        const files = await ctx.renderer.stills(target(i), frames, {
+          theme: i.theme,
+          outDir: path.join(ctx.outDir, 'tmp', name),
+          scale: Math.min(i.scale, 0.25),
+        });
+        result.file = rel(ctx, contactSheet(files, path.join(dir, name + '-strip.png'), Math.min(n, 6)));
+      }
+      result.seconds = +((Date.now() - t0) / 1000).toFixed(1);
+      return result;
     },
   },
   {

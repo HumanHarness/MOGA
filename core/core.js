@@ -89,25 +89,86 @@
   // ---------------------------------------------------------------- document
   const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0 };
 
-  // Load: flatten tokens, expand asset references, index scenes. Returns a "compiled" doc.
+  // ---------------------------------------------------------------- time
+  // Frame-accurate time. A time in a document is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm).
+  // compile() turns every time into a whole frame number and keeps seconds only as frame / fps, so every scene
+  // edge, keyframe and transition lands exactly on a frame and a render of frame n always shows the same thing.
+  // A time more than 1 ms off its nearest frame is snapped and reported (lint rule timeline/off-frame).
+  const FRAME_TOL = 0.001;
+  function toFrames(v, fps, bpm) {
+    if (typeof v === 'number') return v * fps;
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*(f|b|s)?\s*$/.exec(String(v));
+    if (!m) throw new Error(`bad time ${JSON.stringify(v)}: use seconds (2.5), frames ("75f") or beats ("4b")`);
+    const n = parseFloat(m[1]);
+    if (m[2] === 'f') return n;
+    if (m[2] === 'b') {
+      if (!bpm) throw new Error(`beat time ${JSON.stringify(v)} needs meta.bpm`);
+      return (n * 60 * fps) / bpm;
+    }
+    return n * fps;
+  }
+  function snap(v, fps, bpm, where, offFrame) {
+    const raw = toFrames(v, fps, bpm);
+    const f = Math.round(raw + 1e-9);
+    if (Math.abs(raw - f) / fps > FRAME_TOL) offFrame.push({ ...where, value: v, frame: f, off: (raw - f) / fps });
+    return f;
+  }
+  // [fromFrame, toFrame) of a selection: a scene id, from/to times, or the whole timeline.
+  function frameRange(c, sel = {}) {
+    const fps = c.meta.fps;
+    let a = 0,
+      b = c.frames;
+    if (sel.scene) {
+      const s = c.scenes.find((x) => x.id === sel.scene);
+      if (!s) throw new Error(`scene "${sel.scene}" not found`);
+      a = s.startFrame;
+      b = s.endFrame;
+    }
+    if (sel.from !== undefined) a = Math.round(toFrames(sel.from, fps, c.meta.bpm));
+    if (sel.to !== undefined) b = Math.round(toFrames(sel.to, fps, c.meta.bpm));
+    a = Math.max(0, Math.min(a, c.frames));
+    b = Math.max(a + 1, Math.min(b, c.frames));
+    return { fromFrame: a, toFrame: b, from: a / fps, to: b / fps, frames: b - a };
+  }
+
+  // Load: flatten tokens, expand asset references, snap times to frames. Returns a "compiled" doc.
   function compile(doc, tokenTree) {
     const tokens = flattenTokens(tokenTree);
     const assets = doc.assets || {};
-    const scenes = (doc.scenes || []).map((s, i) => ({
-      ...s,
-      index: i,
-      layers: (s.layers || []).map((l) => {
-        const a = l.use ? assets[l.use] : null;
-        return {
-          ...a,
-          ...l,
-          type: l.type || (a && a.type),
-          props: { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props },
-          anim: [...((a && a.anim) || []), ...(l.anim || [])],
-        };
-      }),
-    }));
-    return { doc, tokens, scenes, meta: { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta } };
+    const meta = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
+    const fps = meta.fps,
+      bpm = meta.bpm;
+    const offFrame = [];
+    const scenes = (doc.scenes || []).map((s, i) => {
+      const startFrame = snap(s.start, fps, bpm, { scene: s.id, field: 'start' }, offFrame);
+      const endFrame = snap(s.end, fps, bpm, { scene: s.id, field: 'end' }, offFrame);
+      const transition = s.transition && { ...s.transition };
+      if (transition && transition.dur !== undefined) transition.dur = snap(transition.dur, fps, bpm, { scene: s.id, field: 'transition.dur' }, offFrame) / fps;
+      return {
+        ...s,
+        index: i,
+        startFrame,
+        endFrame,
+        start: startFrame / fps,
+        end: endFrame / fps,
+        transition,
+        layers: (s.layers || []).map((l) => {
+          const a = l.use ? assets[l.use] : null;
+          return {
+            ...a,
+            ...l,
+            type: l.type || (a && a.type),
+            props: { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props },
+            anim: [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j) => ({
+              ...seg,
+              at: snap(seg.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: `anim[${j}].at` }, offFrame) / fps,
+            })),
+          };
+        }),
+      };
+    });
+    const frames = Math.max(0, ...scenes.map((s) => s.endFrame));
+    return { doc, tokens, scenes, meta, frames, offFrame };
   }
 
   function easeSpec(seg, tokens) {
@@ -182,7 +243,23 @@
     return out;
   }
 
-  const duration = (c) => Math.max(0, ...c.scenes.map((s) => s.end));
+  const duration = (c) => c.frames / c.meta.fps;
 
-  return { spring, settleTime, flattenTokens, resolve, isRef, compile, easeSpec, layerProps, scenesAt, duration, contrast, isColor, clamp };
+  return {
+    spring,
+    settleTime,
+    flattenTokens,
+    resolve,
+    isRef,
+    toFrames,
+    frameRange,
+    compile,
+    easeSpec,
+    layerProps,
+    scenesAt,
+    duration,
+    contrast,
+    isColor,
+    clamp,
+  };
 });

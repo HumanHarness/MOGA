@@ -49,7 +49,7 @@ test('the scrubber drives the real stage', async () => {
   await slider.focus();
   for (let i = 0; i < 4; i++) await page.keyboard.press('PageUp');
   const clock = await page.getByTestId('clock').textContent();
-  assert.notEqual(clock, '0.00 s');
+  assert.notEqual(clock, '0.00 s · f0');
   await page.evaluate(() => {});
   await page.screenshot({ path: path.join(shots, 'composition-light.png') });
 });

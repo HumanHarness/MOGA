@@ -1,5 +1,6 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs and the m3e-kit): window.ready, window.TOTAL, window.renderFrame(t).
+// Frame-exact: window.FRAMES and window.renderFrameIndex(n).
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.js, injected only by checks.
 (function () {
   const { compile, layerProps, scenesAt, duration, clamp } = window.MG;
@@ -122,6 +123,7 @@
     theme = C.meta.theme || theme;
     build();
     window.TOTAL = duration(C);
+    window.FRAMES = C.frames;
     // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
     // otherwise unicode-range chunks load lazily mid-render and frames differ run to run
     const text = C.scenes.flatMap((s) => s.layers.map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || ''))).join('');
@@ -142,6 +144,8 @@
   }
 
   window.renderFrame = renderFrame;
+  // frame-exact entry point for renders: frame n is always t = n / fps
+  window.renderFrameIndex = (n) => renderFrame(n / C.meta.fps);
   window.MOGA = {
     load,
     setTheme,

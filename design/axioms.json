@@ -3,10 +3,22 @@
   "customerNeed": "Make motion graphics easy to adjust: agents do most of the work, people steer and approve.",
   "fr0": "Let agents produce motion graphics that people can steer, check and approve.",
   "constraints": [
-    { "id": "C1", "text": "Everything runs with no display and no GPU." },
-    { "id": "C2", "text": "The same input gives the same frames on every machine." },
-    { "id": "C3", "text": "Every capability is reachable by an agent, with the same contract as a person." },
-    { "id": "C4", "text": "Colours, shapes and motion come from the shared design values." }
+    {
+      "id": "C1",
+      "text": "Everything runs with no display and no GPU."
+    },
+    {
+      "id": "C2",
+      "text": "The same input gives the same frames on every machine."
+    },
+    {
+      "id": "C3",
+      "text": "Every capability is reachable by an agent, with the same contract as a person."
+    },
+    {
+      "id": "C4",
+      "text": "Colours, shapes and motion come from the shared design values."
+    }
   ],
   "frs": [
     {
@@ -17,9 +29,26 @@
       "modules": ["core/core.js", "ops/project.mjs", "tokens/"],
       "dependsOn": [],
       "children": [
-        { "id": "FR1.1", "fr": "Place elements on a timeline and change them over time.", "dp": "DP1.1 Scenes, layers and keyframe segments." },
-        { "id": "FR1.2", "fr": "Reuse an element across videos.", "dp": "DP1.2 Assets referenced by name from layers." },
-        { "id": "FR1.3", "fr": "Share colours, shapes and motion feel with the product.", "dp": "DP1.3 Design tokens, including spring tokens." }
+        {
+          "id": "FR1.1",
+          "fr": "Place elements on a timeline and change them over time.",
+          "dp": "DP1.1 Scenes, layers and keyframe segments."
+        },
+        {
+          "id": "FR1.2",
+          "fr": "Reuse an element across videos.",
+          "dp": "DP1.2 Assets referenced by name from layers."
+        },
+        {
+          "id": "FR1.3",
+          "fr": "Share colours, shapes and motion feel with the product.",
+          "dp": "DP1.3 Design tokens, including spring tokens."
+        },
+        {
+          "id": "FR1.4",
+          "fr": "Put every change on an exact frame.",
+          "dp": "DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled."
+        }
       ]
     },
     {
@@ -44,7 +73,19 @@
       "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
       "level": 4,
       "modules": ["ops/render.mjs"],
-      "dependsOn": ["DP1", "DP2"]
+      "dependsOn": ["DP1", "DP2"],
+      "children": [
+        {
+          "id": "FR4.1",
+          "fr": "Look at any part of a video within seconds.",
+          "dp": "DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames."
+        },
+        {
+          "id": "FR4.2",
+          "fr": "Produce final footage of the whole video or one part.",
+          "dp": "DP4.2 Ranged full render: frame-exact, full size, parallel pages."
+        }
+      ]
     },
     {
       "id": "FR5",

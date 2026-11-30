@@ -53,3 +53,22 @@ test('notes round-trip: add, list open, resolve', async () => {
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: 'pressed at 1.65s' });
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 0);
 });
+
+test('times snap to whole frames; seconds, frames and beats agree', async () => {
+  const { MG } = await import('../ops/project.mjs');
+  const c = ctx.project.compiled({ composition: 'teaser' });
+  assert.equal(c.frames, 320);
+  assert.equal(MG.duration(c), 320 / 30);
+  for (const s of c.scenes) assert.equal(s.start, s.startFrame / 30);
+  assert.deepEqual(MG.frameRange(c, { scene: 'team' }), MG.frameRange(c, { from: '4b', to: '160f' }));
+  assert.equal(MG.frameRange(c, { from: 2.667, to: 5.333 }).frames, 80);
+});
+
+test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
+  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: 0.15, index: 0 });
+  const r = await run('lint', { composition: 'teaser', render: false });
+  const x = r.issues.find((i) => i.rule === 'timeline/off-frame');
+  assert.match(x.fix, /"5f"/);
+  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: '5f', index: 0 });
+  assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
+});

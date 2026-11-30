@@ -7,6 +7,7 @@ Project-specific guidance for AI coding agents.
 - **Operation first.** Every capability is an operation in `ops/registry.mjs` (name, `fr`, description, JSON Schema, run). The CLI (`cli/moga.mjs`), the MCP server (`mcp/server.mjs`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
 - **The UI stays small.** The Studio shows assets and compositions, plays them, and takes review notes. Editing, linting detail, rendering and CI belong to the CLI and MCP. Add UI only when a person must see or judge something.
 - **The document is the truth.** Compositions and assets are JSON files in a project (`moga.json`, `assets/`, `compositions/`). Times are data; eases are `{motion.spring.*}` tokens; colours are `{color.*}` tokens.
+- **Frame-exact time.** Times in a document are seconds, `"80f"` or `"4b"`; compile snaps them to whole frames. Code that renders addresses frame numbers (`renderFrameIndex(n)`), never accumulated float seconds. Look at a part with `moga preview <composition> --scene <id>` (or `--from/--to`) before rendering it in full.
 - **Headless always.** Anything you build must run with no display and no GPU.
 - Stack: React 19, StyleX, Astryx (`@astryxdesign/core`), Lucide icons through Astryx `Icon`, Oxlint, oxfmt. The Studio theme extends Astryx neutral with the M3 Expressive tokens in `tokens/tokens.json`.
 

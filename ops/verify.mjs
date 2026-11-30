@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { MG, REPO } from './project.mjs';
+import { REPO } from './project.mjs';
 import { contactSheet } from './render.mjs';
 
 const { lintDoc } = createRequire(import.meta.url)('../core/lint.js');
@@ -25,10 +25,12 @@ export async function inspect(renderer, tg, times, theme) {
   }
 }
 
-export function keyTimes(c, per = 2) {
-  const ts = [];
-  for (const s of c.scenes) for (let i = 1; i <= per; i++) ts.push(+(s.start + ((s.end - s.start) * i) / per - (i === per ? 1 / c.meta.fps : 0)).toFixed(3));
-  return [...new Set(ts)].sort((a, b) => a - b);
+// frames worth looking at: `per` points through each scene, the last one on the scene's final frame
+export function keyFrames(c, per = 2) {
+  const fs_ = [];
+  for (const s of c.scenes)
+    for (let i = 1; i <= per; i++) fs_.push(i === per ? s.endFrame - 1 : Math.round(s.startFrame + ((s.endFrame - s.startFrame) * i) / per));
+  return [...new Set(fs_)].sort((a, b) => a - b);
 }
 
 export async function check(ctx, i) {
@@ -36,7 +38,8 @@ export async function check(ctx, i) {
   let issues = lintDoc(c);
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
   if (i.render !== false) {
-    const ts = c.scenes.flatMap((s) => [+((s.start + s.end) / 2).toFixed(3), +(s.end - 0.04).toFixed(3)]);
+    const fps = c.meta.fps;
+    const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
     const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
     for (const theme of ['light', 'dark'])
       for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
@@ -73,11 +76,11 @@ export async function ci(ctx, i) {
     const key = tg.asset ? `assets/${tg.asset}` : tg.composition;
     const l = await check(ctx, { ...tg, render: true });
     const c = ctx.project.compiled(tg);
-    const times = tg.asset ? [+(MG.duration(c) - 1 / 30).toFixed(3)] : keyTimes(c, 2);
+    const frames = tg.asset ? [c.frames - 1] : keyFrames(c, 2);
     const diffs = [];
     const sheets = [];
     for (const theme of ['light', 'dark']) {
-      const files = await ctx.renderer.stills(tg, times, { theme, outDir: path.join(ciDir, 'frames', key) });
+      const files = await ctx.renderer.stills(tg, frames, { theme, outDir: path.join(ciDir, 'frames', key) });
       for (const f of files) {
         const g = path.join(ctx.project.dir, 'golden', key, path.basename(f.file));
         if (i.update || !fs.existsSync(g)) {
@@ -94,7 +97,7 @@ export async function ci(ctx, i) {
           const df = path.join(ciDir, 'diff', key, path.basename(f.file));
           fs.mkdirSync(path.dirname(df), { recursive: true });
           fs.writeFileSync(df, PNG.sync.write(D));
-          diffs.push({ t: f.t, theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
+          diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
       if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}-sheet-${theme}.png`))));

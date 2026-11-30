@@ -23,12 +23,18 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.2 Assets referenced by name from layers.
   - **FR1.3** Share colours, shapes and motion feel with the product.
     DP1.3 Design tokens, including spring tokens.
+  - **FR1.4** Put every change on an exact frame.
+    DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.js`, `runtime/components.js`, `ops/stage-server.mjs`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint. (`core/lint.js`, `runtime/inspect.js`)
 - **FR4** Turn a video into pictures and footage without a screen.
   DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.mjs`)
+  - **FR4.1** Look at any part of a video within seconds.
+    DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
+  - **FR4.2** Produce final footage of the whole video or one part.
+    DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
   DP5 Verification: rules over every composition and asset in both themes, golden frames, one report. (`ops/verify.mjs`)
 - **FR6** Let any actor perform every action through one contract.
