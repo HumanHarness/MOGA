@@ -38,7 +38,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`)
+  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub and leave timed review notes.

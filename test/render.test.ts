@@ -140,3 +140,55 @@ test('lang "all" renders one video per language, the scene only', async () => {
   for (const r of rs) assert.equal(probe(r.out).frames, 80);
   await assert.rejects(run('render', { composition: 'teaser', lang: 'all', out: 'x.mp4' }), /one file/);
 });
+
+test('judge sends sheets, storyboard and lint to the model and saves its timed notes', async () => {
+  const http = await import('node:http');
+  let seen: any;
+  const server = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      seen = { headers: req.headers, url: req.url, body: JSON.parse(b) };
+      const answer = {
+        verdict: 'revise',
+        summary: 'Action holds too long.',
+        scores: { continuity: 5, deadHolds: 2, hierarchy: 4, motion: 4, brand: 5, claims: 5, readability: 9 },
+        notes: [
+          { t: 99, scene: 'action', layer: 'ask', text: 'Shorten the hold.' },
+          { t: 1, text: ' ' },
+        ],
+      };
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: '```json\n' + JSON.stringify(answer) + '\n```' } }] }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const env = { url: process.env.MOGA_JUDGE_URL, key: process.env.OPENCODE_GO_API_KEY };
+  process.env.MOGA_JUDGE_URL = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+  process.env.OPENCODE_GO_API_KEY ||= 'test';
+  try {
+    const r = await run('judge', { composition: 'teaser' });
+    assert.equal(seen.url, '/v1/chat/completions');
+    assert.equal(seen.headers['x-opencode-session'], 'moga-judge-teaser');
+    const [system, user] = seen.body.messages;
+    assert.match(system.content, /judge rubric/);
+    assert.equal(user.content.filter((p: any) => p.type === 'image_url').length, 2);
+    assert.match(user.content[0].text, /Storyboard/);
+    assert.equal(r.verdict, 'revise');
+    assert.equal(r.scores.readability, 5);
+    assert.equal(r.notes.length, 1);
+    assert.equal(r.sheets.length, 2);
+    const notes = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge');
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].scene, 'action');
+    assert.ok(notes[0].t <= 12);
+    // a re-run replaces the judge's open notes instead of piling them up
+    await run('judge', { composition: 'teaser' });
+    assert.equal((await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge').length, 1);
+  } finally {
+    server.close();
+    if (env.url === undefined) delete process.env.MOGA_JUDGE_URL;
+    else process.env.MOGA_JUDGE_URL = env.url;
+    if (env.key === undefined) delete process.env.OPENCODE_GO_API_KEY;
+  }
+});

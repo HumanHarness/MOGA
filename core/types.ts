@@ -16,7 +16,7 @@ export type LayerType = 'text' | 'rect' | 'image' | 'component';
 export type Asset = { description?: string; type: LayerType; props?: Props; anim?: Segment[]; preview?: { props?: Props; background?: string } };
 export type Layer = { id: string; use?: string; type?: LayerType; props?: Props; anim?: Segment[]; idle?: boolean; bleed?: boolean };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
-export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string };
+export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
 export type Meta = {
   title?: string;
   width: number;

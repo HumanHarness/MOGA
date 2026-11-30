@@ -58,6 +58,7 @@ The Studio is styled only through StyleX and design tokens, so an agent can neve
 Keep CI light and do the heavy work locally:
 
 - **GitHub CI** runs `pnpm check:fast`: format, lint (with the design lint), types, fast tests. No browser, no ffmpeg.
+- **Judge.** `moga judge <composition>` sends the light and dark contact sheets, the lint report and the storyboard to a vision model (the newest DeepSeek on OpenCode Go, `OPENCODE_GO_API_KEY`; `MOGA_JUDGE_MODEL` and `MOGA_JUDGE_URL` override) and scores it against `judge/rubric.md`. Its timed notes go into `doc.notes` with author `judge`, replacing its earlier open ones; fix them like a person's notes and resolve them. It costs a model call, so it is not part of `pnpm check`; the stub test is. Behind an HTTP proxy run it with `NODE_USE_ENV_PROXY=1`.
 - **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark) and the headless Studio test. `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.ts ci --project examples/tobs --update` and commit the new goldens with the reason.
 
 <!-- ASTRYX:START -->

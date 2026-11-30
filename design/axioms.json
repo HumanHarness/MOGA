@@ -95,9 +95,9 @@
     {
       "id": "FR5",
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
-      "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report.",
+      "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
       "level": 5,
-      "modules": ["ops/verify.ts"],
+      "modules": ["ops/verify.ts", "ops/judge.ts"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4"]
     },
     {

@@ -7,6 +7,7 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames } from './verify.ts';
+import { judge } from './judge.ts';
 import type { Context } from './context.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -580,6 +581,16 @@ export const OPERATIONS: Operation[] = [
       'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare with golden frames, write contact sheets and out/ci/report.json. update=true rewrites the goldens.',
     input: { type: 'object', properties: { update: { type: 'boolean', default: false }, composition: S.composition } },
     run: (ctx, i) => ci(ctx, i),
+  },
+  {
+    name: 'judge',
+    fr: 'FR5',
+    description:
+      'Model review of a composition against judge/rubric.md: renders light and dark contact sheets, runs lint, and asks a vision model (DeepSeek on OpenCode Go, needs OPENCODE_GO_API_KEY) for a verdict, 1-5 scores and timed notes. Unless save=false the notes replace the judge\'s earlier open notes in the composition (author "judge"); it never edits anything else.',
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, lang: S.lang, save: { type: 'boolean', default: true } } },
+    positional: ['composition'],
+    mutates: true,
+    run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
   },
 ];
 
