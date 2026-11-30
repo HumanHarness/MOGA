@@ -1,0 +1,94 @@
+// Stage server (DP2): what a stage page needs and nothing else.
+//   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html
+//   GET /runtime/*, /core/*, bundled fonts    → static files
+// The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
+import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
+import { REPO, type Project } from './project.ts';
+
+type Res = ServerResponse;
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.ts': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.mp4': 'video/mp4',
+};
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/'];
+
+// The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
+// (no build step). Cached by mtime.
+const stripped = new Map<string, { mtime: number; js: string }>();
+// stripTypeScriptTypes is stable in use but still flagged experimental; keep that one warning out of the CLI output
+function quietly<T>(f: () => T): T {
+  const emit = process.emitWarning;
+  process.emitWarning = (() => {}) as typeof process.emitWarning;
+  try {
+    return f();
+  } finally {
+    process.emitWarning = emit;
+  }
+}
+function sendTs(res: Res, f: string) {
+  const mtime = fs.statSync(f).mtimeMs;
+  let hit = stripped.get(f);
+  if (!hit || hit.mtime !== mtime) {
+    hit = { mtime, js: quietly(() => stripTypeScriptTypes(fs.readFileSync(f, 'utf8'))) };
+    stripped.set(f, hit);
+  }
+  res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(hit.js);
+}
+
+export function sendFile(res: Res, f: string): boolean {
+  if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
+  if (f.endsWith('.ts')) {
+    sendTs(res, f);
+    return true;
+  }
+  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  fs.createReadStream(f).pipe(res);
+  return true;
+}
+export const json = (res: Res, code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+
+// Returns true when it answered the request.
+export function serveStage(project: Project, _req: IncomingMessage, res: Res, u: URL): boolean {
+  if (u.pathname === '/api/stage') {
+    const asset = u.searchParams.get('asset');
+    const doc = asset ? project.assetDoc(asset) : project.stageDoc(u.searchParams.get('composition') || '');
+    json(res, 200, { doc, tokens: project.tokens() });
+    return true;
+  }
+  if (STATIC.some((p) => u.pathname.startsWith(p))) {
+    const f = path.join(REPO, path.normalize(u.pathname));
+    return f.startsWith(REPO) && sendFile(res, f);
+  }
+  return false;
+}
+
+export function createStageHandler(project: Project): RequestListener {
+  return (req, res) => {
+    const u = new URL(req.url || '/', 'http://x');
+    try {
+      if (!serveStage(project, req, res, u)) res.writeHead(404).end('not found');
+    } catch (e) {
+      json(res, 500, { ok: false, error: (e as Error).message });
+    }
+  };
+}
+
+export function listen(handler: RequestListener, port = 0, host = '127.0.0.1'): Promise<Server> {
+  const srv = http.createServer(handler);
+  return new Promise((r) => srv.listen(port, host, () => r(srv)));
+}

@@ -28,4 +28,4 @@ class M3Button extends HTMLElement {
   }
 }
 customElements.define('m3-button', M3Button);
-window.MG_COMPONENTS = { 'm3-button': M3Button };
+(window as unknown as { MG_COMPONENTS: Record<string, typeof HTMLElement> }).MG_COMPONENTS = { 'm3-button': M3Button };

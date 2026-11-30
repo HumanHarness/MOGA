@@ -1,28 +1,32 @@
 // MOGA rules, render level (DP3): checks that need real layout (text boxes, safe area, contrast against
 // what is actually behind). Not part of the stage: the checker injects this script into a stage page.
-(function () {
-  const MG = window.MG;
-  const { layerProps, scenesAt, contrast, isColor } = MG;
-  const stage = document.getElementById('stage');
+// Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
+import { layerProps, scenesAt, contrast, isColor, resolve } from '../core/core.ts';
+import type { Issue } from '../core/types.ts';
+import './protocol.ts';
+
+type Box = { x: number; y: number; w: number; h: number };
+{
+  const stage = document.getElementById('stage') as HTMLDivElement;
 
   // Render-level checks the data linter cannot do: real text boxes, safe area, contrast against what is behind.
-  window.MOGA.inspect = function inspect(t) {
+  window.MOGA.inspect = function inspect(t: number): Issue[] {
     const C = window.MOGA.compiled,
       theme = window.MOGA.theme;
     window.renderFrame(t);
     const { width: W, height: H } = C.meta,
       sx = W * 0.05,
       sy = H * 0.05;
-    const out = [];
+    const out: Issue[] = [];
     const sr = stage.getBoundingClientRect(),
       k = sr.width / W;
     for (const { scene, lt } of scenesAt(C, t)) {
-      const bg = MG.resolve(scene.background || C.meta.background || '{color.surface}', C.tokens, theme);
-      const rects = [],
-        texts = [];
+      const bg = resolve(scene.background || C.meta.background || '{color.surface}', C.tokens, theme);
+      const rects: { box: Box; fill: string }[] = [],
+        texts: { id: string; box: Box }[] = [];
       for (const l of scene.layers) {
-        const e = stage.querySelector(`[data-scene="${scene.id}"] > [data-layer="${l.id}"]`);
-        if (e.style.display === 'none') continue;
+        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] > [data-layer="${l.id}"]`);
+        if (!e || e.style.display === 'none') continue;
         const r = e.getBoundingClientRect();
         const box = { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
         const p = layerProps(l, lt, C, theme);
@@ -81,4 +85,4 @@
     }
     return out;
   };
-})();
+}

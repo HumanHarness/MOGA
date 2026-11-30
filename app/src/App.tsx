@@ -19,7 +19,8 @@ import { mogaTheme } from './theme';
 import { Preview } from './Preview';
 import { op, onProjectChange, type Asset, type Info, type Lint, type Note, type Target } from './api';
 
-const fmt = (t: number) => `${t.toFixed(2)} s`;
+// seconds and the frame number (30 fps), so a note or an agent can name the exact frame
+const fmt = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * 30)}`;
 
 export function App() {
   const [mode, setMode] = useState<'light' | 'dark'>(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));

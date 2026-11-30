@@ -1,23 +1,29 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
-// Data rules come from core/lint.js; render rules from runtime/inspect.js, injected into a stage page
+// Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
 // so the stage itself never carries lint code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { MG, REPO } from './project.mjs';
-import { contactSheet } from './render.mjs';
+import { lintDoc, type Issue } from '../core/lint.ts';
+import type { Compiled, Note } from '../core/types.ts';
+import type { Project, Target } from './project.ts';
+import { contactSheet, type Renderer, type Theme } from './render.ts';
+import '../runtime/protocol.ts';
 
-const { lintDoc } = createRequire(import.meta.url)('../core/lint.js');
-const INSPECT = path.join(REPO, 'runtime/inspect.js');
-const target = (i) => (i.asset ? { asset: i.asset } : { composition: i.composition });
-const rel = (ctx, f) => path.relative(ctx.project.dir, f);
+// What verification needs from the caller (a subset of the operation context, which lives a level up).
+export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
+export type Pick1 = { composition?: string; asset?: string };
+export type CheckResult = { target: Target; errors: number; warnings: number; issues: Issue[] };
+const target = (i: Pick1): Target => (i.asset ? { asset: i.asset } : { composition: i.composition || '' });
+const rel = (ctx: VerifyContext, f: string) => path.relative(ctx.project.dir, f);
 
-export async function inspect(renderer, tg, times, theme) {
+export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme): Promise<Issue[]> {
   const p = await renderer.page(tg, theme);
   try {
-    await p.addScriptTag({ path: INSPECT });
-    const out = [];
-    for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect(t), t)));
+    // a module next to runtime.ts, so it shares the stage's core instance
+    await p.addScriptTag({ url: `${renderer.baseUrl}/runtime/inspect.ts`, type: 'module' });
+    await p.waitForFunction(() => typeof window.MOGA.inspect === 'function');
+    const out: Issue[] = [];
+    for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect!(t), t)));
     p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
     return out;
   } finally {
@@ -25,20 +31,23 @@ export async function inspect(renderer, tg, times, theme) {
   }
 }
 
-export function keyTimes(c, per = 2) {
-  const ts = [];
-  for (const s of c.scenes) for (let i = 1; i <= per; i++) ts.push(+(s.start + ((s.end - s.start) * i) / per - (i === per ? 1 / c.meta.fps : 0)).toFixed(3));
-  return [...new Set(ts)].sort((a, b) => a - b);
+// frames worth looking at: `per` points through each scene, the last one on the scene's final frame
+export function keyFrames(c: Compiled, per = 2): number[] {
+  const fs_: number[] = [];
+  for (const s of c.scenes)
+    for (let i = 1; i <= per; i++) fs_.push(i === per ? s.endFrame - 1 : Math.round(s.startFrame + ((s.endFrame - s.startFrame) * i) / per));
+  return [...new Set(fs_)].sort((a, b) => a - b);
 }
 
-export async function check(ctx, i) {
+export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
   let issues = lintDoc(c);
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
   if (i.render !== false) {
-    const ts = c.scenes.flatMap((s) => [+((s.start + s.end) / 2).toFixed(3), +(s.end - 0.04).toFixed(3)]);
+    const fps = c.meta.fps;
+    const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
     const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
-    for (const theme of ['light', 'dark'])
+    for (const theme of ['light', 'dark'] as const)
       for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
         const k = x.rule + x.scene + x.layer;
         if (!seen.has(k)) {
@@ -56,28 +65,28 @@ export async function check(ctx, i) {
   };
 }
 
-export async function ci(ctx, i) {
+export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?: string }) {
   const { PNG } = await import('pngjs');
   const pixelmatch = (await import('pixelmatch')).default;
   const ciDir = path.join(ctx.outDir, 'ci');
   fs.rmSync(ciDir, { recursive: true, force: true });
-  const targets = [
+  const targets: Target[] = [
     ...ctx.project
       .list('compositions')
       .filter((n) => !i.composition || n === i.composition)
       .map((n) => ({ composition: n })),
     ...(i.composition ? [] : ctx.project.list('assets').map((n) => ({ asset: n }))),
   ];
-  const results = [];
+  const results: (CheckResult & { visualDiffs: unknown[]; sheets: string[]; openNotes: Note[] })[] = [];
   for (const tg of targets) {
-    const key = tg.asset ? `assets/${tg.asset}` : tg.composition;
+    const key: string = tg.asset !== undefined ? `assets/${tg.asset}` : tg.composition;
     const l = await check(ctx, { ...tg, render: true });
     const c = ctx.project.compiled(tg);
-    const times = tg.asset ? [+(MG.duration(c) - 1 / 30).toFixed(3)] : keyTimes(c, 2);
-    const diffs = [];
-    const sheets = [];
-    for (const theme of ['light', 'dark']) {
-      const files = await ctx.renderer.stills(tg, times, { theme, outDir: path.join(ciDir, 'frames', key) });
+    const frames = tg.asset ? [c.frames - 1] : keyFrames(c, 2);
+    const diffs: { frame: number; t: number; theme: Theme; ratio: number; diff: string }[] = [];
+    const sheets: string[] = [];
+    for (const theme of ['light', 'dark'] as const) {
+      const files = await ctx.renderer.stills(tg, frames, { theme, outDir: path.join(ciDir, 'frames', key) });
       for (const f of files) {
         const g = path.join(ctx.project.dir, 'golden', key, path.basename(f.file));
         if (i.update || !fs.existsSync(g)) {
@@ -94,7 +103,7 @@ export async function ci(ctx, i) {
           const df = path.join(ciDir, 'diff', key, path.basename(f.file));
           fs.mkdirSync(path.dirname(df), { recursive: true });
           fs.writeFileSync(df, PNG.sync.write(D));
-          diffs.push({ t: f.t, theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
+          diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
       if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}-sheet-${theme}.png`))));

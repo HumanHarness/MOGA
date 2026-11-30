@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Design lint: checks the code against design/axioms.json and the StyleX token rules.
-//   node scripts/design-lint.mjs          check (part of `pnpm lint`, exit 1 on any error)
-//   node scripts/design-lint.mjs --write  regenerate docs/design.md from design/axioms.json
+//   node scripts/design-lint.ts          check (part of `pnpm lint`, exit 1 on any error)
+//   node scripts/design-lint.ts --write  regenerate docs/design.md from design/axioms.json
 // Rules (see AGENTS.md):
 //   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
-//            every import declared and pointing down the matrix, no import cycles, every operation has an FR
+//            every import declared and pointing down the matrix, no import cycles, every operation has an FR,
+//            scoped packages (e.g. effect) imported only by the DPs allowed to use them
 //   style/*  Studio styles only through StyleX + design tokens: no className/style props, no raw elements,
 //            no colour literals, no raw lengths for spacing/radius/type/shadow, no local CSS files
 import fs from 'node:fs';
@@ -15,16 +16,29 @@ export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'app/src', 'tokens'];
 const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
 
+export type FR = { id: string; fr: string; dp: string; level?: number; modules?: string[]; dependsOn?: string[]; children?: FR[] };
+export type Design = {
+  customerNeed: string;
+  fr0: string;
+  constraints: { id: string; text: string }[];
+  frs: (FR & { level: number })[];
+  tooling?: { modules: string[] };
+  packages?: Record<string, string[] | string>;
+  bannedInFR?: string[];
+};
+export type Finding = { rule: string; message: string; fix: string; file?: string; line?: number };
+export type SourceFile = { rel: string; text: string };
+
 // ------------------------------------------------------------------ axioms
-export function checkDesign(design, operations = []) {
-  const out = [];
-  const err = (rule, message, fix) => out.push({ rule, message, fix });
+export function checkDesign(design: Design, operations: { name: string; fr?: string }[] = []): Finding[] {
+  const out: Finding[] = [];
+  const err = (rule: string, message: string, fix: string) => out.push({ rule, message, fix });
   const frs = design.frs || [];
   const byDp = new Map(frs.map((f) => [dpId(f), f]));
   const banned = (design.bannedInFR || []).map((w) => new RegExp(`\\b${w}s?\\b`, 'i'));
-  const walk = (f) => [f, ...(f.children || []).flatMap(walk)];
+  const walk = (f: FR): FR[] => [f, ...(f.children || []).flatMap(walk)];
   const all = frs.flatMap(walk);
-  const ids = new Set();
+  const ids = new Set<string>();
   for (const f of all) {
     if (ids.has(f.id)) err('axiom/duplicate', `${f.id} is defined twice`, 'Give every FR a unique id.');
     ids.add(f.id);
@@ -55,13 +69,13 @@ export function checkDesign(design, operations = []) {
   }
   return out;
 }
-const dpId = (f) => f.id.replace(/^FR/, 'DP');
+const dpId = (f: { id: string }) => f.id.replace(/^FR/, 'DP');
 
 // which DP owns a repo-relative path (longest module prefix wins)
-export function owner(design, rel) {
-  let best = null,
+export function owner(design: Design, rel: string): string | null {
+  let best: string | null = null,
     len = -1;
-  const consider = (dp, m) => {
+  const consider = (dp: string, m: string) => {
     if ((m.endsWith('/') ? rel.startsWith(m) : rel === m) && m.length > len) {
       best = dp;
       len = m.length;
@@ -72,8 +86,10 @@ export function owner(design, rel) {
   return best;
 }
 
-export function importsOf(rel, text) {
-  const specs = [];
+// relative imports resolved to repo paths, and bare package names
+export function importsOf(rel: string, text: string): { files: string[]; packages: string[] } {
+  const specs: string[] = [];
+  const packages: string[] = [];
   const res = [
     /\bimport\s+(?:[^'"()]*?\sfrom\s+)?['"]([^'"]+)['"]/g,
     /\bexport\s+[^'"()]*?\sfrom\s+['"]([^'"]+)['"]/g,
@@ -82,20 +98,26 @@ export function importsOf(rel, text) {
     /<script[^>]*\ssrc=['"]([^'"]+)['"]/g,
     /<link[^>]*\shref=['"]([^'"]+)['"]/g,
   ];
-  for (const re of res) for (const m of text.matchAll(re)) if (m[1].startsWith('.')) specs.push(m[1]);
+  for (const re of res)
+    for (const m of text.matchAll(re)) {
+      if (m[1].startsWith('.')) specs.push(m[1]);
+      else if (!m[1].startsWith('node:') && !m[1].startsWith('/'))
+        packages.push(m[1].startsWith('@') ? m[1].split('/').slice(0, 2).join('/') : m[1].split('/')[0]);
+    }
   const dir = path.posix.dirname(rel);
-  return specs.map((s) => resolveRel(path.posix.normalize(path.posix.join(dir, s))));
+  return { files: specs.map((s) => resolveRel(path.posix.normalize(path.posix.join(dir, s)))), packages };
 }
-function resolveRel(p) {
+function resolveRel(p: string): string {
   for (const c of [p, p + '.ts', p + '.tsx', p + '.mjs', p + '.js', p + '/index.ts', p + '/index.tsx'])
     if (fs.existsSync(path.join(REPO, c)) && fs.statSync(path.join(REPO, c)).isFile()) return c;
   return p;
 }
 
-export function checkImports(design, files) {
-  const out = [];
+export function checkImports(design: Design, files: SourceFile[]): Finding[] {
+  const out: Finding[] = [];
   const byDp = new Map(design.frs.map((f) => [dpId(f), f]));
-  const graph = new Map();
+  const level = (dp: string) => byDp.get(dp)!.level;
+  const graph = new Map<string, string[]>();
   for (const { rel, text } of files) {
     const from = owner(design, rel);
     if (!from) {
@@ -107,29 +129,40 @@ export function checkImports(design, files) {
       });
       continue;
     }
-    const deps = importsOf(rel, text).filter((d) => !d.startsWith('node_modules/'));
+    const imp = importsOf(rel, text);
+    const deps = imp.files.filter((d) => !d.startsWith('node_modules/'));
     graph.set(rel, deps);
     if (from === 'tooling') continue;
-    const allowed = new Set([from, ...(byDp.get(from).dependsOn || [])]);
+    for (const pkg of new Set(imp.packages)) {
+      const only = design.packages?.[pkg];
+      if (Array.isArray(only) && !only.includes(from))
+        out.push({
+          rule: 'axiom/package-scope',
+          file: rel,
+          message: `${rel} (${from}) imports ${pkg}, which only ${only.join(', ')} may use`,
+          fix: `Keep ${pkg} inside ${only.join(', ')}; call it through that DP's plain API instead.`,
+        });
+    }
+    const allowed = new Set([from, ...(byDp.get(from)!.dependsOn || [])]);
     for (const d of deps) {
       const to = owner(design, d);
       if (!to || to === 'tooling') continue;
       if (!allowed.has(to))
         out.push({
-          rule: byDp.get(to).level > byDp.get(from).level ? 'axiom/upward-import' : 'axiom/undeclared-import',
+          rule: level(to) > level(from) ? 'axiom/upward-import' : 'axiom/undeclared-import',
           file: rel,
           message: `${rel} (${from}) imports ${d} (${to}), which ${from} does not depend on in design/axioms.json`,
           fix:
-            byDp.get(to).level > byDp.get(from).level
+            level(to) > level(from)
               ? `A lower level may not depend on a higher one. Move the code ${from} needs down, or move ${rel} up.`
               : `If the dependency is real, add "${to}" to ${from}.dependsOn; otherwise remove the import.`,
         });
     }
   }
   // file-level cycles
-  const state = new Map();
-  const stack = [];
-  const visit = (f) => {
+  const state = new Map<string, number>();
+  const stack: string[] = [];
+  const visit = (f: string) => {
     state.set(f, 1);
     stack.push(f);
     for (const d of graph.get(f) || []) {
@@ -155,9 +188,9 @@ const GUARDED =
   /^(padding|paddingBlock|paddingInline|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingInlineStart|paddingInlineEnd|margin|marginBlock|marginInline|marginTop|marginBottom|marginLeft|marginRight|marginInlineStart|marginInlineEnd|gap|rowGap|columnGap|borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius|fontSize|fontWeight|lineHeight|letterSpacing|boxShadow|color|backgroundColor|background|borderColor|outlineColor|fill|stroke)$/;
 const INTRINSIC_OK = new Set(['iframe', 'video', 'canvas', 'img']);
 
-export function checkStyle(rel, text) {
-  const out = [];
-  const add = (rule, i, message, fix) => out.push({ rule, file: rel, line: text.slice(0, i).split('\n').length, message, fix });
+export function checkStyle(rel: string, text: string): Finding[] {
+  const out: Finding[] = [];
+  const add = (rule: string, i: number, message: string, fix: string) => out.push({ rule, file: rel, line: text.slice(0, i).split('\n').length, message, fix });
   const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
   for (const m of code.matchAll(/(['"`])(?:(?!\1)[^\\\n]|\\.)*?(#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\()/g))
     add(
@@ -192,7 +225,7 @@ export function checkStyle(rel, text) {
   }
   return out;
 }
-const hint = (prop) =>
+const hint = (prop: string) =>
   /radius/i.test(prop)
     ? "radiusVars['--radius-container']"
     : /^(padding|margin|gap|rowGap|columnGap)/.test(prop)
@@ -202,7 +235,7 @@ const hint = (prop) =>
         : /color|fill|stroke|background/i.test(prop)
           ? "colorVars['--color-text-primary']"
           : "typographyVars['--text-body-size']";
-function balanced(s, open) {
+function balanced(s: string, open: number): string {
   let depth = 0;
   for (let i = open; i < s.length; i++) {
     if (s[i] === '(') depth++;
@@ -212,13 +245,13 @@ function balanced(s, open) {
 }
 
 // ------------------------------------------------------------------ matrix document
-export function matrixDoc(design) {
+export function matrixDoc(design: Design): string {
   const frs = design.frs;
   const head = `| | ${frs.map((f) => dpId(f)).join(' | ')} |\n|---|${frs.map(() => ':-:').join('|')}|\n`;
   const rows = frs
     .map((f) => `| **${f.id}** | ${frs.map((g) => (g.id === f.id ? '**X**' : (f.dependsOn || []).includes(dpId(g)) ? 'X' : '')).join(' | ')} |`)
     .join('\n');
-  const list = (f, depth = 0) =>
+  const list = (f: FR, depth = 0): string =>
     [
       `${'  '.repeat(depth)}- **${f.id}** ${f.fr}\n${'  '.repeat(depth)}  ${f.dp}${f.modules ? ` (\`${f.modules.join('`, `')}\`)` : ''}`,
       ...(f.children || []).map((c) => list(c, depth + 1)),
@@ -251,8 +284,8 @@ ${head}${rows}
 
 // ------------------------------------------------------------------ run
 function sourceFiles() {
-  const out = [];
-  const walk = (d) => {
+  const out: SourceFile[] = [];
+  const walk = (d: string) => {
     if (!fs.existsSync(path.join(REPO, d))) return;
     for (const e of fs.readdirSync(path.join(REPO, d), { withFileTypes: true })) {
       const rel = path.posix.join(d, e.name);
@@ -265,14 +298,14 @@ function sourceFiles() {
 }
 
 async function main() {
-  const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
+  const design: Design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
   const docPath = path.join(REPO, 'docs/design.md');
   if (process.argv.includes('--write')) {
     fs.writeFileSync(docPath, matrixDoc(design));
     console.log('wrote docs/design.md');
     return;
   }
-  const { OPERATIONS } = await import('../ops/registry.mjs');
+  const { OPERATIONS } = await import('../ops/registry.ts');
   const files = sourceFiles();
   const issues = [
     ...checkDesign(design, OPERATIONS),

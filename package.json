@@ -5,23 +5,23 @@
   "description": "MOGA: agent-first motion graphics. One operation registry drives the CLI, the MCP server and the Studio.",
   "license": "UNLICENSED",
   "bin": {
-    "moga": "cli/moga.mjs"
+    "moga": "cli/moga.ts"
   },
   "type": "module",
   "scripts": {
-    "serve": "node cli/moga.mjs serve --project examples/tobs",
+    "serve": "node cli/moga.ts serve --project examples/tobs",
     "dev": "vite --config app/vite.config.ts",
     "build": "vite build --config app/vite.config.ts",
     "prepare": "git config core.hooksPath .githooks || true",
-    "lint": "oxlint && node scripts/design-lint.mjs",
-    "design": "node scripts/design-lint.mjs --write",
+    "lint": "oxlint && node scripts/design-lint.ts",
+    "design": "node scripts/design-lint.ts --write",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/design.test.mjs test/ops.test.mjs test/mcp.test.mjs",
-    "test:render": "node --test test/render.test.mjs",
-    "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.mjs",
-    "scene-ci": "node cli/moga.mjs ci --project examples/tobs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p app/tsconfig.json",
+    "test": "node --test test/design.test.ts test/ops.test.ts test/mcp.test.ts",
+    "test:render": "node --test test/render.test.ts",
+    "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.ts",
+    "scene-ci": "node cli/moga.ts ci --project examples/tobs",
     "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",
     "check": "pnpm check:fast && pnpm test:render && pnpm scene-ci && pnpm test:ui"
   },
@@ -30,6 +30,7 @@
     "@fontsource/roboto": "^5.3.0",
     "@modelcontextprotocol/sdk": "latest",
     "ajv": "^8.20.0",
+    "effect": "4.1.7",
     "pixelmatch": "^5.3.0",
     "playwright": "1.63.0",
     "pngjs": "^7.0.0"
@@ -40,6 +41,9 @@
     "@astryxdesign/theme-neutral": "^0.7.17",
     "@stylexjs/stylex": "0.19.2",
     "@stylexjs/unplugin": "^0.19.2",
+    "@types/node": "^22.20.7",
+    "@types/pixelmatch": "^5.2.6",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
@@ -50,6 +54,9 @@
     "react-dom": "19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=22.18"
   },
   "packageManager": "pnpm@10.28.0"
 }

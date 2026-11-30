@@ -3,10 +3,26 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import path from 'node:path';
-import Ajv from 'ajv';
-import { MG, applyPatch } from './project.mjs';
-import { contactSheet } from './render.mjs';
-import { check as lint, ci, keyTimes } from './verify.mjs';
+import { Ajv, type ValidateFunction } from 'ajv';
+import { MG, applyPatch, type Target } from './project.ts';
+import { contactSheet, type Progress } from './render.ts';
+import { check as lint, ci, keyFrames } from './verify.ts';
+import type { Context } from './context.ts';
+import type { Doc, Layer, Note } from '../core/types.ts';
+
+// Inputs are checked against each operation's JSON Schema before run() sees them.
+export type In = Record<string, any>;
+export type Operation = {
+  name: string;
+  fr: string;
+  description: string;
+  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
+  positional?: string[];
+  image?: boolean;
+  mutates?: boolean;
+  run: (ctx: Context, i: In) => unknown;
+  validate?: ValidateFunction;
+};
 
 const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
@@ -14,28 +30,47 @@ const S = {
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
+  time: {
+    type: ['number', 'string'],
+    minimum: 0,
+    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
+    description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
+  },
+  scene: { type: 'string', description: 'Scene id: limit to that scene' },
+  background: {
+    type: 'boolean',
+    default: false,
+    description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
+  },
 };
-const target = (i) => (i.asset ? { asset: i.asset } : { composition: i.composition });
-const needTarget = (i) => {
+// The command line waits for every render: its process ends with the command.
+const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
+const target = (i: In): Target => (i.asset ? { asset: i.asset } : { composition: i.composition });
+const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
-const rel = (ctx, f) => path.relative(ctx.project.dir, f);
+const rel = (ctx: Context, f: string) => path.relative(ctx.project.dir, f);
+const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { scene: i.scene, from: i.from, to: i.to });
+const toFrame = (ctx: Context, i: In, t: number | string) => {
+  const c = ctx.project.compiled(target(i));
+  return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
+};
 
-function mutateComposition(ctx, name, fn) {
+function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
   const draft = structuredClone(ctx.project.get('compositions', name));
   const next = fn(draft) || draft;
   MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
   return ctx.project.put('compositions', name, next);
 }
-const layerIn = (doc, scene, layer) => {
-  const s = doc.scenes.find((x) => x.id === scene);
+const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
+  const s = (doc.scenes || []).find((x) => x.id === scene);
   if (!s) throw new Error(`scene "${scene}" not found`);
-  const l = s.layers.find((x) => x.id === layer);
+  const l = (s.layers || []).find((x) => x.id === layer);
   if (!l) throw new Error(`layer "${layer}" not found in scene "${scene}"`);
   return l;
 };
 
-export const OPERATIONS = [
+export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ read
   {
     name: 'info',
@@ -65,9 +100,10 @@ export const OPERATIONS = [
     description: 'List reusable assets with their type, description and which compositions use them.',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
-      const uses = {};
+      const uses: Record<string, Set<string>> = {};
       for (const n of ctx.project.list('compositions'))
-        for (const s of ctx.project.get('compositions', n).scenes) for (const l of s.layers) if (l.use) (uses[l.use] = uses[l.use] || new Set()).add(n);
+        for (const s of ctx.project.get('compositions', n).scenes || [])
+          for (const l of s.layers || []) if (l.use) (uses[l.use] = uses[l.use] || new Set()).add(n);
       return Object.entries(ctx.project.assets()).map(([name, a]) => ({
         name,
         type: a.type || null,
@@ -89,7 +125,7 @@ export const OPERATIONS = [
     fr: 'FR1',
     description: 'List compositions with title, duration and open review notes.',
     input: { type: 'object', properties: {} },
-    run: async (ctx) => (await OPS.info.run(ctx)).compositions,
+    run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
   },
   {
     name: 'get_composition',
@@ -181,7 +217,7 @@ export const OPERATIONS = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is seconds from the scene start; ease must be a {motion.spring.*} token.',
+      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {motion.spring.*} token.',
     mutates: true,
     input: {
       type: 'object',
@@ -193,7 +229,7 @@ export const OPERATIONS = [
         prop: { type: 'string' },
         from: {},
         to: {},
-        at: { type: 'number', minimum: 0 },
+        at: S.time,
         ease: { type: 'string', default: '{motion.spring.spatial.default}' },
         index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
       },
@@ -236,10 +272,10 @@ export const OPERATIONS = [
       },
     },
     run: (ctx, i) => {
-      let note;
+      let note: Note | undefined;
       mutateComposition(ctx, i.composition, (d) => {
         const c = MG.compile({ ...d, assets: ctx.project.assets() }, ctx.project.tokens());
-        const scene = i.scene || (c.scenes.find((s) => i.t >= s.start && i.t < s.end) || c.scenes.at(-1)).id;
+        const scene = i.scene || (c.scenes.find((s) => i.t >= s.start && i.t < s.end) || c.scenes[c.scenes.length - 1]).id;
         note = {
           id: 'n' + Date.now().toString(36),
           t: +i.t.toFixed(3),
@@ -249,7 +285,7 @@ export const OPERATIONS = [
           author: i.author || 'human',
           status: 'open',
         };
-        d.notes = [...(d.notes || []), note];
+        d.notes = [...(d.notes || []), note!];
       });
       return note;
     },
@@ -265,7 +301,7 @@ export const OPERATIONS = [
       properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' } },
     },
     run: (ctx, i) => {
-      let note;
+      let note: Note | undefined;
       mutateComposition(ctx, i.composition, (d) => {
         note = (d.notes || []).find((n) => n.id === i.id);
         if (!note) throw new Error(`note ${i.id} not found`);
@@ -290,19 +326,23 @@ export const OPERATIONS = [
   {
     name: 'still',
     fr: 'FR4',
-    description: 'Render PNG frames of a composition or asset at the given times (headless).',
+    description: 'Render PNG frames of a composition or asset at the given times (headless). Times snap to whole frames; t: [2.5, "80f", "4b"].',
     input: {
       type: 'object',
       required: ['t'],
-      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.t, minItems: 1 }, theme: S.theme },
+      properties: { composition: S.composition, asset: S.asset, t: { type: 'array', items: S.time, minItems: 1 }, theme: S.theme },
     },
     positional: ['composition', 't'],
     image: true,
     run: async (ctx, i) => {
       needTarget(i);
       const dir = path.join(ctx.outDir, 'stills', i.asset || i.composition);
-      const files = await ctx.renderer.stills(target(i), i.t, { theme: i.theme, outDir: dir });
-      return files.map((f) => ({ t: f.t, file: rel(ctx, f.file) }));
+      const files = await ctx.renderer.stills(
+        target(i),
+        i.t.map((t: number | string) => toFrame(ctx, i, t)),
+        { theme: i.theme, outDir: dir },
+      );
+      return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
   },
   {
@@ -318,7 +358,10 @@ export const OPERATIONS = [
     image: true,
     run: async (ctx, i) => {
       const c = ctx.project.compiled(target(i));
-      const files = await ctx.renderer.stills(target(i), keyTimes(c, i.perScene || 3), { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', i.composition) });
+      const files = await ctx.renderer.stills(target(i), keyFrames(c, i.perScene || 3), {
+        theme: i.theme,
+        outDir: path.join(ctx.outDir, 'tmp', i.composition),
+      });
       const out = contactSheet(files, path.join(ctx.outDir, `${i.composition}-sheet${i.theme ? '-' + i.theme : ''}.png`));
       return { file: rel(ctx, out) };
     },
@@ -326,18 +369,96 @@ export const OPERATIONS = [
   {
     name: 'render',
     fr: 'FR4',
-    description: 'Render a composition to MP4 (H.264, frame-exact, parallel workers).',
+    description:
+      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
-      properties: { composition: S.composition, theme: S.theme, workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 }, out: { type: 'string' } },
+      properties: {
+        composition: S.composition,
+        scene: S.scene,
+        from: S.time,
+        to: S.time,
+        theme: S.theme,
+        workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
+        out: { type: 'string' },
+        background: S.background,
+      },
     },
     positional: ['composition'],
     run: async (ctx, i) => {
-      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${i.theme ? '-' + i.theme : ''}.mp4`));
-      const r = await ctx.renderer.video(target(i), { out, workers: i.workers || 3, theme: i.theme });
-      return { ...r, out: rel(ctx, r.out) };
+      const rg = range(ctx, i);
+      const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
+      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+      const program = (onFrame?: Progress) => ctx.renderer.videoE(target(i), { out, workers: i.workers || 3, theme: i.theme, range: rg, onFrame });
+      if (background(ctx, i)) return ctx.renderer.start('render', i, program);
+      const r = await ctx.renderer.run(program());
+      return { ...r, out: rel(ctx, r.out), from: +rg.from.toFixed(3), to: +rg.to.toFixed(3) };
     },
+  },
+  {
+    name: 'preview',
+    fr: 'FR4',
+    description:
+      'Quick headless look at part of a composition or an asset: a small, fast-encoded MP4 of the range plus a strip of frames across it (returned as an image). Pick the part with scene, or from/to (seconds, "80f", "4b").',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        scene: S.scene,
+        from: S.time,
+        to: S.time,
+        theme: S.theme,
+        scale: { type: 'number', minimum: 0.1, maximum: 1, default: 0.5, description: 'Pixel scale: 0.5 renders 960×540 for a 1080p composition' },
+        strip: { type: 'integer', minimum: 0, maximum: 12, default: 6, description: 'Frames in the strip image (0 = none)' },
+        video: { type: 'boolean', default: true },
+        background: S.background,
+      },
+    },
+    positional: ['composition'],
+    image: true,
+    run: async (ctx, i) => {
+      needTarget(i);
+      const rg = range(ctx, i);
+      const name = `${i.asset || i.composition}-f${rg.fromFrame}-${rg.toFrame}${i.theme ? '-' + i.theme : ''}`;
+      const program = (onFrame?: Progress) =>
+        ctx.renderer.previewE(target(i), {
+          range: rg,
+          theme: i.theme,
+          scale: i.scale,
+          strip: i.strip,
+          video: i.video !== false,
+          outDir: path.join(ctx.outDir, 'preview'),
+          name,
+          onFrame,
+        });
+      if (background(ctx, i)) return ctx.renderer.start('preview', i, program);
+      const r = await ctx.renderer.run(program());
+      return {
+        ...r,
+        from: +rg.from.toFixed(3),
+        to: +rg.to.toFixed(3),
+        video: r.video && rel(ctx, r.video),
+        file: r.strip && rel(ctx, r.strip),
+        strip: undefined,
+      };
+    },
+  },
+  {
+    name: 'jobs',
+    fr: 'FR4',
+    description: 'Background render jobs with status and progress (done/total frames). With job, that one job; wait=true waits for it to finish.',
+    input: { type: 'object', properties: { job: { type: 'string' }, wait: { type: 'boolean', default: false } } },
+    run: async (ctx, i) => (i.job ? (i.wait ? ctx.renderer.wait(i.job) : ctx.renderer.describe(i.job)) : ctx.renderer.list()),
+  },
+  {
+    name: 'cancel',
+    fr: 'FR4',
+    description: 'Cancel a background render job. Its pages close and its encoder is killed; frames already rendered stay in the cache.',
+    input: { type: 'object', required: ['job'], properties: { job: { type: 'string' } } },
+    positional: ['job'],
+    run: (ctx, i) => ctx.renderer.cancel(i.job),
   },
   {
     name: 'ci',
@@ -349,7 +470,7 @@ export const OPERATIONS = [
   },
 ];
 
-export const OPS = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
+export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
@@ -357,11 +478,11 @@ for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
-  async run(name, input, ctx) {
+  async run(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
-    const i = structuredClone(input || {});
-    if (!op.validate(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate.errors)}`);
+    const i = structuredClone((input || {}) as In);
+    if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
     const result = await op.run(ctx, i);
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
