@@ -80,10 +80,12 @@ function spacing(placed: Placed[], px: number): Issue[] {
         texts: { id: string; box: Box }[] = [],
         placed: Placed[] = [];
       for (const l of scene.layers) {
-        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] > [data-layer="${l.id}"]`);
+        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] [data-layer="${l.id}"]`);
         if (!e || e.style.display === 'none') continue;
         const r = e.getBoundingClientRect();
         const box = { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
+        // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
+        if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
         const p = layerProps(l, lt, C, theme);
         const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
         if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))

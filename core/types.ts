@@ -47,7 +47,7 @@ export type Asset = {
 /**
  * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
- * typed (0–1, the share of the text typed so far) and caret (true: a blinking caret after the text).
+ * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
  */
 export type Layer = {

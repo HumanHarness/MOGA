@@ -116,7 +116,8 @@ type Theme = 'light' | 'dark';
       // caret: solid while typing, blinking (0.5 s on, 0.5 s off) while it waits
       const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
       if (p.caret || p.typed !== undefined) {
-        // the untyped rest keeps its space (hidden), so a centred line does not shift while it types
+        // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
+        // rest's space instead, so the typed part never moves
         e.replaceChildren(document.createTextNode(shown));
         if (p.caret) {
           const c = document.createElement('span');
@@ -124,7 +125,7 @@ type Theme = 'light' | 'dark';
           c.style.opacity = caretOn ? '1' : '0';
           e.appendChild(c);
         }
-        if (p.typed !== undefined && p.hold !== false) {
+        if (p.typed !== undefined && p.hold === true) {
           const rest = document.createElement('span');
           rest.style.visibility = 'hidden';
           rest.textContent = full.slice(shown.length);
