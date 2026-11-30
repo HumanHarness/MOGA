@@ -29,6 +29,8 @@ const TONE: Record<Variant, Tone> = {
 
 export function Button(props: {
   label: string;
+  /** Says more than the label, when the label alone is ambiguous on screen (a row's 打开). */
+  accessibilityLabel?: string;
   variant?: Variant;
   icon?: IconName;
   size?: 'sm' | 'md';
@@ -43,7 +45,7 @@ export function Button(props: {
     <BaseButton
       onPress={props.onPress}
       disabled={props.disabled}
-      accessibilityLabel={props.label}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
       class={`flex-row items-center justify-center gap-(--space-3) rounded-(--radius-full) ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >

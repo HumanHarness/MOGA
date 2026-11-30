@@ -1,6 +1,6 @@
 // Assets: the library of judged examples (good ones to reuse, bad ones checked like failing tests) and the templates
 // good examples became. Pointing and judging happen on the timeline under the preview.
-import { computed, Image, Scroll, signal, Text, View } from 'nsh';
+import { computed, effect, Image, Scroll, signal, Text, View } from 'nsh';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
@@ -8,7 +8,7 @@ import { Empty, SectionTitle } from '../ui/surface';
 import { Segmented } from '../ui/tabs';
 import { Icon } from '../ui/icon';
 import { op, server, type Example } from '../api';
-import { composition, examples, playhead, playing, quote, refresh, send, templates } from '../store';
+import { composition, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -148,21 +148,67 @@ function Templates() {
   );
 }
 
+type AssetRow = { name: string; type: string; description: string; usedBy: string[]; good: string[]; bad: string[] };
+
+// The project's assets, each with how it has been judged; open one in a tab to look at it alone.
+function AssetList() {
+  const rows = signal<AssetRow[]>([]);
+  effect(() => {
+    examples(); // re-read when a verdict lands
+    void op<AssetRow[]>('list_assets', {}).then(rows.set);
+  });
+  return (
+    <If when={rows().length} else={<Empty icon="shapes" title="还没有素材" body="合成里用到的组件会出现在这里。" />}>
+      <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pb-(--space-4)" testID="asset-list">
+        {rows().map((a) => (
+          <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)">
+            <Icon name="shapes" tone="primary" />
+            <View class="flex-1 gap-(--space-1)">
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{a.name}</Text>
+              <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{a.description}</Text>
+            </View>
+            <If when={a.good.length}>
+              <Chip label={`好 ${a.good.length}`} icon="thumbs-up" tone="good" />
+            </If>
+            <If when={a.bad.length}>
+              <Chip label={`不好 ${a.bad.length}`} icon="thumbs-down" tone="bad" />
+            </If>
+            <Button
+              label={`打开 ${a.name}`}
+              icon="app-window"
+              variant="tonal"
+              size="sm"
+              onPress={() => openTab({ kind: 'asset', name: a.name })}
+              testID={`open-asset-${a.name}`}
+            />
+          </View>
+        ))}
+      </Scroll>
+    </If>
+  );
+}
+
 export function AssetsPane() {
-  const view = signal<'library' | 'templates'>('library');
+  const view = signal<'assets' | 'library' | 'templates'>('assets');
   return (
     <View class="flex-1">
-      <SectionTitle title={view() === 'library' ? '正例可复用，反例会一直被检查' : '从正例存下来的模板'} />
+      <SectionTitle
+        title={view() === 'assets' ? '打开一个素材，单独看它、给它打分' : view() === 'library' ? '正例可复用，反例会一直被检查' : '从正例存下来的模板'}
+      />
       <View class="px-(--space-4) pb-(--space-3)">
         <Segmented
           value={view()}
           onChange={view.set}
           items={[
+            { value: 'assets', label: `素材 ${info()?.assets.length ?? 0}` },
             { value: 'library', label: `案例库 ${examples().length}` },
             { value: 'templates', label: `模板 ${templates().length}` },
           ]}
         />
       </View>
+      <If when={view() === 'assets'}>
+        <AssetList />
+      </If>
       <If when={view() === 'library'}>
         <Library />
       </If>

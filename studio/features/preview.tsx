@@ -538,15 +538,15 @@ export function PreviewPane() {
           <View class="w-32">
             <TextField
               value={jump()}
-              onChange={jump.set}
-              onSubmit={() => {
-                const t = parseTime(jump());
-                if (t !== null) {
-                  playing.set(false);
-                  seek(Math.min(t, d()));
-                }
-                jump.set('');
+              onChange={(v) => {
+                jump.set(v);
+                // the frame follows as the time is typed
+                const t = parseTime(v);
+                if (t === null) return;
+                playing.set(false);
+                seek(Math.min(t, d()));
               }}
+              onSubmit={() => jump.set('')}
               label="跳到时间（秒）"
               placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
               testID="clock"

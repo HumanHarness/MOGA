@@ -56,7 +56,8 @@ const TASKS: Task[] = [
     id: 'bad-component',
     goal: '6.2 秒左右，画面下方的按钮按下时形状来回变形。把这个按钮标为「不好」，写上原因：按下时形状来回变形。',
     optimal: 5,
-    done: (a, b) => added(a.examples, b.examples).some((e) => e.verdict === 'bad' && (e.layer === 'cta' || e.layers?.includes('cta'))),
+    done: (a, b) =>
+      added(a.examples, b.examples).some((e) => e.verdict === 'bad' && (e.layer === 'cta' || e.layers?.includes('cta') || e.track === 'ctaButton')),
   },
   {
     id: 'comment-stretch',
