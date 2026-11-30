@@ -177,6 +177,14 @@ export const chats = signal<ChatSummary[]>([]);
 export const chat = signal<Chat | null>(null);
 export const draftQuotes = signal<Quote[]>([]);
 export const draftRefs = signal<Ref[]>([]);
+/** The list of sessions is showing instead of one conversation. */
+export const sessionsOpen = signal(false);
+/** Whether a message carries the open tab as context (on by default; the composer's tab chip turns it off). */
+export const withTab = signal(true);
+export const focusRef = (): Ref | null => {
+  const t = tabs()[active()];
+  return t ? { kind: t.kind, id: t.name, focus: true } : null;
+};
 
 export async function loadChats() {
   const [e, s, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
@@ -188,12 +196,43 @@ export async function loadChats() {
   if (!chat() && c[0]) await openChat(c[0].id);
 }
 export async function openChat(id: string) {
-  chat.set(await op<Chat>('get_chat', { id }));
+  const c = await op<Chat>('get_chat', { id });
+  batch(() => {
+    chat.set(c);
+    sessionsOpen.set(false);
+  });
+  if (c.messages.at(-1)?.status === 'running') follow(id);
 }
 export async function newChat(engine: Engine['id']) {
-  const c = await op<Chat>('new_chat', { engine, composition: composition() });
-  chat.set(c);
+  const c = await op<Chat>('new_chat', { engine, ...(composition() ? { composition: composition() } : {}) });
+  batch(() => {
+    chat.set(c);
+    sessionsOpen.set(false);
+  });
   chats.set(await op<ChatSummary[]>('list_chats'));
+}
+export async function renameChat(id: string, title: string) {
+  await op('rename_chat', { id, title });
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  if (chat()?.id === id) chat.set({ ...chat()!, title });
+}
+export async function deleteChat(id: string) {
+  await op('delete_chat', { id });
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  if (chat()?.id === id) chat.set(null);
+}
+// while the list shows a session the agent is still answering, keep the list current
+let watching = false;
+export function watchSessions() {
+  if (watching) return;
+  watching = true;
+  const tick = async () => {
+    const list = await op<ChatSummary[]>('list_chats').catch(() => chats());
+    chats.set(list);
+    if (sessionsOpen() && list.some((c) => c.status === 'running')) setTimeout(tick, 1500);
+    else watching = false;
+  };
+  void tick();
 }
 /** Quote something into the composer and bring the conversation forward. */
 export function quote(q: Quote) {
@@ -213,7 +252,8 @@ export async function send(text: string, skill?: string) {
     c = chat()!;
   }
   const quotes = draftQuotes();
-  const refs = draftRefs();
+  const f = withTab() ? focusRef() : null;
+  const refs = [...(f ? [f] : []), ...draftRefs()];
   batch(() => {
     draftQuotes.set([]);
     draftRefs.set([]);

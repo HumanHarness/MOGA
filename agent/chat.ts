@@ -8,11 +8,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
+import { Library } from '../ops/library.ts';
 import { ENGINES, type EngineId, type ToolCall, type TurnResult } from './engines.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
-/** Something the person @-mentioned. */
-export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template'; id: string; scene?: string; label?: string };
+/** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
+export type Ref = {
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note';
+  id: string;
+  scene?: string;
+  /** The composition a note belongs to. */
+  composition?: string;
+  label?: string;
+  focus?: boolean;
+};
 /** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
@@ -53,15 +62,33 @@ export class Chats {
     if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
     return path.join(this.project.dir, 'chats', id + '.json');
   }
-  list(): (Omit<Chat, 'messages'> & { count: number; last: string })[] {
+  /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
+   * and the start of its last message: what a list of sessions shows. */
+  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string })[] {
     const d = path.join(this.project.dir, 'chats');
     if (!fs.existsSync(d)) return [];
-    return fs
-      .readdirSync(d)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(({ messages, ...c }) => ({ ...c, count: messages.length, last: messages.at(-1)?.at ?? c.createdAt }));
+    return (
+      fs
+        .readdirSync(d)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
+        .map(({ messages, ...c }) => {
+          const m = messages.at(-1);
+          return {
+            ...c,
+            count: messages.length,
+            last: m?.at ?? c.createdAt,
+            status: m ? (m.status ?? 'done') : ('empty' as const),
+            preview: (m?.error || m?.text || '')
+              .replace(/[*`#>_~]+/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80),
+          };
+        })
+        // the conversation that moved last comes first
+        .sort((a, b) => b.last.localeCompare(a.last))
+    );
   }
   get(id: string): Chat {
     const f = this.file(id);
@@ -75,6 +102,11 @@ export class Chats {
   }
   create(engine: EngineId, composition?: string, title?: string): Chat {
     return this.save({ id: newId('c'), title: title || '新对话', engine, ...(composition ? { composition } : {}), createdAt: now(), messages: [] });
+  }
+  rename(id: string, title: string): Chat {
+    const c = this.get(id);
+    c.title = title.trim() || c.title;
+    return this.save(c);
   }
   remove(id: string) {
     fs.rmSync(this.file(id));
@@ -124,13 +156,49 @@ export class Chats {
         );
       } else parts.push(`<example id="${q.id}"/>`);
     }
-    if (m.refs?.length) parts.push(`Mentioned: ${m.refs.map((r) => `${r.kind} ${r.scene ? r.scene + '/' : ''}${r.id}`).join('; ')}`);
+    for (const r of m.refs ?? []) parts.push(this.describeRef(r));
     parts.push(m.text);
     return parts.join('\n\n');
   }
 
+  /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
+  private describeRef(r: Ref): string {
+    const tag = r.focus ? 'looking-at' : 'mention';
+    const esc = (x: string) => x.replace(/"/g, "'");
+    const lib = new Library(this.project);
+    const verdicts = (es: { id: string; verdict: string; note: string }[]) =>
+      es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
+    try {
+      if (r.kind === 'asset') {
+        const a = this.project.get('assets', r.id) as { type?: string; description?: string };
+        const es = lib.examples({ asset: r.id });
+        return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
+      }
+      if (r.kind === 'composition') {
+        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string }; notes?: { status: string }[] };
+        const open = (raw.notes || []).filter((n) => n.status === 'open').length;
+        return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
+      }
+      if (r.kind === 'example') {
+        const e = lib.examples().find((x) => x.id === r.id);
+        return e
+          ? `<${tag} kind="example" id="${e.id}" verdict="${e.verdict}" scope="${e.scope}"${e.composition ? ` composition="${e.composition}"` : ''}>${e.note}</${tag}>`
+          : `<${tag} kind="example" id="${r.id}"/>`;
+      }
+      if (r.kind === 'note' && r.composition) {
+        const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
+        if (n)
+          return `<${tag} kind="note" id="${n.id}" composition="${r.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''} status="${n.status}">${n.text}</${tag}>`;
+      }
+    } catch {
+      // a mention of something since deleted still says what it was
+    }
+    return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
+  }
+
   system(c: Chat): string {
-    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still and preview.
+    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
   }

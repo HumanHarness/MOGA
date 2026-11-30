@@ -69,7 +69,11 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
     skill: 'mark',
     text: '这里按钮按下时形状来回变形',
     quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 620, w: 400, h: 160 }, layers: ['cta'] }],
-    refs: [{ kind: 'layer', id: 'cta', scene: 'action' }],
+    refs: [
+      { kind: 'composition', id: 'teaser', focus: true },
+      { kind: 'layer', id: 'cta', scene: 'action' },
+      { kind: 'asset', id: 'ctaButton' },
+    ],
   });
   assert.equal(r.reply.status, 'done', r.reply.error);
   assert.equal(r.reply.text, '已记录为反例。');
@@ -87,7 +91,10 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
   assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" layers="cta"\/>/);
-  assert.match(prompt, /Mentioned: layer action\/cta/);
+  // the open tab and each mention arrive with what is known about them
+  assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
+  assert.match(prompt, /<mention kind="layer" id="action\/cta"\/>/);
+  assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
     bad.map((e: any) => [e.scope, e.t, e.layers]),

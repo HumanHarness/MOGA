@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
-import { check as lint, ci, keyFrames, proveGuard } from './verify.ts';
+import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles } from './taste.ts';
@@ -116,18 +116,38 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_assets',
     fr: 'FR1',
-    description: 'List reusable assets with their type, description and which compositions use them.',
+    description:
+      'List reusable assets with their type, description, which compositions use them, and the examples judged on them (good: proven to work, reuse these first; bad: failures not to repeat).',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
       const uses: Record<string, Set<string>> = {};
+      // which asset each layer of each composition shows, to credit examples judged on a layer to its asset
+      const assetOf = new Map<string, string>();
       for (const n of ctx.project.list('compositions'))
         for (const s of ctx.project.get('compositions', n).scenes || [])
-          for (const l of s.layers || []) if (l.use) (uses[l.use] = uses[l.use] || new Set()).add(n);
+          for (const l of s.layers || [])
+            if (l.use) {
+              (uses[l.use] = uses[l.use] || new Set()).add(n);
+              assetOf.set(`${n}/${l.id}`, l.use);
+            }
+      const judged: Record<string, { good: string[]; bad: string[] }> = {};
+      for (const e of new Library(ctx.project).examples()) {
+        const names = new Set<string>();
+        if (e.asset) names.add(e.asset);
+        if (e.track) names.add(e.track);
+        for (const l of [e.layer, ...(e.layers ?? [])]) {
+          const a = l && e.composition && assetOf.get(`${e.composition}/${l}`);
+          if (a) names.add(a);
+        }
+        for (const a of names) (judged[a] = judged[a] || { good: [], bad: [] })[e.verdict].push(e.id);
+      }
       return Object.entries(ctx.project.assets()).map(([name, a]) => ({
         name,
         type: a.type || null,
         description: a.description || '',
         usedBy: [...(uses[name] || [])],
+        good: judged[name]?.good ?? [],
+        bad: judged[name]?.bad ?? [],
       }));
     },
   },
@@ -698,7 +718,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_chats',
     fr: 'FR8',
-    description: 'Conversations in this project, newest first.',
+    description:
+      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.list(),
   },
@@ -722,7 +743,7 @@ export const OPERATIONS: Operation[] = [
     name: 'chat_send',
     fr: 'FR8',
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (asset, scene, track, layer, example, template); skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
     mutates: true,
     input: {
       type: 'object',
@@ -738,10 +759,12 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template'] },
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note'] },
               id: { type: 'string' },
               scene: { type: 'string' },
+              composition: { type: 'string', description: 'For a note: the composition it is on' },
               label: { type: 'string' },
+              focus: { type: 'boolean', description: 'The tab the person had open when writing' },
             },
           },
         },
@@ -751,11 +774,12 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind'],
             properties: {
-              kind: { enum: ['message', 'moment', 'example'] },
+              kind: { enum: ['message', 'moment', 'example', 'note'] },
               message: { type: 'string' },
               excerpt: { type: 'string' },
               composition: { type: 'string' },
               t: S.t,
+              to: S.t,
               region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
               layers: { type: 'array', items: { type: 'string' } },
               id: { type: 'string' },
@@ -777,6 +801,15 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: (ctx, i) => ctx.chats.stop(i.id),
+  },
+  {
+    name: 'rename_chat',
+    fr: 'FR8',
+    description: 'Give a conversation a new title.',
+    mutates: true,
+    input: { type: 'object', required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string', minLength: 1 } } },
+    positional: ['id', 'title'],
+    run: (ctx, i) => ctx.chats.rename(i.id, i.title),
   },
   {
     name: 'delete_chat',
@@ -882,6 +915,52 @@ export const OPERATIONS: Operation[] = [
             })),
           ),
         );
+    },
+  },
+  {
+    name: 'layers_at',
+    fr: 'FR4',
+    description:
+      'What is on screen at one time (headless): the scene and every visible layer with its box in composition pixels, each with the asset it shows and the good/bad examples judged on it. With region, only the layers overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+    input: {
+      type: 'object',
+      required: ['t'],
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        t: S.time,
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+          description: 'Only layers overlapping this rectangle, in composition pixels',
+        },
+      },
+    },
+    positional: ['composition', 't'],
+    run: async (ctx, i) => {
+      needTarget(i);
+      const c = ctx.project.compiled(target(i));
+      const f = toFrame(ctx, i, i.t);
+      const t = f / c.meta.fps;
+      const r = await layersAt(ctx.renderer, target(i), t, i.region);
+      const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
+      const use = new Map(c.scenes.flatMap((s) => s.layers.map((l) => [`${s.id}/${l.id}`, l.use ?? null] as const)));
+      return {
+        t: +t.toFixed(3),
+        frame: f,
+        scene: r.scene,
+        layers: r.layers.map((l) => {
+          const asset = use.get(`${l.scene}/${l.layer}`) ?? null;
+          const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
+          return {
+            ...l,
+            asset,
+            good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
+            bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
+          };
+        }),
+      };
     },
   },
   {

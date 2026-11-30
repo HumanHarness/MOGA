@@ -69,7 +69,15 @@ export type Lint = {
   reviews?: number;
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
-export type Ref = { kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template'; id: string; scene?: string; label?: string };
+export type Ref = {
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note';
+  id: string;
+  scene?: string;
+  composition?: string;
+  label?: string;
+  /** The tab the person had open when writing. */
+  focus?: boolean;
+};
 export type Quote =
   | { kind: 'message'; message: string; excerpt?: string }
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
@@ -91,7 +99,15 @@ export type Message = {
   error?: string;
 };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
-export type ChatSummary = { id: string; title: string; engine: EngineId; count: number; last: string };
+export type ChatSummary = {
+  id: string;
+  title: string;
+  engine: EngineId;
+  count: number;
+  last: string;
+  status: 'running' | 'done' | 'error' | 'empty';
+  preview: string;
+};
 export type EngineId = 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 export type Skill = { name: string; description: string };

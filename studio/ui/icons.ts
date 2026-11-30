@@ -9,6 +9,13 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
+import chevronLeft from '../icons/chevron-left.svg';
+import search from '../icons/search.svg';
+import trash from '../icons/trash.svg';
+import rotateCcwClock from '../icons/rotate-ccw-clock.svg';
+import squarePen from '../icons/square-pen.svg';
+import appWindow from '../icons/app-window.svg';
+import mic from '../icons/mic.svg';
 import shapes from '../icons/shapes.svg';
 import play from '../icons/play.svg';
 import pause from '../icons/pause.svg';
@@ -48,6 +55,13 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
+  'chevron-left': chevronLeft,
+  search: search,
+  trash: trash,
+  'rotate-ccw-clock': rotateCcwClock,
+  'square-pen': squarePen,
+  'app-window': appWindow,
+  mic: mic,
   shapes: shapes,
   play: play,
   pause: pause,

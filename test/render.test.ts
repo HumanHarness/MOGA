@@ -112,6 +112,23 @@ test('still renders PNGs headlessly for compositions and assets', async () => {
   assert.match(a[0].file, /dark\.png$/);
 });
 
+test('layers_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
+  await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, layers: ['cta'], note: '按钮抖', still: false });
+  const all = await run('layers_at', { composition: 'teaser', t: 6.2 });
+  assert.equal(all.scene, 'action');
+  const cta = all.layers.find((l: any) => l.layer === 'cta');
+  assert.equal(cta.asset, 'ctaButton');
+  assert.equal(cta.bad.length, 1);
+  assert.ok(cta.box.w > 0 && cta.box.x >= 0 && cta.box.x + cta.box.w <= 1920);
+  const near = await run('layers_at', { composition: 'teaser', t: 6.2, region: { x: cta.box.x, y: cta.box.y, w: 4, h: 4 } });
+  assert.deepEqual(
+    near.layers.map((l: any) => l.layer),
+    ['cta'],
+  );
+  const assets = await run('list_assets', {});
+  assert.equal(assets.find((a: any) => a.name === 'ctaButton').bad.length, 1);
+});
+
 test('MCP returns rendered frames as images', async () => {
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(

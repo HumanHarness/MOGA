@@ -8,8 +8,11 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`studio ${colorScheme}`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
-    await app.waitFor('id:messages', { timeout: 15000 });
     await app.waitFor('id:stage', { timeout: 15000 });
+    // open the conversation that has messages from the list of all of them
+    await app.press('id:sessions');
+    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+    await app.waitFor('id:messages', { timeout: 15000 });
     await app.press('id:quote-moment');
     await app.wait(2500);
     await app.screenshot(out(`chat-${colorScheme}`));
@@ -55,6 +58,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`tabs-${colorScheme}`));
     await app.press('label:合成 Tobs teaser');
     await app.wait(1500);
+
+    // @ in the composer: open tabs first, then feedback, assets, what is on screen
+    await app.type('id:composer', '@');
+    await app.waitFor('id:suggestions', { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`mention-${colorScheme}`));
+    await app.type('id:composer', '');
+
+    // every conversation, Cursor-style, and back
+    await app.press('id:sessions');
+    await app.waitFor('id:session-list', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`sessions-${colorScheme}`));
+    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
 
     await app.press('text:素材');
     await app.waitFor('id:library', { timeout: 10000 });

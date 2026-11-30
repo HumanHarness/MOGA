@@ -6,13 +6,21 @@ import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
-import { Icon } from '../ui/icon';
+import { Dot, Empty } from '../ui/surface';
+import { Icon, type IconName } from '../ui/icon';
 import type { Engine, Message, Quote, Ref } from '../api';
 import {
   chat,
   chats,
   composition,
+  deleteChat,
+  focusRef,
+  info,
+  renameChat,
+  sessionsOpen,
+  tabs,
+  watchSessions,
+  withTab,
   openComposition,
   playhead,
   playing,
@@ -49,22 +57,28 @@ const TOOL_NAME: Record<string, string> = {
   judge: '模型评审',
 };
 
+const fallbackEngine = () => chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
+
+// Like Cursor's chat: one conversation at a time with a way back to all of them, and a new one a click away.
 function Header() {
   const engineItems = computed(() =>
     engines().map((e) => ({ value: e.id, title: `${ENGINE_NAME[e.id] ?? e.label}${e.ok ? '' : '（未就绪）'}`, disabled: !e.ok })),
   );
+  const open = () => {
+    sessionsOpen.set(true);
+    watchSessions();
+  };
   return (
-    <View class="h-14 flex-row items-center gap-2 px-3">
-      <View class="flex-1 flex-row">
-        <Picker
-          items={chats().map((c) => ({ value: c.id, title: c.title }))}
-          value={chat()?.id ?? null}
-          placeholder="选择对话"
-          onChange={openChat}
-          label="对话"
-          grow
-          testID="chat-picker"
-        />
+    <View class="h-14 flex-row items-center gap-1 px-2">
+      <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label="所有对话" onPress={open} testID="sessions" />}>
+        <Text class="pl-2 text-sm font-semibold text-foreground">所有对话</Text>
+      </If>
+      <View class="flex-1">
+        <If when={!sessionsOpen()}>
+          <Text class="truncate text-sm font-medium text-foreground" testID="chat-title">
+            {chat()?.title ?? '新对话'}
+          </Text>
+        </If>
       </View>
       <Picker
         items={engineItems()}
@@ -75,7 +89,73 @@ function Header() {
         outlined
         testID="engine-picker"
       />
-      <IconButton icon="plus" label="新对话" onPress={() => newChat(chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek')} testID="new-chat" />
+      <IconButton icon="square-pen" label="新对话" onPress={() => newChat(fallbackEngine())} testID="new-chat" />
+    </View>
+  );
+}
+
+const ago = (iso: string) => {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return '刚刚';
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  return `${Math.floor(s / 86400)} 天前`;
+};
+
+/** Every conversation, newest first, searchable; the ones an agent is still answering say so. */
+function Sessions() {
+  const query = signal('');
+  const renaming = signal<string | null>(null);
+  const title = signal('');
+  const shown = computed(() => {
+    const q = query().trim().toLowerCase();
+    return chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+  });
+  return (
+    <View class="flex-1 gap-2 px-3 pb-3">
+      <TextField value={query()} onChange={query.set} placeholder="搜索对话" icon="search" testID="session-search" />
+      <Scroll class="flex-1" contentClass="gap-1" testID="session-list">
+        <If when={shown().length} else={<Empty icon="message-square" title="还没有对话" body="点右上角开一个新对话。" />}>
+          {shown().map((c) => (
+            <View
+              class={`flex-row items-center gap-1 rounded-(--radius-lg) pr-1 ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+              testID={`session-${c.id}`}
+            >
+              <Press onPress={() => openChat(c.id)} class="flex-1 flex-row items-start gap-3 py-2.5 pl-3" accessibilityLabel={`打开对话 ${c.title}`}>
+                <View class="pt-1.5">
+                  <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
+                </View>
+                <View class="flex-1 gap-0.5">
+                  <If when={renaming() === c.id} else={<Text class="truncate text-sm font-medium text-foreground">{c.title}</Text>}>
+                    <TextField
+                      value={title()}
+                      onChange={title.set}
+                      autoFocus
+                      onSubmit={async () => {
+                        await renameChat(c.id, title());
+                        renaming.set(null);
+                      }}
+                      testID="session-title"
+                    />
+                  </If>
+                  <Text class="truncate text-xs text-muted-foreground">{c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}</Text>
+                  <Text class="text-xs text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                </View>
+              </Press>
+              <IconButton
+                icon="type"
+                label={`重命名 ${c.title}`}
+                size="sm"
+                onPress={() => {
+                  title.set(c.title);
+                  renaming.set(c.id);
+                }}
+              />
+              <IconButton icon="trash" label={`删除 ${c.title}`} size="sm" onPress={() => deleteChat(c.id)} />
+            </View>
+          ))}
+        </If>
+      </Scroll>
     </View>
   );
 }
@@ -152,7 +232,7 @@ function Bubble(props: { m: Message }) {
           <View class="flex-row flex-wrap gap-1">
             {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
             {(m.refs ?? []).map((r) => (
-              <Chip label={`@${r.label ?? r.id}`} icon="at-sign" />
+              <Chip label={r.focus ? `正在看 ${tabTitle(r.kind, r.id)}` : (r.label ?? r.id)} icon={r.focus ? 'app-window' : REF_ICON[r.kind]} />
             ))}
           </View>
         </If>
@@ -187,39 +267,86 @@ function Bubble(props: { m: Message }) {
   );
 }
 
-// What @ can point at in this project, and / can run.
-type Option = { key: string; label: string; detail: string; ref?: Ref; skill?: string };
+// What @ can point at, in the order a person reaches for it: the tabs they have open, the feedback already given
+// (comments, good and bad examples), every asset in the project, then the parts of what is on screen and templates.
+type Option = { key: string; label: string; detail: string; group: string; icon: IconName; ref?: Ref; skill?: string };
+const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
 function mentionOptions(query: string): Option[] {
   const tl = timeline();
   const out: Option[] = [];
-  for (const t of tl?.tracks ?? []) {
-    out.push({ key: 'track:' + t.track, label: t.track, detail: `轨道 · ${t.parts.length} 段`, ref: { kind: 'track', id: t.track, label: t.track } });
-    for (const p of t.parts)
-      out.push({
-        key: `layer:${p.scene}/${p.layer}`,
-        label: p.layer,
-        detail: `图层 · ${p.scene}`,
-        ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
-      });
-  }
-  for (const s of tl?.scenes ?? [])
+  for (const t of tabs())
     out.push({
-      key: 'scene:' + s.id,
-      label: s.id,
-      detail: `场景 · ${s.start.toFixed(1)}–${s.end.toFixed(1)} s`,
-      ref: { kind: 'scene', id: s.id, label: s.id },
+      key: `tab:${t.kind}:${t.name}`,
+      label: tabTitle(t.kind, t.name),
+      detail: t.kind === 'composition' ? '合成' : '素材',
+      group: '打开的标签',
+      icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
+      ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
+    });
+  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
+    out.push({
+      key: 'note:' + n.id,
+      label: n.text.slice(0, 18),
+      detail: `批注 · ${n.t.toFixed(1)} s`,
+      group: '反馈',
+      icon: 'message-square',
+      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
     });
   for (const e of examples())
     out.push({
       key: 'example:' + e.id,
       label: e.note.slice(0, 18),
       detail: e.verdict === 'good' ? '正例' : '反例',
+      group: '反馈',
+      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       ref: { kind: 'example', id: e.id, label: e.note.slice(0, 18) },
     });
-  for (const t of templates()) out.push({ key: 'template:' + t.name, label: t.name, detail: '模板', ref: { kind: 'template', id: t.name, label: t.name } });
+  for (const a of info()?.assets ?? [])
+    if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
+      out.push({ key: 'asset:' + a, label: a, detail: '素材', group: '素材', icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
+  for (const s of tl?.scenes ?? [])
+    out.push({
+      key: 'scene:' + s.id,
+      label: s.id,
+      detail: `场景 · ${s.start.toFixed(1)}–${s.end.toFixed(1)} s`,
+      group: '画面里',
+      icon: 'film',
+      ref: { kind: 'scene', id: s.id, label: s.id },
+    });
+  for (const t of tl?.tracks ?? [])
+    for (const p of t.parts)
+      out.push({
+        key: `layer:${p.scene}/${p.layer}`,
+        label: p.layer,
+        detail: `组件 · ${p.scene}`,
+        group: '画面里',
+        icon: 'component',
+        ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+      });
+  for (const t of templates())
+    out.push({
+      key: 'template:' + t.name,
+      label: t.name,
+      detail: '模板',
+      group: '模板',
+      icon: 'layout-template',
+      ref: { kind: 'template', id: t.name, label: t.name },
+    });
   const q = query.toLowerCase();
-  return out.filter((o) => o.label.toLowerCase().includes(q) || o.detail.includes(q)).slice(0, 8);
+  return out.filter((o) => o.label.toLowerCase().includes(q) || o.detail.includes(q)).slice(0, 10);
 }
+
+/** The chip a mention shows as, with an icon for its kind. */
+const REF_ICON: Record<Ref['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  scene: 'film',
+  track: 'layers',
+  layer: 'component',
+  example: 'quote',
+  note: 'message-square',
+  template: 'layout-template',
+};
 
 function Composer() {
   const text = signal('');
@@ -238,7 +365,7 @@ function Composer() {
     if (a.sign === '/')
       return skills()
         .filter((s) => s.name.includes(a.query))
-        .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, skill: s.name }));
+        .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, group: '技能', icon: 'slash' as const, skill: s.name }));
     return mentionOptions(a.query);
   });
   const pick = (o: Option) => {
@@ -260,32 +387,46 @@ function Composer() {
   return (
     <View class="gap-2 p-3">
       <If when={options().length}>
-        <View class="gap-0.5 rounded-(--radius-lg) bg-popover p-1" testID="suggestions">
-          {options().map((o) => (
-            <Press onPress={() => pick(o)} class="flex-row items-center gap-3 rounded-(--radius-sm) px-3 py-2 hover:bg-accent">
-              <Icon name={o.skill ? 'slash' : 'at-sign'} size={16} tone="muted-foreground" />
-              <Text class="text-sm font-medium text-popover-foreground">{o.label}</Text>
-              <Text class="flex-1 text-xs text-muted-foreground">{o.detail}</Text>
-            </Press>
+        <View class="gap-0.5 rounded-(--radius-lg) bg-surface-container-high p-1" testID="suggestions">
+          {options().map((o, i) => (
+            <>
+              {o.group !== options()[i - 1]?.group ? <Text class="px-3 pb-0.5 pt-1.5 text-xs text-muted-foreground">{o.group}</Text> : null}
+              <Press
+                onPress={() => pick(o)}
+                class="flex-row items-center gap-3 rounded-(--radius-sm) px-3 py-2 hover:bg-accent"
+                accessibilityLabel={`@${o.label}`}
+              >
+                <Icon name={o.icon} size={16} tone="muted-foreground" />
+                <Text class="truncate text-sm font-medium text-foreground">{o.label}</Text>
+                <Text class="flex-1 truncate text-right text-xs text-muted-foreground">{o.detail}</Text>
+              </Press>
+            </>
           ))}
         </View>
       </If>
-      <If when={draftQuotes().length || draftRefs().length || skill()}>
-        <View class="flex-row flex-wrap gap-1.5" testID="draft-chips">
-          {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
-          {draftQuotes().map((q) => (
-            <Chip
-              label={quoteLabel(q, examples(), timeline()?.notes)}
-              icon={q.kind === 'moment' ? 'scan' : 'quote'}
-              tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
-              onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
-            />
-          ))}
-          {draftRefs().map((r) => (
-            <Chip label={`@${r.label ?? r.id}`} icon="at-sign" onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
-          ))}
-        </View>
-      </If>
+      <View class="flex-row flex-wrap gap-1.5" testID="draft-chips">
+        <If when={focusRef()}>
+          <Chip
+            label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
+            icon="app-window"
+            selected={withTab()}
+            onPress={() => withTab.set(!withTab())}
+            testID="tab-context"
+          />
+        </If>
+        {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
+        {draftQuotes().map((q) => (
+          <Chip
+            label={quoteLabel(q, examples(), timeline()?.notes)}
+            icon={q.kind === 'moment' ? 'scan' : 'quote'}
+            tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
+            onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
+          />
+        ))}
+        {draftRefs().map((r) => (
+          <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
+        ))}
+      </View>
       <View class="flex-row items-end gap-2">
         <View class="flex-1">
           <TextField
@@ -309,30 +450,32 @@ export function ChatPane() {
   return (
     <View class="flex-1">
       <Header />
-      <If
-        when={chat()?.messages.length}
-        else={
-          <View class="flex-1">
-            <Empty
-              icon="message-square"
-              title="和 agent 一起改片子"
-              body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
-            />
-            <View class="flex-row flex-wrap justify-center gap-2 px-6 pb-6">
-              {skills().map((s) => (
-                <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
-              ))}
+      <If when={!sessionsOpen()} else={<Sessions />}>
+        <If
+          when={chat()?.messages.length}
+          else={
+            <View class="flex-1">
+              <Empty
+                icon="message-square"
+                title="和 agent 一起改片子"
+                body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
+              />
+              <View class="flex-row flex-wrap justify-center gap-2 px-6 pb-6">
+                {skills().map((s) => (
+                  <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
+                ))}
+              </View>
             </View>
-          </View>
-        }
-      >
-        <Scroll class="flex-1" contentClass="gap-4 p-4" testID="messages">
-          {(chat()?.messages ?? []).map((m) => (
-            <Bubble m={m} />
-          ))}
-        </Scroll>
+          }
+        >
+          <Scroll class="flex-1" contentClass="gap-4 p-4" testID="messages">
+            {(chat()?.messages ?? []).map((m) => (
+              <Bubble m={m} />
+            ))}
+          </Scroll>
+        </If>
+        <Composer />
       </If>
-      <Composer />
     </View>
   );
 }

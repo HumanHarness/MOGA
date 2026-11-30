@@ -33,6 +33,43 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
   }
 }
 
+/** What is on screen at time t: the scene, and every visible layer with its box in composition pixels (topmost
+ * last), optionally only those overlapping a region. The agent's way to find "which element is that, there". */
+export async function layersAt(
+  renderer: Renderer,
+  tg: Target,
+  t: number,
+  region?: { x: number; y: number; w: number; h: number },
+): Promise<{ scene: string; layers: { layer: string; scene: string; box: { x: number; y: number; w: number; h: number } }[] }> {
+  const p = await renderer.page(tg, 'light');
+  try {
+    return await p.evaluate(
+      ({ t, r }) => {
+        window.renderFrame(t);
+        const stage = document.getElementById('stage')!.getBoundingClientRect();
+        const out: { layer: string; scene: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+        let scene = '';
+        for (const s of document.querySelectorAll<HTMLElement>('.scene')) {
+          if (s.style.display === 'none') continue;
+          scene = s.dataset.scene || scene;
+          for (const l of s.querySelectorAll<HTMLElement>('.layer')) {
+            const b = l.getBoundingClientRect();
+            const cs = getComputedStyle(l);
+            if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
+            const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
+            if (r && !(box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
+            out.push({ layer: l.dataset.layer, scene: s.dataset.scene || '', box });
+          }
+        }
+        return { scene, layers: out };
+      },
+      { t, r: region ?? null },
+    );
+  } finally {
+    await p.close();
+  }
+}
+
 // frames worth looking at: `per` points through each scene, the last one on the scene's final frame
 export function keyFrames(c: Compiled, per = 2): number[] {
   const fs_: number[] = [];
