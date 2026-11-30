@@ -4,7 +4,7 @@
 // Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { compile, layerProps, scenesAt, duration, clamp, resolve } from '../core/core.ts';
+import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS } from '../core/core.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 
@@ -66,6 +66,40 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
+  // scale) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
+  function units(text: string, by: string): string[] {
+    if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
+    return Array.from(text);
+  }
+  function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
+    const split = String(l.props.split);
+    const key = split + '|' + text;
+    if (e._units !== key) {
+      e.replaceChildren(
+        ...units(text, split).map((u) => {
+          if (/^\s+$/.test(u)) return document.createTextNode(u);
+          const span = document.createElement('span');
+          span.className = 'unit';
+          span.textContent = u;
+          return span;
+        }),
+      );
+      e._units = key;
+    }
+    const stagger = Number(resolve(l.props.stagger, C.tokens)) || 1 / 30;
+    let i = 0;
+    for (const span of e.querySelectorAll<HTMLSpanElement>(':scope > .unit')) {
+      const q = layerProps(l, lt - i * stagger, C, theme);
+      const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k] : Number(q[k]));
+      span.style.opacity = String(clamp(v('char:opacity')));
+      span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
+      const b = v('char:blur');
+      span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+      i++;
+    }
+  }
+
   function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number) {
     const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const w = p.w || 0,
@@ -74,7 +108,9 @@ type Theme = 'light' | 'dark';
     e.style.opacity = String(clamp(p.opacity));
     e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
     if (l.type === 'text') {
-      e.textContent = p.text;
+      if (p.split) paintUnits(e, l, String(p.text ?? ''), lt);
+      else e.textContent = p.text;
+      e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
       e.style.fontSize = p.fontSize + 'px';
       e.style.fontWeight = String(p.fontWeight || 700);
       e.style.color = p.color;

@@ -238,7 +238,7 @@ export const OPERATIONS: Operation[] = [
             const k = e && MG.curveStats(e);
             return {
               ...st,
-              ...(e?.kind === 'spring' ? { stiffness: e.k, damping: e.z } : {}),
+              ...(e?.kind === 'spring' ? { stiffness: e.k, damping: e.z } : e?.kind === 'bezier' ? { bezier: e.p, dur: e.d } : {}),
               ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
             };
           }),
@@ -521,7 +521,13 @@ export const OPERATIONS: Operation[] = [
               scene: s.id,
               layer: l.id,
               ...m,
-              ...(curve ? { stiffness: curve.stiffness, damping: curve.damping, overshoot: curve.overshoot, settle: curve.settle } : { unresolved: true }),
+              ...(curve
+                ? {
+                    ...(curve.bezier ? { bezier: curve.bezier } : { stiffness: curve.stiffness, damping: curve.damping }),
+                    overshoot: curve.overshoot,
+                    settle: curve.settle,
+                  }
+                : { unresolved: true }),
             })),
           ),
         );

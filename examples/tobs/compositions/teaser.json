@@ -38,13 +38,13 @@
           "use": "title",
           "props": {
             "text": "Team of Bots",
-            "y": 500
+            "y": 500,
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise",
-              "at": 0.3,
-              "by": 90
+              "use": "chars-rise",
+              "at": 0.3
             },
             {
               "use": "breathe",
@@ -99,11 +99,12 @@
           "props": {
             "text": "托布",
             "x": 480,
-            "y": 700
+            "y": 700,
+            "split": "char"
           },
           "motion": [
             {
-              "use": "fade",
+              "use": "chars-focus",
               "at": 0.567
             }
           ]
@@ -130,11 +131,12 @@
           "props": {
             "text": "架构师",
             "x": 960,
-            "y": 700
+            "y": 700,
+            "split": "char"
           },
           "motion": [
             {
-              "use": "fade",
+              "use": "chars-focus",
               "at": 0.7
             }
           ]
@@ -161,11 +163,12 @@
           "props": {
             "text": "测试工程师",
             "x": 1440,
-            "y": 700
+            "y": 700,
+            "split": "char"
           },
           "motion": [
             {
-              "use": "fade",
+              "use": "chars-focus",
               "at": 0.867
             }
           ]
@@ -187,11 +190,12 @@
           "props": {
             "text": "一句话，组一支小队",
             "y": 400,
-            "fontSize": "{video.type.display-medium}"
+            "fontSize": "{video.type.display-medium}",
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise",
+              "use": "chars-rise",
               "at": 0.2
             }
           ]
@@ -237,7 +241,7 @@
           "idle": true,
           "motion": [
             {
-              "use": "grow",
+              "use": "tracking-in",
               "at": 0.3
             }
           ]

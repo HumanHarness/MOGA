@@ -40,6 +40,21 @@ export function spring(s: number, k: number, z: number): number {
   const wd = w * Math.sqrt(1 - z * z);
   return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + ((z * w) / wd) * Math.sin(wd * s));
 }
+// CSS cubic-bezier(x1, y1, x2, y2) at progress u (0–1): solve x(s) = u, return y(s).
+export function bezier(u: number, [x1, y1, x2, y2]: [number, number, number, number]): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const bx = (s: number) => 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
+  let lo = 0,
+    hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const m = (lo + hi) / 2;
+    if (bx(m) < u) lo = m;
+    else hi = m;
+  }
+  const s = (lo + hi) / 2;
+  return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
+}
 // seconds until the response stays within eps of 1 (memoised)
 const settleCache = new Map<string, number>();
 export function settleTime(k: number, z: number, eps = 0.001): number {
@@ -67,7 +82,7 @@ export type CurveStats = { overshoot: number; settle: number; peak: number };
 const statsCache = new Map<string, CurveStats>();
 export function curveStats(spec: EaseSpec): CurveStats {
   if (spec.kind === 'linear') return { overshoot: 0, settle: spec.d, peak: 1 / spec.d };
-  const key = spec.k + ':' + spec.z;
+  const key = spec.kind === 'bezier' ? spec.p.join(',') + '/' + spec.d : spec.k + ':' + spec.z;
   const hit = statsCache.get(key);
   if (hit) return hit;
   const dt = 1 / 1000;
@@ -75,7 +90,7 @@ export function curveStats(spec: EaseSpec): CurveStats {
     peak = 0,
     prev = 0;
   for (let s = dt; s < spec.settle + dt; s += dt) {
-    const y = spring(s, spec.k, spec.z);
+    const y = spec.kind === 'bezier' ? bezier(s / spec.d, spec.p) : spring(s, spec.k, spec.z);
     max = Math.max(max, y);
     peak = Math.max(peak, Math.abs(y - prev) / dt);
     prev = y;
@@ -97,6 +112,12 @@ type RawToken = { $type?: string; $value: unknown; $extensions?: { dark?: unknow
 function normalise(type: string | undefined, v: any): any {
   if (type === 'spring' && v && typeof v === 'object' && 'dampingRatio' in v) return { stiffness: v.stiffness, damping: v.dampingRatio };
   if (type === 'dimension' && typeof v === 'string' && /^-?[\d.]+px$/.test(v)) return parseFloat(v);
+  // DTCG transition: { duration: "930ms", timingFunction: [x1, y1, x2, y2] } -> { bezier, dur } in seconds
+  if (type === 'transition' && v && typeof v === 'object' && Array.isArray(v.timingFunction))
+    return {
+      bezier: v.timingFunction,
+      dur: typeof v.duration === 'string' && v.duration.endsWith('ms') ? parseFloat(v.duration) / 1000 : parseFloat(v.duration),
+    };
   return v;
 }
 export function flattenTokens(tree: TokenTree, scheme: { seed?: string; variant?: string } = {}): Tokens {
@@ -170,6 +191,8 @@ export function contrast(a: string, b: string): number {
 
 // ---------------------------------------------------------------- document
 const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotate: 0 };
+/** Resting values of the props a preset may move without the layer setting them: a split text's per-unit props and tracking. */
+export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
 
 // ---------------------------------------------------------------- time
 // Frame-accurate time. A time in a document is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm).
@@ -239,7 +262,7 @@ function expandMotion(
     }
     const at = frame(u.at || 0, `motion[${i}].at`);
     return p.steps.map((st, j) => {
-      const rest = props[st.prop] ?? (LAYER_DEFAULTS as Record<string, number>)[st.prop];
+      const rest = props[st.prop] ?? (LAYER_DEFAULTS as Record<string, number>)[st.prop] ?? MOTION_DEFAULTS[st.prop];
       const to = st.to === undefined ? (rest as Value) : presetValue(st.to, rest, tokens, u.by);
       return {
         prop: st.prop,
@@ -309,8 +332,10 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
   if (typeof e === 'string' && isRef(e)) {
     const t = tokens[e.slice(1, -1)];
     if (t && t.type === 'spring') return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
+    if (t && t.type === 'transition') return bezierSpec(t.value);
     return null;
   }
+  if (typeof e === 'object' && 'bezier' in e) return bezierSpec(e);
   if (typeof e === 'object' && 'stiffness' in e) return { kind: 'spring', k: e.stiffness, z: e.damping, settle: settleTime(e.stiffness, e.damping) };
   if (e === 'linear' || (typeof e === 'object' && 'linear' in e)) {
     const d = (typeof e === 'object' && 'linear' in e && e.linear) || seg.dur || 0.5;
@@ -318,9 +343,16 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
   }
   return null;
 }
+function bezierSpec(v: { bezier?: unknown; dur?: unknown }): EaseSpec | null {
+  const p = v.bezier;
+  const d = Number(v.dur);
+  if (!Array.isArray(p) || p.length !== 4 || !p.every((n) => Number.isFinite(n)) || !(d > 0)) return null;
+  return { kind: 'bezier', p: p as [number, number, number, number], d, settle: d };
+}
 function easeAt(spec: EaseSpec | null, s: number): number {
   if (!spec) return s >= 0 ? 1 : 0;
   if (spec.kind === 'spring') return spring(s, spec.k, spec.z);
+  if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
   return clamp(s / spec.d);
 }
 function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Value {

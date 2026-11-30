@@ -6,7 +6,9 @@ export type Time = number | string;
 export type Value = string | number | boolean | null | undefined;
 export type Props = Record<string, Value | Record<string, Value>>;
 export type Spring = { stiffness: number; damping: number };
-export type Ease = string | Spring | { linear: number };
+/** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
+export type Bezier = { bezier: [number, number, number, number]; dur: number };
+export type Ease = string | Spring | { linear: number } | Bezier;
 
 export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
 /** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */
@@ -99,7 +101,10 @@ export type Compiled = { doc: Doc; tokens: Tokens; scenes: CompiledScene[]; meta
 
 export type Range = { fromFrame: number; toFrame: number; from: number; to: number; frames: number };
 export type Live = { scene: CompiledScene; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };
-export type EaseSpec = { kind: 'spring'; k: number; z: number; settle: number } | { kind: 'linear'; d: number; settle: number };
+export type EaseSpec =
+  | { kind: 'spring'; k: number; z: number; settle: number }
+  | { kind: 'linear'; d: number; settle: number }
+  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number };
 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 /** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */
