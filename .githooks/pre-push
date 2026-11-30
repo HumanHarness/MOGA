@@ -1,0 +1,4 @@
+#!/bin/sh
+# Heavy checks run here, not on GitHub: render tests, scene CI with golden frames, headless Studio.
+# Installed by `pnpm install` (prepare sets core.hooksPath). Skip once with `git push --no-verify`.
+exec pnpm check

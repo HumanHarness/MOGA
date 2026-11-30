@@ -12,14 +12,18 @@
     "serve": "node cli/moga.mjs serve --project examples/tobs",
     "dev": "vite --config app/vite.config.ts",
     "build": "vite build --config app/vite.config.ts",
-    "lint": "oxlint",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "lint": "oxlint && node scripts/design-lint.mjs",
+    "design": "node scripts/design-lint.mjs --write",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/ops.test.mjs test/mcp.test.mjs",
+    "test": "node --test test/design.test.mjs test/ops.test.mjs test/mcp.test.mjs",
+    "test:render": "node --test test/render.test.mjs",
     "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.mjs",
     "scene-ci": "node cli/moga.mjs ci --project examples/tobs",
-    "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test && pnpm scene-ci && pnpm test:ui"
+    "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",
+    "check": "pnpm check:fast && pnpm test:render && pnpm scene-ci && pnpm test:ui"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.1",

@@ -13,7 +13,9 @@ ops/registry.mjs  ──►  moga <op> …            CLI（Agent、CI）
 ```bash
 pnpm install
 pnpm build && pnpm serve          # Studio → http://127.0.0.1:8790/
-pnpm check                        # 格式、lint、类型、操作 + MCP 测试、场景 CI、无头 Studio 测试
+pnpm check:fast                   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
+pnpm check                        # 本地 push 前（pre-push hook）：再加渲染测试、场景 CI、无头 Studio 测试
+pnpm design                       # 由 design/axioms.json 重新生成 docs/design.md
 ```
 
 在任意 MOGA 项目目录里：
@@ -41,12 +43,16 @@ golden/                   CI 的基准帧
 
 ## 代码结构
 
-| 路径                      | 内容                                                                     |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `core/core.js`            | 弹簧闭式解与收敛时间、DTCG token 解析、资产展开、按时间求值、数据级 lint |
-| `runtime/`                | 舞台 `renderFrame(t)`、渲染级检查；`components.js` 是 m3e-kit 的占位组件 |
-| `ops/`                    | 项目读写、无头渲染器、操作注册表                                         |
-| `cli/`, `mcp/`, `server/` | 由注册表生成的三种入口                                                   |
-| `app/`                    | MOGA Studio：React 19 + StyleX + Astryx + Lucide，主题来自 M3e token     |
-| `test/`                   | 操作、MCP、无头 Studio 测试                                              |
-| `docs/decisions/`         | 架构与选型记录                                                           |
+按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
+
+| 层  | DP           | 路径                                                                                        |
+| --- | ------------ | ------------------------------------------------------------------------------------------- |
+| 1   | 场景文档模型 | `core/core.js`, `ops/project.mjs`, `tokens/`                                                |
+| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.js`, `runtime/components.js`, `ops/stage-server.mjs` |
+| 3   | 规则集       | `core/lint.js`（数据级）, `runtime/inspect.js`（渲染级，检查时才注入）                      |
+| 4   | 无头渲染     | `ops/render.mjs`                                                                            |
+| 5   | 验证         | `ops/verify.mjs`（lint 汇总、golden 帧、报告）                                              |
+| 6   | 操作入口     | `ops/registry.mjs`, `ops/context.mjs`, `cli/`, `mcp/`, `server/`                            |
+| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）                                  |
+
+工具：`scripts/design-lint.mjs`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。

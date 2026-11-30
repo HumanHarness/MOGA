@@ -1,9 +1,9 @@
-// Headless rendering: one Chromium, one stage server, any number of pages. No display, no GPU.
+// Headless rendering (DP4): one Chromium, one stage server, any number of pages. No display, no GPU.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHandler, listen } from '../server/http.mjs';
+import { createStageHandler, listen } from './stage-server.mjs';
 import { MG } from './project.mjs';
 
 export class Renderer {
@@ -17,7 +17,7 @@ export class Renderer {
       this._browser = await chromium.launch();
     }
     if (!this.baseUrl) {
-      this.server = await listen(createHandler(this.project));
+      this.server = await listen(createStageHandler(this.project));
       this.baseUrl = `http://127.0.0.1:${this.server.address().port}`;
     }
     return this._browser;
@@ -47,17 +47,6 @@ export class Renderer {
         files.push({ t, file });
       }
       return files;
-    } finally {
-      await p.close();
-    }
-  }
-  async inspect(target, times, theme) {
-    const p = await this.page(target, theme);
-    try {
-      const out = [];
-      for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect(t), t)));
-      p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
-      return out;
     } finally {
       await p.close();
     }

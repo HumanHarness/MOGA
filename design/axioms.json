@@ -1,0 +1,106 @@
+{
+  "$comment": "MOGA axiomatic design (Suh). FR text names what is needed, never a technology; DPs name how. Edit this file first, then run `pnpm design` to regenerate docs/design.md. `pnpm lint` checks the code against it.",
+  "customerNeed": "Make motion graphics easy to adjust: agents do most of the work, people steer and approve.",
+  "fr0": "Let agents produce motion graphics that people can steer, check and approve.",
+  "constraints": [
+    { "id": "C1", "text": "Everything runs with no display and no GPU." },
+    { "id": "C2", "text": "The same input gives the same frames on every machine." },
+    { "id": "C3", "text": "Every capability is reachable by an agent, with the same contract as a person." },
+    { "id": "C4", "text": "Colours, shapes and motion come from the shared design values." }
+  ],
+  "frs": [
+    {
+      "id": "FR1",
+      "fr": "Describe a video as editable data.",
+      "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
+      "level": 1,
+      "modules": ["core/core.js", "ops/project.mjs", "tokens/"],
+      "dependsOn": [],
+      "children": [
+        { "id": "FR1.1", "fr": "Place elements on a timeline and change them over time.", "dp": "DP1.1 Scenes, layers and keyframe segments." },
+        { "id": "FR1.2", "fr": "Reuse an element across videos.", "dp": "DP1.2 Assets referenced by name from layers." },
+        { "id": "FR1.3", "fr": "Share colours, shapes and motion feel with the product.", "dp": "DP1.3 Design tokens, including spring tokens." }
+      ]
+    },
+    {
+      "id": "FR2",
+      "fr": "Show any moment of a video, the same way every time.",
+      "dp": "DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.",
+      "level": 2,
+      "modules": ["runtime/stage.html", "runtime/runtime.js", "runtime/components.js", "ops/stage-server.mjs"],
+      "dependsOn": ["DP1"]
+    },
+    {
+      "id": "FR3",
+      "fr": "Find craft problems before a person looks.",
+      "dp": "DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint.",
+      "level": 3,
+      "modules": ["core/lint.js", "runtime/inspect.js"],
+      "dependsOn": ["DP1", "DP2"]
+    },
+    {
+      "id": "FR4",
+      "fr": "Turn a video into pictures and footage without a screen.",
+      "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
+      "level": 4,
+      "modules": ["ops/render.mjs"],
+      "dependsOn": ["DP1", "DP2"]
+    },
+    {
+      "id": "FR5",
+      "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
+      "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report.",
+      "level": 5,
+      "modules": ["ops/verify.mjs"],
+      "dependsOn": ["DP1", "DP3", "DP4"]
+    },
+    {
+      "id": "FR6",
+      "fr": "Let any actor perform every action through one contract.",
+      "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
+      "level": 6,
+      "modules": ["ops/registry.mjs", "ops/context.mjs", "cli/", "mcp/", "server/"],
+      "dependsOn": ["DP1", "DP2", "DP4", "DP5"]
+    },
+    {
+      "id": "FR7",
+      "fr": "Let a person watch, scrub and leave timed review notes.",
+      "dp": "DP7 Studio: assets and compositions, a live stage preview, notes. It calls only operations.",
+      "level": 7,
+      "modules": ["app/src/"],
+      "dependsOn": ["DP1", "DP2", "DP6"]
+    }
+  ],
+  "tooling": {
+    "$comment": "Not design parameters: they check the design, so they may read every level.",
+    "modules": ["scripts/", "test/", "app/vite.config.ts"]
+  },
+  "bannedInFR": [
+    "react",
+    "stylex",
+    "astryx",
+    "chromium",
+    "playwright",
+    "ffmpeg",
+    "node",
+    "json",
+    "html",
+    "css",
+    "http",
+    "mcp",
+    "cli",
+    "api",
+    "svg",
+    "png",
+    "mp4",
+    "javascript",
+    "typescript",
+    "vite",
+    "browser",
+    "server",
+    "file",
+    "registry",
+    "lint",
+    "token"
+  ]
+}

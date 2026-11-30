@@ -1,11 +1,12 @@
 // The single source of every MOGA capability. Each operation is a name, a description, a JSON Schema
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
-import fs from 'node:fs';
+// Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import path from 'node:path';
 import Ajv from 'ajv';
 import { MG, applyPatch } from './project.mjs';
 import { contactSheet } from './render.mjs';
+import { check as lint, ci, keyTimes } from './verify.mjs';
 
 const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
@@ -19,37 +20,6 @@ const needTarget = (i) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
 const rel = (ctx, f) => path.relative(ctx.project.dir, f);
-
-function keyTimes(c, per = 2) {
-  const ts = [];
-  for (const s of c.scenes) for (let i = 1; i <= per; i++) ts.push(+(s.start + ((s.end - s.start) * i) / per - (i === per ? 1 / c.meta.fps : 0)).toFixed(3));
-  return [...new Set(ts)].sort((a, b) => a - b);
-}
-
-async function lint(ctx, i) {
-  const c = ctx.project.compiled(target(i));
-  let issues = MG.lintDoc(c);
-  if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
-  if (i.render !== false) {
-    const ts = c.scenes.flatMap((s) => [+((s.start + s.end) / 2).toFixed(3), +(s.end - 0.04).toFixed(3)]);
-    const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
-    for (const theme of ['light', 'dark'])
-      for (const x of await ctx.renderer.inspect(target(i), ts, theme)) {
-        const k = x.rule + x.scene + x.layer;
-        if (!seen.has(k)) {
-          seen.add(k);
-          issues.push({ ...x, theme });
-        }
-      }
-  }
-  if (i.asset) issues = issues.map((x) => ({ ...x, asset: i.asset }));
-  return {
-    target: target(i),
-    errors: issues.filter((x) => x.severity === 'error').length,
-    warnings: issues.filter((x) => x.severity !== 'error').length,
-    issues,
-  };
-}
 
 function mutateComposition(ctx, name, fn) {
   const draft = structuredClone(ctx.project.get('compositions', name));
@@ -69,6 +39,7 @@ export const OPERATIONS = [
   // ------------------------------------------------------------------ read
   {
     name: 'info',
+    fr: 'FR1',
     description: 'Project summary: name, compositions with duration, assets, token count.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
@@ -90,6 +61,7 @@ export const OPERATIONS = [
   },
   {
     name: 'list_assets',
+    fr: 'FR1',
     description: 'List reusable assets with their type, description and which compositions use them.',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
@@ -106,6 +78,7 @@ export const OPERATIONS = [
   },
   {
     name: 'get_asset',
+    fr: 'FR1',
     description: 'Read one asset definition.',
     input: { type: 'object', required: ['name'], properties: { name: S.name } },
     positional: ['name'],
@@ -113,12 +86,14 @@ export const OPERATIONS = [
   },
   {
     name: 'list_compositions',
+    fr: 'FR1',
     description: 'List compositions with title, duration and open review notes.',
     input: { type: 'object', properties: {} },
     run: async (ctx) => (await OPS.info.run(ctx)).compositions,
   },
   {
     name: 'get_composition',
+    fr: 'FR1',
     description: 'Read one composition document (scenes, layers, keyframe segments, notes).',
     input: { type: 'object', required: ['name'], properties: { name: S.name } },
     positional: ['name'],
@@ -126,6 +101,7 @@ export const OPERATIONS = [
   },
   {
     name: 'list_tokens',
+    fr: 'FR1',
     description: 'List design tokens (DTCG) with resolved light/dark values. Springs include their settle time in seconds.',
     input: { type: 'object', properties: { type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' } } },
     positional: ['type'],
@@ -143,6 +119,7 @@ export const OPERATIONS = [
   // ------------------------------------------------------------------ write
   {
     name: 'put_asset',
+    fr: 'FR1',
     description: 'Create or replace an asset: { description, type: text|rect|image|component, props, anim[], preview? }.',
     mutates: true,
     input: { type: 'object', required: ['name', 'asset'], properties: { name: S.name, asset: { type: 'object' } } },
@@ -154,6 +131,7 @@ export const OPERATIONS = [
   },
   {
     name: 'put_composition',
+    fr: 'FR1',
     description: 'Create or replace a whole composition document.',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
@@ -162,6 +140,7 @@ export const OPERATIONS = [
   },
   {
     name: 'patch_composition',
+    fr: 'FR1',
     description: 'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything.',
     mutates: true,
     input: {
@@ -184,6 +163,7 @@ export const OPERATIONS = [
   },
   {
     name: 'set_props',
+    fr: 'FR1',
     description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{color.primary}".',
     mutates: true,
     input: {
@@ -199,6 +179,7 @@ export const OPERATIONS = [
   },
   {
     name: 'set_keyframe',
+    fr: 'FR1',
     description:
       'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is seconds from the scene start; ease must be a {motion.spring.*} token.',
     mutates: true,
@@ -231,6 +212,7 @@ export const OPERATIONS = [
   // ------------------------------------------------------------------ review (HITL)
   {
     name: 'list_notes',
+    fr: 'FR7',
     description: 'Review notes on a composition, anchored to a time and optionally a layer.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, status: { enum: ['open', 'resolved'] } } },
     positional: ['composition'],
@@ -238,6 +220,7 @@ export const OPERATIONS = [
   },
   {
     name: 'add_note',
+    fr: 'FR7',
     description: 'Leave a review note at a moment (and optionally a layer). Humans and judges both write here; agents read open notes and fix them.',
     mutates: true,
     input: {
@@ -273,6 +256,7 @@ export const OPERATIONS = [
   },
   {
     name: 'resolve_note',
+    fr: 'FR7',
     description: 'Mark a review note resolved, with what was changed.',
     mutates: true,
     input: {
@@ -293,6 +277,7 @@ export const OPERATIONS = [
   // ------------------------------------------------------------------ check & render
   {
     name: 'lint',
+    fr: 'FR3',
     description:
       'Scene lint for a composition or an asset: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless render=false, render rules in light and dark (safe area, overflow, overlap, contrast). Every issue carries a fix hint.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, render: { type: 'boolean', default: true } } },
@@ -304,6 +289,7 @@ export const OPERATIONS = [
   },
   {
     name: 'still',
+    fr: 'FR4',
     description: 'Render PNG frames of a composition or asset at the given times (headless).',
     input: {
       type: 'object',
@@ -321,6 +307,7 @@ export const OPERATIONS = [
   },
   {
     name: 'sheet',
+    fr: 'FR4',
     description: 'Contact sheet (PNG grid) of a composition: several frames per scene, labelled with their time.',
     input: {
       type: 'object',
@@ -338,6 +325,7 @@ export const OPERATIONS = [
   },
   {
     name: 'render',
+    fr: 'FR4',
     description: 'Render a composition to MP4 (H.264, frame-exact, parallel workers).',
     input: {
       type: 'object',
@@ -353,79 +341,11 @@ export const OPERATIONS = [
   },
   {
     name: 'ci',
+    fr: 'FR5',
     description:
       'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare with golden frames, write contact sheets and out/ci/report.json. update=true rewrites the goldens.',
     input: { type: 'object', properties: { update: { type: 'boolean', default: false }, composition: S.composition } },
-    run: async (ctx, i) => {
-      const { PNG } = await import('pngjs');
-      const pixelmatch = (await import('pixelmatch')).default;
-      const ciDir = path.join(ctx.outDir, 'ci');
-      fs.rmSync(ciDir, { recursive: true, force: true });
-      const targets = [
-        ...ctx.project
-          .list('compositions')
-          .filter((n) => !i.composition || n === i.composition)
-          .map((n) => ({ composition: n })),
-        ...(i.composition ? [] : ctx.project.list('assets').map((n) => ({ asset: n }))),
-      ];
-      const results = [];
-      for (const tg of targets) {
-        const key = tg.asset ? `assets/${tg.asset}` : tg.composition;
-        const l = await lint(ctx, { ...tg, render: true });
-        const c = ctx.project.compiled(tg);
-        const times = tg.asset ? [+(MG.duration(c) - 1 / 30).toFixed(3)] : keyTimes(c, 2);
-        const diffs = [];
-        const sheets = [];
-        for (const theme of ['light', 'dark']) {
-          const files = await ctx.renderer.stills(tg, times, { theme, outDir: path.join(ciDir, 'frames', key) });
-          for (const f of files) {
-            const g = path.join(ctx.project.dir, 'golden', key, path.basename(f.file));
-            if (i.update || !fs.existsSync(g)) {
-              fs.mkdirSync(path.dirname(g), { recursive: true });
-              fs.copyFileSync(f.file, g);
-              continue;
-            }
-            const A = PNG.sync.read(fs.readFileSync(g)),
-              B = PNG.sync.read(fs.readFileSync(f.file));
-            const D = new PNG({ width: A.width, height: A.height });
-            const n =
-              A.width === B.width && A.height === B.height ? pixelmatch(A.data, B.data, D.data, A.width, A.height, { threshold: 0.1 }) : A.width * A.height;
-            const ratio = n / (A.width * A.height);
-            if (ratio > 0.001) {
-              const df = path.join(ciDir, 'diff', key, path.basename(f.file));
-              fs.mkdirSync(path.dirname(df), { recursive: true });
-              fs.writeFileSync(df, PNG.sync.write(D));
-              diffs.push({ t: f.t, theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
-            }
-          }
-          if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}-sheet-${theme}.png`))));
-        }
-        results.push({
-          target: tg,
-          errors: l.errors,
-          warnings: l.warnings,
-          issues: l.issues,
-          visualDiffs: diffs,
-          sheets,
-          openNotes: tg.composition ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved') : [],
-        });
-      }
-      const failed = results.filter((r) => r.errors || r.visualDiffs.length);
-      const report = { verdict: failed.length ? 'fail' : 'pass', review: results.some((r) => r.openNotes.length) ? 'open-notes' : 'ready-for-human', results };
-      fs.mkdirSync(ciDir, { recursive: true });
-      fs.writeFileSync(path.join(ciDir, 'report.json'), JSON.stringify(report, null, 2));
-      return {
-        verdict: report.verdict,
-        review: report.review,
-        report: rel(ctx, path.join(ciDir, 'report.json')),
-        summary: results.map((r) => ({
-          target: r.target.asset ? 'asset ' + r.target.asset : r.target.composition,
-          errors: r.errors,
-          warnings: r.warnings,
-          visualDiffs: r.visualDiffs.length,
-        })),
-      };
-    },
+    run: (ctx, i) => ci(ctx, i),
   },
 ];
 
@@ -436,7 +356,7 @@ for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
 export const registry = {
   operations: OPERATIONS,
-  describe: () => OPERATIONS.map((o) => ({ name: o.name, description: o.description, mutates: !!o.mutates, input: o.input })),
+  describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
   async run(name, input, ctx) {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);

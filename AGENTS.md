@@ -4,11 +4,54 @@ Project-specific guidance for AI coding agents.
 
 ## MOGA rules
 
-- **Operation first.** Every capability is an operation in `ops/registry.mjs` (name, description, JSON Schema, run). The CLI (`cli/moga.mjs`), the MCP server (`mcp/server.mjs`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
+- **Operation first.** Every capability is an operation in `ops/registry.mjs` (name, `fr`, description, JSON Schema, run). The CLI (`cli/moga.mjs`), the MCP server (`mcp/server.mjs`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
 - **The UI stays small.** The Studio shows assets and compositions, plays them, and takes review notes. Editing, linting detail, rendering and CI belong to the CLI and MCP. Add UI only when a person must see or judge something.
 - **The document is the truth.** Compositions and assets are JSON files in a project (`moga.json`, `assets/`, `compositions/`). Times are data; eases are `{motion.spring.*}` tokens; colours are `{color.*}` tokens.
-- **Headless always.** Anything you build must run with no display and no GPU. Prove it with `pnpm check` (format, lint, types, operation + MCP tests, scene CI with golden frames, headless Studio test).
+- **Headless always.** Anything you build must run with no display and no GPU.
 - Stack: React 19, StyleX, Astryx (`@astryxdesign/core`), Lucide icons through Astryx `Icon`, Oxlint, oxfmt. The Studio theme extends Astryx neutral with the M3 Expressive tokens in `tokens/tokens.json`.
+
+## Axiomatic design (the spec for every feature)
+
+MOGA follows Suh's axiomatic design ([reference](https://www.helywin.com/posts/20261127154500/)). The design lives in `design/axioms.json`; `docs/design.md` is generated from it (`pnpm design`). Read both before adding a feature.
+
+1. **Start from the need, then the FR.** Write the functional requirement (what must be true) before any code. An FR never names a technology, a module or a file format ("Find craft problems before a person looks", not "Run oxlint on JSON"). Constraints (C1–C4) are not FRs: they bound every DP.
+2. **Map each FR to exactly one DP.** The DP is the module that satisfies it; its `modules` list owns the files. Every source file belongs to exactly one DP.
+3. **Keep the matrix triangular.** DPs have levels 1 (model) → 7 (review). A DP may depend only on DPs at a lower level (`dependsOn`). This makes the design _decoupled_: change DPs in order and no earlier FR breaks. A dependency upward or a cycle makes it _coupled_, which is not allowed. Fix it by moving the shared part down a level or splitting the DP, never by declaring the upward edge.
+4. **Zigzag.** Decompose an FR only after you have chosen its DP; the children (`children`) live inside that DP.
+5. **Fewest FRs, least information.** Do not add an FR or DP when an existing one covers the need. Among designs that satisfy the independence axiom, choose the simplest (fewest parts, fewest options, standard parts).
+6. **Every operation names its FR** (`fr: 'FRn'` in the registry).
+
+Adding a feature: edit `design/axioms.json` (FR, DP, modules, dependsOn) → `pnpm design` → write the code → `pnpm lint`.
+
+## Styling: StyleX and tokens only
+
+The Studio is styled only through StyleX and design tokens, so an agent can never drift from the design system.
+
+- Style with Astryx component props first, then the `xstyle` prop or `{...stylex.props(...)}` with `stylex.create`.
+- Values for spacing, radius, type, shadow and colour come from token vars (`spacingVars`, `radiusVars`, `colorVars`, `shadowVars`, `typographyVars` from `@astryxdesign/core/theme/tokens.stylex`). `0` is the only literal.
+- M3 Expressive values enter through the theme (`app/src/theme.ts` maps `tokens/tokens.json` onto Astryx token names). A new colour or corner goes into `tokens/tokens.json`, then the theme; never inline.
+- Not allowed in `app/src`: `className=`, `style=`, raw `<div>`/`<span>` (use Astryx layout and text components; `iframe`, `video`, `canvas`, `img` are fine), colour literals, local `.css` files.
+
+## Checks: what runs where
+
+`pnpm lint` runs Oxlint and `scripts/design-lint.mjs`, which fails on:
+
+| Rule                                                         | Catches                                      |
+| ------------------------------------------------------------ | -------------------------------------------- |
+| `axiom/fr-names-technology`                                  | an FR that names a technology                |
+| `axiom/coupled`                                              | a DP depending on a same or higher level DP  |
+| `axiom/upward-import`, `axiom/undeclared-import`             | code importing across DPs against the matrix |
+| `axiom/cycle`                                                | an import cycle                              |
+| `axiom/orphan`                                               | a source file no DP owns                     |
+| `axiom/op-without-fr`                                        | an operation with no or an unknown FR        |
+| `axiom/stale-doc`                                            | `docs/design.md` out of date (`pnpm design`) |
+| `style/raw-length`, `style/raw-color`                        | raw lengths or colours instead of tokens     |
+| `style/escape-hatch`, `style/raw-element`, `style/local-css` | styling around StyleX                        |
+
+Keep CI light and do the heavy work locally:
+
+- **GitHub CI** runs `pnpm check:fast`: format, lint (with the design lint), types, fast tests. No browser, no ffmpeg.
+- **Locally, before every push**, `pnpm check` runs `check:fast` plus render tests, scene CI with golden frames (light and dark) and the headless Studio test. `pnpm install` installs a pre-push hook that runs it. If a golden changes on purpose, run `node cli/moga.mjs ci --project examples/tobs --update` and commit the new goldens with the reason.
 
 <!-- ASTRYX:START -->
 

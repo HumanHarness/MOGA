@@ -1,0 +1,293 @@
+#!/usr/bin/env node
+// Design lint: checks the code against design/axioms.json and the StyleX token rules.
+//   node scripts/design-lint.mjs          check (part of `pnpm lint`, exit 1 on any error)
+//   node scripts/design-lint.mjs --write  regenerate docs/design.md from design/axioms.json
+// Rules (see AGENTS.md):
+//   axiom/*  FRs free of technology names, matrix lower-triangular, every source file owned by one DP,
+//            every import declared and pointing down the matrix, no import cycles, every operation has an FR
+//   style/*  Studio styles only through StyleX + design tokens: no className/style props, no raw elements,
+//            no colour literals, no raw lengths for spacing/radius/type/shadow, no local CSS files
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SOURCE_DIRS = ['core', 'runtime', 'ops', 'cli', 'mcp', 'server', 'app/src', 'tokens'];
+const SOURCE_EXT = /\.(m?js|tsx?|html|json)$/;
+
+// ------------------------------------------------------------------ axioms
+export function checkDesign(design, operations = []) {
+  const out = [];
+  const err = (rule, message, fix) => out.push({ rule, message, fix });
+  const frs = design.frs || [];
+  const byDp = new Map(frs.map((f) => [dpId(f), f]));
+  const banned = (design.bannedInFR || []).map((w) => new RegExp(`\\b${w}s?\\b`, 'i'));
+  const walk = (f) => [f, ...(f.children || []).flatMap(walk)];
+  const all = frs.flatMap(walk);
+  const ids = new Set();
+  for (const f of all) {
+    if (ids.has(f.id)) err('axiom/duplicate', `${f.id} is defined twice`, 'Give every FR a unique id.');
+    ids.add(f.id);
+    for (const re of banned)
+      if (re.test(f.fr))
+        err(
+          'axiom/fr-names-technology',
+          `${f.id} "${f.fr}" names a technology (${re.source.replace(/\\b|s\?/g, '')})`,
+          'State what is needed, not how; the how belongs in the DP.',
+        );
+    if (!f.dp) err('axiom/missing-dp', `${f.id} has no design parameter`, 'Map every FR to exactly one DP.');
+  }
+  for (const f of frs) {
+    for (const d of f.dependsOn || []) {
+      const g = byDp.get(d);
+      if (!g) err('axiom/unknown-dp', `${dpId(f)} depends on unknown ${d}`, 'Use a DP id from design/axioms.json.');
+      else if (g.level >= f.level)
+        err(
+          'axiom/coupled',
+          `${dpId(f)} (level ${f.level}) depends on ${d} (level ${g.level}): the design matrix is no longer lower-triangular`,
+          'Move the shared part down a level or split the DP so dependencies only point to lower levels.',
+        );
+    }
+  }
+  for (const o of operations) {
+    if (!o.fr) err('axiom/op-without-fr', `operation "${o.name}" has no fr`, 'Add fr: "FRn" naming the requirement it serves.');
+    else if (!ids.has(o.fr)) err('axiom/op-without-fr', `operation "${o.name}" names unknown ${o.fr}`, 'Use an FR id from design/axioms.json.');
+  }
+  return out;
+}
+const dpId = (f) => f.id.replace(/^FR/, 'DP');
+
+// which DP owns a repo-relative path (longest module prefix wins)
+export function owner(design, rel) {
+  let best = null,
+    len = -1;
+  const consider = (dp, m) => {
+    if ((m.endsWith('/') ? rel.startsWith(m) : rel === m) && m.length > len) {
+      best = dp;
+      len = m.length;
+    }
+  };
+  for (const f of design.frs) for (const m of f.modules || []) consider(dpId(f), m);
+  for (const m of design.tooling?.modules || []) consider('tooling', m);
+  return best;
+}
+
+export function importsOf(rel, text) {
+  const specs = [];
+  const res = [
+    /\bimport\s+(?:[^'"()]*?\sfrom\s+)?['"]([^'"]+)['"]/g,
+    /\bexport\s+[^'"()]*?\sfrom\s+['"]([^'"]+)['"]/g,
+    /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /<script[^>]*\ssrc=['"]([^'"]+)['"]/g,
+    /<link[^>]*\shref=['"]([^'"]+)['"]/g,
+  ];
+  for (const re of res) for (const m of text.matchAll(re)) if (m[1].startsWith('.')) specs.push(m[1]);
+  const dir = path.posix.dirname(rel);
+  return specs.map((s) => resolveRel(path.posix.normalize(path.posix.join(dir, s))));
+}
+function resolveRel(p) {
+  for (const c of [p, p + '.ts', p + '.tsx', p + '.mjs', p + '.js', p + '/index.ts', p + '/index.tsx'])
+    if (fs.existsSync(path.join(REPO, c)) && fs.statSync(path.join(REPO, c)).isFile()) return c;
+  return p;
+}
+
+export function checkImports(design, files) {
+  const out = [];
+  const byDp = new Map(design.frs.map((f) => [dpId(f), f]));
+  const graph = new Map();
+  for (const { rel, text } of files) {
+    const from = owner(design, rel);
+    if (!from) {
+      out.push({
+        rule: 'axiom/orphan',
+        file: rel,
+        message: `${rel} belongs to no design parameter`,
+        fix: 'Add it to the modules of the DP it implements in design/axioms.json.',
+      });
+      continue;
+    }
+    const deps = importsOf(rel, text).filter((d) => !d.startsWith('node_modules/'));
+    graph.set(rel, deps);
+    if (from === 'tooling') continue;
+    const allowed = new Set([from, ...(byDp.get(from).dependsOn || [])]);
+    for (const d of deps) {
+      const to = owner(design, d);
+      if (!to || to === 'tooling') continue;
+      if (!allowed.has(to))
+        out.push({
+          rule: byDp.get(to).level > byDp.get(from).level ? 'axiom/upward-import' : 'axiom/undeclared-import',
+          file: rel,
+          message: `${rel} (${from}) imports ${d} (${to}), which ${from} does not depend on in design/axioms.json`,
+          fix:
+            byDp.get(to).level > byDp.get(from).level
+              ? `A lower level may not depend on a higher one. Move the code ${from} needs down, or move ${rel} up.`
+              : `If the dependency is real, add "${to}" to ${from}.dependsOn; otherwise remove the import.`,
+        });
+    }
+  }
+  // file-level cycles
+  const state = new Map();
+  const stack = [];
+  const visit = (f) => {
+    state.set(f, 1);
+    stack.push(f);
+    for (const d of graph.get(f) || []) {
+      if (!graph.has(d)) continue;
+      if (state.get(d) === 1)
+        out.push({
+          rule: 'axiom/cycle',
+          file: f,
+          message: `import cycle: ${[...stack.slice(stack.indexOf(d)), d].join(' → ')}`,
+          fix: 'Break the cycle; a coupled design cannot be adjusted one part at a time.',
+        });
+      else if (!state.get(d)) visit(d);
+    }
+    stack.pop();
+    state.set(f, 2);
+  };
+  for (const f of graph.keys()) if (!state.get(f)) visit(f);
+  return out;
+}
+
+// ------------------------------------------------------------------ StyleX + tokens
+const GUARDED =
+  /^(padding|paddingBlock|paddingInline|paddingTop|paddingBottom|paddingLeft|paddingRight|paddingInlineStart|paddingInlineEnd|margin|marginBlock|marginInline|marginTop|marginBottom|marginLeft|marginRight|marginInlineStart|marginInlineEnd|gap|rowGap|columnGap|borderRadius|borderTopLeftRadius|borderTopRightRadius|borderBottomLeftRadius|borderBottomRightRadius|fontSize|fontWeight|lineHeight|letterSpacing|boxShadow|color|backgroundColor|background|borderColor|outlineColor|fill|stroke)$/;
+const INTRINSIC_OK = new Set(['iframe', 'video', 'canvas', 'img']);
+
+export function checkStyle(rel, text) {
+  const out = [];
+  const add = (rule, i, message, fix) => out.push({ rule, file: rel, line: text.slice(0, i).split('\n').length, message, fix });
+  const code = text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+  for (const m of code.matchAll(/(['"`])(?:(?!\1)[^\\\n]|\\.)*?(#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\()/g))
+    add(
+      'style/raw-color',
+      m.index,
+      `colour literal ${m[2]}`,
+      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours go into tokens/tokens.json and the theme.',
+    );
+  if (rel.endsWith('.tsx')) {
+    for (const m of code.matchAll(/\s(className|style)=[{'"]/g))
+      add('style/escape-hatch', m.index, `${m[1]}= bypasses StyleX`, 'Use the xstyle prop or {...stylex.props(styles.x)}.');
+    for (const m of code.matchAll(/(^|[^\w$.])<([a-z][a-z0-9]*)(?=[\s/>])/g))
+      if (!INTRINSIC_OK.has(m[2]))
+        add(
+          'style/raw-element',
+          m.index + m[1].length,
+          `raw <${m[2]}>`,
+          'Use an Astryx component (VStack, HStack, Text, Heading, ...) so layout and type come from the theme.',
+        );
+  }
+  for (const m of code.matchAll(/import\s+['"](\.[^'"]+\.css)['"]/g))
+    add('style/local-css', m.index, `local stylesheet ${m[1]}`, 'Style with stylex.create and tokens instead of a CSS file.');
+  for (const m of code.matchAll(/stylex\.create\(/g)) {
+    const body = balanced(code, m.index + m[0].length - 1);
+    const base = m.index + m[0].length - 1;
+    for (const p of body.matchAll(/([A-Za-z]+)\s*:\s*([^,{}\n]+)/g)) {
+      if (!GUARDED.test(p[1])) continue;
+      const v = p[2].trim();
+      if (/^(0|'0'|"0"|'inherit'|'transparent'|'none'|'currentColor')$/.test(v)) continue;
+      if (/^-?\d|^['"`][^'"`]*\d/.test(v)) add('style/raw-length', base + p.index, `${p[1]}: ${v} is a raw value`, `Use a token var, e.g. ${hint(p[1])}.`);
+    }
+  }
+  return out;
+}
+const hint = (prop) =>
+  /radius/i.test(prop)
+    ? "radiusVars['--radius-container']"
+    : /^(padding|margin|gap|rowGap|columnGap)/.test(prop)
+      ? "spacingVars['--spacing-4']"
+      : /shadow/i.test(prop)
+        ? "shadowVars['--shadow-med']"
+        : /color|fill|stroke|background/i.test(prop)
+          ? "colorVars['--color-text-primary']"
+          : "typographyVars['--text-body-size']";
+function balanced(s, open) {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === '(') depth++;
+    else if (s[i] === ')' && --depth === 0) return s.slice(open, i + 1);
+  }
+  return s.slice(open);
+}
+
+// ------------------------------------------------------------------ matrix document
+export function matrixDoc(design) {
+  const frs = design.frs;
+  const head = `| | ${frs.map((f) => dpId(f)).join(' | ')} |\n|---|${frs.map(() => ':-:').join('|')}|\n`;
+  const rows = frs
+    .map((f) => `| **${f.id}** | ${frs.map((g) => (g.id === f.id ? '**X**' : (f.dependsOn || []).includes(dpId(g)) ? 'X' : '')).join(' | ')} |`)
+    .join('\n');
+  const list = (f, depth = 0) =>
+    [
+      `${'  '.repeat(depth)}- **${f.id}** ${f.fr}\n${'  '.repeat(depth)}  ${f.dp}${f.modules ? ` (\`${f.modules.join('`, `')}\`)` : ''}`,
+      ...(f.children || []).map((c) => list(c, depth + 1)),
+    ].join('\n');
+  return `<!-- Generated by \`pnpm design\` from design/axioms.json. Do not edit by hand. -->
+
+# MOGA design matrix
+
+Customer need: ${design.customerNeed}
+
+**FR0** ${design.fr0}
+
+## Constraints
+
+${design.constraints.map((c) => `- **${c.id}** ${c.text}`).join('\n')}
+
+## Requirements and design parameters
+
+${frs.map((f) => list(f)).join('\n')}
+
+## Design matrix
+
+Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
+fix DPs in order DP1 → DP${frs.length} and each FR can be adjusted without breaking the ones before it.
+\`pnpm lint\` fails on any import that would put an X above the diagonal.
+
+${head}${rows}
+`;
+}
+
+// ------------------------------------------------------------------ run
+function sourceFiles() {
+  const out = [];
+  const walk = (d) => {
+    if (!fs.existsSync(path.join(REPO, d))) return;
+    for (const e of fs.readdirSync(path.join(REPO, d), { withFileTypes: true })) {
+      const rel = path.posix.join(d, e.name);
+      if (e.isDirectory()) walk(rel);
+      else if (SOURCE_EXT.test(e.name) && e.name !== 'package.json') out.push({ rel, text: fs.readFileSync(path.join(REPO, rel), 'utf8') });
+    }
+  };
+  SOURCE_DIRS.forEach(walk);
+  return out;
+}
+
+async function main() {
+  const design = JSON.parse(fs.readFileSync(path.join(REPO, 'design/axioms.json'), 'utf8'));
+  const docPath = path.join(REPO, 'docs/design.md');
+  if (process.argv.includes('--write')) {
+    fs.writeFileSync(docPath, matrixDoc(design));
+    console.log('wrote docs/design.md');
+    return;
+  }
+  const { OPERATIONS } = await import('../ops/registry.mjs');
+  const files = sourceFiles();
+  const issues = [
+    ...checkDesign(design, OPERATIONS),
+    ...checkImports(design, files),
+    ...files.filter((f) => f.rel.startsWith('app/src/') && /\.tsx?$/.test(f.rel)).flatMap((f) => checkStyle(f.rel, f.text)),
+  ];
+  if (!fs.existsSync(docPath) || fs.readFileSync(docPath, 'utf8') !== matrixDoc(design))
+    issues.push({ rule: 'axiom/stale-doc', message: 'docs/design.md does not match design/axioms.json', fix: 'Run `pnpm design`.' });
+  for (const x of issues) console.log(`✖ ${x.rule}  ${x.file ? x.file + (x.line ? ':' + x.line : '') + '  ' : ''}${x.message}\n    fix: ${x.fix}`);
+  console.log(
+    issues.length
+      ? `\ndesign lint: ${issues.length} problem(s)`
+      : `design lint: ok (${design.frs.length} FR/DP pairs, ${files.length} files, ${OPERATIONS.length} operations)`,
+  );
+  process.exitCode = issues.length ? 1 : 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
