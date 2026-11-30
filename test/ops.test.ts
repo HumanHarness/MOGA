@@ -347,3 +347,55 @@ test('a blur too faint to see is flagged for review', async () => {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('taste from feedback: good and bad notes become a proposed rule, accepted into TASTE.md, linted and kept honest', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const tasteFile = path.join(ctx.project.dir, 'TASTE.md');
+  const tasteKeep = fs.readFileSync(tasteFile, 'utf8');
+  try {
+    // the person keeps the calm letter-by-letter headlines and rejects the bouncy cards and button
+    for (const [layer, t, verdict, text] of [
+      ['card1', 3.2, 'bad', 'card bounces too much'],
+      ['cta', 6, 'bad', 'button pops like a toy'],
+      ['headline', 0.8, 'good', 'calm, letter by letter'],
+      ['ask', 5.8, 'good', 'nice'],
+      ['logo', 8.6, 'good', 'clean'],
+    ] as const)
+      await run('add_note', { composition: 'teaser', t, layer, text, verdict });
+    const measured = await run('features', { composition: 'teaser', scene: 'action', layer: 'cta' });
+    assert.equal(measured[0].features['enter.preset'], 'pop');
+    const cases = await run('cases', {});
+    assert.equal(cases.filter((x: any) => x.verdict === 'bad').length, 2);
+
+    const { proposals } = await run('distill', {});
+    assert.ok(proposals.length > 0);
+    // every proposal separates the cases it came from
+    const MG = await import('../core/taste-rules.ts');
+    for (const p of proposals) assert.deepEqual(MG.regressions(p.rule), []);
+    const pick = proposals.find((p: any) => p.rule.feature === 'enter.overshoot') || proposals[0];
+    await run('accept_rule', { rule: { ...pick.rule, id: 'calm-entrances' } });
+    const taste = await run('taste', {});
+    assert.ok(taste.rules.some((r: any) => r.id === 'calm-entrances'));
+    assert.match(fs.readFileSync(tasteFile, 'utf8'), /# Tobs/); // the prose is kept
+
+    // the rule now fires on the rejected layers in the composition, not on the kept ones
+    const r = await run('lint', { composition: 'teaser', render: false });
+    const hits = r.issues.filter((x: any) => x.rule === 'taste/calm-entrances').map((x: any) => x.layer);
+    assert.ok(hits.includes('cta') && !hits.includes('headline'));
+
+    // a rule that contradicts its cases is refused; one edited by hand past them is a regression
+    const loose = {
+      ...pick.rule,
+      id: 'too-loose',
+      ...(pick.rule.max !== undefined ? { max: 1e9 } : pick.rule.min !== undefined ? { min: -1e9 } : { not: ['nothing'] }),
+    };
+    await assert.rejects(run('accept_rule', { rule: loose }), /contradicts its own cases/);
+    assert.ok(MG.regressions(loose).some((m) => /no longer breaks it/.test(m)));
+  } finally {
+    fs.writeFileSync(tasteFile, tasteKeep);
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});

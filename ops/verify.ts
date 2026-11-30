@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
@@ -49,6 +50,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
     limits: taste.limits,
     product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
   });
+  // the person's own rules, from TASTE.md
+  issues.push(...checkRules(c, taste.rules));
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
@@ -148,17 +151,29 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       issues: l.issues,
       visualDiffs: diffs,
       sheets,
-      openNotes: tg.composition ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved') : [],
+      // a "good" case is a keeper, not something to fix
+      openNotes: tg.composition
+        ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved' && n.verdict !== 'good')
+        : [],
     });
   }
   const failed = results.filter((r) => r.errors || r.visualDiffs.length);
-  const report = { verdict: failed.length ? 'fail' : 'pass', review: results.some((r) => r.openNotes.length) ? 'open-notes' : 'ready-for-human', results };
+  // each taste rule still says what its good and bad cases said when it was accepted
+  const rules = ctx.project.taste().rules;
+  const tasteRegressions = rules.flatMap((r) => regressions(r).map((m) => `${r.id}: ${m}`));
+  const report = {
+    verdict: failed.length || tasteRegressions.length ? 'fail' : 'pass',
+    review: results.some((r) => r.openNotes.length) ? 'open-notes' : 'ready-for-human',
+    taste: { rules: rules.length, regressions: tasteRegressions },
+    results,
+  };
   fs.mkdirSync(ciDir, { recursive: true });
   fs.writeFileSync(path.join(ciDir, 'report.json'), JSON.stringify(report, null, 2));
   return {
     verdict: report.verdict,
     review: report.review,
     report: rel(ctx, path.join(ciDir, 'report.json')),
+    taste: report.taste,
     summary: results.map((r) => ({
       target: (r.target.asset ? 'asset ' + r.target.asset : r.target.composition) + (r.target.lang ? ` (${r.target.lang})` : ''),
       errors: r.errors,

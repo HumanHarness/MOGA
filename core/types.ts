@@ -83,7 +83,41 @@ export type Typing = { at?: Time; cps?: number };
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
-export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
+/**
+ * A timed review note. verdict marks it as a case of the person's taste: "good" (keep doing this) or "bad" (never
+ * again). Cases are what distill reads to propose taste rules, and what an accepted rule is checked against.
+ */
+export type Note = {
+  id: string;
+  t: number;
+  text: string;
+  author: string;
+  status: 'open' | 'resolved';
+  resolution?: string;
+  scene?: string;
+  layer?: string;
+  verdict?: 'good' | 'bad';
+  tags?: string[];
+};
+/**
+ * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
+ * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the
+ * good and bad notes it came from ("<composition>#<note id>") with the value measured when it was accepted: a frozen
+ * regression set, so an edit that loosens or tightens the rule past what the person said fails CI.
+ */
+export type TasteRule = {
+  id: string;
+  feature: string;
+  max?: number;
+  min?: number;
+  not?: string[];
+  only?: string[];
+  where?: { type?: LayerType };
+  severity: Severity;
+  because?: string;
+  cases?: RuleCase[];
+};
+export type RuleCase = { id: string; verdict: 'good' | 'bad'; value: number | string };
 export type Meta = {
   title?: string;
   width: number;
