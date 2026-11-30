@@ -64,6 +64,34 @@ motion:
       description: A slow 4 % push on something held, so the hold still breathes.
       steps:
         - { prop: scale, to: '+0.04', ease: '{md.sys.motion.spring.standard.spatial.slow}' }
+    chars-rise:
+      role: enter
+      description: 'A headline enters character by character, each rising a little with a slight spring, one frame apart. The text layer sets split (char, or word for Latin) and stagger (seconds, default one frame).'
+      steps:
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+        - { prop: 'char:y', from: '+24', ease: '{md.sys.motion.spring.expressive.spatial.default}' }
+    chars-focus:
+      role: enter
+      description: Each character sharpens out of a blur, one after another (split text). No slide, only focus, like the reference headline.
+      steps:
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+        - { prop: 'char:blur', from: 12, to: 0, ease: '{md.sys.motion.spring.standard.effects.default}' }
+    tracking-in:
+      role: enter
+      description: Letters arrive piled together and spread to their spacing. For a short word or a name.
+      steps:
+        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+        - { prop: letterSpacing, from: -0.4, ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+    shift:
+      role: emphasis
+      description: Moves aside to make room (by = px, negative is left). A long slow start, a quick dash and a long landing, fitted to the reference.
+      steps:
+        - { prop: x, to: '+100', ease: '{video.motion.ease.shift}' }
+    glide:
+      role: emphasis
+      description: A soft move with no swing at all (by = px). For a word or card nudged by something arriving next to it.
+      steps:
+        - { prop: x, to: '+100', ease: '{video.motion.spring.soft}' }
     fade-out:
       role: exit
       description: Fades away. Quicker than any entrance.

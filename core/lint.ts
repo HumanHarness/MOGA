@@ -31,6 +31,11 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'motion/overshoot': { sev: 'warn', doc: "A spring swings past its target more than the preset's role allows; opacity and colour never overshoot." },
   'motion/slow-settle': { sev: 'warn', doc: 'A move takes longer to settle than its role allows (exits are quicker than entrances).' },
   'motion/too-fast': { sev: 'warn', doc: 'An edge moves faster than the speed limit; it strobes at video frame rates and the eye cannot follow it.' },
+  'motion/block-text': {
+    sev: 'review',
+    doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-rise or chars-focus.',
+  },
+  'motion/early': { sev: 'warn', doc: 'A layer starts moving in the first half of the transition into its scene, before the eye has landed on the new shot.' },
   'motion/stagger': { sev: 'warn', doc: 'Two layers enter together. Overlapping action: start entrances one after another.' },
   'motion/exit-slower': { sev: 'warn', doc: 'A layer leaves more slowly than it arrived. Exits are quicker than entrances.' },
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
@@ -73,7 +78,7 @@ function badValue(v: unknown, s: PropSchema): string | null {
   return null;
 }
 
-const EFFECT_PROPS = /^(opacity|color|fill|background)$/;
+const EFFECT_PROPS = /^(opacity|char:opacity|blur|char:blur|color|fill|background)$/;
 const pct = (v: number) => (v * 100).toFixed(1) + ' %';
 
 /** One keyframed move of a layer with its curve measured: what the motion rules audit and list_motion reports. */
@@ -85,11 +90,18 @@ export type Move = {
   ease: string;
   from: number | string;
   to: number | string;
-  /** Spring shape, or null when the ease does not resolve. */
-  curve: (ReturnType<typeof curveStats> & { kind: 'spring' | 'linear'; stiffness?: number; damping?: number }) | null;
+  /** Curve shape (spring, cubic bezier or linear), or null when the ease does not resolve. */
+  curve: (ReturnType<typeof curveStats> & { kind: 'spring' | 'linear' | 'bezier'; stiffness?: number; damping?: number; bezier?: number[] }) | null;
   /** Fastest an edge travels during the move, px/s at 1080p (0 for props that do not move an edge). */
   peakSpeed: number;
 };
+/** Seconds between a split text's first unit starting and its last one starting. */
+export function unitTail(l: CompiledLayer, c: Compiled): number {
+  if (!l.props.split) return 0;
+  const text = String(resolve(l.props.text, c.tokens) ?? '');
+  const n = l.props.split === 'word' ? text.split(/\s+/).filter(Boolean).length : Array.from(text.replace(/\s+/g, '')).length;
+  return Math.max(0, n - 1) * (Number(resolve(l.props.stagger, c.tokens)) || 1 / 30);
+}
 export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): Move[] {
   const px = c.meta.height / 1080;
   const value = (v: unknown) => Number(resolve(v, c.tokens));
@@ -102,10 +114,23 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
       const from = seg.from !== undefined ? value(seg.from) : (last[seg.prop] ?? value(l.props[seg.prop]));
       const to = value(seg.to);
       last[seg.prop] = to;
-      const curve = e && { kind: e.kind, ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z } : {}), ...curveStats(e) };
+      const curve = e && {
+        kind: e.kind,
+        ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z } : e.kind === 'bezier' ? { bezier: e.p } : {}),
+        ...curveStats(e),
+      };
       // how far an edge travels: position directly, size from the centre, scale over the element's size
       const d = Math.abs(to - from);
-      const dist = /^(x|y)$/.test(seg.prop) ? d : /^(w|h)$/.test(seg.prop) ? d / 2 : seg.prop === 'scale' ? (d * size) / 2 : 0;
+      // a camera zoom moves the frame edge by the change times half the frame width
+      const dist = /^(x|y|char:y)$/.test(seg.prop)
+        ? d
+        : /^(w|h)$/.test(seg.prop)
+          ? d / 2
+          : seg.prop === 'scale'
+            ? (d * size) / 2
+            : seg.prop === 'zoom'
+              ? (d * c.meta.width) / 2
+              : 0;
       const speed = curve && Number.isFinite(dist) ? (dist * curve.peak) / px : 0;
       return {
         t: +(sceneStart + seg.at).toFixed(3),
@@ -172,9 +197,11 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
         const d = Math.abs(Number(m.to) - Number(m.from));
         const ok = (lim.maxSpeed / m.peakSpeed) * d; // the largest change of this prop that keeps under the limit
         const fix =
-          m.prop === 'scale'
-            ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
-            : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
+          m.prop === 'zoom'
+            ? `Zoom at most ${ok.toFixed(2)} in one move, or use a slower spring (a camera move this fast needs motion blur to read).`
+            : m.prop === 'scale'
+              ? `Start from scale ${(Number(m.to) - Math.sign(Number(m.to) - Number(m.from)) * ok).toFixed(2)} instead of ${m.from}, or use a slower spring.`
+              : `Move it at most ${Math.floor(ok)} px, or use a slower spring.`;
         add('motion/too-fast', W, `${name}: ${m.prop} peaks at ${m.peakSpeed} px/s (limit ${lim.maxSpeed} px/s at 1080p)`, fix);
       }
     }
@@ -213,7 +240,8 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
     const busy: [number, number][] = [];
-    s.layers.forEach((l) => {
+    // the camera's moves are audited like a layer's (speed of the frame edge, settle, hand-keyed)
+    [...s.layers, ...(s.camera ? [s.camera] : [])].forEach((l) => {
       const L = { scene: s.id, layer: l.id };
       for (const [k, v] of Object.entries(l.props)) walk(v, L, k);
       l.anim.forEach((seg, j) => {
@@ -226,17 +254,46 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
           add('token/unresolved', L, `anim[${j}].ease ${JSON.stringify(seg.ease)} does not resolve`, 'Use a {md.sys.motion.spring.*} token.');
           return;
         }
-        if (seg.at + e.settle > len + 1e-3)
+        // a split text's per-unit move ends when its last unit lands
+        const settle = e.settle + (seg.prop.startsWith('char:') ? unitTail(l, c) : 0);
+        if (seg.at + settle > len + 1e-3)
           add(
             'motion/unsettled',
             { ...L, t: +(s.start + seg.at).toFixed(3) },
-            `${seg.prop} settles at ${(seg.at + e.settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`,
-            `Start it by ${(len - e.settle).toFixed(2)}s or use a faster spring.`,
+            `${seg.prop} settles at ${(seg.at + settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`,
+            `Start it by ${(len - settle).toFixed(2)}s or use a faster spring.`,
           );
-        busy.push([seg.at, seg.at + e.settle]);
+        busy.push([seg.at, seg.at + settle]);
       });
       if (l.idle) busy.push([0, len]);
       auditMotion(l, s.start, L);
+      // a headline entering as one block (L-11): the eye reads a line that arrives letter by letter, not one that slides
+      const enters = l.anim.filter((g) => g.role === 'enter' && /^(opacity|y|scale)$/.test(g.prop));
+      const text = l.type === 'text' ? String(resolve(l.props.text, c.tokens) ?? '') : '';
+      if (
+        enters.length &&
+        !l.props.split &&
+        !l.anim.some((g) => g.prop === 'letterSpacing') &&
+        Number(resolve(l.props.fontSize, c.tokens)) >= 48 &&
+        Array.from(text.replace(/\s+/g, '')).length >= 4
+      )
+        add(
+          'motion/block-text',
+          { ...L, t: +(s.start + Math.min(...enters.map((g) => g.at))).toFixed(3) },
+          `"${text.slice(0, 24)}" enters as one block (${[...new Set(enters.map((g) => g.preset || 'hand-keyed'))].join(', ')})`,
+          'Split it ("split": "char", or "word" for Latin) and use chars-rise or chars-focus.',
+        );
+      // moving while the cut into the scene is still happening (L-12): the eye has not landed yet
+      const tin = i > 0 && s.transition && s.transition.type !== 'cut' ? s.transition.dur || 0 : 0;
+      // overlapping the second half of a transition is fine; starting in its first half is not
+      const early = l.anim.filter((g) => g.at < tin / 2 - 1e-3 && g.role !== 'hold' && g.role !== 'progress');
+      if (early.length)
+        add(
+          'motion/early',
+          { ...L, t: +(s.start + early[0].at).toFixed(3) },
+          `${early[0].preset || early[0].prop} starts at ${early[0].at.toFixed(2)}s, in the first half of the ${s.transition!.type} into the scene`,
+          `Start it at ${(tin / 2).toFixed(2)}s or later, once the new shot is mostly in.`,
+        );
       if (l.type === 'component' && opts.components) {
         const tag = String(l.props.tag || '');
         const schema = opts.components[tag];

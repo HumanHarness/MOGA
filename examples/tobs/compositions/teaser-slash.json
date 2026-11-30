@@ -38,13 +38,13 @@
           "use": "title",
           "props": {
             "text": "Skill，一个 / 就到",
-            "y": 500
+            "y": 500,
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise",
-              "at": 0.3,
-              "by": 90
+              "use": "chars-rise",
+              "at": 0.3
             },
             {
               "use": "breathe",
@@ -58,11 +58,12 @@
           "props": {
             "text": "Tobs 新功能",
             "y": 620,
-            "fontSize": "{video.type.headline}"
+            "fontSize": "{video.type.headline}",
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise-soft",
+              "use": "chars-focus",
               "at": 0.6
             }
           ]
@@ -84,12 +85,13 @@
           "props": {
             "text": "输入 /，挑一个 Skill",
             "y": 150,
-            "fontSize": "{video.type.display-medium}"
+            "fontSize": "{video.type.display-medium}",
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise",
-              "at": 0.2
+              "use": "chars-rise",
+              "at": "8f"
             }
           ]
         },
@@ -171,11 +173,12 @@
           "props": {
             "text": "Skill 变成 chip，和消息一起发出",
             "y": 170,
-            "fontSize": "{video.type.display-medium}"
+            "fontSize": "{video.type.display-medium}",
+            "split": "char"
           },
           "motion": [
             {
-              "use": "rise",
+              "use": "chars-rise",
               "at": 0.2
             }
           ]
@@ -268,12 +271,14 @@
           "props": {
             "text": "托布 读到 SKILL.md 和你的消息",
             "y": 720,
-            "fontSize": "{video.type.headline}"
+            "fontSize": "{video.type.headline}",
+            "split": "char",
+            "stagger": 0.025
           },
           "motion": [
             {
-              "use": "rise-soft",
-              "at": 2.5
+              "use": "chars-focus",
+              "at": "67f"
             }
           ]
         }
@@ -300,7 +305,7 @@
           },
           "motion": [
             {
-              "use": "grow",
+              "use": "tracking-in",
               "at": 0.3
             }
           ]
@@ -312,11 +317,12 @@
             "text": "桌面、手机和 CLI 都能用 /",
             "y": 640,
             "color": "{md.sys.color.on-primary}",
-            "fontSize": "{video.type.headline}"
+            "fontSize": "{video.type.headline}",
+            "split": "char"
           },
           "motion": [
             {
-              "use": "fade-slow",
+              "use": "chars-focus",
               "at": 0.7
             },
             {
