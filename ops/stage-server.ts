@@ -66,7 +66,8 @@ export const json = (res: Res, code: number, v: unknown) => res.writeHead(code, 
 export function serveStage(project: Project, _req: IncomingMessage, res: Res, u: URL): boolean {
   if (u.pathname === '/api/stage') {
     const asset = u.searchParams.get('asset');
-    const doc = asset ? project.assetDoc(asset) : project.stageDoc(u.searchParams.get('composition') || '');
+    const lang = u.searchParams.get('lang') || undefined;
+    const doc = asset ? project.assetDoc(asset, lang) : project.stageDoc(u.searchParams.get('composition') || '', lang);
     json(res, 200, { doc, tokens: project.tokens() });
     return true;
   }

@@ -142,7 +142,7 @@ test('dark mode themes the chrome and the stage', async () => {
     .frameLocator('[data-testid=stage]')
     .locator('body')
     .evaluate(() => getComputedStyle([...document.querySelectorAll<HTMLElement>('.scene')].find((e) => e.style.display !== 'none')!).backgroundColor);
-  assert.equal(bg, 'rgb(18, 19, 22)');
+  assert.equal(bg, 'rgb(13, 14, 18)'); // md.sys.color.surface, classic-blue dark
   await page.screenshot({ path: path.join(shots, 'composition-dark.png') });
   await page
     .getByRole('link', { name: 'ctaButton' })
@@ -151,5 +151,37 @@ test('dark mode themes the chrome and the stage', async () => {
     .click();
   await page.waitForTimeout(1200);
   await page.screenshot({ path: path.join(shots, 'asset-dark.png') });
+  assert.deepEqual(errors, []);
+});
+
+test('the language switch shows the video in another language', async () => {
+  await page
+    .getByRole('link', { name: 'Tobs teaser' })
+    .or(page.getByRole('button', { name: 'Tobs teaser' }))
+    .first()
+    .click();
+  const stageText = () =>
+    page
+      .frameLocator('[data-testid=stage]')
+      .locator('body')
+      .evaluate(() => {
+        window.renderFrame(7.6);
+        return document.getElementById('stage')!.innerText;
+      });
+  await page.getByRole('radio', { name: 'English' }).click();
+  await page.getByTestId('lint-status').filter({ hasText: '检查通过' }).waitFor();
+  await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>('[data-testid=stage]')?.src.includes('lang=en'));
+  const until = async (re: RegExp) => {
+    for (let i = 0; i < 50 && !re.test(await stageText().catch(() => '')); i++) await page.waitForTimeout(100);
+    assert.match(await stageText(), re);
+  };
+  await until(/One sentence, one squad[\s\S]*Build a tech squad/);
+  await page.screenshot({ path: path.join(shots, 'language-en-dark.png') });
+  await page.getByRole('button', { name: '切换到浅色' }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(shots, 'language-en-light.png') });
+  await page.getByRole('radio', { name: '中文' }).click();
+  await page.waitForFunction(() => !document.querySelector<HTMLIFrameElement>('[data-testid=stage]')?.src.includes('lang='));
+  await until(/一句话，组一支小队/);
   assert.deepEqual(errors, []);
 });

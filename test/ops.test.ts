@@ -56,6 +56,24 @@ test('component layers are checked against the m3e-kit schemas', async () => {
   assert.deepEqual(await rules(), []);
 });
 
+test('a composition shows in another language from locales/<lang>.json, and gaps are flagged', async () => {
+  assert.deepEqual((await run('info', {})).langs, ['zh', 'en']);
+  const strings = await run('list_strings', { lang: 'en' });
+  assert.ok(strings.some((x: any) => x.source === '建一个技术小队' && x.translation === 'Build a tech squad'));
+  const en = ctx.project.compiled({ composition: 'teaser', lang: 'en' });
+  const layer = (sc: string, l: string) => en.scenes.find((s) => s.id === sc)!.layers.find((x) => x.id === l)!;
+  assert.equal(layer('action', 'ask').props.text, 'One sentence, one squad');
+  const cta = ctx.project.compiled({ asset: 'ctaButton', lang: 'en' }).scenes[0].layers[0];
+  assert.equal((cta.props.attrs as any).label, 'Build a tech squad');
+  await run('put_strings', { lang: 'en', strings: { Go: 'Go' } }); // an earlier test relabelled the CTA
+  assert.equal((await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues.length, 0);
+  await run('put_strings', { lang: 'en', strings: { '一句话，组一支小队': null } });
+  const issues = (await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues;
+  assert.ok(issues.some((x: any) => x.rule === 'i18n/missing' && x.layer === 'ask'));
+  assert.equal(ctx.project.compiled({ composition: 'teaser', lang: 'en' }).scenes[2].layers[0].props.text, '一句话，组一支小队');
+  await assert.rejects(run('still', { composition: 'teaser', t: [1], lang: 'fr' }), /no translations for "fr"/);
+});
+
 test('patch_composition applies JSON Patch and refuses a broken result', async () => {
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/2/transition/type', value: 'push' }] });
   assert.equal((await run('get_composition', { name: 'teaser' })).scenes[2].transition.type, 'push');

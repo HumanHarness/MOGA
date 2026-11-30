@@ -21,6 +21,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/text-overlap': { sev: 'error', doc: 'Two visible text layers overlap.' },
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
+  'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
   'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
 };

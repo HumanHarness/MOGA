@@ -168,14 +168,18 @@ type Theme = 'light' | 'dark';
     },
   };
 
-  // stand-alone mode: stage.html?composition=teaser | ?asset=botCard [&theme=dark]  (served by moga serve)
+  // stand-alone mode: stage.html?composition=teaser | ?asset=botCard [&theme=dark] [&lang=en]  (served by moga serve)
   const q = new URLSearchParams(location.search);
   window.ready = (async () => {
     const asset = q.get('asset'),
       composition = q.get('composition');
     const key = asset ? 'asset=' + encodeURIComponent(asset) : composition ? 'composition=' + encodeURIComponent(composition) : null;
     if (!key) return;
-    const { doc, tokens } = (await fetch('/api/stage?' + key).then((r) => r.json())) as { doc: Doc; tokens: TokenTree };
+    const lang = q.get('lang');
+    const { doc, tokens } = (await fetch('/api/stage?' + key + (lang ? '&lang=' + encodeURIComponent(lang) : '')).then((r) => r.json())) as {
+      doc: Doc;
+      tokens: TokenTree;
+    };
     const th = q.get('theme');
     if (th === 'light' || th === 'dark') doc.meta = { ...doc.meta, theme: th };
     await load(doc, tokens);

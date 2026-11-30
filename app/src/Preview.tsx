@@ -22,6 +22,8 @@ const styles = stylex.create({
 export function Preview(props: {
   target: Target;
   mode: 'light' | 'dark';
+  /** Screen language; '' is the source language. */
+  lang: string;
   t: number;
   onT: (t: number) => void;
   playing: boolean;
@@ -30,12 +32,12 @@ export function Preview(props: {
   loop?: boolean;
   version: number;
 }) {
-  const { target, mode, t, playing, loop, version } = props;
+  const { target, mode, lang, t, playing, loop, version } = props;
   const box = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [k, setK] = useState(0.4);
   const [readySrc, setReadySrc] = useState('');
-  const query = `${target.kind}=${encodeURIComponent(target.name)}`;
+  const query = `${target.kind}=${encodeURIComponent(target.name)}${lang ? `&lang=${encodeURIComponent(lang)}` : ''}`;
   const src = `/runtime/stage.html?${query}`;
   const ready = readySrc === src;
   const stage = () => (frame.current?.contentWindow as StageWindow | null) ?? null;

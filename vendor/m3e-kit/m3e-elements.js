@@ -74189,10 +74189,15 @@ var L$ = (e, t, n = {}) => ({
 }), z$ = (e = 0) => R$("Press progress 0→1 (shape squish and state layer)", e, { "x-m3e-interaction": "press" }), B$ = (e, t = 0) => R$(e, t, { "x-m3e-interaction": "toggle" }), V$ = (e = "Seconds on the component’s own loop (indeterminate motion). Keyframe it linearly with time.") => L$(e, 0, {
 	"x-m3e-animatable": !0,
 	"x-m3e-interaction": "clock"
-}), H$ = (e, t) => ({
+}), P0e = (e, t) => ({
 	type: "string",
 	description: e,
 	default: t
+}), H$ = (e, t) => ({
+	type: "string",
+	description: e,
+	default: t,
+	"x-m3e-text": !0
 }), U$ = (e, t) => ({
 	type: "boolean",
 	description: e,
@@ -74212,8 +74217,8 @@ var L$ = (e, t, n = {}) => ({
 	description: e,
 	default: t,
 	items: n
-}), K$ = (e = "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"", t = "") => H$(e, t);
-function P0e(e, t) {
+}), K$ = (e = "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"", t = "") => P0e(e, t);
+function F0e(e, t) {
 	return {
 		$schema: "https://json-schema.org/draft/2020-12/schema",
 		$id: `m3e:asset/${e}`,
@@ -74222,11 +74227,11 @@ function P0e(e, t) {
 		properties: t
 	};
 }
-function F0e(e) {
+function I0e(e) {
 	return Object.fromEntries(Object.entries(e).map(([e, t]) => [e, t.default]));
 }
 // src/assets/assets.tsx
-var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.spring.expressive.spatial.default}", I0e = "{md.sys.motion.spring.expressive.effects.default}", Y$ = (e, t = .22) => [
+var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.spring.expressive.spatial.default}", L0e = "{md.sys.motion.spring.expressive.effects.default}", Y$ = (e, t = .22) => [
 	{
 		t: 0,
 		v: 0
@@ -74270,7 +74275,7 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 	"outlined",
 	"elevated",
 	"text"
-], L0e = [
+], R0e = [
 	{
 		id: "button",
 		name: "Button",
@@ -74363,7 +74368,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				"Day",
 				"Week",
 				"Month"
-			]),
+			], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			variant: $("Layout", ["standard", "connected"], "connected"),
 			buttonVariant: $("Colour style of each button", Q$, "tonal"),
 			size: $("Size", m$, "s"),
@@ -74533,7 +74541,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				"message-circle:Message",
 				"image:Photo",
 				"users:New group"
-			]),
+			], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			color: $("Colour", [
 				"primary",
 				"secondary",
@@ -74745,12 +74756,12 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				{
 					t: .3,
 					v: 1,
-					spring: I0e
+					spring: L0e
 				},
 				{
 					t: 1.3,
 					v: 0,
-					spring: I0e
+					spring: L0e
 				}
 			] }
 		}
@@ -74937,7 +74948,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 			icon: K$(void 0, "shield-check"),
 			title: H$("Title", "允许托布创建 Bot？"),
 			body: H$("Body", "托布会创建「架构师」和「测试工程师」，并把它们拉进 #技术小队。"),
-			actions: G$("Action labels", ["拒绝", "始终允许"]),
+			actions: G$("Action labels", ["拒绝", "始终允许"], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			scrim: U$("Scrim behind", !1)
 		},
 		variants: [{}, { icon: "" }],
@@ -74972,7 +74986,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				"bot|托布|总管 · 在线",
 				"compass|架构师|正在评审 PR",
 				"flask-conical|测试工程师|跑完 128 个用例"
-			]),
+			], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			selected: G$("Selection per row", [
 				0,
 				0,
@@ -75010,7 +75027,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				"bot:Bot",
 				"store:市场",
 				"user:我"
-			]),
+			], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			active: R$("Active index (float)", 0, { maximum: void 0 }),
 			badges: G$("Badge count per item", [
 				3,
@@ -75118,7 +75138,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 				"记忆文件",
 				"记忆演化",
 				"设置"
-			]),
+			], {
+				type: "string",
+				"x-m3e-text": !0
+			}),
 			active: R$("Active index (float)", 0, { maximum: void 0 }),
 			variant: $("Variant", ["primary", "secondary"], "primary"),
 			width: L$("Width (px)", 360)
@@ -75371,7 +75394,7 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 		description: "A screenshot or picture, with a token corner or clipped to a shape.",
 		component: T0e,
 		props: {
-			src: H$("Image URL (relative to the app)", ""),
+			src: P0e("Image URL (relative to the app)", ""),
 			width: L$("Width (px)", 320),
 			height: L$("Height (px)", 200),
 			corner: W$("shape", "Corner radius token", "{md.sys.shape.corner.extra-large}"),
@@ -75385,10 +75408,10 @@ var q$ = "{md.sys.motion.spring.expressive.spatial.fast}", J$ = "{md.sys.motion.
 		}
 	}
 ];
-new Map(L0e.map((e) => [e.id, e]));
-var R0e = (e) => F0e(e.props), z0e = (e) => P0e(e.id, e.props);
+new Map(R0e.map((e) => [e.id, e]));
+var z0e = (e) => I0e(e.props), B0e = (e) => F0e(e.id, e.props);
 // src/elements/coerce.ts
-function B0e(e, t) {
+function V0e(e, t) {
 	if (t.type === "number") return Number(e);
 	if (t.type === "boolean") return e !== "false" && e !== "0";
 	if (t.type === "array") try {
@@ -75400,21 +75423,21 @@ function B0e(e, t) {
 }
 // src/elements/elements.tsx
 var $$ = (e) => `m3e-${e}`;
-function V0e(e) {
+function H0e(e) {
 	let t = Object.keys(e.props), n = e.component;
 	class r extends HTMLElement {
 		static asset = e.id;
-		static schema = z0e(e);
+		static schema = B0e(e);
 		static get observedAttributes() {
 			return t;
 		}
 		#e = null;
 		#t = !1;
 		get props() {
-			let n = R0e(e);
+			let n = z0e(e);
 			for (let r of t) {
 				let t = this.getAttribute(r);
-				t !== null && (n[r] = B0e(t, e.props[r]));
+				t !== null && (n[r] = V0e(t, e.props[r]));
 			}
 			return n;
 		}
@@ -75436,6 +75459,6 @@ function V0e(e) {
 	}
 	return customElements.get($$(e.id)) || customElements.define($$(e.id), r), r;
 }
-var H0e = Object.fromEntries(L0e.map((e) => [$$(e.id), V0e(e)]));
-window.M3E_ELEMENTS = H0e;
-export { H0e as elements, $$ as tagOf };
+var U0e = Object.fromEntries(R0e.map((e) => [$$(e.id), H0e(e)]));
+window.M3E_ELEMENTS = U0e;
+export { U0e as elements, $$ as tagOf };

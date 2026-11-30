@@ -3,7 +3,8 @@
 // so the stage itself never carries lint code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { lintDoc, type Issue } from '../core/lint.ts';
+import { lintDoc, RULES, type Issue } from '../core/lint.ts';
+import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Theme } from './render.ts';
@@ -11,9 +12,9 @@ import '../runtime/protocol.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
-export type Pick1 = { composition?: string; asset?: string };
+export type Pick1 = { composition?: string; asset?: string; lang?: string };
 export type CheckResult = { target: Target; errors: number; warnings: number; issues: Issue[] };
-const target = (i: Pick1): Target => (i.asset ? { asset: i.asset } : { composition: i.composition || '' });
+const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => path.relative(ctx.project.dir, f);
 
 export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme): Promise<Issue[]> {
@@ -43,6 +44,19 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   const c = ctx.project.compiled(target(i));
   let issues = lintDoc(c, { components: ctx.project.components() });
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
+  if (i.lang && i.lang !== ctx.project.sourceLang) {
+    const source = i.asset ? ctx.project.assetDocSource(i.asset) : ctx.project.stageDoc(i.composition || '');
+    for (const [s, where] of translate(source, ctx.project.components(), ctx.project.messages(i.lang)).missing)
+      for (const w of where.filter((x) => x.scene || i.asset))
+        issues.push({
+          rule: 'i18n/missing',
+          severity: RULES['i18n/missing'].sev,
+          scene: w.scene,
+          layer: w.layer,
+          message: `${w.prop}: "${s.slice(0, 32)}" has no ${i.lang} translation, so it shows in ${ctx.project.sourceLang}`,
+          fix: `put_strings { lang: "${i.lang}", strings: { ${JSON.stringify(s)}: "…" } }`,
+        });
+  }
   if (i.render !== false) {
     const fps = c.meta.fps;
     const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);

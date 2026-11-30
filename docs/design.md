@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `ops/project.ts`, `tokens/`, `vendor/m3e-kit/`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `tokens/`, `vendor/m3e-kit/`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element across videos.
@@ -25,6 +25,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas.
   - **FR1.4** Put every change on an exact frame.
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
+  - **FR1.5** Show the same video in another language by translating only its words.
+    DP1.5 Translations keyed by the source string per language, applied to readable text when a document is loaded in that language.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
