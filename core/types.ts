@@ -33,8 +33,11 @@ export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris';
 export type Transition = { type: TransitionType; dur?: Time };
 export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
+/** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
+export type LayoutAllow = { overlap?: string; crowded?: string };
 export type Asset = {
   description?: string;
+  allow?: LayoutAllow;
   type: LayerType;
   props?: Props;
   anim?: Segment[];
@@ -57,6 +60,7 @@ export type Layer = {
   idle?: boolean;
   bleed?: boolean;
   fixed?: boolean;
+  allow?: LayoutAllow;
 };
 /**
  * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);

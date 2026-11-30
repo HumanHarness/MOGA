@@ -1,11 +1,65 @@
 // MOGA rules, render level (DP3): checks that need real layout (text boxes, safe area, contrast against
 // what is actually behind). Not part of the stage: the checker injects this script into a stage page.
 // Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
-import { layerProps, scenesAt, contrast, isColor, resolve } from '../core/core.ts';
-import type { Issue } from '../core/types.ts';
+import { layerProps, scenesAt, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
+import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
 import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
+type Placed = { l: CompiledLayer; box: Box; where: { scene: string; layer: string; t: number } };
+
+// Props whose change moves or reveals a layer: while one of them is still settling, overlap is part of a move.
+const GEOMETRY = /^(x|y|w|h|scale|rotate|opacity)$/;
+function moving(l: CompiledLayer, lt: number, C: Compiled): boolean {
+  return l.anim.some((seg) => {
+    if (!GEOMETRY.test(seg.prop) || lt < seg.at) return false;
+    const e = easeSpec(seg, C.tokens);
+    return e ? lt < seg.at + e.settle : false;
+  });
+}
+const contains = (a: Box, b: Box, tol = 1) => b.x >= a.x - tol && b.y >= a.y - tol && b.x + b.w <= a.x + a.w + tol && b.y + b.h <= a.y + a.h + tol;
+
+// Every pair of layers at rest: partial overlap is a collision, a sliver of a gap is crowding.
+function spacing(placed: Placed[], px: number): Issue[] {
+  const out: Issue[] = [];
+  for (let i = 0; i < placed.length; i++)
+    for (let j = 0; j < i; j++) {
+      const a = placed[i],
+        b = placed[j];
+      if (contains(a.box, b.box) || contains(b.box, a.box)) continue;
+      const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
+      const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
+      const allowed = (k: 'overlap' | 'crowded') => a.l.allow?.[k] || b.l.allow?.[k];
+      if (ix > 2 && iy > 2) {
+        // text on text has its own rule
+        if (a.l.type === 'text' && b.l.type === 'text') continue;
+        if (allowed('overlap')) continue;
+        out.push({
+          rule: 'layout/collision',
+          severity: 'error',
+          ...a.where,
+          box: a.box,
+          message: `overlaps "${b.l.id}" by ${Math.round(Math.min(ix, iy))}px while both are at rest`,
+          fix: `Move them apart, or if the overlap is meant, add "allow": { "overlap": "<why>" } to one of them.`,
+        });
+        continue;
+      }
+      // side by side: they share a row (or a column) and the gap between them is a sliver
+      const gap = ix > 0 && iy <= 0 ? -iy : iy > 0 && ix <= 0 ? -ix : Infinity;
+      if (gap < 8 * px) {
+        if (allowed('crowded') || allowed('overlap')) continue;
+        out.push({
+          rule: 'layout/crowded',
+          severity: 'warn',
+          ...a.where,
+          box: a.box,
+          message: `${Math.max(0, gap).toFixed(0)}px from "${b.l.id}"`,
+          fix: `Leave at least ${Math.round(8 * px)}px between them, group them in one component, or add "allow": { "crowded": "<why>" }.`,
+        });
+      }
+    }
+  return out;
+}
 {
   const stage = document.getElementById('stage') as HTMLDivElement;
 
@@ -23,7 +77,8 @@ type Box = { x: number; y: number; w: number; h: number };
     for (const { scene, lt } of scenesAt(C, t)) {
       const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
-        texts: { id: string; box: Box }[] = [];
+        texts: { id: string; box: Box }[] = [],
+        placed: Placed[] = [];
       for (const l of scene.layers) {
         const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] > [data-layer="${l.id}"]`);
         if (!e || e.style.display === 'none') continue;
@@ -66,6 +121,7 @@ type Box = { x: number; y: number; w: number; h: number };
           }
         }
         if (l.type === 'rect' && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
+        if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && !moving(l, lt, C)) placed.push({ l, box, where });
         if (l.type === 'text' && p.opacity > 0.5) {
           for (const o of texts) {
             const ix = Math.max(0, Math.min(box.x + box.w, o.box.x + o.box.w) - Math.max(box.x, o.box.x));
@@ -82,6 +138,7 @@ type Box = { x: number; y: number; w: number; h: number };
           texts.push({ id: l.id, box });
         }
       }
+      out.push(...spacing(placed, H / 1080));
     }
     return out;
   };

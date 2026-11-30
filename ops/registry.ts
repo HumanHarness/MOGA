@@ -693,7 +693,7 @@ export const OPERATIONS: Operation[] = [
     name: 'judge',
     fr: 'FR5',
     description:
-      'Model review of a composition against judge/rubric.md: renders light and dark contact sheets, runs lint, and asks a vision model (DeepSeek on OpenCode Go, needs OPENCODE_GO_API_KEY) for a verdict, 1-5 scores and timed notes. Unless save=false the notes replace the judge\'s earlier open notes in the composition (author "judge"); it never edits anything else.',
+      'Model review of a composition against judge/judge.md and the taste prose: renders light and dark contact sheets, runs lint, and asks a vision model (DeepSeek on OpenCode Go, needs OPENCODE_GO_API_KEY) for a verdict, 1-5 scores and timed notes. Unless save=false the notes replace the judge\'s earlier open notes in the composition (author "judge"); it never edits anything else.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, lang: S.lang, save: { type: 'boolean', default: true } } },
     positional: ['composition'],
     mutates: true,

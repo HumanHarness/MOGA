@@ -36,6 +36,11 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
   'layout/safe-area': { sev: 'warn', doc: 'Layer sits outside the 90% title-safe area once settled.' },
   'layout/text-overlap': { sev: 'error', doc: 'Two visible text layers overlap.' },
+  'layout/collision': {
+    sev: 'error',
+    doc: 'Two visible layers at rest partly overlap (neither contains the other). Overlap while either is moving is not checked.',
+  },
+  'layout/crowded': { sev: 'warn', doc: 'Two visible layers at rest sit side by side less than 8 px apart (at 1080p).' },
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },

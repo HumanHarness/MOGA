@@ -42,6 +42,31 @@ test('render rules catch low contrast; the token fixes it', async () => {
   assert.equal((await run('lint', { composition: 'teaser' })).issues.length, 0);
 });
 
+test('layers at rest may not collide; a stated reason opts out', async () => {
+  const lint = async () => (await run('lint', { composition: 'teaser-slash' })).issues.filter((x: any) => x.rule === 'layout/collision');
+  const menu = '/scenes/1/layers/2';
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'test', path: `${menu}/id`, value: 'menu' },
+      { op: 'replace', path: `${menu}/props/y`, value: 560 },
+    ],
+  });
+  const hit = await lint();
+  assert.equal(hit.length, 1);
+  assert.match(hit[0].message, /overlaps "field"/);
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'add', path: `${menu}/allow`, value: { overlap: 'the menu opens over the field' } }] });
+  assert.equal((await lint()).length, 0);
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'remove', path: `${menu}/allow` },
+      { op: 'replace', path: `${menu}/props/y`, value: 690 },
+    ],
+  });
+  assert.equal((await lint()).length, 0);
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);
