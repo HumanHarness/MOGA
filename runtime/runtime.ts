@@ -276,9 +276,28 @@ type Theme = 'light' | 'dark';
         op = clamp(u / 0.3);
         drift = Math.pow(1 - u, 3) * W * 0.04;
       }
+      // ink, measured from the reference (EVAL L-18): the outgoing shot defocuses and burns out to white on an
+      // ease-in over 60 % of the window; after a white beat the next shot pulls back from 1.8x in about 4 frames,
+      // already sharp. Whatever drifts after that belongs to the scene's camera.
+      let glow = 0,
+        pull = 1;
+      if (outType === 'ink') {
+        const u = clamp(pout / 0.6);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
+        glow = u * u * u;
+      }
+      if (inType === 'ink') {
+        const u = clamp((pin - 0.75) / 0.25);
+        op = clamp(u / 0.3);
+        pull = 1 + 0.8 * Math.pow(1 - u, 3);
+      }
+      if (pull !== 1) tr += `scale(${pull.toFixed(4)})`;
       // the swap blurs and drifts what is in the shot, not its ground, so the frame edge never shows
-      const swap = inType === 'blur' || outType === 'blur';
-      se.style.filter = blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '';
+      const swap = inType === 'blur' || outType === 'blur' || outType === 'ink';
+      // burning out to white: contrast pulls every pixel to mid-grey, brightness lifts it to white, dark grounds included
+      se.style.filter =
+        (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
+        (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
       worldEls.get(scene.id)!.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
       // iris: the next scene opens in a circle from the centre (radius to the far corner)
       se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';

@@ -31,7 +31,7 @@ export type MotionLimits = {
 /** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
 export type MotionUse = { use: string; at?: Time; by?: number };
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
-export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris';
+export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
 export type LayerType = 'text' | 'rect' | 'image' | 'component';
 

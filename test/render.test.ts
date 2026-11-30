@@ -162,6 +162,24 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   await run('put_composition', { name: 'teaser', composition: original });
 });
 
+test('an ink transition burns the outgoing shot out to white, then the next one lands', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  doc.scenes.find((s: any) => s.id === 'team').transition = { type: 'ink', dur: 0.5 };
+  const luma = (f: string) =>
+    execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, f), '-vf', 'format=gray,scale=1:1', '-f', 'rawvideo', '-'])[0];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    // dark theme, so the burn-out shows against a dark ground: before, mid-window, after
+    const [before, mid, landed] = await run('still', { composition: 'teaser', t: [2.6, 2.967, 3.4], theme: 'dark' });
+    const [b, m, a] = [luma(before.file), luma(mid.file), luma(landed.file)];
+    assert.ok(m > b + 80, `mid-window ${m} should be far brighter than before ${b}`);
+    assert.ok(a < m - 80, `after ${a} should be back from white ${m}`);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);
