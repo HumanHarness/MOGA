@@ -105,6 +105,63 @@ test('component text is read too: size floor, text laid on a component, contrast
   assert.equal((await issues()).length, 0);
 });
 
+test('a pointer presses inside its target; a badge stays on its avatar; an empty frame is noticed', async () => {
+  const original = structuredClone(await run('get_composition', { name: 'teaser' }));
+  const issues = async (rule: string) => (await run('lint', { composition: 'teaser' })).issues.filter((x: any) => x.rule === rule);
+  const action = '/scenes/2';
+  // the press lands 300 px left of the button
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'test', path: `${action}/layers/1/id`, value: 'cta' },
+      {
+        op: 'add',
+        path: `${action}/layers/-`,
+        value: { id: 'pointer', type: 'rect', props: { x: 672, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'cta' },
+      },
+    ],
+  });
+  const miss = await issues('interaction/cursor-target');
+  assert.equal(miss.length, 1);
+  assert.match(miss[0].message, /outside "cta"/);
+  // its tip on the button: no miss, and resting on the button is not a collision
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${action}/layers/2/props/x`, value: 972 }] });
+  assert.equal((await issues('interaction/cursor-target')).length, 0);
+  assert.equal((await issues('layout/collision')).length, 0);
+  // a badge on the corner of a card is fine; one hanging well off it is not
+  const team = '/scenes/1';
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'test', path: `${team}/layers/0/id`, value: 'card1' },
+      {
+        op: 'add',
+        path: `${team}/layers/-`,
+        value: { id: 'badge', type: 'rect', props: { x: 0, y: 0, w: 40, h: 40, radius: 20, fill: '{md.sys.color.primary}' }, on: 'card1', idle: true },
+      },
+    ],
+  });
+  // botCard is 420 × 520; the badge drifts with the card (idle), as it would if it were part of it
+  const c1 = original.scenes[1].layers[0].props;
+  const corner = { x: c1.x + 210, y: c1.y - 260 };
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x },
+      { op: 'replace', path: `${team}/layers/6/props/y`, value: corner.y },
+    ],
+  });
+  assert.equal((await issues('layout/badge')).length, 0);
+  assert.equal((await issues('layout/collision')).length, 0);
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x + 60 }] });
+  assert.equal((await issues('layout/badge')).length, 1);
+  await run('put_composition', { name: 'teaser', composition: original });
+  // the intro with a small headline: a mostly empty frame that every other rule passes
+  await run('set_props', { composition: 'teaser', scene: 'intro', layer: 'headline', props: { fontSize: 44 } });
+  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.scene === 'intro'));
+  await run('put_composition', { name: 'teaser', composition: original });
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);

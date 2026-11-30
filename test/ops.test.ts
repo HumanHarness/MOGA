@@ -258,3 +258,67 @@ test('a scene camera compiles like a layer: defaults, keyframes, and the motion 
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('benchmark lessons as rules: product name, typing cadence, early transitions, scheme backgrounds, pointer targets', async () => {
+  const MG = await import('../core/core.ts');
+  // typing lands each character within a frame of its beat, never before the one ahead of it
+  const at = MG.typeTimes('hello world', { at: 0.5, cps: 10 }, 30);
+  at.forEach((t, i) => {
+    assert.ok(Math.abs(t - (0.5 + i / 10)) <= 1 / 30 + 1e-9);
+    if (i) assert.ok(t >= at[i - 1]);
+  });
+  assert.deepEqual(MG.typeTimes('hello world', { at: 0.5, cps: 10 }, 30), at);
+
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  ctx.project.config.forbiddenNames = ['Poke'];
+  const action = doc.scenes.find((s: any) => s.id === 'action');
+  const ask = action.layers.find((l: any) => l.id === 'ask');
+  const lint = async () => {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    return (await run('lint', { composition: 'teaser', render: false })).issues as any[];
+  };
+  const has = (issues: any[], rule: string, layer?: string) => issues.some((x) => x.rule === rule && (!layer || x.layer === layer));
+  try {
+    // someone else's name, even run into Chinese
+    ask.props.text = '认识Poke，你的小队';
+    assert.ok(has(await lint(), 'copy/product-name', 'ask'));
+    ask.props.text = '认识 Tobs，你的小队';
+    // a 30-character sweep keyed over 0.3 s reads as a paste; cadenced typing at a person's pace does not
+    ask.props.split = undefined;
+    ask.motion = [];
+    ask.anim = [{ prop: 'typed', from: 0, to: 1, at: 0.4, ease: { linear: 0.3 } }];
+    assert.ok(has(await lint(), 'text/typing-speed', 'ask'));
+    delete ask.anim;
+    ask.typing = { at: '12f', cps: 40 };
+    assert.ok(has(await lint(), 'text/typing-speed', 'ask'));
+    ask.typing.cps = 14;
+    let r = await lint();
+    assert.ok(!has(r, 'text/typing-speed') && !has(r, 'motion/unsettled', 'ask'));
+    // still typing when the scene ends
+    ask.typing.at = 2.2;
+    assert.ok(has(await lint(), 'motion/unsettled', 'ask'));
+    delete ask.typing;
+    // the zoom out of the scene starts while its headline is still landing
+    ask.props.split = 'char';
+    ask.motion = [{ use: 'chars-rise', at: 1.9 }];
+    assert.ok(has(await lint(), 'continuity/early-transition', 'ask'));
+    ask.motion = [{ use: 'chars-rise', at: 0.2 }];
+    // a raw near miss of a surface, and a text colour as a ground
+    action.background = '#fdf8fd';
+    r = await lint();
+    assert.ok(r.some((x) => x.rule === 'token/surface' && /near miss/.test(x.message)));
+    action.background = '{md.sys.color.on-surface}';
+    assert.ok(has(await lint(), 'token/surface'));
+    action.background = '{md.sys.color.surface-container}';
+    assert.ok(!has(await lint(), 'token/surface'));
+    // a pointer must click something in its scene that presses
+    action.layers.push({ id: 'pointer', type: 'rect', props: { x: 972, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'ask' });
+    assert.ok((await lint()).some((x) => x.rule === 'interaction/cursor-target' && /never presses/.test(x.message)));
+    action.layers.at(-1).clicks = 'cta';
+    assert.ok(!has(await lint(), 'interaction/cursor-target'));
+  } finally {
+    delete ctx.project.config.forbiddenNames;
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
