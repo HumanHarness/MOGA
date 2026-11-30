@@ -161,7 +161,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
   assert.equal(y.peakSpeed, Math.round(24 * 8.26));
   const presets = await run('list_motion', { role: 'emphasis' });
-  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'press', 'shift']); // focus comes from examples/tobs/TASTE.md
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
 });
 
@@ -317,8 +317,33 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
     assert.ok((await lint()).some((x) => x.rule === 'interaction/cursor-target' && /never presses/.test(x.message)));
     action.layers.at(-1).clicks = 'cta';
     assert.ok(!has(await lint(), 'interaction/cursor-target'));
+    // a hand-pressed control (squish) counts as a press too
+    action.layers.at(-1).clicks = 'ask';
+    ask.motion = [
+      { use: 'chars-rise', at: 0.2 },
+      { use: 'squish', at: 1.4 },
+    ];
+    assert.ok(!has(await lint(), 'interaction/cursor-target'));
   } finally {
     delete ctx.project.config.forbiddenNames;
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('a blur too faint to see is flagged for review', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  ask.anim = [{ prop: 'blur', from: 2, to: 0, at: 0.6, ease: '{md.sys.motion.spring.standard.effects.default}' }];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    let r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/weak-blur' && x.layer === 'ask'));
+    ask.anim[0].from = 12;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!r.issues.some((x: any) => x.rule === 'motion/weak-blur'));
+  } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });

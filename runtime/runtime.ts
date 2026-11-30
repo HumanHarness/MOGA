@@ -236,6 +236,8 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
+
   function renderFrame(t: number) {
     lastT = t;
     const live = scenesAt(C, t);
@@ -258,14 +260,26 @@ type Theme = 'light' | 'dark';
       }
       if (outType === 'push') tr += `translateX(${-ko * W * 0.35}px)`;
       if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
-      // blur swap: the next scene comes into focus over this one as it defocuses
-      let blur = 0;
-      if (inType === 'blur') {
-        blur = (1 - ki) * 28;
-        op = ki;
+      // blur swap, measured from the reference (EVAL L-17): the outgoing shot defocuses on an ease-in to about 40 px
+      // and washes out by 45 % of the window; after a beat of empty ground the next shot arrives from a 40 px blur,
+      // drifting in from the right, sharpens fast and keeps a faint softness that clears last
+      let blur = 0,
+        drift = 0;
+      if (outType === 'blur') {
+        const u = clamp(pout / 0.45);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
+        op = 1 - clamp((pout - 0.2) / 0.25);
       }
-      if (outType === 'blur') blur = ko * 28;
-      se.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+      if (inType === 'blur') {
+        const u = clamp((pin - 0.55) / 0.45);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * Math.pow(1 - u, 3);
+        op = clamp(u / 0.3);
+        drift = Math.pow(1 - u, 3) * W * 0.04;
+      }
+      // the swap blurs and drifts what is in the shot, not its ground, so the frame edge never shows
+      const swap = inType === 'blur' || outType === 'blur';
+      se.style.filter = blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '';
+      worldEls.get(scene.id)!.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
       // iris: the next scene opens in a circle from the centre (radius to the far corner)
       se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
       se.style.transform = tr;
@@ -275,9 +289,9 @@ type Theme = 'light' | 'dark';
         : resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const cam = cameraAt(scene, lt);
       // the camera puts world point (x, y) at the frame centre, zoomed
-      worldEls.get(scene.id)!.style.transform = cam
-        ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)`
-        : '';
+      worldEls.get(scene.id)!.style.transform =
+        (drift ? `translateX(${drift}px) ` : '') +
+        (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
       for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
     });
   }

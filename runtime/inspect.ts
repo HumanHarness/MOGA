@@ -161,6 +161,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
         // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
         if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
         const p = layerProps(l, lt, C, theme);
+        // a split line whose first character has not arrived is not on screen yet, whatever the layer's opacity
+        if (l.props.split && Number(p['char:opacity'] ?? 1) < 0.1) continue;
         const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
         if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))
           out.push({
