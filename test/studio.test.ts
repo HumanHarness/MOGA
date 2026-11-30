@@ -68,7 +68,7 @@ test('a review note left in the UI lands in the composition on disk', async () =
 test('an agent edit through the CLI shows up live, and lint reacts', async () => {
   execFileSync(process.execPath, [
     path.join(REPO, 'cli/moga.ts'),
-    'set-keyframe',
+    'set-motion',
     '--project',
     ctx.project.dir,
     '--composition',
@@ -77,21 +77,13 @@ test('an agent edit through the CLI shows up live, and lint reacts', async () =>
     'intro',
     '--layer',
     'headline',
-    '--prop',
-    'y',
-    '--from',
-    '590',
-    '--to',
-    '500',
-    '--at',
-    '2.5',
-    '--index',
-    '0',
+    '--motion',
+    JSON.stringify([{ use: 'rise', at: 2.5, by: 90 }]),
   ]);
   await page.getByTestId('lint-status').filter({ hasText: '错误' }).waitFor({ timeout: 15000 });
   execFileSync(process.execPath, [
     path.join(REPO, 'cli/moga.ts'),
-    'set-keyframe',
+    'set-motion',
     '--project',
     ctx.project.dir,
     '--composition',
@@ -100,16 +92,8 @@ test('an agent edit through the CLI shows up live, and lint reacts', async () =>
     'intro',
     '--layer',
     'headline',
-    '--prop',
-    'y',
-    '--from',
-    '590',
-    '--to',
-    '500',
-    '--at',
-    '0.3',
-    '--index',
-    '0',
+    '--motion',
+    JSON.stringify([{ use: 'rise', at: 0.3, by: 90 }]),
   ]);
   await page.getByTestId('lint-status').filter({ hasText: '检查通过' }).waitFor({ timeout: 15000 });
 });

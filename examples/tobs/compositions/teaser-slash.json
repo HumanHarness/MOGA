@@ -1,0 +1,338 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Tobs · / 调用 Skill",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "bpm": 90,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "start": "0b",
+      "end": "4b",
+      "layers": [
+        {
+          "id": "kicker",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 380,
+            "w": 220,
+            "h": 14,
+            "fill": "{md.sys.color.primary}",
+            "radius": "{md.sys.shape.corner.full}"
+          },
+          "motion": [
+            {
+              "use": "draw",
+              "at": 0.167
+            }
+          ]
+        },
+        {
+          "id": "headline",
+          "use": "title",
+          "props": {
+            "text": "Skill，一个 / 就到",
+            "y": 500,
+            "split": "char"
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 0.3
+            },
+            {
+              "use": "breathe",
+              "at": 1.1
+            }
+          ]
+        },
+        {
+          "id": "sub",
+          "use": "subtitle",
+          "props": {
+            "text": "Tobs 新功能",
+            "y": 620,
+            "fontSize": "{video.type.headline}",
+            "split": "char"
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": 0.6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "slash",
+      "start": "4b",
+      "end": "9b",
+      "transition": {
+        "type": "push",
+        "dur": 0.5
+      },
+      "layers": [
+        {
+          "id": "ask",
+          "use": "title",
+          "props": {
+            "text": "输入 /，挑一个 Skill",
+            "y": 150,
+            "fontSize": "{video.type.display-medium}",
+            "split": "char"
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": "8f"
+            }
+          ]
+        },
+        {
+          "id": "field",
+          "type": "component",
+          "props": {
+            "tag": "m3e-text-field",
+            "x": 960,
+            "y": 300,
+            "scale": 2,
+            "attrs": {
+              "variant": "outlined",
+              "label": "发给 托布",
+              "value": "/",
+              "width": 520,
+              "icon": "send"
+            }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.4
+            },
+            {
+              "use": "focus",
+              "at": 0.6
+            },
+            {
+              "use": "type-on",
+              "at": 0.8
+            },
+            {
+              "use": "caret",
+              "at": 0
+            }
+          ]
+        },
+        {
+          "id": "menu",
+          "type": "component",
+          "props": {
+            "tag": "m3e-list",
+            "x": 960,
+            "y": 690,
+            "scale": 2,
+            "attrs": {
+              "items": [
+                "terminal|/new|新开一个对话",
+                "server|周报|Host Skill · 汇总本周进展",
+                "bot|代码审查|托布的 Skill · 按团队规范审 PR",
+                "folder|发版清单|项目 docs · 发布前逐项检查"
+              ],
+              "selected": [0, 0, 1, 0],
+              "width": 520
+            }
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 1.8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chip",
+      "start": "9b",
+      "end": "14b",
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      },
+      "layers": [
+        {
+          "id": "say",
+          "use": "title",
+          "props": {
+            "text": "Skill 变成 chip，和消息一起发出",
+            "y": 170,
+            "fontSize": "{video.type.display-medium}",
+            "split": "char"
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 0.2
+            }
+          ]
+        },
+        {
+          "id": "skill",
+          "type": "component",
+          "props": {
+            "tag": "m3e-chip",
+            "x": 330,
+            "y": 460,
+            "scale": 2.6,
+            "attrs": {
+              "kind": "input",
+              "label": "代码审查",
+              "icon": "bot",
+              "selected": 1
+            }
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": 0.4
+            }
+          ]
+        },
+        {
+          "id": "msg",
+          "type": "component",
+          "props": {
+            "tag": "m3e-text-field",
+            "x": 990,
+            "y": 460,
+            "scale": 2.6,
+            "attrs": {
+              "variant": "outlined",
+              "label": "发给 托布",
+              "value": "帮我看看这个 PR",
+              "width": 340
+            }
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.6
+            },
+            {
+              "use": "focus",
+              "at": 0.6
+            },
+            {
+              "use": "type-on",
+              "at": 0.8
+            },
+            {
+              "use": "caret",
+              "at": 0
+            }
+          ]
+        },
+        {
+          "id": "send",
+          "type": "component",
+          "props": {
+            "tag": "m3e-icon-button",
+            "x": 1620,
+            "y": 460,
+            "scale": 2.6,
+            "attrs": {
+              "icon": "send",
+              "variant": "filled",
+              "size": "m",
+              "toggle": false
+            }
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": 1.0
+            },
+            {
+              "use": "press",
+              "at": 2.1
+            }
+          ]
+        },
+        {
+          "id": "reads",
+          "use": "subtitle",
+          "props": {
+            "text": "托布 读到 SKILL.md 和你的消息",
+            "y": 720,
+            "fontSize": "{video.type.headline}",
+            "split": "char",
+            "stagger": 0.025
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": "67f"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "endcard",
+      "start": "14b",
+      "end": "19b",
+      "transition": {
+        "type": "zoom",
+        "dur": 0.5
+      },
+      "background": "{md.sys.color.primary}",
+      "layers": [
+        {
+          "id": "logo",
+          "use": "title",
+          "props": {
+            "text": "Tobs",
+            "y": 480,
+            "color": "{md.sys.color.on-primary}",
+            "fontSize": 160
+          },
+          "motion": [
+            {
+              "use": "tracking-in",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "where",
+          "use": "subtitle",
+          "props": {
+            "text": "桌面、手机和 CLI 都能用 /",
+            "y": 640,
+            "color": "{md.sys.color.on-primary}",
+            "fontSize": "{video.type.headline}",
+            "split": "char"
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": 0.7
+            },
+            {
+              "use": "breathe",
+              "at": 1.6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "notes": []
+}

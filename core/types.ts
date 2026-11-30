@@ -6,17 +6,72 @@ export type Time = number | string;
 export type Value = string | number | boolean | null | undefined;
 export type Props = Record<string, Value | Record<string, Value>>;
 export type Spring = { stiffness: number; damping: number };
-export type Ease = string | Spring | { linear: number };
+/** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
+export type Bezier = { bezier: [number, number, number, number]; dur: number };
+export type Ease = string | Spring | { linear: number } | Bezier;
 
 export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
-export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom';
+/** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */
+export type MotionRole = 'enter' | 'exit' | 'emphasis' | 'hold' | 'progress';
+/** One step of a preset. from/to: a value, a token, or "+N"/"-N" relative to the layer's resting prop; to omitted = the resting prop. */
+export type MotionStep = { prop: string; from?: Value; to?: Value; at?: Time; ease?: Ease; dur?: number };
+/** A named motion template from the project's style: which props move, with which spring, relative to where the layer rests. */
+export type MotionPreset = { role: MotionRole; description?: string; steps: MotionStep[] };
+/** Numbers the motion rules check (a style sets them, TASTE.md adjusts them). Pixels are for a 1080-pixel-tall frame. */
+export type MotionLimits = {
+  /** Largest swing past the target, as a fraction of the move, per role. */
+  overshoot: Record<MotionRole, number>;
+  /** Longest settle time in seconds, per role. */
+  settle: Record<MotionRole, number>;
+  /** Fastest an edge may travel, px/s. A craft floor: a taste can lower it, never raise it. */
+  maxSpeed: number;
+  /** Two entrances of different layers start at least this many seconds apart. */
+  minStagger: number;
+};
+/** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
+export type MotionUse = { use: string; at?: Time; by?: number };
+/** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
+export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris';
 export type Transition = { type: TransitionType; dur?: Time };
 export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
-export type Asset = { description?: string; type: LayerType; props?: Props; anim?: Segment[]; preview?: { props?: Props; background?: string } };
-export type Layer = { id: string; use?: string; type?: LayerType; props?: Props; anim?: Segment[]; idle?: boolean; bleed?: boolean };
-export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; layers?: Layer[] };
-export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string };
+/** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
+export type LayoutAllow = { overlap?: string; crowded?: string };
+export type Asset = {
+  description?: string;
+  allow?: LayoutAllow;
+  type: LayerType;
+  props?: Props;
+  anim?: Segment[];
+  motion?: MotionUse[];
+  preview?: { props?: Props; background?: string };
+};
+/**
+ * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
+ * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
+ * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
+ * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ */
+export type Layer = {
+  id: string;
+  use?: string;
+  type?: LayerType;
+  props?: Props;
+  anim?: Segment[];
+  motion?: MotionUse[];
+  idle?: boolean;
+  bleed?: boolean;
+  fixed?: boolean;
+  allow?: LayoutAllow;
+};
+/**
+ * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
+ * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
+ * Keyframed like a layer (anim, motion).
+ */
+export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
+export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
+export type Note = { id: string; t: number; text: string; author: string; status: 'open' | 'resolved'; resolution?: string; scene?: string; layer?: string };
 export type Meta = {
   title?: string;
   width: number;
@@ -28,16 +83,24 @@ export type Meta = {
   seed?: string;
   variant?: string;
 };
-export type Doc = { version?: number; meta?: Partial<Meta>; scenes?: Scene[]; notes?: Note[]; assets?: Record<string, Asset> };
+export type Doc = {
+  version?: number;
+  meta?: Partial<Meta>;
+  scenes?: Scene[];
+  notes?: Note[];
+  assets?: Record<string, Asset>;
+  motion?: Record<string, MotionPreset>;
+};
 
 export type Token = { type?: string; value: any; dark?: any };
 export type Tokens = Record<string, Token>;
 export type TokenTree = { [k: string]: unknown };
 
-export type CompiledSegment = Segment & { at: number };
+/** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
+export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
 export type CompiledLayer = Omit<Layer, 'props' | 'anim'> & { type: LayerType; props: Props; anim: CompiledSegment[]; description?: string };
-export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers'> & {
+export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers' | 'camera'> & {
   index: number;
   startFrame: number;
   endFrame: number;
@@ -45,16 +108,23 @@ export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers
   end: number;
   transition?: CompiledTransition;
   layers: CompiledLayer[];
+  /** The scene camera as a layer with id "@camera" (type rect, never painted); absent when the scene has none. */
+  camera?: CompiledLayer;
 };
 export type OffFrame = { scene: string; layer?: string; field: string; value: Time; frame: number; off: number };
-export type Compiled = { doc: Doc; tokens: Tokens; scenes: CompiledScene[]; meta: Meta; frames: number; offFrame: OffFrame[] };
+export type UnknownMotion = { scene: string; layer: string; use: string };
+export type Compiled = { doc: Doc; tokens: Tokens; scenes: CompiledScene[]; meta: Meta; frames: number; offFrame: OffFrame[]; unknownMotion: UnknownMotion[] };
 
 export type Range = { fromFrame: number; toFrame: number; from: number; to: number; frames: number };
 export type Live = { scene: CompiledScene; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };
-export type EaseSpec = { kind: 'spring'; k: number; z: number; settle: number } | { kind: 'linear'; d: number; settle: number };
+export type EaseSpec =
+  | { kind: 'spring'; k: number; z: number; settle: number }
+  | { kind: 'linear'; d: number; settle: number }
+  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number };
 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
-export type Severity = 'error' | 'warn';
+/** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */
+export type Severity = 'error' | 'warn' | 'review';
 export type Issue = { rule: string; severity: Severity; message: string; fix: string; scene?: string; layer?: string; t?: number; [k: string]: unknown };
 
 /** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json). */
@@ -68,6 +138,8 @@ export type PropSchema = {
   'x-m3e-animatable'?: boolean;
   'x-m3e-token'?: string;
   'x-m3e-text'?: boolean;
+  /** Element schema of an array prop (a list of labels marks its items x-m3e-text). */
+  items?: { type: string; 'x-m3e-text'?: boolean; 'x-m3e-animatable'?: boolean };
 };
 export type ComponentSchema = { $id: string; title: string; description: string; properties: Record<string, PropSchema> };
 export type Components = Record<string, ComponentSchema>;

@@ -1,11 +1,134 @@
 // MOGA rules, render level (DP3): checks that need real layout (text boxes, safe area, contrast against
 // what is actually behind). Not part of the stage: the checker injects this script into a stage page.
 // Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
-import { layerProps, scenesAt, contrast, isColor, resolve } from '../core/core.ts';
-import type { Issue } from '../core/types.ts';
+import { layerProps, scenesAt, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
+import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
 import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
+type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null };
+type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { scene: string; layer: string; t: number } };
+
+// The smallest readable text at 1080p: an error below SIZE_ERROR, a warning below SIZE_WARN (readable at 720p).
+const SIZE_ERROR = 20,
+  SIZE_WARN = 24;
+
+// rgb()/rgba() as #rrggbb, or null when transparent-ish or not sRGB
+function cssHex(v: string): string | null {
+  // color-mix() and friends compute to color(srgb r g b / a) with channels 0–1
+  const c = /^color\(srgb\s+([\d.e-]+)\s+([\d.e-]+)\s+([\d.e-]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/.exec(v);
+  if (c) v = `rgba(${+c[1] * 255}, ${+c[2] * 255}, ${+c[3] * 255}, ${c[4] ?? 1})`;
+  const m = /^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(v);
+  if (!m) return null;
+  const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  if (a < 0.5) return null;
+  return '#' + [m[1], m[2], m[3]].map((x) => Math.round(+x).toString(16).padStart(2, '0')).join('');
+}
+
+// Every visible run of text a layer renders (its own text, or the text inside a component), in canvas pixels,
+// with its on-screen size normalised to a 1080-pixel-tall frame, its colour and the first opaque surface behind it.
+function textRuns(e: HTMLElement, toBox: (r: DOMRect) => Box, k: number, px: number): Run[] {
+  const out: Run[] = [];
+  const surfaces = [e, ...e.querySelectorAll<HTMLElement>('*')]
+    .map((x) => ({ r: x.getBoundingClientRect(), fill: cssHex(getComputedStyle(x).backgroundColor) }))
+    .filter((q): q is { r: DOMRect; fill: string } => !!q.fill && q.r.width > 0 && q.r.height > 0);
+  const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const text = (n.textContent || '').trim();
+    const parent = n.parentElement;
+    if (!text || !parent) continue;
+    const cs = getComputedStyle(parent);
+    if (cs.visibility !== 'visible' || cs.display === 'none' || parseFloat(cs.opacity) < 0.1) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const r = range.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    // on-screen scale: the nearest box with a layout width, measured against its painted width
+    let sized: HTMLElement | null = parent;
+    while (sized && !sized.offsetWidth) sized = sized.parentElement;
+    const scale = sized ? sized.getBoundingClientRect().width / sized.offsetWidth : 1;
+    // the surface behind it: the last painted box in the layer under its centre (not always an ancestor:
+    // components often paint their container as a sibling of the label)
+    const cx = r.left + r.width / 2,
+      cy = r.top + r.height / 2;
+    const bg = surfaces.filter((q) => cx >= q.r.left && cx <= q.r.right && cy >= q.r.top && cy <= q.r.bottom).pop()?.fill ?? null;
+    out.push({ text: text.slice(0, 24), box: toBox(r), size: (parseFloat(cs.fontSize) * scale) / k / px, color: cssHex(cs.color), bg });
+  }
+  return out;
+}
+
+// Props whose change moves or reveals a layer: while one of them is still settling, overlap is part of a move.
+const GEOMETRY = /^(x|y|w|h|scale|rotate|opacity)$/;
+function moving(l: CompiledLayer, lt: number, C: Compiled): boolean {
+  return l.anim.some((seg) => {
+    if (!GEOMETRY.test(seg.prop) || lt < seg.at) return false;
+    const e = easeSpec(seg, C.tokens);
+    return e ? lt < seg.at + e.settle : false;
+  });
+}
+const contains = (a: Box, b: Box, tol = 1) => b.x >= a.x - tol && b.y >= a.y - tol && b.x + b.w <= a.x + a.w + tol && b.y + b.h <= a.y + a.h + tol;
+
+// Every pair of layers at rest: partial overlap is a collision, a sliver of a gap is crowding.
+function spacing(placed: Placed[], px: number): Issue[] {
+  const out: Issue[] = [];
+  for (let i = 0; i < placed.length; i++)
+    for (let j = 0; j < i; j++) {
+      const a = placed[i],
+        b = placed[j];
+      const [outer, inner] = contains(a.box, b.box) ? [a, b] : contains(b.box, a.box) ? [b, a] : [null, null];
+      if (outer && inner) {
+        // text laid inside a component's box must not land on the component's own text
+        if (inner.l.type === 'text' && outer.l.type === 'component' && !outer.l.allow?.overlap && !inner.l.allow?.overlap) {
+          const hit = outer.runs.find((r) => {
+            const ix = Math.min(inner.box.x + inner.box.w, r.box.x + r.box.w) - Math.max(inner.box.x, r.box.x);
+            const iy = Math.min(inner.box.y + inner.box.h, r.box.y + r.box.h) - Math.max(inner.box.y, r.box.y);
+            return ix > 2 && iy > 2;
+          });
+          if (hit)
+            out.push({
+              rule: 'layout/collision',
+              severity: 'error',
+              ...inner.where,
+              box: inner.box,
+              message: `sits on "${outer.l.id}"'s own text ("${hit.text}")`,
+              fix: `Move it off the component, or put the words in the component's own props.`,
+            });
+        }
+        continue;
+      }
+      const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
+      const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
+      const allowed = (k: 'overlap' | 'crowded') => a.l.allow?.[k] || b.l.allow?.[k];
+      if (ix > 2 && iy > 2) {
+        // text on text has its own rule
+        if (a.l.type === 'text' && b.l.type === 'text') continue;
+        if (allowed('overlap')) continue;
+        out.push({
+          rule: 'layout/collision',
+          severity: 'error',
+          ...a.where,
+          box: a.box,
+          message: `overlaps "${b.l.id}" by ${Math.round(Math.min(ix, iy))}px while both are at rest`,
+          fix: `Move them apart, or if the overlap is meant, add "allow": { "overlap": "<why>" } to one of them.`,
+        });
+        continue;
+      }
+      // side by side: they share a row (or a column) and the gap between them is a sliver
+      const gap = ix > 0 && iy <= 0 ? -iy : iy > 0 && ix <= 0 ? -ix : Infinity;
+      if (gap < 8 * px) {
+        if (allowed('crowded') || allowed('overlap')) continue;
+        out.push({
+          rule: 'layout/crowded',
+          severity: 'warn',
+          ...a.where,
+          box: a.box,
+          message: `${Math.max(0, gap).toFixed(0)}px from "${b.l.id}"`,
+          fix: `Leave at least ${Math.round(8 * px)}px between them, group them in one component, or add "allow": { "crowded": "<why>" }.`,
+        });
+      }
+    }
+  return out;
+}
 {
   const stage = document.getElementById('stage') as HTMLDivElement;
 
@@ -20,15 +143,18 @@ type Box = { x: number; y: number; w: number; h: number };
     const out: Issue[] = [];
     const sr = stage.getBoundingClientRect(),
       k = sr.width / W;
+    const toBox = (r: DOMRect): Box => ({ x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k });
     for (const { scene, lt } of scenesAt(C, t)) {
       const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
-        texts: { id: string; box: Box }[] = [];
+        texts: { id: string; box: Box }[] = [],
+        placed: Placed[] = [];
       for (const l of scene.layers) {
-        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] > [data-layer="${l.id}"]`);
+        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] [data-layer="${l.id}"]`);
         if (!e || e.style.display === 'none') continue;
-        const r = e.getBoundingClientRect();
-        const box = { x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
+        const box = toBox(e.getBoundingClientRect());
+        // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
+        if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
         const p = layerProps(l, lt, C, theme);
         const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
         if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))
@@ -66,6 +192,34 @@ type Box = { x: number; y: number; w: number; h: number };
           }
         }
         if (l.type === 'rect' && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
+        const still = !moving(l, lt, C);
+        const runs = (l.type === 'text' || l.type === 'component') && still && p.opacity > 0.9 ? textRuns(e, toBox, k, H / 1080) : [];
+        if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && still) placed.push({ l, box, runs, where });
+        const smallest = runs.reduce<Run | null>((m, r) => (!m || r.size < m.size ? r : m), null);
+        if (smallest && smallest.size < SIZE_WARN - 0.5)
+          out.push({
+            rule: 'text/too-small',
+            severity: smallest.size < SIZE_ERROR - 0.5 ? 'error' : 'warn',
+            ...where,
+            message: `"${smallest.text}" renders at ${smallest.size.toFixed(0)}px (at 1080p); ${SIZE_WARN}px (16px at 720p) is the floor`,
+            fix: l.type === 'component' ? 'Scale the component up (props.scale) or show less of it, closer.' : 'Use a larger type token.',
+          });
+        if (l.type === 'component')
+          for (const r of runs) {
+            const behind = r.bg || (isColor(bg) ? bg : null);
+            if (!r.color || !behind) continue;
+            const c = contrast(r.color, behind);
+            if (c < (r.size >= 36 ? 3 : 4.5)) {
+              out.push({
+                rule: 'a11y/contrast',
+                severity: 'warn',
+                ...where,
+                message: `"${r.text}" inside the component: contrast ${c.toFixed(2)}:1 (${r.color} on ${behind})`,
+                fix: 'Set the component on a surface it is designed for, or use its variant for this background.',
+              });
+              break;
+            }
+          }
         if (l.type === 'text' && p.opacity > 0.5) {
           for (const o of texts) {
             const ix = Math.max(0, Math.min(box.x + box.w, o.box.x + o.box.w) - Math.max(box.x, o.box.x));
@@ -82,6 +236,7 @@ type Box = { x: number; y: number; w: number; h: number };
           texts.push({ id: l.id, box });
         }
       }
+      out.push(...spacing(placed, H / 1080));
     }
     return out;
   };

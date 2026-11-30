@@ -31,7 +31,11 @@ function mapLayer<L extends Layer | Asset>(l: L, base: Asset | undefined, compon
   const tag = String(l.props?.tag ?? base?.props?.tag ?? '');
   const schema = type === 'component' ? components[tag]?.properties : undefined;
   const textual = (name: string): PropSchema | { type: 'string' } | undefined =>
-    type === 'text' && name === 'text' ? { type: 'string' } : schema?.[name]?.['x-m3e-text'] ? schema[name] : undefined;
+    type === 'text' && name === 'text'
+      ? { type: 'string' }
+      : schema?.[name]?.['x-m3e-text'] || schema?.[name]?.items?.['x-m3e-text']
+        ? schema[name]
+        : undefined;
   const f = (prop: string) => (s: string) => visit(s, { ...where, prop });
   const props = { ...l.props } as Record<string, unknown>;
   for (const [k, v] of Object.entries(props)) {

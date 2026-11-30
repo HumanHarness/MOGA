@@ -25,11 +25,19 @@ test('inputs are validated against the schema', async () => {
   await assert.rejects(run('get_asset', { name: '../etc' }), /invalid input/);
 });
 
-test('set_keyframe late in a scene trips motion/unsettled; moving it back clears it', async () => {
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 2.5, index: 0 });
+test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] });
   let r = await run('lint', { composition: 'teaser', render: false });
   assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'headline', prop: 'y', from: 590, to: 500, at: 0.3, index: 0 });
+  await run('set_motion', {
+    composition: 'teaser',
+    scene: 'intro',
+    layer: 'headline',
+    motion: [
+      { use: 'chars-rise', at: 0.3 },
+      { use: 'breathe', at: 1.1 },
+    ],
+  });
   r = await run('lint', { composition: 'teaser', render: false });
   assert.equal(r.errors, 0);
 });
@@ -99,10 +107,154 @@ test('times snap to whole frames; seconds, frames and beats agree', async () => 
 });
 
 test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: 0.15, index: 0 });
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: 0.15 }] });
   const r = await run('lint', { composition: 'teaser', render: false });
   const x = r.issues.find((i: any) => i.rule === 'timeline/off-frame');
   assert.match(x.fix, /"5f"/);
-  await run('set_keyframe', { composition: 'teaser', scene: 'intro', layer: 'kicker', prop: 'w', from: 0, to: 220, at: '5f', index: 0 });
+  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
+});
+
+// ---- taste and motion presets
+const fsT = await import('node:fs');
+const pathT = await import('node:path');
+const taste = (text: string) => fsT.writeFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), text);
+
+test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the speed limit only tightens', async () => {
+  const keep = fsT.readFileSync(pathT.join(ctx.project.dir, 'TASTE.md'), 'utf8');
+  try {
+    let t = await run('taste', {});
+    assert.equal(t.style.name, 'm3-expressive');
+    assert.match(t.prose.project, /own computer/);
+    assert.deepEqual(t.diagnostics, []);
+    taste(
+      '---\nextends: m3-expressive@0000\nmaxHold: soon\nmotion:\n  limits: { maxSpeed: 99999, overshoot: { enter: 0.3 } }\n  presets:\n    Bad: { role: enter, steps: [] }\n---\nQuiet.\n',
+    );
+    t = await run('taste', {});
+    assert.equal(t.maxHold, 3);
+    assert.equal(t.limits.maxSpeed, 1800);
+    assert.equal(t.limits.overshoot.enter, 0.3);
+    assert.equal(t.diagnostics.length, 4, t.diagnostics.join('\n'));
+    assert.ok(t.diagnostics.some((d: string) => /pinned m3-expressive@0000/.test(d)));
+    taste('---\nextends: nowhere\n---\n');
+    t = await run('taste', {});
+    assert.equal(t.style.name, 'm3-expressive');
+    assert.match(t.diagnostics[0], /"nowhere" not found/);
+    // a project's own style package
+    const dir = pathT.join(ctx.project.dir, 'styles', 'still-life');
+    fsT.mkdirSync(dir, { recursive: true });
+    fsT.writeFileSync(pathT.join(dir, 'STYLE.md'), '---\nname: still-life\nversion: 2\ndescription: Long, quiet holds.\nmaxHold: 8\n---\nLet frames rest.\n');
+    taste('---\nextends: still-life\n---\n');
+    t = await run('taste', {});
+    assert.equal(t.style.name, 'still-life');
+    assert.equal(t.maxHold, 8);
+    assert.ok((await run('list_styles', {})).some((s: any) => s.name === 'still-life' && !s.builtin));
+  } finally {
+    taste(keep);
+  }
+});
+
+test('motion presets expand into keyframes that remember their preset; the motion table measures them', async () => {
+  const rows = await run('motion', { composition: 'teaser', scene: 'intro' });
+  // the headline enters letter by letter: each letter rises 24 px
+  const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'char:y');
+  assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
+  assert.equal(y.peakSpeed, Math.round(24 * 8.26));
+  const presets = await run('list_motion', { role: 'emphasis' });
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'press', 'shift']); // focus comes from examples/tobs/TASTE.md
+  assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
+});
+
+test('motion rules audit curves by role: overshoot, speed, stagger, exits, linear, hand-keyed, unknown presets', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const team = doc.scenes.find((s: any) => s.id === 'team');
+  const keep = structuredClone(doc);
+  const card = (id: string) => team.layers.find((l: any) => l.id === id);
+  card('label2').motion = [{ use: 'fade', at: 0.5 }]; // enters with card2
+  card('label1').motion = [
+    { use: 'fade', at: 0.567 },
+    { use: 'missing', at: 1 },
+  ];
+  card('card3').motion.push({ use: 'fade-out', at: 2 });
+  card('card3').anim = [{ prop: 'opacity', from: 1, to: 0.5, at: 1.5, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }];
+  card('label3').anim = [{ prop: 'x', from: 1200, to: 1440, at: 1, ease: 'linear', dur: 0.1 }];
+  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{md.sys.motion.spring.expressive.spatial.slow}' }] } };
+  card('card2').motion.push({ use: 'slow-out', at: 2 });
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const r = await run('lint', { composition: 'teaser', render: false });
+    const has = (rule: string, layer: string) => r.issues.some((x: any) => x.rule === rule && x.layer === layer);
+    assert.ok(has('motion/stagger', 'label2'));
+    assert.ok(has('motion/unknown-preset', 'label1'));
+    assert.ok(has('motion/overshoot', 'card3')); // opacity on a spatial spring
+    assert.ok(has('motion/hand-keyed', 'card3'));
+    assert.ok(has('motion/linear', 'label3'));
+    assert.ok(has('motion/too-fast', 'label3')); // 240 px in 0.1 s
+    assert.ok(has('motion/exit-slower', 'card2'));
+    assert.ok(has('motion/slow-settle', 'card2'));
+    assert.equal(r.issues.find((x: any) => x.rule === 'motion/hand-keyed').severity, 'review');
+    assert.ok(r.reviews >= 2);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('label lists in components (m3e-list rows) are translated, keeping their icons', async () => {
+  const s = await run('list_strings', { lang: 'en', composition: 'teaser-slash' });
+  assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
+  const c = await run('motion', { composition: 'teaser-slash', scene: 'slash' });
+  assert.ok(c.some((m: any) => m.layer === 'field' && m.preset === 'type-on' && m.role === 'progress'));
+});
+
+test('measured curves: a bezier ease token, letter-by-letter entrances, and the lint that asks for them', async () => {
+  const MG = await import('../core/core.ts');
+  // the reference's layout shift: slow start, quick dash, long landing; monotonic, no overshoot
+  const p = [0.85, 0.1, 0.05, 0.9] as [number, number, number, number];
+  assert.ok(MG.bezier(0.25, p) < 0.08 && MG.bezier(0.75, p) > 0.9);
+  const spec = MG.easeSpec({ ease: '{video.motion.ease.shift}' }, MG.flattenTokens(ctx.project.tokens()));
+  assert.deepEqual(spec?.kind === 'bezier' && { kind: spec.kind, d: spec.d }, { kind: 'bezier', d: 0.93 });
+  assert.equal(MG.curveStats(spec!).overshoot, 0);
+
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const action = doc.scenes.find((s: any) => s.id === 'action');
+  const ask = action.layers.find((l: any) => l.id === 'ask');
+  ask.props.split = undefined;
+  ask.motion = [{ use: 'rise', at: 0 }]; // one block, and in the first half of the fade in
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    let r = await run('lint', { composition: 'teaser', render: false });
+    const has = (rule: string) => r.issues.some((x: any) => x.rule === rule && x.layer === 'ask');
+    assert.ok(has('motion/block-text'));
+    assert.ok(has('motion/early'));
+    // split and late enough: clean; a split headline's last letter must still land before the cut
+    ask.props.split = 'char';
+    ask.motion = [{ use: 'chars-rise', at: '6f' }];
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!has('motion/block-text') && !has('motion/early') && !has('motion/unsettled'));
+    ask.props.stagger = 0.4;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(has('motion/unsettled'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('a scene camera compiles like a layer: defaults, keyframes, and the motion rules audit its moves', async () => {
+  const keep = await run('get_composition', { name: 'teaser' });
+  const doc = structuredClone(keep);
+  doc.scenes[0].camera = { anim: [{ prop: 'zoom', at: 0.5, to: 3, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }] };
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const moves = await run('motion', { composition: 'teaser', scene: doc.scenes[0].id });
+    const zoom = moves.find((m: any) => m.layer === '@camera' && m.prop === 'zoom');
+    assert.equal(zoom.from, 1, 'the camera rests at zoom 1');
+    assert.ok(zoom.peakSpeed > 0, 'a zoom moves the frame edge');
+    const r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((i: any) => i.layer === '@camera' && i.rule === 'motion/too-fast'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
 });

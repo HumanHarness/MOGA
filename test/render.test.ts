@@ -42,6 +42,69 @@ test('render rules catch low contrast; the token fixes it', async () => {
   assert.equal((await run('lint', { composition: 'teaser' })).issues.length, 0);
 });
 
+test('layers at rest may not collide; a stated reason opts out', async () => {
+  const lint = async () => (await run('lint', { composition: 'teaser-slash' })).issues.filter((x: any) => x.rule === 'layout/collision');
+  const menu = '/scenes/1/layers/2';
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'test', path: `${menu}/id`, value: 'menu' },
+      { op: 'replace', path: `${menu}/props/y`, value: 560 },
+    ],
+  });
+  const hit = await lint();
+  assert.equal(hit.length, 1);
+  assert.match(hit[0].message, /overlaps "field"/);
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'add', path: `${menu}/allow`, value: { overlap: 'the menu opens over the field' } }] });
+  assert.equal((await lint()).length, 0);
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'remove', path: `${menu}/allow` },
+      { op: 'replace', path: `${menu}/props/y`, value: 690 },
+    ],
+  });
+  assert.equal((await lint()).length, 0);
+});
+
+test('component text is read too: size floor, text laid on a component, contrast inside it', async () => {
+  const issues = async () => (await run('lint', { composition: 'teaser-slash' })).issues;
+  const slash = '/scenes/1';
+  const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
+  // a text field at its native size: its 12 px label is unreadable in a 1080p frame
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'test', path: `${slash}/layers/1/id`, value: 'field' },
+      { op: 'replace', path: `${slash}/layers/1/props/scale`, value: 1 },
+    ],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.layer === 'field' && x.severity === 'error'));
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/layers/1/props/scale`, value: 2 }] });
+  // a caption dropped inside the menu's box, on top of its rows
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [{ op: 'add', path: `${slash}/layers/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.layer === 'caption' && /own text/.test(x.message)));
+  // an assist chip has no surface of its own: on a dark ground its dark label disappears
+  await run('patch_composition', {
+    name: 'teaser-slash',
+    patch: [
+      { op: 'remove', path: `${slash}/layers/3` },
+      {
+        op: 'add',
+        path: `${slash}/layers/-`,
+        value: { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 960, y: 960, scale: 2, attrs: { kind: 'assist', label: '锁屏', icon: 'lock' } } },
+      },
+      { op: 'add', path: `${slash}/background`, value: '#0d0e12' },
+    ],
+  });
+  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.layer === 'chip'));
+  await run('put_composition', { name: 'teaser-slash', composition: original });
+  assert.equal((await issues()).length, 0);
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);
@@ -139,4 +202,58 @@ test('lang "all" renders one video per language, the scene only', async () => {
   );
   for (const r of rs) assert.equal(probe(r.out).frames, 80);
   await assert.rejects(run('render', { composition: 'teaser', lang: 'all', out: 'x.mp4' }), /one file/);
+});
+
+test('judge sends sheets, storyboard and lint to the model and saves its timed notes', async () => {
+  const http = await import('node:http');
+  let seen: any;
+  const server = http.createServer((req, res) => {
+    let b = '';
+    req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      seen = { headers: req.headers, url: req.url, body: JSON.parse(b) };
+      const answer = {
+        verdict: 'revise',
+        summary: 'Action holds too long.',
+        scores: { legibility: 9, hierarchy: 4, composition: 2, taste: 5, copy: 5 },
+        notes: [
+          { t: 99, scene: 'action', layer: 'ask', text: 'Shorten the hold.' },
+          { t: 1, text: ' ' },
+        ],
+      };
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ choices: [{ message: { content: '```json\n' + JSON.stringify(answer) + '\n```' } }] }));
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const env = { url: process.env.MOGA_JUDGE_URL, key: process.env.OPENCODE_GO_API_KEY };
+  process.env.MOGA_JUDGE_URL = `http://127.0.0.1:${(server.address() as any).port}/v1`;
+  process.env.OPENCODE_GO_API_KEY ||= 'test';
+  try {
+    const r = await run('judge', { composition: 'teaser' });
+    assert.equal(seen.url, '/v1/chat/completions');
+    assert.equal(seen.headers['x-opencode-session'], 'moga-judge-teaser');
+    const [system, user] = seen.body.messages;
+    assert.match(system.content, /How the judge reviews/);
+    assert.match(system.content, /m3-expressive/);
+    assert.match(system.content, /Bots run on the user's own computer/);
+    assert.equal(user.content.filter((p: any) => p.type === 'image_url').length, 2);
+    assert.match(user.content[0].text, /Storyboard/);
+    assert.equal(r.verdict, 'revise');
+    assert.equal(r.scores.legibility, 5);
+    assert.equal(r.notes.length, 1);
+    assert.equal(r.sheets.length, 2);
+    const notes = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge');
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].scene, 'action');
+    assert.ok(notes[0].t <= 12);
+    // a re-run replaces the judge's open notes instead of piling them up
+    await run('judge', { composition: 'teaser' });
+    assert.equal((await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge').length, 1);
+  } finally {
+    server.close();
+    if (env.url === undefined) delete process.env.MOGA_JUDGE_URL;
+    else process.env.MOGA_JUDGE_URL = env.url;
+    if (env.key === undefined) delete process.env.OPENCODE_GO_API_KEY;
+  }
 });

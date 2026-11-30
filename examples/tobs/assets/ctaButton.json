@@ -10,13 +10,10 @@
     },
     "attr:pressed": 0
   },
-  "anim": [
+  "motion": [
     {
-      "prop": "scale",
-      "from": 0,
-      "to": 1,
-      "at": 0,
-      "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+      "use": "pop",
+      "at": 0
     }
   ]
 }

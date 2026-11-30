@@ -53,7 +53,7 @@ function printLint(r: CheckResult) {
   if (!r.issues.length) return console.log(`✓ ${r.target.asset ? 'asset ' + r.target.asset : r.target.composition}: no lint issues`);
   for (const i of r.issues)
     console.log(
-      `${i.severity.padEnd(5)} ${i.rule.padEnd(20)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,
+      `${i.severity.padEnd(6)} ${i.rule.padEnd(22)} ${[i.scene, i.layer].filter(Boolean).join('/')}${i.t != null ? ' @' + i.t + 's' : ''}${i.theme ? ' [' + i.theme + ']' : ''}  ${i.message}\n      fix: ${i.fix}`,
     );
 }
 

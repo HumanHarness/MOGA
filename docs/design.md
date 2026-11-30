@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `tokens/`, `vendor/m3e-kit/`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element across videos.
@@ -27,10 +27,14 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
   - **FR1.5** Show the same video in another language by translating only its words.
     DP1.5 Translations keyed by the source string per language, applied to readable text when a document is loaded in that language.
+  - **FR1.6** Carry a look from one video to the next, and let one project depart from it on purpose.
+    DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing.
+  - **FR1.7** Say which motion each element uses, by name.
+    DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
-  DP3 Rule set: data rules on the document and layout rules on a painted frame, each with an id and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`)
+  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`)
 - **FR4** Turn a video into pictures and footage without a screen.
   DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`)
   - **FR4.1** Look at any part of a video within seconds.
@@ -38,7 +42,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report. (`ops/verify.ts`)
+  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub and leave timed review notes.
@@ -57,5 +61,5 @@ fix DPs in order DP1 → DP7 and each FR can be adjusted without breaking the on
 | **FR3** | X | X | **X** |  |  |  |  |
 | **FR4** | X | X |  | **X** |  |  |  |
 | **FR5** | X | X | X | X | **X** |  |  |
-| **FR6** | X | X |  | X | X | **X** |  |
+| **FR6** | X | X | X | X | X | **X** |  |
 | **FR7** | X | X |  |  |  | X | **X** |
