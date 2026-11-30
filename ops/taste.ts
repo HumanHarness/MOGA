@@ -170,7 +170,16 @@ export function checkRule(r: any): TasteRule | string {
     ...(r.min !== undefined ? { min: r.min } : {}),
     ...(r.not ? { not: r.not } : {}),
     ...(r.only ? { only: r.only } : {}),
-    ...(r.where?.type ? { where: { type: r.where.type } } : {}),
+    ...(r.where && (r.where.type || r.where.feature)
+      ? {
+          where: {
+            ...(r.where.type ? { type: r.where.type } : {}),
+            ...(typeof r.where.feature === 'string' ? { feature: r.where.feature } : {}),
+            ...(num(r.where.min, () => true) ? { min: r.where.min } : {}),
+            ...(num(r.where.max, () => true) ? { max: r.where.max } : {}),
+          },
+        }
+      : {}),
     severity: r.severity || 'warn',
     ...(r.because ? { because: String(r.because) } : {}),
     ...(Array.isArray(r.cases)

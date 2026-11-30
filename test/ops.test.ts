@@ -394,6 +394,16 @@ test('taste from feedback: good and bad notes become a proposed rule, accepted i
     };
     await assert.rejects(run('accept_rule', { rule: loose }), /contradicts its own cases/);
     assert.ok(MG.regressions(loose).some((m) => /no longer breaks it/.test(m)));
+    // a rule can be scoped by another feature: learned on headlines, it leaves small labels alone
+    const scoped = {
+      id: 'x',
+      feature: 'text.split',
+      not: ['none'],
+      where: { type: 'text' as const, feature: 'text.size', min: 48 },
+      severity: 'warn' as const,
+    };
+    assert.equal(MG.inScope(scoped, { 'text.size': 120 }), true);
+    assert.equal(MG.inScope(scoped, { 'text.size': 28 }), false);
   } finally {
     fs.writeFileSync(tasteFile, tasteKeep);
     await run('put_composition', { name: 'teaser', composition: keep });

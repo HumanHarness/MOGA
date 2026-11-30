@@ -90,6 +90,15 @@ export function breaks(rule: TasteRule, v: Value | undefined): string | null {
   return null;
 }
 
+/** Whether a layer's features fall in a rule's where (a range on another feature). */
+export function inScope(r: TasteRule, f: Features): boolean {
+  const w = r.where;
+  if (!w?.feature) return true;
+  const v = f[w.feature];
+  if (typeof v !== 'number') return false;
+  return (w.min === undefined || v >= w.min) && (w.max === undefined || v <= w.max);
+}
+
 /** Apply the taste rules to every layer (scene.* features once per scene). */
 export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
   const out: Issue[] = [];
@@ -108,6 +117,7 @@ export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
       for (const l of s.layers) {
         if (r.where?.type && l.type !== r.where.type) continue;
         const f = features(c, s, l);
+        if (!inScope(r, f)) continue;
         const why = breaks(r, f[r.feature]);
         if (why)
           out.push({
@@ -187,7 +197,11 @@ export function distill(cases: Case[], existing: TasteRule[] = [], minSupport = 
       gv = G.map((x) => x.features[name]);
     // the layer type all bad cases share scopes the rule, so a text rule does not fire on cards
     const types = [...new Set(B.map((x) => x.layerType))];
-    const where = types.length === 1 && types[0] && !name.startsWith('scene.') ? { where: { type: types[0] as any } } : {};
+    // and text rules learned on headlines stay on text about that big (not every label)
+    const sizes = B.map((x) => x.features['text.size']).filter((v): v is number => typeof v === 'number');
+    const scope =
+      types[0] === 'text' && sizes.length === B.length && name !== 'text.size' ? { feature: 'text.size', min: Math.floor(Math.min(...sizes) * 0.8) } : {};
+    const where = types.length === 1 && types[0] && !name.startsWith('scene.') ? { where: { type: types[0] as any, ...scope } } : {};
     const id = name
       .replace(/[^a-z0-9]+/gi, '-')
       .toLowerCase()

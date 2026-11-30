@@ -37,7 +37,7 @@ a layer is (its type, its component) are never proposed. Nothing is applied.
 
 ## 4. Accept
 
-`accept_rule { rule }` writes a proposal, as is or adjusted, into TASTE.md:
+A proposal learned from text cases is scoped to text about as big as the bad cases (`where: { type: text, feature: text.size, min }`), so a rule about headlines leaves small labels alone. `accept_rule { rule }` writes a proposal, as is or adjusted, into TASTE.md:
 
 ```yaml
 rules:

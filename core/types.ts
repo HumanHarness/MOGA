@@ -112,7 +112,8 @@ export type TasteRule = {
   min?: number;
   not?: string[];
   only?: string[];
-  where?: { type?: LayerType };
+  /** Which layers it applies to: a layer type, and/or another feature within a range (e.g. text.size min 48: headlines). */
+  where?: { type?: LayerType; feature?: string; min?: number; max?: number };
   severity: Severity;
   because?: string;
   cases?: RuleCase[];
