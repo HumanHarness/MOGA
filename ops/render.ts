@@ -232,6 +232,23 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   }
 
   // Frames [range) → MP4, through the frame cache.
+  /** Several videos one after another (every language of a composition, say); progress counts frames across all of them. */
+  videosE(items: { target: Target; options: VideoOptions }[], onFrame?: Progress): Effect.Effect<VideoResult[], RenderError> {
+    const sizes = items.map(({ target, options }) => {
+      const r = options.range ?? MG.frameRange(this.project.compiled(target));
+      return r.toFrame - r.fromFrame;
+    });
+    const total = sizes.reduce((a, b) => a + b, 0);
+    return Effect.forEach(
+      items,
+      ({ target, options }, k) => {
+        const base = sizes.slice(0, k).reduce((a, b) => a + b, 0);
+        return this.videoE(target, { ...options, onFrame: onFrame && ((done) => onFrame(base + done, total)) });
+      },
+      { concurrency: 1 },
+    );
+  }
+
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
     return Effect.gen({ self: this }, function* () {
       const c = this.project.compiled(target);

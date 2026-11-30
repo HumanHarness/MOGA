@@ -466,7 +466,7 @@ export const OPERATIONS: Operation[] = [
     name: 'render',
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. For a quick look use preview.',
+      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
@@ -476,7 +476,7 @@ export const OPERATIONS: Operation[] = [
         from: S.time,
         to: S.time,
         theme: S.theme,
-        lang: S.lang,
+        lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
         background: S.background,
@@ -484,13 +484,28 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['composition'],
     run: async (ctx, i) => {
-      const rg = range(ctx, i);
-      const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-      const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${langSuffix(i)}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
-      const program = (onFrame?: Progress) => ctx.renderer.videoE(target(i), { out, workers: i.workers || 3, theme: i.theme, range: rg, onFrame });
+      const all = i.lang === 'all';
+      if (all && i.out) throw new Error('out names one file; with lang "all" the videos go to out/<name>-<lang>.mp4');
+      const langs: (string | undefined)[] = all ? ctx.project.langs() : [i.lang];
+      const items = langs.map((lang) => {
+        const one = { ...i, lang };
+        const rg = range(ctx, one);
+        const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
+        const suffix = all ? '-' + lang : langSuffix(one);
+        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+        return { rg, target: target(one), options: { out, workers: i.workers || 3, theme: i.theme, range: rg } };
+      });
+      const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
       if (background(ctx, i)) return ctx.renderer.start('render', i, program);
-      const r = await ctx.renderer.run(program());
-      return { ...r, out: rel(ctx, r.out), from: +rg.from.toFixed(3), to: +rg.to.toFixed(3) };
+      const rs = await ctx.renderer.run(program());
+      const out = rs.map((r, k) => ({
+        ...r,
+        ...(all ? { lang: langs[k] } : {}),
+        out: rel(ctx, r.out),
+        from: +items[k].rg.from.toFixed(3),
+        to: +items[k].rg.to.toFixed(3),
+      }));
+      return all ? out : out[0];
     },
   },
   {

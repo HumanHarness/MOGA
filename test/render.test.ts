@@ -127,3 +127,16 @@ test('a background preview finishes and its result is on the job', async () => {
   assert.equal(done.status, 'done');
   assert.equal(done.result.frames, 80);
 });
+
+test('lang "all" renders one video per language, the scene only', async () => {
+  const rs = await run('render', { composition: 'teaser', scene: 'action', lang: 'all', workers: 2 });
+  assert.deepEqual(
+    rs.map((r: any) => [r.lang, r.out]),
+    [
+      ['zh', 'out/teaser-zh-f160-240.mp4'],
+      ['en', 'out/teaser-en-f160-240.mp4'],
+    ],
+  );
+  for (const r of rs) assert.equal(probe(r.out).frames, 80);
+  await assert.rejects(run('render', { composition: 'teaser', lang: 'all', out: 'x.mp4' }), /one file/);
+});

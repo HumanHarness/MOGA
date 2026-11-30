@@ -43,7 +43,8 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
   let issues = lintDoc(c, { components: ctx.project.components() });
-  if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold');
+  // an asset preview's length is made up, so timing rules do not apply to it
+  if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
     const source = i.asset ? ctx.project.assetDocSource(i.asset) : ctx.project.stageDoc(i.composition || '');
     for (const [s, where] of translate(source, ctx.project.components(), ctx.project.messages(i.lang)).missing)
@@ -84,16 +85,19 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
   const pixelmatch = (await import('pixelmatch')).default;
   const ciDir = path.join(ctx.outDir, 'ci');
   fs.rmSync(ciDir, { recursive: true, force: true });
-  const targets: Target[] = [
+  // every composition and asset, in every language: translated text can overflow, overlap or go missing
+  const base: Target[] = [
     ...ctx.project
       .list('compositions')
       .filter((n) => !i.composition || n === i.composition)
       .map((n) => ({ composition: n })),
     ...(i.composition ? [] : ctx.project.list('assets').map((n) => ({ asset: n }))),
   ];
+  const source = ctx.project.sourceLang;
+  const targets: Target[] = ctx.project.langs().flatMap((lang) => base.map((tg) => (lang === source ? tg : { ...tg, lang })));
   const results: (CheckResult & { visualDiffs: unknown[]; sheets: string[]; openNotes: Note[] })[] = [];
   for (const tg of targets) {
-    const key: string = tg.asset !== undefined ? `assets/${tg.asset}` : tg.composition;
+    const key: string = (tg.asset !== undefined ? `assets/${tg.asset}` : tg.composition) + (tg.lang ? `@${tg.lang}` : '');
     const l = await check(ctx, { ...tg, render: true });
     const c = ctx.project.compiled(tg);
     const frames = tg.asset ? [c.frames - 1] : keyFrames(c, 2);
@@ -120,7 +124,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
           diffs.push({ frame: f.frame, t: +f.t.toFixed(3), theme, ratio: +ratio.toFixed(4), diff: rel(ctx, df) });
         }
       }
-      if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}-sheet-${theme}.png`))));
+      if (!tg.asset) sheets.push(rel(ctx, contactSheet(files, path.join(ciDir, `${tg.composition}${tg.lang ? '@' + tg.lang : ''}-sheet-${theme}.png`))));
     }
     results.push({
       target: tg,
@@ -141,7 +145,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
     review: report.review,
     report: rel(ctx, path.join(ciDir, 'report.json')),
     summary: results.map((r) => ({
-      target: r.target.asset ? 'asset ' + r.target.asset : r.target.composition,
+      target: (r.target.asset ? 'asset ' + r.target.asset : r.target.composition) + (r.target.lang ? ` (${r.target.lang})` : ''),
       errors: r.errors,
       warnings: r.warnings,
       visualDiffs: r.visualDiffs.length,
