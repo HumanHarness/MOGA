@@ -51,6 +51,12 @@ export type Asset = {
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ * typing: the text types itself out from `at` at `cps` characters a second, each character landing within a frame of
+ * its beat and fading in over 3 frames, the caret solid while typing (use it instead of keying `typed`).
+ * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
+ * to [1, 1]) must be inside that layer's box when the layer is pressed.
+ * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang
+ * off it by at most half its own size.
  */
 export type Layer = {
   id: string;
@@ -63,7 +69,13 @@ export type Layer = {
   bleed?: boolean;
   fixed?: boolean;
   allow?: LayoutAllow;
+  typing?: Typing;
+  clicks?: string;
+  hotspot?: [number, number];
+  on?: string;
 };
+/** Cadenced typing: start time (scene-local) and characters per second (default 14). */
+export type Typing = { at?: Time; cps?: number };
 /**
  * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
  * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
@@ -99,7 +111,13 @@ export type TokenTree = { [k: string]: unknown };
 /** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
 export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
-export type CompiledLayer = Omit<Layer, 'props' | 'anim'> & { type: LayerType; props: Props; anim: CompiledSegment[]; description?: string };
+export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing'> & {
+  type: LayerType;
+  props: Props;
+  anim: CompiledSegment[];
+  description?: string;
+  typing?: { at: number; cps: number };
+};
 export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers' | 'camera'> & {
   index: number;
   startFrame: number;

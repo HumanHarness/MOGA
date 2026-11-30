@@ -3,7 +3,7 @@
 // so the stage itself never carries lint code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { lintDoc, RULES, type Issue } from '../core/lint.ts';
+import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
 import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
@@ -43,7 +43,12 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
   const taste = ctx.project.taste();
-  let issues = lintDoc(c, { components: ctx.project.components(), maxHold: taste.maxHold, limits: taste.limits });
+  let issues = lintDoc(c, {
+    components: ctx.project.components(),
+    maxHold: taste.maxHold,
+    limits: taste.limits,
+    product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
+  });
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
@@ -62,6 +67,13 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   if (i.render !== false) {
     const fps = c.meta.fps;
     const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
+    // the frame a pointer presses its target, where interaction/cursor-target looks at the hotspot
+    for (const s of c.scenes)
+      for (const l of s.layers) {
+        const t = l.clicks ? s.layers.find((x) => x.id === l.clicks) : undefined;
+        const at = t ? pressAt(t) : null;
+        if (at !== null) ts.push(s.start + at);
+      }
     const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
     for (const theme of ['light', 'dark'] as const)
       for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {

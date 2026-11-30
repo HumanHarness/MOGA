@@ -1,3 +1,4 @@
 {
-  "name": "Tobs"
+  "name": "Tobs",
+  "forbiddenNames": ["Poke", "Nook", "Nova"]
 }
