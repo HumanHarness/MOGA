@@ -33,8 +33,11 @@ export function features(c: Compiled, s: CompiledScene, l: CompiledLayer): Featu
   const value = (v: unknown) => Number(resolve(v, c.tokens));
   const f: Features = { ...sceneFeatures(c, s), 'layer.type': l.type };
   const moves = layerMoves(c, l, 0);
+  // hand-keyed reveals (no preset) count as the entrance when the layer has no entrance preset
+  const reveal = /^(opacity|typed|char:opacity|scale|x|y|blur|char:blur|w)$/;
+  const handEnter = moves.some((m) => m.role === 'enter') ? [] : moves.filter((m) => !m.role && reveal.test(m.prop));
   for (const role of ['enter', 'exit'] as const) {
-    const ms = moves.filter((m) => m.role === role);
+    const ms = role === 'enter' && handEnter.length ? handEnter : moves.filter((m) => m.role === role);
     if (!ms.length) continue;
     f[`${role}.preset`] = ms[0].preset || 'hand-keyed';
     f[`${role}.at`] = round(Math.min(...ms.map((m) => m.t)));
@@ -143,7 +146,7 @@ export function casesOf(c: Compiled, composition: string, notes: Note[] = c.doc.
   });
 }
 
-export type Proposal = { rule: TasteRule; support: number; margin: number; hinted: boolean; why: string; bad: string[]; good: string[] };
+export type Proposal = { rule: TasteRule; support: number; margin: number; hinted: number; why: string; bad: string[]; good: string[] };
 
 // What a layer is, not how it is done: never a taste rule on its own (it only tells good and bad apart by accident)
 const IDENTITY = /^(layer\.type|component\.tag|text\.chars|scene\.layers)$/;
@@ -157,9 +160,12 @@ const HINTS: [RegExp, RegExp][] = [
   [/blur|soft|fuzzy|focus|糊|模糊|虚/i, /blur\.peak/],
   [/far|distance|jump|远|跳/i, /distance/],
   [/typ|打字/i, /typing\.cps/],
+  [/letter|char|one block|as a block|逐字|每个字|一排|整行|一起/i, /text\.(split|stagger|unitTail)|enter\.preset/],
   [/cut|transition|转场|切/i, /scene\.(in|out|inDur)/],
 ];
-const hinted = (feature: string, texts: string[]) => HINTS.some(([w, f]) => f.test(feature) && texts.some((t) => w.test(t)));
+// how strongly the words point at a feature: the number of hint words found, over the groups that name it
+const hinted = (feature: string, texts: string[]) =>
+  HINTS.reduce((n, [w, f]) => (f.test(feature) ? n + texts.reduce((k, t) => k + (t.match(new RegExp(w.source, 'gi')) || []).length, 0) : n), 0);
 
 /**
  * Proposed rules from cases: for each feature measured on at least one bad and one good case, a bound that every
@@ -239,7 +245,7 @@ export function distill(cases: Case[], existing: TasteRule[] = [], minSupport = 
   // the most cases first; among equals, what the person's words point at, then a measured bound (it carries over to
   // presets nobody has tried yet) before a list of names, then the clearest gap
   const measured = (p: Proposal) => Number(p.rule.max !== undefined || p.rule.min !== undefined);
-  return out.sort((a, b) => b.support - a.support || Number(b.hinted) - Number(a.hinted) || measured(b) - measured(a) || b.margin - a.margin);
+  return out.sort((a, b) => b.support - a.support || b.hinted - a.hinted || measured(b) - measured(a) || b.margin - a.margin);
 }
 
 /** Does a rule still say what its cases said? Each bad value must break it, no good value may. */
