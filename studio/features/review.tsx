@@ -4,7 +4,8 @@
 // and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
 // Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
 // edits, a person judges.
-import { computed, effect, signal, Text, View } from 'nsh';
+import { computed, effect, signal, Storage, Text, View } from 'nsh';
+import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -65,6 +66,7 @@ export function openCompare(c: CompareTarget) {
   const on = composition ?? asset ?? '';
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
   focused.set(u?.id ?? null);
+  rejecting.set(false);
   if (u?.at !== undefined) {
     playing.set(false);
     playhead.set(u.at);
@@ -124,65 +126,107 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
   else tell(`退回了 ${names}，已经告诉 Agent`);
 }
 
-/** Keep / take back / take back and say why, for one element. */
-export function UnitActions(props: { from: string; to: string; u: Unit; onFeedback: () => void; where?: 'card' | 'focus' }) {
-  // the same element has buttons in the reply's card and in the compare tab: each place its own ids
-  const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
+// ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
+// as it finishes (each still shows, and can still be taken back). Kept on this device.
+export const autoApprove = signal(false);
+void Storage.getItem('moga.review').then((v) => {
+  if (v) autoApprove.set((JSON.parse(v) as { auto?: boolean }).auto === true);
+});
+export function setAutoApprove(on: boolean) {
+  autoApprove.set(on);
+  void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
+}
+/** Beside the model picker: whether each reply's changes wait for 同意, or stand by themselves. */
+export function ApprovalPicker() {
   return (
-    <View class="flex-row items-center">
-      <If when={!(props.u.decision === 'accepted') && props.u.now !== 'before'}>
-        <IconButton
-          icon="check"
-          label={`接受 ${unitName(props.u)}`}
-          size="sm"
-          onPress={() => void accept(props.from, props.to, [props.u])}
-          testID={id('accept')}
-        />
-      </If>
-      <If when={props.u.now !== 'before'}>
-        <IconButton
-          icon="undo-2"
-          label={`回滚 ${unitName(props.u)}`}
-          size="sm"
-          onPress={() => void rollback(props.from, props.to, [props.u])}
-          testID={id('rollback')}
-        />
-        <IconButton icon="thumbs-down" label={`退回 ${unitName(props.u)} 并说明`} size="sm" onPress={props.onFeedback} testID={id('reject')} />
-      </If>
-    </View>
+    <Picker
+      items={[
+        { value: 'review', title: '逐项同意' },
+        { value: 'auto', title: '自动同意' },
+      ]}
+      value={autoApprove() ? 'auto' : 'review'}
+      onChange={(v) => setAutoApprove(v === 'auto')}
+      label="Agent 的改动：逐项同意，还是自动同意"
+      testID="approval-pick"
+    />
   );
 }
 
-/** Why it is taken back, written where the element is; sent, it is taken back and the agent hears why. */
-export function FeedbackField(props: { from: string; to: string; units: Unit[]; onDone: () => void }) {
+/** Not agreeing with an element: its popover is open in the compare tab (a reason is optional). */
+export const rejecting = signal(false);
+/** Agree or not, for one element. Not agreeing opens it before and after, with a popover for the reason. */
+export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
+  // the same element has buttons in the reply's card and in the compare tab: each place its own ids
+  const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
+  const agree = () => void accept(props.from, props.to, [props.u]);
+  const disagree = () => {
+    if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
+    rejecting.set(true);
+  };
+  // agreed can still be taken back (an auto-agreed one above all); taken back is done
+  const canAgree = () => pending(props.u);
+  const canDisagree = () => props.u.now !== 'before';
+  return (
+    <If
+      when={props.labelled}
+      else={
+        <View class="flex-row items-center">
+          <If when={canAgree()}>
+            <IconButton icon="check" label={`同意 ${unitName(props.u)}`} size="sm" onPress={agree} testID={id('accept')} />
+          </If>
+          <If when={canDisagree()}>
+            <IconButton icon="x" label={`不同意 ${unitName(props.u)}`} size="sm" onPress={disagree} testID={id('reject')} />
+          </If>
+        </View>
+      }
+    >
+      <View class="flex-row items-center gap-(--space-2)">
+        <If when={canAgree()}>
+          <Button label="同意" icon="check" variant="tonal" size="sm" onPress={agree} testID={id('accept')} />
+        </If>
+        <If when={canDisagree()}>
+          <Button label="不同意" icon="x" variant="outlined" size="sm" onPress={disagree} testID={id('reject')} />
+        </If>
+      </View>
+    </If>
+  );
+}
+
+/** Not agreeing: take it back alone, or take it back and tell the agent why (it tries again). */
+export function RejectCard(props: { from: string; to: string; u: Unit }) {
   const text = signal('');
-  const go = async () => {
+  const done = () => {
+    rejecting.set(false);
+    text.set('');
+  };
+  const back = async () => {
     const t = text().trim();
-    if (!t) return;
-    props.onDone();
-    await rollback(props.from, props.to, props.units, t);
+    done();
+    await rollback(props.from, props.to, [props.u], t || undefined);
   };
   return (
-    <View class="flex-row items-end gap-(--space-2)">
-      <View class="flex-1">
-        <TextField
-          value={text()}
-          onChange={text.set}
-          onSubmit={() => void go()}
-          autoFocus
-          label="为什么退回"
-          placeholder="说说哪里不对，Agent 会照着重改"
-          testID="reject-reason"
-        />
+    <View class="w-96 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg" testID="reject-card">
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{`不要 ${unitName(props.u)} 的这处改动`}</Text>
+      <TextField
+        value={text()}
+        onChange={text.set}
+        onSubmit={() => void back()}
+        autoFocus
+        multiline
+        label="为什么不同意"
+        placeholder="说说哪里不对（可不写）。写了会发给 Agent 照着重改"
+        testID="reject-reason"
+      />
+      <View class="flex-row items-center justify-end gap-(--space-2)">
+        <Button label="取消" variant="text" size="sm" onPress={done} testID="reject-cancel" />
+        <Button label={text().trim() ? '回滚并发给 Agent' : '只回滚'} icon="undo-2" size="sm" onPress={() => void back()} testID="reject-send" />
       </View>
-      <Button label="退回" size="sm" variant="tonal" onPress={() => void go()} testID="reject-send" />
     </View>
   );
 }
 
 function Row(props: { from: string; to: string; u: Unit; title: string }) {
   const u = props.u;
-  const writing = signal(false);
   const state = () => unitState(props.u);
   return (
     <View class="gap-(--space-2)" testID={`unit-${u.id}`}>
@@ -202,11 +246,8 @@ function Row(props: { from: string; to: string; u: Unit; title: string }) {
           </View>
           {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
         </Press>
-        <UnitActions from={props.from} to={props.to} u={u} onFeedback={() => writing.set(!writing())} />
+        <Verdict from={props.from} to={props.to} u={u} title={props.title} />
       </View>
-      <If when={writing()}>
-        <FeedbackField from={props.from} to={props.to} units={[u]} onDone={() => writing.set(false)} />
-      </If>
     </View>
   );
 }
@@ -226,6 +267,10 @@ export function TurnChanges(props: { m: Message }) {
   const c = computed(() => (m.checkpoint && to() ? changes()[keyOf(m.checkpoint, to()!)] : undefined));
   const units = computed(() => c()?.units ?? []);
   const waiting = computed(() => units().filter(pending));
+  // set to agree by itself: a finished reply's changes stand as soon as they are known
+  effect(() => {
+    if (autoApprove() && m.status === 'done' && waiting().length) void accept(m.checkpoint!, to()!, waiting());
+  });
   const title = `${m.text.replace(/\s+/g, ' ').slice(0, 16) || 'Agent 的改动'}${m.text.length > 16 ? '…' : ''}`;
   return (
     <If when={units().length}>

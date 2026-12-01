@@ -11,7 +11,7 @@ import { base, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, FeedbackField, focused, KIND_ICON, leaf, UnitActions, unitName, unitState, unitWhat } from './review';
+import { changes, focused, leaf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -199,8 +199,25 @@ function Frames(props: { width: number; height: number }) {
   );
 }
 
-const STRIP_ROW = 24;
-/** The change on the timeline: a bar for each element it touched, where it is; the playhead runs across them. */
+const STRIP_ROW = 28;
+/** A change of when (a start, a delay, a beat), not of how it looks: shown with a clock, its times before and after. */
+const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset)(\/|$)/;
+const isTiming = (u: Unit) => u.status === 'changed' && u.fields.every((f) => TIMING.test(f.path));
+const short = (v: unknown) => {
+  if (v === undefined) return '无';
+  const s = typeof v === 'string' ? v : JSON.stringify(v);
+  return s.length > 14 ? s.slice(0, 13) + '…' : s;
+};
+/** The words on an element's chip: its name and, for one field, the value before and after. */
+function chipText(u: Unit) {
+  const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
+  return f ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}` : `${unitName(u)} · ${unitWhat(u)}`;
+}
+const chipIcon = (u: Unit) => (u.status === 'added' ? 'plus' : u.status === 'removed' ? 'trash' : isTiming(u) ? 'clock' : 'sliders-horizontal');
+const CHIP_MIN = 200;
+
+/** The change on the timeline: a chip for each element it touched, where it is, saying what changed; the playhead
+ * runs across them. A change of how it looks and a change of when read differently (sliders, clock). */
 function Strip() {
   const width = signal(0);
   const d = computed(() => timeline()?.duration || 1);
@@ -208,134 +225,134 @@ function Strip() {
   const tint = (u: Unit) =>
     u.id === focused()
       ? 'bg-primary'
-      : u.status === 'added'
-        ? 'bg-good'
-        : u.status === 'removed'
-          ? 'bg-bad'
-          : u.now === 'before'
-            ? 'bg-surface-container-highest'
+      : unitState(u)
+        ? 'bg-surface-container-highest'
+        : u.status === 'added'
+          ? 'bg-good'
+          : u.status === 'removed'
+            ? 'bg-bad'
             : 'bg-primary-container';
+  const ink = (u: Unit) =>
+    u.id === focused()
+      ? 'text-primary-foreground'
+      : unitState(u)
+        ? 'text-muted-foreground'
+        : u.status === 'added'
+          ? 'text-good-foreground'
+          : u.status === 'removed'
+            ? 'text-bad-foreground'
+            : 'text-on-primary-container';
+  const tone = (u: Unit) =>
+    u.id === focused()
+      ? 'primary-foreground'
+      : unitState(u)
+        ? 'muted-foreground'
+        : u.status === 'added'
+          ? 'good-foreground'
+          : u.status === 'removed'
+            ? 'bad-foreground'
+            : 'on-primary-container';
   return (
     <If when={placed().length}>
-      <View class="gap-(--space-1)" testID="compare-strip">
-        {placed().map((u) => (
-          <View class="flex-row items-center gap-(--space-2)" style={{ height: STRIP_ROW }}>
-            <Text class="w-28 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{unitName(u)}</Text>
-            <View class="h-full flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
+      <View class="gap-(--space-1) self-stretch" onLayout={(e) => width.set(e.bounds.size.width)} testID="compare-strip">
+        {placed().map((u) => {
+          const w = Math.max(CHIP_MIN, ((u.end! - u.start!) / d()) * width());
+          const left = Math.max(0, Math.min((u.start! / d()) * width(), width() - w));
+          return (
+            <View style={{ height: STRIP_ROW }}>
               <Press
                 onPress={() => {
                   focused.set(u.id);
+                  rejecting.set(false);
                   playing.set(false);
                   if (u.at !== undefined) playhead.set(u.at);
                 }}
-                accessibilityLabel={`看 ${unitName(u)}`}
-                class={`absolute top-(--space-1) bottom-(--space-1) rounded-(--radius-sm) ${tint(u)}`}
-                style={{ left: (u.start! / d()) * width(), width: Math.max(6, ((u.end! - u.start!) / d()) * width()) }}
+                accessibilityLabel={`看 ${chipText(u)}`}
+                class={`absolute top-0 bottom-0 flex-row items-center gap-(--space-1) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(u)}`}
+                style={{ left, width: Math.min(w, width()) }}
                 testID={`bar-${u.id}`}
-              />
+              >
+                <Icon name={chipIcon(u)} size={16} tone={tone(u) as never} />
+                <Text class={`flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${ink(u)}`}>
+                  {chipText(u)}
+                </Text>
+                {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
+              </Press>
               <View class="absolute top-0 bottom-0 w-0.5 bg-foreground/60" style={{ left: (playhead() / d()) * width(), pointerEvents: 'none' }} />
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
     </If>
   );
 }
 
-const short = (v: unknown) => {
-  if (v === undefined) return '无';
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
-  return s.length > 32 ? s.slice(0, 31) + '…' : s;
-};
-
-/** The element looked at: what changed in it, and keep it or take it back. */
-function Focus() {
-  const writing = signal(false);
-  effect(() => {
-    focused();
-    writing.set(false);
-  });
+/** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
+function Controls() {
   return (
-    <If when={unit()}>
-      <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)" testID="compare-focus">
-        <View class="flex-row items-center gap-(--space-2)">
-          <Icon name={KIND_ICON[unit()!.kind]} size={16} tone="primary" />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(unit()!)}</Text>
-          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{unitWhat(unit()!)}</Text>
-          {unitState(unit()!) ? <Chip label={unitState(unit()!)!.label} icon={unitState(unit()!)!.icon} tone={unitState(unit()!)!.tone} size="sm" /> : null}
-          <UnitActions from={target()!.from} to={target()!.to} u={unit()!} onFeedback={() => writing.set(!writing())} where="focus" />
+    <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
+      <Chip label="并排" icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
+      <Chip label="滑杆" icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
+      <Chip label="叠影" icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
+      <If when={look() !== 'side'}>
+        <View class="w-28">
+          <Slider
+            value={split()}
+            min={0}
+            max={1}
+            step={0.01}
+            onChange={({ value }) => split.set(value as number)}
+            accessibilityLabel={look() === 'wipe' ? '对比线的位置' : '改动前叠上去的浓淡'}
+            class="h-8 justify-center"
+            trackClass="h-1 rounded-(--radius-full) bg-muted"
+            rangeClass="rounded-(--radius-full) bg-primary"
+            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+          />
         </View>
-        <If when={unit()!.status === 'changed'}>
-          <View class="flex-row flex-wrap gap-x-(--space-4) gap-y-(--space-1)">
-            {unit()!
-              .fields.slice(0, 6)
-              .map((f) => (
-                <View class="flex-row items-center gap-(--space-1)">
-                  <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground">{leaf(f.path)}</Text>
-                  <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground line-through">{short(f.before)}</Text>
-                  <Icon name="chevron-right" size={16} tone="muted-foreground" />
-                  <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-foreground">{short(f.after)}</Text>
-                </View>
-              ))}
-          </View>
-        </If>
-        <If when={writing()}>
-          <FeedbackField from={target()!.from} to={target()!.to} units={[unit()!]} onDone={() => writing.set(false)} />
-        </If>
-      </View>
-    </If>
+      </If>
+      <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
+      <If when={unit() && (unit()!.kind === 'layer' || unit()!.kind === 'asset')}>
+        <Chip label="只看它" icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
+      </If>
+      <If when={target()?.asset}>
+        <Chip label="素材单独看" icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
+      </If>
+      <View class="flex-1" />
+      <If when={unit()}>
+        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(unit()!)}</Text>
+        {unitState(unit()!) ? <Chip label={unitState(unit()!)!.label} icon={unitState(unit()!)!.icon} tone={unitState(unit()!)!.tone} size="sm" /> : null}
+        <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled />
+      </If>
+    </View>
   );
 }
 
-/** What the preview shows in a compare tab, in the room the stage would have. */
+/** What the preview shows in a compare tab, in the room the stage would have: the frames get all the height the
+ * chips and the controls over the play bar leave. */
 export function CompareStage(props: { room: { width: number; height: number } }) {
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    // the bars and the element looked at take the bottom of the room; the toolbar its top
-    const rows = Math.min(units().filter((u) => u.start !== undefined).length, 6);
-    const h = Math.max(80, props.room.height - 56 - rows * (STRIP_ROW + 4) - (unit() ? 96 : 0) - 24);
+    const rows = units().filter((u) => u.start !== undefined && u.composition === target()?.composition).length;
+    const h = Math.max(80, props.room.height - rows * (STRIP_ROW + 4) - 48 - 24);
     const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
     const k = Math.max(0, Math.min(w / aw, h / ah));
     return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
   });
-  const canAlone = computed(() => !!target()?.asset);
   return (
     <If when={target()}>
-      <View class="gap-(--space-3) self-stretch" style={{ width: props.room.width }} testID="compare">
-        <View class="flex-row flex-wrap items-center gap-(--space-2)">
-          <Chip label="并排" icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
-          <Chip label="滑杆" icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
-          <Chip label="叠影" icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-          <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
-          <If when={unit() && (unit()!.kind === 'layer' || unit()!.kind === 'asset')}>
-            <Chip label={`只看 ${unitName(unit()!)}`} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
-          </If>
-          <If when={canAlone()}>
-            <Chip label="素材单独看" icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
-          </If>
-          <If when={look() !== 'side'}>
-            <View class="w-32">
-              <Slider
-                value={split()}
-                min={0}
-                max={1}
-                step={0.01}
-                onChange={({ value }) => split.set(value as number)}
-                accessibilityLabel={look() === 'wipe' ? '对比线的位置' : '改动前叠上去的浓淡'}
-                class="h-8 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-primary"
-                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-              />
-            </View>
-          </If>
-        </View>
-        <View class="items-center">
+      <View class="flex-1 justify-end gap-(--space-3) self-stretch" style={{ width: props.room.width }} testID="compare">
+        <View class="flex-1 items-center justify-center">
           <Frames width={frame().width} height={frame().height} />
         </View>
         <Strip />
-        <Focus />
+        <Controls />
+        <If when={rejecting() && unit()}>
+          {/* not agreeing: the reason pops over the controls, by the buttons */}
+          <View class="absolute right-0" style={{ bottom: 48 }}>
+            <RejectCard from={target()!.from} to={target()!.to} u={unit()!} />
+          </View>
+        </If>
       </View>
     </If>
   );
