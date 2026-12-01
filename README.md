@@ -33,19 +33,19 @@ MOGA treats a video like code. A video is a JSON document, rendering is a pure f
 
 ## An agent makes the video
 
-<p align="center"><img src="docs/readme/agents.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
+<p align="center"><img src="docs/readme/agents-en.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
 
 Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
 
 ## You say what's off, once
 
-<p align="center"><img src="docs/readme/taste.gif" alt="A bad note becomes the rule calm-cards, and lint catches the same problem in another video" width="100%"></p>
+<p align="center"><img src="docs/readme/taste-en.gif" alt="A bad note becomes the rule calm-cards, and lint catches the same problem in another video" width="100%"></p>
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](docs/taste.md)
 
 ## What it makes
 
-<p align="center"><img src="docs/readme/opener.webp" alt="A promo opener rendered by MOGA from real footage and music" width="100%"></p>
+<p align="center"><img src="docs/readme/opener-en.webp" alt="A promo opener rendered by MOGA from real footage and music" width="100%"></p>
 
 This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
 
@@ -59,13 +59,6 @@ This promo opener was made end to end by an agent with MOGA: real footage, music
 - **Multilingual.** One composition, many languages, each checked against its own golden frames.
 
 ## The Studio
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/studio/feedback-dark.png">
-    <img src="docs/studio/feedback-light.png" alt="MOGA Studio: chat with the agent, the preview, a feedback card and the timeline" width="100%">
-  </picture>
-</p>
 
 The Studio is where a person watches and judges. Play the video, circle a part of a frame or select a stretch on the timeline, and say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/review`, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
 
