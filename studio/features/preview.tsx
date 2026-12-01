@@ -42,7 +42,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
-import { panels, subs, toggleSub } from '../panels';
+import { PREVIEW } from '../panels';
 import {
   canSubmit,
   draft,
@@ -689,7 +689,7 @@ function Toolbar() {
     return { label: '检查通过', tone: 'good' as const };
   });
   return (
-    <PanelHeader>
+    <PanelHeader icon="video" title="预览" handle={PREVIEW} movable={false}>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
       <If when={composition()}>
@@ -698,12 +698,6 @@ function Toolbar() {
       <If when={showing() && !reference()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
-      {/* the sub panels under the preview: each switch shows or hides one */}
-      {panels()
-        .filter((p) => p.place === 'sub')
-        .map((p) => (
-          <IconButton icon={p.icon} label={p.title} selected={!!subs()[p.id]} size="sm" onPress={() => toggleSub(p.id)} testID={`sub-${p.id}`} />
-        ))}
     </PanelHeader>
   );
 }
@@ -785,7 +779,7 @@ export function PreviewPane() {
   });
   const d = computed(() => timeline()?.duration ?? 1);
   return (
-    <Panel>
+    <Panel testID="panel-preview">
       <Toolbar />
       <CopyNote />
       <View

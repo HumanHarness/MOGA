@@ -1,10 +1,10 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { signal, Text, View, type JSX, type PanEvent } from 'nsh';
+import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { IconButton } from './button';
-import { draggingPanel, dropDock, hide, moveTo, type Dock } from '../panels';
+import { dragAt, draggingPanel, dropDock, hide, moveTo, type Dock } from '../panels';
 import { Icon, type IconName } from './icon';
 
 export function Panel(props: { children?: JSX.Element; testID?: string }) {
@@ -26,6 +26,8 @@ export function PanelHeader(props: {
   inset?: boolean;
   /** The panel's id: its icon and title become the handle that moves it (drag) and hides it (press). */
   handle?: string;
+  /** false: the handle only hides the panel (the preview, which stays in the middle). */
+  movable?: boolean;
 }) {
   const label = (
     <>
@@ -37,16 +39,25 @@ export function PanelHeader(props: {
     <View class={`h-(--panel-header) shrink-0 flex-row items-center gap-(--space-3) ${props.inset ? '' : 'px-(--space-5)'}`}>
       {props.handle ? (
         <View
-          onPanStart={() => draggingPanel.set(props.handle!)}
-          onPanEnd={(e: PanEvent) => dropPanel(props.handle!, { x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y }, e.cancelled)}
+          // a move past a few points claims the pointer from the press (which hides): from then on it is a drag
+          onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && Math.hypot(g.dx, g.dy) > 4}
+          onResponderGrant={(e) => {
+            draggingPanel.set(props.handle!);
+            follow({ x: e.pageX, y: e.pageY });
+          }}
+          onResponderMove={(e) => follow({ x: e.pageX, y: e.pageY })}
+          onResponderRelease={(e) => dropPanel(props.handle!, { x: e.pageX, y: e.pageY }, false)}
+          onResponderTerminate={(e) => dropPanel(props.handle!, { x: e.pageX, y: e.pageY }, true)}
         >
           <Press
             onPress={() => hide(props.handle!)}
             class={`-mx-(--space-2) h-8 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-2) hover:bg-accent ${draggingPanel() === props.handle ? 'bg-secondary-container' : ''}`}
-            accessibilityLabel={`${props.title ?? ''}：拖动换位置，点一下收起`}
+            accessibilityLabel={`${props.title ?? ''}：${props.movable === false ? '' : '拖动换位置，'}点一下收起`}
             tooltip={
               <Tooltip class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={600}>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">拖动换位置，点一下收起</Text>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
+                  {props.movable === false ? '点一下收起' : '拖动换位置，点一下收起'}
+                </Text>
               </Tooltip>
             }
             testID={`handle-${props.handle}`}
@@ -72,9 +83,14 @@ export function dockAt(p: { x: number; y: number }): Dock | null {
   if (p.y > height * 0.55) return 'bottom';
   return null;
 }
+function follow(at: { x: number; y: number }) {
+  dragAt.set(at);
+  dropDock.set(dockAt(at));
+}
 function dropPanel(id: string, at: { x: number; y: number }, cancelled: boolean) {
   draggingPanel.set(null);
   dropDock.set(null);
+  dragAt.set(null);
   const d = cancelled ? null : dockAt(at);
   if (d) moveTo(id, d);
 }

@@ -38,6 +38,12 @@ export function Rail() {
       ))}
       {/* the preview is a panel like the others: off, the panels under it take its room */}
       <Switch p={{ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, render: () => null }} />
+      {/* and the panels that start under it (the timeline): each shows or hides from here, wherever it was moved */}
+      {panels()
+        .filter((p) => p.place === 'sub')
+        .map((p) => (
+          <Switch p={p} />
+        ))}
       <View class="flex-1" />
       {bottom().map((p) => (
         <Switch p={p} />

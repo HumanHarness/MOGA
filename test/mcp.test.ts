@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -17,11 +19,53 @@ test('MCP exposes every operation with its schema', async () => {
   );
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), registry.operations.map((o) => o.name).sort());
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...registry.operations.map((o) => o.name)].sort());
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });
     assert.equal(bad.isError, true);
+  } finally {
+    await client.close();
+  }
+});
+
+test('one MCP server, set up anywhere, picks a project, makes one and imports into it', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-nowhere-'));
+  const client = new Client({ name: 'moga-test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.join(REPO, 'cli/moga.ts'), 'mcp'],
+      cwd: nowhere,
+      env: { ...(process.env as Record<string, string>), MOGA_HOME: home },
+    }),
+  );
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const r = await client.callTool({ name, arguments: args });
+    const text = (r.content as { text: string }[])[0].text;
+    return { error: r.isError ? text : undefined, value: r.isError ? undefined : JSON.parse(text) };
+  };
+  try {
+    // no project anywhere yet: it says how to pick one
+    assert.match((await call('list_compositions')).error!, /use_project/);
+    // a project it is pointed at by folder
+    const demo = tmpProject();
+    const used = (await call('use_project', { project: demo })).value;
+    assert.ok(used.compositions.includes('teaser'));
+    assert.ok((await call('list_compositions')).value.some((c: any) => (c.name ?? c) === 'teaser'));
+    // a new one: the tools after it work there
+    const made = (await call('new_project', { name: 'Promo', dir: path.join(home, 'promo') })).value;
+    assert.deepEqual((await call('list_compositions')).value, []);
+    // a file on this computer, imported by its path
+    const png = path.join(nowhere, 'shot.png');
+    fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a', 'hex'));
+    await call('import_file', { path: png });
+    assert.ok(fs.existsSync(path.join(made.dir, 'media', 'shot.png')));
+    // back by id
+    const listed = (await call('list_projects')).value;
+    const back = listed.find((p: any) => p.dir === demo);
+    assert.equal((await call('use_project', { project: back.id })).value.dir, demo);
   } finally {
     await client.close();
   }
