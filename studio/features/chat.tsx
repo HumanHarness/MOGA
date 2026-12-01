@@ -9,7 +9,7 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, op, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, op, type Codebase, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
