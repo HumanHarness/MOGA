@@ -79,7 +79,16 @@ export type Layer = {
   clicks?: string;
   hotspot?: [number, number];
   on?: string;
+  path?: PathStop[];
 };
+/**
+ * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
+ * time (scene-local). The layer travels between stops the way screen recorders smooth a recorded cursor (Cap,
+ * OpenScreen): a spring-mass-damper (tension 470, friction 70, mass 3, near critical) chases each stop, setting off
+ * early enough to arrive on time, so moves are fast in the middle and soft at both ends with no hops. x and y then come
+ * from the path, not from props or anim. Give a stop for every press, and one where the pointer should rest.
+ */
+export type PathStop = { at: Time; x: number; y: number };
 /** Cadenced typing: start time (scene-local) and characters per second (default 14). */
 export type Typing = { at?: Time; cps?: number };
 /**
@@ -185,8 +194,9 @@ export type TokenTree = { [k: string]: unknown };
 /** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
 export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
-export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing'> & {
+export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing' | 'path'> & {
   type: LayerType;
+  path?: { at: number; x: number; y: number }[];
   props: Props;
   anim: CompiledSegment[];
   description?: string;
