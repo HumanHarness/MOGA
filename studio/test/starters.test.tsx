@@ -25,3 +25,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:starter-sample'), { timeout: 5000 });
     await app.screenshot(out(`starters-sample-${colorScheme}`));
   }, 120000);
+
+// in a short window the cards scroll, down to the last one
+test('starter cards scroll in a short window', async () => {
+  const app = await open('../App.tsx', { width: 1280, height: 560, colorScheme: 'light', network: 'live', storage: { 'moga.onboarded': '1' } });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  if (!app.shows('id:new-chat')) await app.press('id:rail-chat');
+  await app.press('id:new-chat');
+  await app.waitFor('id:starters', { timeout: 5000 });
+  await app.screenshot(out('starters-short-top'));
+  await app.scroll('id:chat-empty', 800);
+  await app.wait(300);
+  await app.screenshot(out('starters-short-scrolled'));
+  await app.press('id:starter-tour');
+  await app.waitFor('id:guide-intro', { timeout: 5000 });
+}, 60000);

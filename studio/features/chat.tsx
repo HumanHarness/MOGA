@@ -1006,18 +1006,13 @@ export function ChatPane() {
         <If
           when={chat()?.messages.length}
           else={
-            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)">
+            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)" testID="chat-empty">
               <Empty
                 icon="message-square"
                 title="和 agent 一起改片子"
                 body="在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。"
               />
               <Starters />
-              <View class="flex-row flex-wrap justify-center gap-(--space-3)">
-                {skills().map((s) => (
-                  <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
-                ))}
-              </View>
             </Scroll>
           }
         >
