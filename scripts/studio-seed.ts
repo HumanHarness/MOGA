@@ -38,6 +38,9 @@ await run('mark_example', {
   scores: { 节奏: 2, 可读性: 4 },
   tags: ['title'],
 });
+// a complaint that speaks to a dimension: picking it scores that dimension low
+const [late] = await run('list_phrases', { q: '停太久' });
+await run('set_phrase', { id: late.id, dimension: '节奏' });
 await run('mark_example', { composition: 'teaser', scope: 'layer', scene: 'endcard', layer: 'logo', verdict: 'good', note: '收尾 logo 放大落定很干净' });
 const bad = await run('mark_example', {
   composition: 'teaser',

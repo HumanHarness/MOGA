@@ -18,9 +18,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     // dimensions start unscored; pressed and dragged sideways, each 20 points is one step from the middle (3)
     await app.waitFor('label:可读性 未评分，按住左右拖动打分', { timeout: 5000 });
     await app.drag('id:rate-可读性', { x: -24 });
-    await app.drag('id:rate-节奏', { x: 44 });
     await app.waitFor('label:可读性 2，按住左右拖动打分', { timeout: 5000 });
-    await app.waitFor('label:节奏 5，按住左右拖动打分', { timeout: 5000 });
+    // a complaint that speaks to a dimension scores it low; dragging moves it from there
+    await app.type('id:feedback-draft', '停太');
+    await app.press('id:phrase-停太久');
+    await app.waitFor('label:节奏 2，按住左右拖动打分', { timeout: 5000 });
+    await app.drag('id:rate-节奏', { x: 24 });
+    await app.waitFor('label:节奏 3，按住左右拖动打分', { timeout: 5000 });
+    // tags say what it is, not how good: #word offers a known tag or a new one
+    await app.type('id:feedback-draft', '#风格化');
+    await app.press('id:tag-风格化');
+    await app.waitFor('id:tagged-风格化', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`rating-${colorScheme}`));
     await app.press('id:feedback-submit');

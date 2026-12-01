@@ -3,20 +3,29 @@ import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 
-type ChipTone = 'neutral' | 'primary' | 'good' | 'bad';
+/** raised: neutral on a surface that is itself container-high, such as a floating card. */
+type ChipTone = 'neutral' | 'raised' | 'primary' | 'good' | 'bad';
 const BOX: Record<ChipTone, string> = {
   neutral: 'bg-surface-container-high',
+  raised: 'bg-surface-container-highest',
   primary: 'bg-primary-container',
   good: 'bg-good',
   bad: 'bg-bad',
 };
 const TEXT: Record<ChipTone, string> = {
   neutral: 'text-foreground',
+  raised: 'text-foreground',
   primary: 'text-on-primary-container',
   good: 'text-good-foreground',
   bad: 'text-bad-foreground',
 };
-const ICON: Record<ChipTone, Tone> = { neutral: 'muted-foreground', primary: 'on-primary-container', good: 'good-foreground', bad: 'bad-foreground' };
+const ICON: Record<ChipTone, Tone> = {
+  neutral: 'muted-foreground',
+  raised: 'muted-foreground',
+  primary: 'on-primary-container',
+  good: 'good-foreground',
+  bad: 'bad-foreground',
+};
 
 export function Chip(props: {
   label: string;

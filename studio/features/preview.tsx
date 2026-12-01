@@ -44,6 +44,7 @@ import {
   draft,
   levels,
   offered,
+  offeredTags,
   pick,
   picked,
   pickLayer,
@@ -55,6 +56,8 @@ import {
   span,
   spanText,
   submit,
+  tag,
+  tagged,
   writing,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
@@ -403,15 +406,15 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
               autoFocus
               label={writing() === 'note' ? '写批注' : '写原因'}
               placeholder={
-                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？之后可以复用它' : '哪里不好？之后的检查都会对照它'
+                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
               }
               testID="feedback-draft"
             />
           </View>
           <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
         </View>
-        {/* reusable feedback in one wrapping row: phrases picked, the dimensions to score, and what was said before that fits */}
-        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length)}>
+        {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
+        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
           <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
             {picked().map((id) => (
               <Chip
@@ -421,11 +424,17 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
                 onRemove={() => picked.set(picked().filter((x) => x !== id))}
               />
             ))}
+            {tagged().map((t) => (
+              <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+            ))}
             {dimensions().map((d) => (
               <DimensionChip id={d.id} name={d.name} />
             ))}
+            {offeredTags().map((o) => (
+              <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
+            ))}
             {offered().map((p) => (
-              <Chip label={`${p.text} · ${p.uses}`} icon="plus" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
             ))}
           </View>
         </If>
@@ -473,7 +482,7 @@ function DimensionChip(props: { id: string; name: string }) {
       accessibilityLabel={`${props.name} ${score() ?? '未评分'}，按住左右拖动打分`}
       testID={`rate-${props.id}`}
       class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
-        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-high'
+        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
       }`}
     >
       <Text

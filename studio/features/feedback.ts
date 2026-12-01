@@ -3,7 +3,22 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { computed, effect, signal } from 'nsh';
 import type { Region, Timeline } from '../api';
-import { active, addNote, asset, composition, markExample, phrases, playhead, playing, quote, selection, timeline, type Selection } from '../store';
+import {
+  active,
+  addNote,
+  asset,
+  composition,
+  dimensions,
+  examples,
+  markExample,
+  phrases,
+  playhead,
+  playing,
+  quote,
+  selection,
+  timeline,
+  type Selection,
+} from '../store';
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -99,11 +114,14 @@ export const draft = signal('');
 /** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
 export const picked = signal<string[]>([]);
 export const scores = signal<Record<string, number>>({});
+/** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
+export const tagged = signal<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
   picked.set([]);
   scores.set({});
+  tagged.set([]);
 };
 // a half-written comment belongs to the tab it was started in
 effect(() => {
@@ -115,25 +133,64 @@ effect(() => {
 export const offered = computed(() => {
   const w = writing();
   if (w !== 'good' && w !== 'bad') return [];
-  const words = draft().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = draft()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((x) => x && !x.startsWith('#'));
   return phrases()
     .filter((p) => !picked().includes(p.id) && (!p.verdict || p.verdict === w))
     .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
     .slice(0, 4);
 });
+/**
+ * Picking a phrase links it. A phrase that speaks to a dimension (画面太简陋 → 信息密度) also scores that dimension,
+ * low for a bad mark and high for a good one, unless the person scored it already: a complaint is a low score.
+ */
 export const pick = (id: string) => {
   picked.set([...picked(), id]);
   draft.set('');
+  const d = phrases().find((p) => p.id === id)?.dimension;
+  if (d && scores()[d] === undefined && dimensions().some((x) => x.id === d)) scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
 };
-export const canSubmit = computed(() => !!draft().trim() || (writing() !== 'note' && picked().length > 0));
+
+/** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
+export const offeredTags = computed(() => {
+  const w = writing();
+  if (w !== 'good' && w !== 'bad') return [];
+  const raw = draft().split(/\s+/).filter(Boolean);
+  const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
+  if (!hashed.length) return [];
+  const known = [...new Set([...examples().flatMap((e) => e.tags), ...phrases().flatMap((p) => p.tags)])];
+  const q = hashed.map((x) => x.toLowerCase());
+  const hits = known.filter((t) => !tagged().includes(t) && q.some((x) => t.toLowerCase().includes(x))).slice(0, 4);
+  const fresh = hashed.filter((x) => !known.includes(x) && !tagged().includes(x));
+  return [...hits.map((t) => ({ tag: t, fresh: false })), ...fresh.map((t) => ({ tag: t, fresh: true }))];
+});
+export const tag = (t: string) => {
+  tagged.set([...new Set([...tagged(), t])]);
+  draft.set(
+    draft()
+      .split(/\s+/)
+      .filter((x) => !(x.startsWith('#') && x.length > 1))
+      .join(' '),
+  );
+};
+/** The note without the #words being typed as tags. */
+const said = () =>
+  draft()
+    .split(/\s+/)
+    .filter((x) => !(x.startsWith('#') && x.length > 1))
+    .join(' ')
+    .trim();
+export const canSubmit = computed(() => !!said() || (writing() !== 'note' && picked().length > 0));
 
 export async function submit() {
-  const text = draft().trim();
+  const text = writing() === 'note' ? draft().trim() : said();
   const w = writing();
   if (!w || !canSubmit()) return;
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
   if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text);
-  else await markExample(s, w, text, { scores: scores(), phrases: picked() });
+  else await markExample(s, w, text, { scores: scores(), phrases: picked(), tags: tagged() });
   reset();
 }
 

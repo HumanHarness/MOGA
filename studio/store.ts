@@ -187,7 +187,7 @@ export const dimensions = signal<Dimension[]>([]);
 export const phrases = signal<Phrase[]>([]);
 
 /** Scores on the dimensions and reusable phrases that go with a mark. */
-export type Rating = { scores?: Record<string, number>; phrases?: string[] };
+export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[] };
 
 export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const { label: _l, box: _b, ...where } = s;
@@ -195,6 +195,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
     ...(note ? { note } : {}),
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
     ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
+    ...(rating.tags?.length ? { tags: rating.tags } : {}),
   };
   // on a reference: which seconds and which part of its frame
   if (reference()) {
