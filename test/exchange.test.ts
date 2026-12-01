@@ -51,6 +51,21 @@ test('a composition copied from another project brings its assets, says where it
     240,
   );
 
+  // the person asks to change the original too: it is written back there as a version of that project's own,
+  // with the original's asset names and its own notes
+  const notes = source.project.get('compositions', 'teaser').notes;
+  const back = await run('update_original', { kind: 'composition', name: 'teaser' });
+  assert.equal(back.project, a.id);
+  const orig = source.project.get('compositions', 'teaser');
+  assert.equal(orig.scenes!.find((s) => s.id === 'endcard')!.layers!.find((l) => l.id === 'logo')!.props?.fontSize, 240);
+  assert.ok(orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title')));
+  assert.ok(!orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title-2')));
+  assert.equal(orig.meta?.from, undefined);
+  assert.deepEqual(orig.notes, notes);
+  const h = await src('history', {});
+  assert.match(h[0].message, /改了原件/);
+  assert.equal(dst.project.get('compositions', 'teaser').meta?.from?.version, back.version);
+
   // importing it again makes a second copy, never overwrites
   assert.equal((await run('import_item', { project: a.id, kind: 'composition', name: 'teaser' })).name, 'teaser-2');
 

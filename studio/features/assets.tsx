@@ -118,6 +118,12 @@ type Row = {
   good?: number;
   bad?: number;
   verdict?: 'good' | 'bad';
+  /** In another project (the 所有工程 view): 导入 copies it here. */
+  project?: { id: string; name: string };
+  /** A copy taken from another project. */
+  from?: { project: string; projectName?: string; name: string };
+  /** Other projects that copied it. */
+  usedBy?: { project: string; projectName: string; as: string }[];
 };
 type Listing = {
   folder: string;
@@ -141,6 +147,13 @@ const KIND_ICON: Record<Kind, IconName> = {
   example: 'quote',
 };
 
+type Scope = 'here' | 'all' | 'shared';
+const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
+  { id: 'here', label: '这个工程', icon: 'folder-open' },
+  { id: 'all', label: '所有工程', icon: 'layers' },
+  { id: 'shared', label: '别的工程在用', icon: 'folder-input' },
+];
+const scope = signal<Scope>('here');
 const folder = signal('');
 const kinds = signal<Kind[]>([]);
 const query = signal('');
@@ -152,6 +165,7 @@ export async function browse() {
   listing.set(
     await op<Listing>('browse', {
       folder: folder(),
+      scope: scope(),
       ...(kinds().length ? { kind: kinds() } : {}),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
@@ -159,6 +173,7 @@ export async function browse() {
 }
 effect(() => {
   folder();
+  scope();
   kinds();
   query();
   examples(); // re-read when anything is judged or changed
@@ -174,6 +189,7 @@ const enter = (f: string) => {
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 function open(r: Row) {
+  if (r.project) return void importRow(r);
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') openTab({ kind: r.kind, name: r.name });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
@@ -181,6 +197,20 @@ function open(r: Row) {
     else if (e?.composition) openTab({ kind: 'composition', name: e.composition });
     else if (e?.asset) openTab({ kind: 'asset', name: e.asset });
     if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
+  }
+}
+/** Copies another project's composition or asset into this one; the copy is this project's own from then on. */
+const importing = signal('');
+async function importRow(r: Row) {
+  if (!r.project) return;
+  importing.set(keyOf(r));
+  try {
+    const got = await op<{ name: string }>('import_item', { project: r.project.id, kind: r.kind, name: r.name });
+    await refresh();
+    await browse();
+    if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+  } finally {
+    importing.set('');
   }
 }
 async function moveRow(r: Row, to: string) {
@@ -280,13 +310,19 @@ function ItemRow(props: { r: Row }) {
           </Text>
         </View>
       </Press>
+      <If when={r.from}>
+        <Chip label={`来自 ${r.from?.projectName ?? '别的工程'}`} icon="folder-input" />
+      </If>
+      <If when={r.usedBy?.length}>
+        <Chip label={`${r.usedBy?.length} 处在用`} icon="layers" testID={`used-${r.kind}-${r.name}`} />
+      </If>
       <If when={r.good}>
         <Chip label={`好 ${r.good}`} icon="thumbs-up" tone="good" />
       </If>
       <If when={r.bad}>
         <Chip label={`不好 ${r.bad}`} icon="thumbs-down" tone="bad" />
       </If>
-      <If when={here()}>
+      <If when={here() && !r.project}>
         <Picker
           icon="folder-input"
           label={`把 ${r.title} 移动到文件夹`}
@@ -296,7 +332,18 @@ function ItemRow(props: { r: Row }) {
           testID={`move-${r.kind}-${r.name}`}
         />
       </If>
-      {r.kind === 'template' ? (
+      {r.project ? (
+        <Button
+          label={importing() === keyOf(r) ? '导入中…' : '导入'}
+          icon="folder-input"
+          variant="tonal"
+          size="sm"
+          accessibilityLabel={`把 ${r.project.name} 的${KIND_NAME[r.kind]} ${r.title} 复制到这个工程`}
+          disabled={!!importing()}
+          onPress={() => void importRow(r)}
+          testID={`import-${r.kind}-${r.name}`}
+        />
+      ) : r.kind === 'template' ? (
         <IconButton
           icon="plus"
           label={`把模板 ${r.name} 插到播放头`}
@@ -327,6 +374,12 @@ export function AssetsPane() {
           <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
         </View>
         <IconButton icon="folder-plus" label="新建文件夹" onPress={() => making.set(!making())} testID="new-folder" />
+      </View>
+      {/* which projects: this one, every project (to import from), or what of this one other projects use */}
+      <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="scopes">
+        {SCOPES.map((x) => (
+          <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
+        ))}
       </View>
       {/* kinds as filter chips: none picked shows every kind */}
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
@@ -382,8 +435,16 @@ export function AssetsPane() {
         <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
           <Empty
             icon="folder"
-            title={query() ? '没有找到' : '这个文件夹是空的'}
-            body={query() ? '换个词，或者少选几种类型。' : '选中一项，用“移动到”放进来。'}
+            title={query() ? '没有找到' : scope() === 'shared' ? '还没有别的工程用这里的东西' : folder() ? '这个文件夹是空的' : '这个工程还是空的'}
+            body={
+              query()
+                ? '换个词，或者少选几种类型。'
+                : scope() === 'shared'
+                  ? '别的工程导入这里的合成或素材后，会列在这里。'
+                  : folder()
+                    ? '选中一项，用“移动到”放进来。'
+                    : '在「所有工程」里可以把别的工程的合成和素材导进来。'
+            }
           />
         </If>
       </Scroll>

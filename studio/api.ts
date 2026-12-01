@@ -80,7 +80,10 @@ export type Note = {
   /** What it is about is gone: it has no place on the timeline. */
   lost?: boolean;
 };
+export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Timeline = {
+  /** Where this copy came from, when it was taken from another project. */
+  from?: Origin | null;
   /** The composition this timeline is of, or null for an asset seen on its own. */
   composition: string | null;
   asset: string | null;

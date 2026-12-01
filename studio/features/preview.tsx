@@ -8,7 +8,7 @@ import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
-import { base } from '../api';
+import { base, op } from '../api';
 import {
   active,
   asset,
@@ -34,6 +34,7 @@ import {
   timeline,
   type Tab,
   revision,
+  refresh,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
@@ -614,6 +615,52 @@ function Tabs() {
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
 const showing = computed(() => !!(composition() || asset() || reference()));
 
+/**
+ * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
+ * 也改原件 writes it back over the original there, after one confirmation, as a version the original project keeps.
+ */
+const confirming = signal(false);
+const wrote = signal('');
+effect(() => {
+  composition();
+  asset();
+  confirming.set(false);
+  wrote.set('');
+});
+function CopyNote() {
+  const from = computed(() => timeline()?.from ?? null);
+  const where = () => from()?.projectName ?? '别的工程';
+  const write = async () => {
+    const kind = composition() ? 'composition' : 'asset';
+    await op('update_original', { kind, name: composition() || asset() });
+    confirming.set(false);
+    wrote.set(`已经写回 ${where()} 的原件，那边的历史里可以撤回。`);
+    await refresh();
+  };
+  return (
+    <If when={from()}>
+      <View
+        class="mx-(--space-7) mb-(--space-2) flex-row flex-wrap items-center gap-(--space-3) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)"
+        testID="copy-note"
+      >
+        <Icon name="folder-input" size={16} tone="on-secondary-container" />
+        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
+          {wrote() ||
+            (confirming()
+              ? `把这个工程里的样子写回 ${where()} 的「${from()?.name}」？${where()} 那边会变，别的工程里的副本不会。`
+              : `从 ${where()} 复制来的。在这里改只改这个工程的副本，原件不变。`)}
+        </Text>
+        <If when={!wrote()}>
+          <If when={confirming()} else={<Button label="也改原件" variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}>
+            <Button label="取消" variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
+            <Button label="写回原件" variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
+          </If>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 function Toolbar() {
   const status = computed(() => {
     const l = lint();
@@ -662,6 +709,7 @@ export function PreviewPane() {
   return (
     <Panel>
       <Toolbar />
+      <CopyNote />
       <View
         class="flex-1 items-center justify-center px-(--space-7)"
         onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}

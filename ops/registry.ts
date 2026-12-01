@@ -896,6 +896,8 @@ export const OPERATIONS: Operation[] = [
         tracks: [...tracks.values()],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         notes: i.composition ? placeNotes(ctx, i.composition, c, (raw.notes || []) as Note[]) : [],
+        // a copy taken from another project says where from
+        from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
       };
     },
   },
@@ -2254,6 +2256,36 @@ export const OPERATIONS: Operation[] = [
         return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, i.name, { as: i.as, from: b.name === i.name ? b.from : undefined });
       }
       return exchange.copyInto(new ProjectDir(projects.projectById(i.project).dir), ctx.project, kind, i.name, { as: i.as });
+    },
+  },
+  {
+    name: 'update_original',
+    fr: 'FR1',
+    description:
+      'Write this copy (of a composition or asset taken from another project with import_item) back over its original, in that project: the original project records it as a version of its own, which can be restored there. Use it only when the person asks to change the original too; by default a copy is changed on its own.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['composition', 'asset'] }, name: { type: 'string' }, message: { type: 'string' } },
+    },
+    run: async (ctx, i) => {
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
+      const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
+      const from = kind === 'compositions' ? x.meta?.from : x.from;
+      if (!from) throw new Error(`"${i.name}" was not copied from another project: there is no original to change`);
+      const origin = new ProjectDir(projects.projectById(from.project).dir);
+      const who = commitOf(ctx, 'update_original', i);
+      const r = await history.around(origin, { ...who, message: i.message || `从「${ctx.project.name}」改了原件 ${i.name}` }, () =>
+        exchange.pushBack(ctx.project, origin, kind, i.name),
+      );
+      // the copy now follows the version it wrote
+      const v = history.head(origin)?.id;
+      const now = ctx.project.get(kind as 'compositions', i.name) as any;
+      if (kind === 'compositions') now.meta.from = { ...now.meta.from, version: v };
+      else now.from = { ...now.from, version: v };
+      ctx.project.put(kind, i.name, now);
+      return { ...r, version: v };
     },
   },
   {

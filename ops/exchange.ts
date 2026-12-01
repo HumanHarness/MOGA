@@ -164,3 +164,34 @@ export function usedElsewhere(p: Project, others = otherProjects(p)): Shared[] {
       }
   return [...out.values()];
 }
+
+/**
+ * Writes this project's copy back over its original, in the project it came from: the "change the original too" a
+ * person chooses. The original project records it as a version of its own (so it can be taken back there), and this
+ * copy now follows that version. Assets the copy's layers use are pointed back at the original's names; the assets
+ * themselves are not written back.
+ */
+export function pushBack(here: Project, origin: Project, kind: Kind, name: string): { project: string; name: string } {
+  const mine = here.get(kind as 'compositions', name) as Doc & Asset;
+  const from = kind === 'compositions' ? mine.meta?.from : mine.from;
+  if (!from) throw new Error(`"${name}" was not copied from another project: there is no original to change`);
+  const copy = structuredClone(mine);
+  if (kind === 'compositions') {
+    // an asset copied under a new name (title-2) is the original's title there
+    const back = new Map<string, string>();
+    for (const a of here.list('assets')) {
+      const f = here.get('assets', a).from;
+      if (f?.project === from.project && f.name !== a) back.set(a, f.name);
+    }
+    for (const s of copy.scenes ?? []) for (const l of s.layers ?? []) if (l.use && back.has(l.use)) l.use = back.get(l.use);
+    const theirs = origin.list('compositions').includes(from.name) ? origin.get('compositions', from.name) : null;
+    // the original keeps its own conversation (notes) and has no origin of its own
+    const { from: _f, ...meta } = copy.meta ?? {};
+    copy.meta = meta;
+    if (theirs?.notes) copy.notes = theirs.notes;
+    else delete copy.notes;
+    if (!copy.meta || !Object.keys(copy.meta).length) delete copy.meta;
+  } else delete copy.from;
+  origin.put(kind, from.name, copy);
+  return { project: from.project, name: from.name };
+}
