@@ -40,7 +40,7 @@ python3 scripts/motion-energy.py <原片.mp4> examples/pv-170/out/open.mp4 38.3 
 | -------------------------------------------------- | ----------------------------------------------------------- | ----------------------------- |
 | media/cover.webp                                   | Tobs 1.7.0 宣传片封面                                       | 我们自有                      |
 | media/tobs-logo.webp                               | DeepSeekBot `promo-pv` 技能的 Tobs 图标                     | 我们自有                      |
-| media/score.mp3                                    | 1.7.0 宣传片 v5.3 的声音（前 38 秒，BGM 是 Liquid Moon v2） | 随原片                        |
+| media/score.mp3                                    | 1.7.0 宣传片 v5.3 的声音（前 38 秒，BGM 是 Liquid Moon v2） | 我们自有（可放进仓库）        |
 | media/icons/qq, wechat, discord, apple, ubuntu.svg | simple-icons 16.0.0                                         | CC0（图标本身是各品牌的商标） |
 | media/icons/slack.svg                              | simple-icons 13.21.0                                        | CC0（同上）                   |
 | media/icons/windows.svg                            | simple-icons 9.21.0（片中画的是透视的四格，这个文件备用）   | CC0（同上）                   |
