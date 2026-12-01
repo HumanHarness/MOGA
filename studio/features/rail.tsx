@@ -38,7 +38,7 @@ export function Rail() {
   const top = () => panels().filter((p) => p.place === 'side' && !p.bottom);
   const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
   return (
-    <View class="w-(--rail-width) items-center rounded-(--radius-lg) bg-surface-container-low py-(--space-3)" testID="rail">
+    <View class="w-(--rail-width) items-center rounded-(--radius-lg) bg-surface-container-low pb-(--space-3) pt-(--space-5)" testID="rail">
       {/* the MOGA logo: the M3 Expressive soft-burst on its container tile, no letters */}
       <View class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
         <Image src={mark} style={{ width: 26, height: 26, tintColor: token('primary') }} />

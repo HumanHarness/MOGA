@@ -3,7 +3,7 @@
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
 // window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
-import { colorScheme, effect, mount, Storage, Text, View, type ViewRef } from 'nsh';
+import { colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
@@ -54,21 +54,27 @@ registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place:
 /** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview and
  * the timeline draw their own panel and header, and have a place to themselves. */
 function Place(props: { s: Stack }) {
-  const tabs = () => tabsOf(props.s);
-  const shown = () => tabs().find((x) => x.id === frontOf(props.s)) ?? tabs()[0];
+  // only which panel is in front of this place: another place's tab switch, or the list of panels changing, must not
+  // draw this one again (the preview's page would reload and flash black)
+  const front = computed(() => {
+    const t = tabsOf(props.s);
+    return (t.find((x) => x.id === frontOf(props.s)) ?? t[0])?.id ?? null;
+  });
   return (
     <View class="flex-1" ref={(r: ViewRef) => props.s.tabs[0] && bodies.set(props.s.tabs[0], r)}>
-      <If when={shown()}>
-        {shown()!.chrome === false ? (
-          shown()!.render()
-        ) : (
-          <Panel testID={`panel-${shown()!.id}`}>
-            <PanelHeader icon={shown()!.icon} title={shown()!.title} handle={shown()!.id} stack={tabs()} front={shown()!.id} />
-            <PanelBody>{shown()!.render()}</PanelBody>
-          </Panel>
-        )}
-      </If>
+      {front() ? untracked(() => <Shown s={props.s} id={front()!} />) : null}
     </View>
+  );
+}
+function Shown(props: { s: Stack; id: string }) {
+  const p = untracked(() => panels().find((x) => x.id === props.id));
+  if (!p) return null;
+  if (p.chrome === false) return p.render();
+  return (
+    <Panel testID={`panel-${p.id}`}>
+      <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+      <PanelBody>{p.render()}</PanelBody>
+    </Panel>
   );
 }
 
