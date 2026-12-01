@@ -71,13 +71,16 @@ export async function restoreTo(commit: string, before = false, message?: string
   await Promise.all([refresh(), loadVersions()]);
 }
 export const error = signal('');
-/** A short word on what just happened (撤回了…), shown for a moment at the bottom of the window. */
-export const notice = signal('');
+/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack
+ * bar: above all when it happened in another panel than the one pressed. `action` offers one step on from it
+ * (撤回, 去看看). */
+export type Notice = { text: string; action?: { label: string; run: () => void } };
+export const notice = signal<Notice | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-export function tell(text: string) {
-  notice.set(text);
+export function tell(text: string, action?: Notice['action']) {
+  notice.set({ text, action });
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.set(''), 3000);
+  noticeTimer = setTimeout(() => notice.set(null), action ? 6000 : 3000);
 }
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
@@ -407,6 +410,10 @@ export function quote(q: Quote) {
 export const dragging = signal<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
+}
+/** Takes a reference back out of the message being written. */
+export function unmention(r: Ref) {
+  draftRefs.update((all) => all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)));
 }
 
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */

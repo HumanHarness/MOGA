@@ -10,8 +10,9 @@ import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
-import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates } from '../store';
+import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
+import { isOpen, openSide } from '../panels';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -76,7 +77,16 @@ export function ExampleCard(props: { e: Example }) {
               />
             )
           ) : null}
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'example', id: e.id })} />
+          <Button
+            label="引用"
+            icon="quote"
+            variant="text"
+            size="sm"
+            onPress={() => {
+              quote({ kind: 'example', id: e.id });
+              tell('这条案例引用进了对话框');
+            }}
+          />
           <If when={e.t !== undefined || e.from !== undefined}>
             <Button label="跳到" icon="play" variant="text" size="sm" onPress={() => seek(e.t ?? e.from ?? 0)} />
           </If>
@@ -266,10 +276,17 @@ const enter = (f: string) => {
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
-function cite(r: Row) {
-  if (r.kind === 'skill') return draftSkill.set(r.name);
-  const ref = refOf(r);
-  if (ref) mention(ref);
+function cite(r: Row, quiet = false) {
+  const ref = r.kind === 'skill' ? null : refOf(r);
+  if (r.kind === 'skill') draftSkill.set(r.name);
+  else if (ref) mention(ref);
+  else return;
+  if (!quiet) said(r.kind === 'skill' ? `对话框里用上了 /${r.name}` : `在对话框里引用了 ${r.title}`, ref ? [ref] : [], r.kind === 'skill');
+}
+/** The snack bar after citing: what went where, and a step on (to the conversation when it is not showing, else undo). */
+function said(text: string, refs: Ref[], skill = false) {
+  if (!isOpen('chat')) return tell(text, { label: '去看看', run: () => openSide('chat') });
+  tell(text, { label: '撤回', run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
 const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media';
@@ -295,6 +312,7 @@ async function importRow(r: Row) {
     await refresh();
     await browse();
     if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+    tell(`把 ${r.title} 复制进了这个工程`);
   } finally {
     importing.set('');
   }
@@ -302,6 +320,7 @@ async function importRow(r: Row) {
 async function moveRows(rows: Row[], to: string) {
   await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
   picked.set([]);
+  tell(`${rows.length} 个移到了${to || '项目顶层'}`, { label: '去看看', run: () => enter(to) });
   await browse();
 }
 /** The picked rows still listed here. */
@@ -465,6 +484,13 @@ function ItemRow(props: { r: Row }) {
   );
 }
 
+function citeAll(rows: Row[]) {
+  rows.forEach((r) => cite(r, true));
+  said(
+    `在对话框里引用了 ${rows.length} 个`,
+    rows.map(refOf).filter((x): x is Ref => !!x),
+  );
+}
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
 function Picked() {
   const rows = () => pickedRows().filter((r) => !r.project);
@@ -475,7 +501,7 @@ function Picked() {
         testID="picked-bar"
       >
         <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">{`选了 ${rows().length} 个`}</Text>
-        <IconButton icon="at-sign" label={`在对话里引用这 ${rows().length} 个`} size="sm" onPress={() => rows().forEach(cite)} testID="picked-cite" />
+        <IconButton icon="at-sign" label={`在对话里引用这 ${rows().length} 个`} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
         <Picker
           icon="folder-input"
           label={`把这 ${rows().length} 个移动到文件夹`}

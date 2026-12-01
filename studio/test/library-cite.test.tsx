@@ -20,6 +20,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`library-skills-${colorScheme}`));
     await app.press('id:cite-skill-review');
     await app.waitFor('text:/review', { timeout: 3000 });
+    // the snack bar says where it went, in the other panel
+    await app.waitFor('id:notice >> text:对话框里用上了 /review', { timeout: 3000 });
     // an asset goes in as a reference
     await app.press('id:kind-skill');
     await app.press('id:kind-asset');
@@ -27,5 +29,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:cite-asset-botCard');
     await app.waitFor('id:draft-chips');
     expect(app.texts()).toContain('botCard');
+    await app.waitFor('id:notice-action >> text:撤回', { timeout: 3000 });
     await app.screenshot(out(`library-cite-${colorScheme}`));
+    // 撤回 takes the reference back out
+    await app.press('id:notice-action');
+    await app.wait(200);
+    expect(app.shows('id:draft-chips >> text:botCard')).toBe(false);
+    expect(app.shows('id:notice')).toBe(false);
   }, 90000);
