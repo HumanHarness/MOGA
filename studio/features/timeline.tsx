@@ -51,7 +51,9 @@ import {
 } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
-const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
+const ROW = { ruler: 'h-12', lane: 'h-7', track: 'h-10' } as const;
+/** The ruler (chapters over the ticks) and the gap under it, in pixels. */
+const RULER = 48 + 4;
 // the playhead's head is h-2.5 w-2.5 (10 px), centred on the time it marks
 const HEAD = 10;
 const HEADER = 'w-40';
@@ -138,7 +140,7 @@ function NoteCard() {
   // panel: a long thread lifts the card over the lanes above rather than running off the bottom
   const top = computed(() => {
     const n = note();
-    const lanes = LANE * 2;
+    const lanes = RULER;
     // on an element's block: under that track's row; on the feedback lane: under its row there
     const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
     const r = home ? rows[home.track] : undefined;
@@ -506,7 +508,7 @@ function Lane(props: {
   );
 }
 
-function Ruler(props: { pps: number; d: number }) {
+function Ruler(props: { pps: number; d: number; tl: Timeline }) {
   const r = computed(() => ticks(props.d, props.pps));
   const at = (x: number) => seek(Math.min(props.d - 1 / 30, x / props.pps));
   return (
@@ -519,7 +521,7 @@ function Ruler(props: { pps: number; d: number }) {
           />
           {k.major ? (
             <Text
-              class="absolute top-(--space-2) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
+              class="absolute bottom-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
               style={{ left: k.x + 4, pointerEvents: 'none' }}
             >
               {label(k.t, r().major)}
@@ -527,6 +529,8 @@ function Ruler(props: { pps: number; d: number }) {
           ) : null}
         </>
       ))}
+      {/* chapters: the scenes as named bands along the top of the ruler */}
+      <Chapters tl={props.tl} pps={props.pps} />
       <View
         class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive"
         style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }}
@@ -563,12 +567,13 @@ function Handle(props: { end: 'from' | 'to' }) {
   );
 }
 
-/** A scene's block, and the good / bad marks on the whole scene as counts on it. */
-function Scenes(props: { tl: Timeline; pps: number }) {
+/** The scenes as chapters on the ruler: a named band each, with the good / bad marks on the whole scene as counts.
+ * A press picks the scene (to say something about it, or @ it); its cuts move by asking the agent. */
+function Chapters(props: { tl: Timeline; pps: number }) {
   const said = (id: string): FeedItem[] =>
     props.tl.examples.filter((e) => e.scope === 'scene' && e.scene === id).map((e) => ({ key: `example-${e.id}`, t: 0, example: e }));
   return (
-    <Lane row={ROW.lane} testID="scenes-lane">
+    <>
       {props.tl.scenes.map((s) => (
         <Press
           onPress={() => {
@@ -576,7 +581,7 @@ function Scenes(props: { tl: Timeline; pps: number }) {
             pickScene(s.id);
           }}
           selected={same(selection(), { scope: 'scene', scene: s.id })}
-          class="absolute top-(--space-1) bottom-(--space-1) flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
+          class="absolute top-(--space-1) h-5 flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
           style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
           accessibilityLabel={`场景 ${s.id}`}
           testID={`scene-${s.id}`}
@@ -594,7 +599,7 @@ function Scenes(props: { tl: Timeline; pps: number }) {
           ))}
         </Press>
       ))}
-    </Lane>
+    </>
   );
 }
 
@@ -751,7 +756,7 @@ function Chooser() {
     <If when={c()}>
       <View
         class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2) shadow-lg"
-        style={{ top: LANE * 3 + 4, left: 160 + 4 + x(), width: W }}
+        style={{ top: RULER + LANE + 4, left: 160 + 4 + x(), width: W }}
         testID="feed-chooser"
       >
         {c()!.items.map((it) => {
@@ -1041,7 +1046,6 @@ export function TimelinePanel() {
                 <Icon name="film" size={16} tone="muted-foreground" />
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
-              <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
               <HeaderCell
                 title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
                 icon="message-square"
@@ -1052,8 +1056,7 @@ export function TimelinePanel() {
               />
             </View>
             <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
-              <Ruler pps={pps()} d={d()} />
-              <Scenes tl={tl()!} pps={pps()} />
+              <Ruler pps={pps()} d={d()} tl={tl()!} />
               <Feedback items={feed()} pps={pps()} />
             </View>
           </View>
