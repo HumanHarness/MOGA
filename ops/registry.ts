@@ -2683,6 +2683,9 @@ export const OPERATIONS: Operation[] = [
   },
 ];
 
+/** Operations about the person's projects rather than one of them: they run before any project is picked. */
+export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
+
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
 // every change can say why in one line, kept in the history
