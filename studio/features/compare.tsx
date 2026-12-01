@@ -61,11 +61,15 @@ const clock = (t: number) => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
 };
+/** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
+const lengths = { before: signal(Infinity), after: signal(Infinity) };
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
   const name = side === 'before' ? tr('compare.before') : tr('compare.after');
-  const at = `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
+  const t = Math.max(0, playhead() + (side === 'before' ? delta() : 0));
+  const end = lengths[side]();
+  const at = t >= end ? `${name} · ${clock(end)} · ${tr('compare.ended')}` : `${name} · ${clock(t)}`;
   if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
   if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
   return at;
@@ -89,14 +93,14 @@ const soloLayers = computed(() => {
 });
 
 /** One version on its own stage page. */
-function Stage(props: { version: string; testID: string; delta?: number }) {
+function Stage(props: { version: string; side: 'before' | 'after'; testID: string; delta?: number }) {
   const t = () => Math.max(0, playhead() + (props.delta ?? 0));
   let web: WebViewRef | null = null;
   const ready = signal(false);
   /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
   const why = signal<'loading' | 'missing' | 'failed'>('loading');
   /** The version's length: past its end (a scene deleted, the video shorter) it holds its last frame, not a blank. */
-  const length = signal(Infinity);
+  const length = () => lengths[props.side]();
   const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
   let tries = 0;
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
@@ -137,6 +141,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
     lang();
     revision();
     ready.set(false);
+    lengths[props.side].set(Infinity);
     load();
   });
   effect(() => post({ type: 'theme', theme: mode() }));
@@ -155,7 +160,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
     }
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
-      length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
+      lengths[props.side].set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
       post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
@@ -207,29 +212,29 @@ function Frames(props: { width: number; height: number }) {
       else={
         <View class="flex-row gap-(--space-4)" testID="compare-side">
           <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+            <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             <Side label={sideLabel('before')} />
           </View>
           <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.to} testID="stage-after" />
+            <Stage version={target()!.to} side="after" testID="stage-after" />
             <Side label={sideLabel('after')} />
           </View>
         </View>
       }
     >
       <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-        <Stage version={target()!.to} testID="stage-after" />
+        <Stage version={target()!.to} side="after" testID="stage-after" />
         <If
           when={look() === 'wipe'}
           else={
             <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             </View>
           }
         >
           <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
             <View style={{ width: w(), height: h() }}>
-              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             </View>
           </View>
           {/* a light core in a dark sleeve: seen on a frame of any colour */}

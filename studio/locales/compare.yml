@@ -22,6 +22,9 @@ compare.deleted:
 compare.drag:
   en: 'Drag the compare line'
   zh: '拖动对比线'
+compare.ended:
+  en: 'ended'
+  zh: '已到结尾'
 compare.enter:
   en: 'enters'
   zh: '入场'
