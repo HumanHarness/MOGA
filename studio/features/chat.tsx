@@ -58,6 +58,7 @@ import { quoteLabel } from './describe';
 import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
+import { Starters } from './starters';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 const TOOL_NAME: Record<string, string> = {
@@ -1005,18 +1006,19 @@ export function ChatPane() {
         <If
           when={chat()?.messages.length}
           else={
-            <View class="flex-1">
+            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)">
               <Empty
                 icon="message-square"
                 title="和 agent 一起改片子"
-                body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
+                body="在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。"
               />
-              <View class="flex-row flex-wrap justify-center gap-(--space-3) px-(--space-7) pb-(--space-7)">
+              <Starters />
+              <View class="flex-row flex-wrap justify-center gap-(--space-3)">
                 {skills().map((s) => (
                   <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
                 ))}
               </View>
-            </View>
+            </Scroll>
           }
         >
           <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">

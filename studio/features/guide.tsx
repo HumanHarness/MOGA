@@ -96,20 +96,25 @@ export async function firstRun() {
 
 export const SAMPLE_NAME = 'MOGA 样例工程';
 const opening = signal(false);
-/** Opens (a copy of) the sample project in this window, then the tasks start there: it has a film, pictures, footage
- * and music to try things on, and nothing of the person's own is touched. */
-async function withSample() {
+/** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and
+ * nothing of the person's own is touched. True once it is open and its timeline is in. */
+export async function openSample(): Promise<boolean> {
   opening.set(true);
   try {
     const p = await op<{ id: string }>('new_project', { name: SAMPLE_NAME, sample: true });
     await switchProject(p.id);
     for (let k = 0; k < 100 && !(info()?.id === p.id && timeline()); k++) await wait(100);
-    remember();
+    return true;
   } catch (e) {
     tell(`样例工程没打开：${(e as Error).message}`);
+    return false;
   } finally {
     opening.set(false);
   }
+}
+/** The sample first, then the tasks start there. */
+async function withSample() {
+  if (await openSample()) remember();
   void playTask();
 }
 
