@@ -1,0 +1,30 @@
+// With only the preview on screen, a piece of feedback still gets a stretch: the card under it has the film as a range
+// slider, the picked part's time as a band, and two handles. Dragging a handle moves that end and the preview with it.
+// nsh test --target web test/card-range.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+import { expect, open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+const spanOf = (s: string) => s.match(/([\d.]+)(?: – ([\d.]+))? s$/);
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the card's range slider sets when (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.type('id:clock', '6.2');
+    await app.submit('id:clock');
+    await app.press('id:comment');
+    await app.waitFor('id:card-range', { timeout: 5000 });
+    const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
+    const before = spanOf(span());
+    expect(before?.[2]).toBe(undefined);
+    // from a moment, dragging right pulls the end out; the preview follows the handle
+    await app.drag('id:card-range-to', { x: 40 });
+    await app.waitUntil(() => !!spanOf(span())?.[2], { timeout: 3000 });
+    const after = spanOf(span())!;
+    expect(+after[1]!).toBe(+before![1]!);
+    expect(+after[2]! > +after[1]!).toBe(true);
+    // then the start, to the left
+    await app.drag('id:card-range-from', { x: -30 });
+    await app.waitUntil(() => +(spanOf(span())?.[1] ?? 99) < +after[1]!, { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`card-range-${colorScheme}`));
+  }, 60000);

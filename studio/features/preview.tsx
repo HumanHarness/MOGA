@@ -59,6 +59,7 @@ import {
   quoteSelection,
   scores,
   seek,
+  life,
   setEnd,
   solo,
   span,
@@ -321,6 +322,72 @@ function Outlines(props: { width: number }) {
 
 /** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
  * and the comment or judgement. */
+/** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
+ * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles. Dragging a handle moves
+ * that end and the preview with it, frame by frame, so it lands where the problem starts or stops; a press on the
+ * track moves the nearer end there. */
+function RangeBar() {
+  const width = signal(0);
+  const d = () => timeline()?.duration || 1;
+  const x = (t: number) => (t / d()) * width();
+  const tOf = (px: number) => (px / Math.max(1, width())) * d();
+  const dragging = signal<'from' | 'to' | null>(null);
+  let x0 = 0;
+  let t0 = 0;
+  let which: 'from' | 'to' = 'from';
+  const handle = (end: 'from' | 'to') => (
+    <View
+      class="absolute top-0 bottom-0 w-6 -ml-(--space-3) items-center justify-center"
+      style={{ left: x(span()[end]) }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        t0 = span()[end];
+        which = end;
+        dragging.set(end);
+      }}
+      onResponderMove={(e) => {
+        const dt = tOf(e.pageX - x0);
+        // from a moment both handles sit together: the drag's direction says which end it pulls out
+        if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
+        setEnd(which, t0 + dt);
+      }}
+      onResponderRelease={() => dragging.set(null)}
+      onResponderTerminate={() => dragging.set(null)}
+      accessibilityLabel={`${end === 'from' ? '开始' : '结束'} ${span()[end].toFixed(2)} 秒，左右拖动`}
+      testID={`card-range-${end}`}
+    >
+      <View class="h-7 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
+    </View>
+  );
+  return (
+    <View
+      class="h-8 justify-center"
+      onLayout={(e) => width.set(e.bounds.size.width)}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        const t = tOf(e.locationX);
+        const { from, to } = span();
+        setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
+      }}
+      accessibilityLabel="这条反馈的时间段"
+      testID="card-range"
+    >
+      {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
+      <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
+      <If when={life()}>
+        <View
+          class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
+          style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
+        />
+      </If>
+      <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
+      {handle('from')}
+      {handle('to')}
+    </View>
+  );
+}
+
 function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const W = 380;
@@ -386,10 +453,8 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
             {spanText()}
           </Text>
-          <View class="flex-1" />
-          <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
-          <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
         </View>
+        <RangeBar />
         <View class="flex-row items-center gap-(--space-2)">
           <If when={selection()?.layer}>
             <Button

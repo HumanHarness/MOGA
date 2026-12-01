@@ -137,6 +137,17 @@ export function setEnd(end: 'from' | 'to', t: number) {
   else selection.set({ scope: 'frame', t: next.from, label: '画面' });
   seek(v);
 }
+/** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
+export const life = computed<{ start: number; end: number } | null>(() => {
+  const s = selection();
+  const tl = timeline();
+  if (!s || !tl) return null;
+  const names = s.layers?.length ? s.layers : s.layer ? [s.layer] : [];
+  const parts = names.map((l) => (s.scene ? partOf(tl, s.scene, l) : undefined)).filter((p) => !!p);
+  if (parts.length) return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)) };
+  const sc = s.scene ? tl.scenes.find((x) => x.id === s.scene) : undefined;
+  return sc ? { start: sc.start, end: sc.end } : null;
+});
 /** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
 export const spanText = computed(() => {
   const { from, to } = span();
