@@ -748,7 +748,9 @@ function ItemCard(props: { r: Row; width: number }) {
           open(r);
           if (r.kind === 'reference') playing.set(true);
         }}
-        accessibilityLabel={`${plays ? (on() ? '暂停' : '播放') : '打开'} ${r.title}`}
+        accessibilityLabel={
+          plays ? `${on() ? tr('preview.pause') : tr('preview.play')} ${r.title}` : tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })
+        }
         class="items-center justify-center overflow-hidden bg-surface-container-lowest"
         style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
         testID={`card-open-${r.kind}-${r.name}`}
@@ -770,7 +772,7 @@ function ItemCard(props: { r: Row; width: number }) {
         {r.project ? null : (
           <IconButton
             icon="at-sign"
-            label={`在对话里引用${KIND_NAME[r.kind]} ${r.title}`}
+            label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
             size="sm"
             onPress={() => cite(r)}
             testID={`cite-${r.kind}-${r.name}`}
@@ -778,19 +780,19 @@ function ItemCard(props: { r: Row; width: number }) {
         )}
       </View>
       <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {r.detail.replace(/^(合成|素材|技能|模板) · /, '')}
+        {localDetail(r.detail).replace(/^[^·]+ · /, '')}
       </Text>
       <If when={r.good || r.bad || r.project}>
         <View class="flex-row flex-wrap gap-(--space-2)">
           <If when={r.good}>
-            <Chip label={`好 ${r.good}`} icon="thumbs-up" tone="good" />
+            <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />
           </If>
           <If when={r.bad}>
-            <Chip label={`不好 ${r.bad}`} icon="thumbs-down" tone="bad" />
+            <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
           </If>
           <If when={r.project}>
             <Button
-              label={importing() === keyOf(r) ? '导入中…' : '导入'}
+              label={importing() === keyOf(r) ? tr('library.importing') : tr('library.import')}
               icon="folder-input"
               variant="tonal"
               size="sm"
@@ -906,8 +908,8 @@ export function AssetsPane() {
           value={view()}
           onChange={setView}
           items={[
-            { value: 'grid', label: '网格' },
-            { value: 'list', label: '列表' },
+            { value: 'grid', label: tr('library.grid') },
+            { value: 'list', label: tr('library.list') },
           ]}
         />
       </View>
