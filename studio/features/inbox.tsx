@@ -1,97 +1,167 @@
-// What agents changed, as it happens: a stack of cards over the preview, one per batch no one has looked at yet (a
-// reply in a conversation here, or an agent outside over MCP or the CLI, which has no conversation here to show it).
-// A card opens the batch before and after in a compare tab, where each verdict moves on to the next element waiting;
-// or it lets the whole batch stand. Setting a card aside only hides it here: the batch still waits in the history.
-import { computed, signal, Text, View } from 'nsh';
+// What agents changed and no one has looked at yet, as a list in a side panel of the preview's own, beside the picture
+// like the one for comments, never over it: grouped by batch (a reply in a conversation here, or an agent outside over
+// MCP or the CLI), each element a row to keep or take back on its own. A row opens that element before and after in the
+// compare tab; the panel stays beside it, with how the two are looked at, so the frames keep the height. A chip in the
+// preview's toolbar counts what waits and shows or hides the panel.
+import { computed, effect, Scroll, signal, Storage, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
-import { Icon } from '../ui/icon';
-import type { Batch } from '../api';
-import { accept, batches, loadPending, openCompare, sourceOf, unitName } from './review';
+import { IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { Icon, type IconName } from '../ui/icon';
+import { Empty } from '../ui/surface';
+import type { Batch, Unit } from '../api';
+import { batches, focused, KIND_ICON, loadPending, openCompare, queue, RejectCard, rejecting, skip, sourceOf, unitState, Verdict } from './review';
+import { chipText, CompareControls, comparing, target, units } from './compare';
 import { when } from './history';
 import { t as tr } from 'nsh/i18n';
 
-const SHOWN = 3;
-const aside = signal<string[]>([]);
-/** The stack shows the newest card only, so it hides little of the frame; opened, up to three. */
-const opened = signal(false);
-const keyOf = (b: Batch) => `${b.from}..${b.to}`;
-const shown = computed(() => batches().filter((b) => b.pending.length && !aside().includes(keyOf(b))));
-
-/** What a batch did, by the elements still waiting: "logo, url and 2 more". */
-function what(b: Batch) {
-  const names = [...new Set(b.pending.map(unitName))];
-  const two = names.slice(0, 2).join(tr('inbox.and'));
-  return names.length > 2 ? tr('inbox.and_more', { names: two, n: names.length }) : two;
+/** Whether the panel shows. It opens by itself when something new waits, once per batch; a person closes it. */
+export const reviewOpen = signal(false);
+void Storage.getItem('moga.review-side').then((v) => v === 'open' && reviewOpen.set(true));
+export function toggleReview(on = !reviewOpen()) {
+  reviewOpen.set(on);
+  void Storage.setItem('moga.review-side', on ? 'open' : 'closed');
 }
+let seen: Set<string> | null = null;
+effect(() => {
+  const keys = batches()
+    .filter((b) => b.pending.length)
+    .map((b) => `${b.from}..${b.to}`);
+  // the first answer is what already waited at launch: only a batch that arrives after it opens the panel
+  if (seen && keys.some((k) => !seen!.has(k))) reviewOpen.set(true);
+  seen = new Set(keys);
+});
 
 export function openBatch(b: Batch) {
   openCompare({ from: b.from, to: b.to, title: sourceOf(b), unit: b.pending[0] });
 }
 
-function Card(props: { b: Batch }) {
-  const b = props.b;
+/** In the preview's toolbar: how many elements wait for a look; it shows or hides the panel. */
+export function ReviewChip() {
+  void loadPending();
   return (
-    <View class="w-72 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-3) py-(--space-2) shadow-lg" testID={`inbox-${b.to}`}>
-      <View class="flex-row items-center gap-(--space-2)">
-        <View class="h-6 w-6 items-center justify-center rounded-(--radius-full) bg-primary-container">
-          <Icon name="bot" size={16} tone="on-primary-container" />
-        </View>
-        <Text class="flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {`${sourceOf(b)} · ${when(b.at)}`}
-        </Text>
-        <IconButton icon="x" label={tr('inbox.aside')} size="sm" onPress={() => aside.set([...aside(), keyOf(b)])} testID={`inbox-aside-${b.to}`} />
+    <If when={queue().length || reviewOpen()}>
+      <Chip
+        label={queue().length ? tr('inbox.waiting', { n: queue().length }) : tr('inbox.title')}
+        icon="git-compare"
+        tone={queue().length ? 'primary' : 'neutral'}
+        selected={reviewOpen()}
+        onPress={() => toggleReview()}
+        testID="review-chip"
+      />
+    </If>
+  );
+}
+
+/** One element, one row: press it to see it before and after; keep it or take it back on its own. */
+function Row(props: { from: string; to: string; title: string; u: Unit }) {
+  const u = props.u;
+  const here = () => target()?.from === props.from && target()?.to === props.to;
+  const on = () => here() && focused() === u.id;
+  const state = () => unitState(u);
+  return (
+    <View class="gap-(--space-2)">
+      <View class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${on() ? 'bg-secondary-container' : ''}`}>
+        <Press
+          onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true })}
+          selected={on()}
+          // the element being compared keeps its highlight while the pointer still rests on it
+          class={`flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${on() ? '' : 'hover:bg-accent'}`}
+          accessibilityLabel={tr('review.compare_unit', { name: chipText(u) })}
+          testID={`review-unit-${u.id}`}
+        >
+          <Icon name={KIND_ICON[u.kind]} size={16} tone={u.status === 'added' ? 'good-foreground' : u.status === 'removed' ? 'destructive' : 'primary'} />
+          <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
+          {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+        </Press>
+        {/* in the compare tab, a verdict on the element looked at goes on to the next one waiting */}
+        <Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />
       </View>
-      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-        {tr('inbox.changed', { what: what(b), n: b.pending.length })}
-      </Text>
-      <View class="flex-row items-center justify-end gap-(--space-2)">
-        <If when={b.pending.length > 1}>
-          <Button
-            label={tr('review.accept_all')}
-            icon="check-check"
-            variant="text"
-            size="sm"
-            onPress={() => void accept(b.from, b.to, b.pending)}
-            testID={`inbox-accept-${b.to}`}
-          />
-        </If>
-        <Button label={tr('inbox.open')} icon="git-compare" variant="tonal" size="sm" onPress={() => openBatch(b)} testID={`inbox-open-${b.to}`} />
-      </View>
+      <If when={on() && rejecting()}>
+        <RejectCard from={props.from} to={props.to} u={u} />
+      </If>
     </View>
   );
 }
 
-/** Over the preview's top right corner: the newest batches waiting, the rest counted. */
-export function Inbox() {
-  void loadPending();
+function Heading(props: { text: string; icon: IconName }) {
   return (
-    <If when={shown().length}>
-      <View class="absolute right-(--space-3) top-(--space-3) items-end gap-(--space-2)" testID="inbox">
-        {shown()
-          .slice(0, opened() ? SHOWN : 1)
-          .map((b) => (
-            <Card b={b} />
-          ))}
-        <If when={shown().length > 1}>
-          <Press
-            onPress={() => opened.set(!opened())}
-            accessibilityLabel={opened() ? tr('inbox.collapse') : tr('inbox.expand')}
-            class="flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high px-(--space-3) py-(--space-1) shadow-lg hover:bg-accent"
-            testID="inbox-more"
-          >
-            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-foreground">
-              {opened() ? tr('inbox.collapse') : tr('inbox.more', { n: shown().length - 1 })}
-            </Text>
-            <Icon name={opened() ? 'chevron-up' : 'chevron-down'} size={16} tone="muted-foreground" />
-          </Press>
-        </If>
-        <If when={opened() && shown().length > SHOWN}>
-          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-            {tr('inbox.in_history', { n: shown().length - SHOWN })}
-          </Text>
-        </If>
+    <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
+      <View class="h-6 w-6 items-center justify-center rounded-(--radius-full) bg-primary-container">
+        <Icon name={props.icon} size={16} tone="on-primary-container" />
       </View>
-    </If>
+      <Text class="flex-1 truncate tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
+        {props.text}
+      </Text>
+    </View>
+  );
+}
+
+/** A batch waiting for a look: who, when, what they said they did, and each element still waiting. */
+function Group(props: { b: Batch }) {
+  const b = props.b;
+  return (
+    <View class="gap-(--space-1)" testID={`review-batch-${b.to}`}>
+      <Heading text={`${sourceOf(b)} · ${when(b.at)}`} icon="bot" />
+      {b.messages.length ? (
+        <Text class="line-clamp-2 tabular-nums px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {b.messages[b.messages.length - 1]}
+        </Text>
+      ) : null}
+      {b.pending.map((u) => (
+        <Row from={b.from} to={b.to} title={sourceOf(b)} u={u} />
+      ))}
+    </View>
+  );
+}
+
+/** Beside the preview: in a compare tab, how to look and the change looked at, element by element; then everything
+ * agents changed that still waits for a look, newest batch first. */
+export function ReviewSide() {
+  // the change in the compare tab has its own section: the other batches waiting come under it
+  const others = computed(() => batches().filter((b) => b.pending.length && !(comparing() && target()?.from === b.from && target()?.to === b.to)));
+  return (
+    <View class="w-96 pl-(--space-3)" testID="review-side">
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
+        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pt-(--space-3) pb-(--space-2)">
+          <Text class="flex-1 tabular-nums text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">
+            {queue().length ? tr('inbox.title_n', { n: queue().length }) : tr('inbox.title')}
+          </Text>
+          <If when={comparing() && queue().length}>
+            <IconButton
+              icon="skip-forward"
+              label={tr('compare.next_waiting')}
+              size="sm"
+              onPress={() => skip(target()!.from, target()!.to, focused())}
+              testID="compare-next"
+            />
+          </If>
+          <If when={!comparing()}>
+            <IconButton icon="x" label={tr('inbox.close')} size="sm" onPress={() => toggleReview(false)} testID="review-close" />
+          </If>
+        </View>
+        <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-2) pb-(--space-4)">
+          <If when={comparing() && target()}>
+            <View class="gap-(--space-3)" testID="review-current">
+              <View class="px-(--space-2)">
+                <CompareControls />
+              </View>
+              <View class="gap-(--space-1)">
+                <Heading text={target()?.title ?? ''} icon="git-compare" />
+                {units().map((u) => (
+                  <Row from={target()!.from} to={target()!.to} title={target()!.title} u={u} />
+                ))}
+              </View>
+            </View>
+          </If>
+          {others().map((b) => (
+            <Group b={b} />
+          ))}
+          <If when={!others().length && !comparing()}>
+            <Empty icon="check-check" title={tr('review.all_done')} body={tr('inbox.empty_body')} />
+          </If>
+        </Scroll>
+      </View>
+    </View>
   );
 }

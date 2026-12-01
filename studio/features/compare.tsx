@@ -10,19 +10,17 @@ import { base, WEB, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, focused, leaf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
-import { IconButton } from '../ui/button';
+import { changes, focused, leaf, unitName, unitWhat } from './review';
 import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
-const target = computed(() => activeTab()?.compare ?? null);
-const units = computed(() => {
+export const target = computed(() => activeTab()?.compare ?? null);
+export const units = computed(() => {
   const t = target();
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 });
 const unit = computed(() => units().find((u) => u.id === focused()) ?? null);
-const state = computed(() => (unit() ? unitState(unit()!) : null));
 
 type Look = 'side' | 'wipe' | 'onion';
 const look = signal<Look>('side');
@@ -291,8 +289,8 @@ export function chipText(u: Unit) {
     : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 
-/** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
-function Controls() {
+/** How the two versions are looked at: in the review side panel beside the preview, so the frames keep the height. */
+export function CompareControls() {
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
       <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
@@ -338,57 +336,25 @@ function Controls() {
       <If when={target()?.asset}>
         <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
-      <View class="flex-1" />
-      <If when={unit() && target()}>
-        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-          {unit() ? unitName(unit()!) : ''}
-        </Text>
-        {/* the element can go between two reads while the tab switches to another change: never read it as there */}
-        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        {unit() && target() ? <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled /> : null}
-      </If>
-      {/* what else waits for a look, from any agent: count it, and go on without deciding this one */}
-      <If when={target() && queue().length}>
-        <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="compare-waiting">
-          {tr('compare.waiting', { n: queue().length })}
-        </Text>
-        <IconButton
-          icon="skip-forward"
-          label={tr('compare.next_waiting')}
-          size="sm"
-          onPress={() => skip(target()!.from, target()!.to, focused())}
-          testID="compare-next"
-        />
-      </If>
     </View>
   );
 }
 
-/** What the preview shows in a compare tab, in the room the stage would have: the frames get all the height the
- * chips and the controls over the play bar leave. */
+/** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
 export function CompareStage(props: { room: { width: number; height: number } }) {
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    // only the row of controls under the frames: the frames take the rest (elements are picked in the history)
-    const h = Math.max(80, props.room.height - 48 - 24);
+    // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
+    const h = Math.max(80, props.room.height - 24);
     const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
     const k = Math.max(0, Math.min(w / aw, h / ah));
     return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
   });
   return (
     <If when={target()}>
-      <View class="flex-1 justify-end gap-(--space-3) self-stretch" style={{ width: props.room.width }} testID="compare">
-        <View class="flex-1 items-center justify-center">
-          <Frames width={frame().width} height={frame().height} />
-        </View>
-        <Controls />
-        <If when={rejecting() && unit() && target()}>
-          {/* not agreeing: the reason floats over the preview from the buttons, taking no room from the frames */}
-          <View class="absolute right-0" style={{ bottom: 48 }}>
-            {unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}
-          </View>
-        </If>
+      <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
+        <Frames width={frame().width} height={frame().height} />
       </View>
     </If>
   );
