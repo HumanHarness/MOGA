@@ -839,6 +839,11 @@ const tabMenu = (i: number): TabMenuItem[] => [
 
 // a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
 const tabMenuOpen = signal(false);
+// the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
+const popTabMenu = (i: number, at: { x: number; y: number }) => {
+  tabMenuOpen.set(true);
+  void Promise.resolve(Menu.popup(tabMenu(i), at)).finally(() => tabMenuOpen.set(false));
+};
 /** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
 function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
   if (platform.os !== 'web') return props.children;
@@ -946,7 +951,7 @@ function Tabs() {
               <TabMenu items={() => tabMenu(i)}>
                 <Press
                   onPress={() => switchTab(i)}
-                  onContextMenu={platform.os === 'web' ? undefined : (e) => void Menu.popup(tabMenu(i), e.pagePosition)}
+                  onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
                   selected={i === active()}
                   class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
                   accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
