@@ -263,6 +263,9 @@ tool.move_to_folder:
 tool.move_track:
   en: 'Move track'
   zh: '移动轨道'
+tool.nest_composition:
+  en: 'Nest composition'
+  zh: '嵌套合成'
 tool.new_chat:
   en: 'New chat'
   zh: '新建对话'
