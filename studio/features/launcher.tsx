@@ -1,6 +1,6 @@
 // The start screen, on every launch (as WeftCut opens on its own): before the whole Studio with all its buttons, a calm
 // page with three ways in (a new project, a project folder, the sample project, where the onboarding runs) and the
-// projects opened lately. How the window looks (light, dark or the system's) and which panels it starts with are chosen
+// projects opened lately (on the web, no project folder: there are none of the person's to open). How the window looks (light, dark or the system's) and which panels it starts with are chosen
 // here too, and can be changed later in Settings. The web build opens on the same page.
 import { effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
@@ -8,7 +8,7 @@ import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, type ProjectEntry } from '../api';
+import { op, WEB, type ProjectEntry } from '../api';
 import { info, launching } from '../store';
 import { goTo } from './projects';
 import { openSample, SAMPLE_NAME, startGuide } from './guide';
@@ -167,7 +167,8 @@ function Page() {
               onPress={() => void sample()}
             />
             <Way id="new" icon="folder-plus" title="新建工程" body="起个名字，从空白开始。" onPress={() => ask('new')} />
-            <Way id="open" icon="folder-input" title="打开工程" body="已有的工程文件夹（里面有 moga.json）。" onPress={() => ask('open')} />
+            {/* the web version has no folders of the person's to open */}
+            {WEB ? null : <Way id="open" icon="folder-input" title="打开工程" body="已有的工程文件夹（里面有 moga.json）。" onPress={() => ask('open')} />}
           </View>
           <If when={asking()}>
             <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">

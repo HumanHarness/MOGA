@@ -1,6 +1,6 @@
 // The Control Rail: one full-height column at the window's left edge. Its switches show and hide the panels (pressing
 // the one already shown hides it, so the preview gets the room), and dragged out they put one where it is dropped: a
-// side, or another panel's header as a tab. Settings sit at the bottom.
+// side, or another panel's header as a tab. Settings sit at the bottom; on the web the desktop app's download above them.
 import { signal, Text, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press } from 'nsh/base';
@@ -8,6 +8,8 @@ import { Icon } from '../ui/icon';
 import { DragSource } from '../ui/panel';
 import { spot } from '../ui/spot';
 import { settingsOpen } from './settings';
+import { DownloadApp } from './download';
+import { WEB } from '../api';
 import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
@@ -70,6 +72,8 @@ export function Rail() {
       {bottom().map((p) => (
         <Switch p={p} />
       ))}
+      {/* the web version points at the desktop app, above Settings */}
+      {WEB ? <DownloadApp /> : null}
       <Press
         ref={spot('rail-settings', () => () => settingsOpen.set(true))}
         onPress={() => settingsOpen.set(!settingsOpen())}
