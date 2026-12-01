@@ -76,6 +76,55 @@ function Row(props: { title: string; body?: string; children?: JSX.Element }) {
   );
 }
 
+/** Folders kept in sync between computers (or shared): projects in them list in 工程 without opening them first. */
+const indexed = signal<string[]>([]);
+const loadIndexed = () => op<string[]>('indexed_folders').then(indexed.set, () => indexed.set([]));
+function Folders() {
+  const draft = signal('');
+  const problem = signal('');
+  void loadIndexed();
+  const add = async () => {
+    const d = draft().trim();
+    if (!d) return;
+    try {
+      indexed.set(await op<string[]>('index_folder', { dir: d }));
+      draft.set('');
+      problem.set('');
+    } catch (e) {
+      problem.set((e as Error).message);
+    }
+  };
+  return (
+    <View class="gap-(--space-2)">
+      {indexed().map((f) => (
+        <View class="flex-row items-center gap-(--space-3)">
+          <Icon name="folder" size={16} tone="muted-foreground" />
+          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{f}</Text>
+          <IconButton
+            icon="x"
+            label={`不再索引 ${f}`}
+            size="sm"
+            onPress={async () => indexed.set(await op<string[]>('index_folder', { dir: f, remove: true }))}
+            testID={`unindex-${f}`}
+          />
+        </View>
+      ))}
+      <TextField
+        value={draft()}
+        onChange={draft.set}
+        onSubmit={() => void add()}
+        icon="folder-plus"
+        label="要索引的文件夹"
+        placeholder="文件夹的路径，比如 ~/Dropbox/MOGA，回车添加"
+        testID="settings-folder"
+      />
+      <If when={problem()}>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
+      </If>
+    </View>
+  );
+}
+
 export function SettingsPane() {
   const address = signal(server());
   const dimension = signal('');
@@ -157,6 +206,12 @@ export function SettingsPane() {
             testID="settings-dimension"
           />
         </View>
+      </Row>
+      <Row
+        title="工程文件夹"
+        body="放工程的文件夹（同步盘、共享盘）。里面的工程会出现在「工程」里，不用先打开；导出的工程也放到第一个文件夹里，换台电脑接着做。"
+      >
+        <Folders />
       </Row>
       <Row title="服务器" body={`Studio 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
         <TextField

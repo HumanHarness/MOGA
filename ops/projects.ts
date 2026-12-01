@@ -6,7 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean };
+export type ProjectEntry = {
+  id: string;
+  dir: string;
+  name: string;
+  openedAt: string;
+  missing?: boolean;
+  /** Found in this indexed folder, not opened here yet. */ found?: string;
+};
 
 export const home = () => process.env.MOGA_HOME || path.join(os.homedir(), '.moga');
 const file = () => path.join(home(), 'projects.json');
@@ -27,11 +34,57 @@ const nameIn = (dir: string) => {
   }
 };
 
-/** Every project, the one opened last first; a project whose folder is gone is listed as missing. */
+// Indexed folders: folders a person keeps projects in (a synced drive, a shared disk). Every project found in one is
+// listed without opening it first, so work continues on another computer from the files alone. Kept in the MOGA home:
+// settings.json { folders: string[] }.
+const settingsFile = () => path.join(home(), 'settings.json');
+const settings = (): { folders?: string[] } => (fs.existsSync(settingsFile()) ? JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) : {});
+export const indexedFolders = (): string[] => settings().folders ?? [];
+export function indexFolder(dir: string, remove = false): string[] {
+  const d = path.resolve(dir);
+  if (!remove && !fs.existsSync(d)) throw new Error(`no folder at ${d}`);
+  const folders = remove ? indexedFolders().filter((f) => f !== d) : [...new Set([...indexedFolders(), d])];
+  fs.mkdirSync(home(), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...settings(), folders }, null, 2) + '\n');
+  return folders;
+}
+/** The projects in the indexed folders: any folder with a moga.json, up to three levels down. */
+export function foundProjects(): ProjectEntry[] {
+  const out: ProjectEntry[] = [];
+  const walk = (d: string, root: string, depth: number) => {
+    if (fs.existsSync(path.join(d, 'moga.json'))) return void out.push({ id: idOf(d), dir: d, name: nameIn(d), openedAt: '', found: root });
+    if (depth >= 3) return;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules') walk(path.join(d, e.name), root, depth + 1);
+  };
+  for (const f of indexedFolders()) if (fs.existsSync(f)) walk(f, f, 0);
+  return out;
+}
+
+/** Every project: the ones opened here, the one opened last first (a folder that is gone is listed as missing), then the
+ * ones found in the indexed folders. */
 export function listProjects(): ProjectEntry[] {
-  return load()
+  const opened = load()
     .map((e) => (fs.existsSync(path.join(e.dir, 'moga.json')) ? { ...e, name: nameIn(e.dir) } : { ...e, missing: true }))
     .sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  return [...opened, ...foundProjects().filter((f) => !opened.some((o) => o.id === f.id))];
+}
+
+/** Copies a project's folder (all but out/, which is made again) to <to>/<its name>, where another computer finds it. */
+export function exportProject(dir: string, to?: string): ProjectEntry {
+  const into = to ?? indexedFolders()[0];
+  if (!into) throw new Error('say where to (to), or add a folder to index in Settings first');
+  const name = nameIn(dir).replace(/[\\/:*?"<>|]/g, '-');
+  const dest = path.join(path.resolve(into), name);
+  if (path.resolve(dest) === path.resolve(dir)) throw new Error(`the project is in ${into} already`);
+  if (fs.existsSync(dest)) throw new Error(`${dest} exists already`);
+  fs.cpSync(dir, dest, { recursive: true, filter: (s) => path.relative(dir, s).split(path.sep)[0] !== 'out' });
+  return { id: idOf(dest), dir: dest, name: nameIn(dest), openedAt: '', found: path.resolve(into) };
 }
 
 /** Remembers a project folder (one with moga.json) and marks it opened now. */

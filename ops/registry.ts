@@ -2372,6 +2372,30 @@ export const OPERATIONS: Operation[] = [
     run: (_ctx, i) => projects.openProject(i.dir),
   },
   {
+    name: 'indexed_folders',
+    fr: 'FR1',
+    description:
+      'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with list_projects (found: that folder) without being opened first, so work continues on another computer from the files alone.',
+    input: { type: 'object', properties: {} },
+    run: () => projects.indexedFolders(),
+  },
+  {
+    name: 'index_folder',
+    fr: 'FR1',
+    description: 'Add a folder to index for projects (remove=true: stop indexing it; its files stay). Returns the indexed folders.',
+    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' }, remove: { type: 'boolean', default: false } } },
+    positional: ['dir'],
+    run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
+  },
+  {
+    name: 'export_project',
+    fr: 'FR1',
+    description:
+      'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where list_projects finds it on any computer that indexes that folder. Returns where it went.',
+    input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
+    run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
+  },
+  {
     name: 'new_project',
     fr: 'FR1',
     description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',

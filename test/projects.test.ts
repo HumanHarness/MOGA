@@ -54,3 +54,30 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     srv.close();
   }
 });
+
+test('an indexed folder lists the projects in it; exporting puts a copy there for another computer', async () => {
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-shared-'));
+  assert.deepEqual(await run('indexed_folders', {}), []);
+  await assert.rejects(run('export_project', {}), /add a folder to index/);
+  assert.deepEqual(await run('index_folder', { dir: shared }), [shared]);
+  // a project someone put there (on another computer) is listed without opening it
+  const other = path.join(shared, '团队', '秋季片子');
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, 'moga.json'), JSON.stringify({ name: '秋季片子' }));
+  let all = await run('list_projects', {});
+  const found = all.find((p: any) => p.dir === other);
+  assert.equal(found?.found, shared);
+  assert.equal(found?.name, '秋季片子');
+  // this project, exported: a copy in the indexed folder, without out/
+  fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'out', 'big.mp4'), 'x');
+  const e = await run('export_project', {});
+  assert.equal(path.dirname(e.dir), shared);
+  assert.ok(fs.existsSync(path.join(e.dir, 'moga.json')));
+  assert.ok(!fs.existsSync(path.join(e.dir, 'out')));
+  all = await run('list_projects', {});
+  assert.ok(all.some((p: any) => p.id === e.id && p.found === shared));
+  await assert.rejects(run('export_project', {}), /exists already/);
+  assert.deepEqual(await run('index_folder', { dir: shared, remove: true }), []);
+  assert.ok(!(await run('list_projects', {})).some((p: any) => p.dir === other));
+});
