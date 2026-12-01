@@ -356,7 +356,7 @@ function Page(props: { id: Section }) {
 export function SettingsScreen() {
   const title = () => SECTIONS.find((x) => x.id === section())!.title;
   return (
-    <View class="absolute inset-0 flex-row gap-(--panel-gap)" testID="settings-screen">
+    <View class="absolute inset-0 flex-row gap-(--panel-gap) bg-surface-container-highest" testID="settings-screen">
       <View class="w-60 gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low p-(--space-3)" testID="settings-nav">
         <Text class="px-(--space-4) pb-(--space-3) pt-(--space-2) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
           设置

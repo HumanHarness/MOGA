@@ -47,6 +47,7 @@ import {
   timeline,
   restoreTo,
   versions,
+  listedAsNote,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
@@ -437,7 +438,7 @@ function mentionOptions(query: string): Option[] {
       icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
-  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
+  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
       label: whereOf(n.scene, n.layer),

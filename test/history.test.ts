@@ -103,6 +103,6 @@ test('comments outlive versions: going back keeps every note as it is now', asyn
   const [head] = await run('history', {});
   const note = await run('add_note', { composition: 'teaser', t: 1, text: '后来加的批注' });
   await run('restore', { commit: head.id });
-  const doc = await run('get_composition', { name: 'teaser' });
-  assert.ok(doc.notes.some((n: any) => n.id === note.id));
+  const notes = await run('list_notes', { composition: 'teaser' });
+  assert.ok(notes.some((n: any) => n.id === note.id));
 });

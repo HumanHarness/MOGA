@@ -9,6 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
+import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
@@ -182,7 +183,7 @@ export class Chats {
           `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
         );
       else if (q.kind === 'note') {
-        const n = (this.project.get('compositions', q.composition).notes || []).find((x) => x.id === q.id);
+        const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
         parts.push(
           n
             ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
@@ -203,7 +204,7 @@ export class Chats {
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
-    const verdicts = (es: { id: string; verdict: string; note: string }[]) =>
+    const verdicts = (es: { id: string; verdict?: string; note: string }[]) =>
       es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
     try {
       if (r.kind === 'asset') {
@@ -212,8 +213,8 @@ export class Chats {
         return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
-        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string }; notes?: { status: string }[] };
-        const open = (raw.notes || []).filter((n) => n.status === 'open').length;
+        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
+        const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
         return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
       }
       if (r.kind === 'example') {
@@ -229,7 +230,7 @@ export class Chats {
       }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
-        const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
+        const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
         if (n)
           return `<${tag} kind="note" id="${n.id}" composition="${r.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''} status="${n.status}">${n.text}</${tag}>`;
       }

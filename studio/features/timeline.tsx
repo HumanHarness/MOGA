@@ -18,6 +18,7 @@ import {
   answerFinding,
   composition,
   fmt,
+  listedAsNote,
   phrases,
   playhead,
   quote,
@@ -1021,7 +1022,12 @@ export function TimelinePanel() {
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
   // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
   // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
-  const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost));
+  const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost && listedAsNote(n)));
+  // a mark that is listed as a note (an agreed finding) is not listed again as an example
+  const marks = computed(() => {
+    const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
+    return (tl()?.examples ?? []).filter((e) => !said.has(e.id));
+  });
   const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
   const settled = computed(() => notes().filter((n) => !live(n)).length);
   const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
@@ -1031,7 +1037,7 @@ export function TimelinePanel() {
     const out: FeedItem[] = notes()
       .filter((n) => (showResolved() || live(n)) && !homeOf(t, n.scene, n.layer, n.t))
       .map((n) => ({ key: `note-${n.id}`, t: n.t, to: n.to, note: n }));
-    for (const e of t.examples) {
+    for (const e of marks()) {
       const s = exampleSpan(t, e);
       if (s) out.push({ key: `example-${e.id}`, t: s.t, to: s.to, example: e });
     }
@@ -1047,7 +1053,7 @@ export function TimelinePanel() {
       const h = (showResolved() || live(n)) && homeOf(t, n.scene, n.layer, n.t);
       if (h) put(h.part, { key: `note-${n.id}`, t: n.t, to: n.to, note: n });
     }
-    for (const e of t.examples) {
+    for (const e of marks()) {
       const it = { key: `example-${e.id}`, t: e.from ?? e.t ?? 0, to: e.to, example: e };
       if (e.scope === 'layer') {
         const h = homeOf(t, e.scene, e.layer, e.t ?? e.from);

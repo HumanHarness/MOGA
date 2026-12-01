@@ -21,11 +21,39 @@ const seek = (t: number) => {
 };
 import { SCOPE, where } from './describe';
 
+/** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
+export function ExampleMedia(props: { e: Example; class: string }) {
+  const e = props.e;
+  const watching = signal(false);
+  return (
+    <View class={`${props.class} self-start overflow-hidden rounded-(--radius) bg-muted`} style={{ aspectRatio: 16 / 9 }}>
+      <Press
+        onPress={() => e.clip && watching.set(!watching())}
+        accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
+        testID={`example-media-${e.id}`}
+        class="absolute inset-0 items-center justify-center"
+      >
+        {watching() && e.clip ? (
+          <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+        ) : e.still ? (
+          <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <Icon name="film" tone="muted-foreground" />
+        )}
+        {e.clip && !watching() ? (
+          <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
+            <Icon name="play" size={16} tone="primary-foreground" />
+          </View>
+        ) : null}
+      </Press>
+    </View>
+  );
+}
+
 /** A good / bad mark: the frame it was judged on (a stretch plays its clip as it looked then), what was said, and what
  * to do with it. */
 export function ExampleCard(props: { e: Example }) {
   const e = props.e;
-  const watching = signal(false);
 
   return (
     <View
@@ -33,28 +61,7 @@ export function ExampleCard(props: { e: Example }) {
       {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
       testID={`example-${e.verdict}`}
     >
-      {/* the frame it was judged on; a stretch plays its clip in place, as it looked then */}
-      <View class="w-28 self-start overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-        <Press
-          onPress={() => e.clip && watching.set(!watching())}
-          accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
-          testID={`example-media-${e.id}`}
-          class="absolute inset-0 items-center justify-center"
-        >
-          {watching() && e.clip ? (
-            <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
-          ) : e.still ? (
-            <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
-          ) : (
-            <Icon name="film" tone="muted-foreground" />
-          )}
-          {e.clip && !watching() ? (
-            <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
-              <Icon name="play" size={16} tone="primary-foreground" />
-            </View>
-          ) : null}
-        </Press>
-      </View>
+      <ExampleMedia e={e} class="w-28" />
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <Chip label={e.verdict === 'good' ? '正例' : '反例'} icon={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={e.verdict} />

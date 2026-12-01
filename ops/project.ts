@@ -6,14 +6,16 @@
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
-//   compositions/<name>.json  timeline: { meta, scenes[], notes[] }, layers reference assets with "use"
+//   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
+//   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
+//                             notes[] (where comments used to live) move there when it is read or written
 // Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
 import { readTaste, type Taste } from './taste.ts';
-import type { Asset, Compiled, Components, Doc, TokenTree } from '../core/types.ts';
+import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
 export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -31,6 +33,23 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const checkName = (n: string, kind: string) => {
   if (!NAME.test(n || '')) throw new Error(`invalid ${kind} name "${n}" (letters, digits, _ and -)`);
 };
+
+/** A comment as it lived in a composition (doc.notes), as the one feedback record it is now (library.ts Example). */
+export function recordOfNote(composition: string, n: Note): Record<string, unknown> {
+  const made = /^n[a-z0-9]+$/.test(n.id) ? parseInt(n.id.slice(1), 36) : NaN;
+  const at = n.thread?.[0]?.at ?? (Number.isFinite(made) && made > 1e12 ? new Date(made).toISOString() : new Date().toISOString());
+  const { text, t, to, tags, example: _e, ...rest } = n;
+  return {
+    ...rest,
+    scope: to !== undefined ? 'range' : 'frame',
+    composition,
+    t,
+    ...(to !== undefined ? { from: t, to } : {}),
+    note: text,
+    tags: tags ?? [],
+    createdAt: at,
+  };
+}
 
 export function findProject(start = process.cwd()): string | null {
   let d = path.resolve(start);
@@ -91,11 +110,27 @@ export class Project {
   get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(`${kind === 'assets' ? 'asset' : 'composition'} "${name}" not found`);
-    return readJSON(f);
+    const v = readJSON(f);
+    if (kind === 'compositions' && 'notes' in v) {
+      const doc = this.absorbNotes(name, v);
+      writeJSON(f, doc);
+      return doc;
+    }
+    return v;
   }
   put<T>(kind: Kind, name: string, value: T): T {
-    writeJSON(this.file(kind, name), value);
-    return value;
+    const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
+    writeJSON(this.file(kind, name), v);
+    return v;
+  }
+  /** A composition's notes, moved into the library as feedback records (one each, kept if already there). */
+  private absorbNotes(name: string, doc: Doc): Doc {
+    const { notes, ...rest } = doc;
+    for (const n of notes || []) {
+      const f = path.join(this.dir, 'library', 'examples', n.id + '.json');
+      if (!fs.existsSync(f)) writeJSON(f, recordOfNote(name, n));
+    }
+    return rest;
   }
   remove(kind: Kind, name: string): void {
     fs.rmSync(this.file(kind, name));
@@ -161,7 +196,6 @@ export class Project {
       meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
       scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
-      notes: [],
     });
   }
   compiled(target: Target): Compiled {

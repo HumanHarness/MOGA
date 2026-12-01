@@ -10,7 +10,8 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
-import { dimensions, fmt, quote, resolveNote, send, tell, timeline } from '../store';
+import { dimensions, fmt, listedAsNote, quote, resolveNote, send, tell, timeline } from '../store';
+import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
@@ -36,7 +37,7 @@ function items(): Item[] {
   const tl = timeline();
   if (!tl) return [];
   const notes: Item[] = tl.notes
-    .filter((n) => !n.lost)
+    .filter((n) => !n.lost && listedAsNote(n))
     .map((n) => ({
       key: `note-${n.id}`,
       kind: n.author === 'judge' ? 'judge' : 'comment',
@@ -47,18 +48,22 @@ function items(): Item[] {
       open: waiting(n) || n.review === 'waiting',
       at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
       note: n,
+      ...(n.mark ? { example: tl.examples.find((e) => e.id === n.id) } : {}),
     }));
-  const marks: Item[] = tl.examples.map((e) => ({
-    key: `example-${e.id}`,
-    kind: e.verdict === 'good' ? 'good' : 'bad',
-    t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
-    to: e.to,
-    text: e.note,
-    where: e.scope === 'composition' ? '整段' : whereOf(e),
-    open: !e.gone,
-    at: e.createdAt,
-    example: e,
-  }));
+  const said = new Set(notes.map((n) => n.note!.id));
+  const marks: Item[] = tl.examples
+    .filter((e) => !said.has(e.id))
+    .map((e) => ({
+      key: `example-${e.id}`,
+      kind: e.verdict === 'good' ? 'good' : 'bad',
+      t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
+      to: e.to,
+      text: e.note,
+      where: e.scope === 'composition' ? '整段' : whereOf(e),
+      open: !e.gone,
+      at: e.createdAt,
+      example: e,
+    }));
   return [...notes, ...marks];
 }
 
@@ -132,6 +137,8 @@ function Row(props: { it: Item; fps: number }) {
       accessibilityLabel={`${k.label}：${it.text}`}
       testID={`comment-row-${it.key}`}
     >
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place */}
+      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
       <View class="flex-1 gap-(--space-1)">
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />

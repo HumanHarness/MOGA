@@ -347,19 +347,19 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     assert.equal(r.scores.legibility, 5);
     assert.equal(r.notes.length, 1);
     assert.equal(r.sheets.length, 2);
-    const notes = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge');
+    const notes = (await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge');
     assert.equal(notes.length, 1);
     assert.equal(notes[0].scene, 'action');
     assert.ok(notes[0].t <= 12);
     // a re-run replaces the judge's open notes instead of piling them up
     await run('judge', { composition: 'teaser' });
-    assert.equal((await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge').length, 1);
+    assert.equal((await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge').length, 1);
     // a finding disagreed with is closed, kept, and told to the judge next time; the re-run does not drop it
-    const [f] = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge' && n.status === 'open');
+    const [f] = (await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge' && n.status === 'open');
     await run('answer_finding', { composition: 'teaser', id: f.id, answer: 'disagree', why: '停顿是故意的' });
     await run('judge', { composition: 'teaser' });
     assert.match(seen.body.messages[1].content[0].text, /people disagreed with[^\n]*\n.*Shorten the hold\..*停顿是故意的/);
-    assert.ok((await run('get_composition', { name: 'teaser' })).notes.some((n: any) => n.id === f.id && n.answer === 'disagreed'));
+    assert.ok((await run('list_notes', { composition: 'teaser' })).some((n: any) => n.id === f.id && n.answer === 'disagreed'));
   } finally {
     server.close();
     if (env.url === undefined) delete process.env.MOGA_JUDGE_URL;

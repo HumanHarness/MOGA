@@ -1,14 +1,15 @@
 // The judge (DP5.1): a vision model reviews the stills of a composition before a person does, following
 // judge/judge.md, against the project's taste (its style package's STYLE.md and its TASTE.md). It sees the contact
 // sheets (light and dark), the lint report and the storyboard, and answers with a verdict, scores and timed notes.
-// It cannot see motion: the motion rules audit that from the document's numbers. Notes go into doc.notes with author "judge", where agents and people already read them.
+// It cannot see motion: the motion rules audit that from the document's numbers. Notes are saved as feedback (feedback.ts) with author "judge", where agents and people already read them.
 // The judge never edits the document beyond its own notes.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Doc, Note } from '../core/types.ts';
+import { asNote, notesOf, statusOf } from './feedback.ts';
 import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
-import { Library } from './library.ts';
+import { isMark, Library, type Example } from './library.ts';
 import { check, keyFrames, type VerifyContext } from './verify.ts';
 
 // read at call time, so a test (or a caller) can point the judge elsewhere
@@ -88,13 +89,13 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
   const report = await check(ctx, { ...tg, render: true });
   const doc = c.doc;
   const examples = new Library(ctx.project).examples();
-  const openNotes = (doc.notes || []).filter((n) => n.status !== 'resolved' && n.author !== 'judge');
+  const openNotes = notesOf(ctx.project, i.composition).filter((n) => !n.mark && n.status !== 'resolved' && n.author !== 'judge');
   // what people said about the judge's earlier findings, across the project: rejected ones it must not raise again
-  const answered = ctx.project
-    .list('compositions')
-    .flatMap((name) =>
-      (ctx.project.get('compositions', name).notes || []).filter((n) => n.author === 'judge' && n.answer).map((n) => ({ ...n, composition: name })),
-    );
+  const answered = ctx.project.list('compositions').flatMap((name) =>
+    notesOf(ctx.project, name)
+      .filter((n) => n.author === 'judge' && n.answer)
+      .map((n) => ({ ...n, composition: name })),
+  );
   const how = fs.readFileSync(path.join(REPO, 'judge/judge.md'), 'utf8');
   const taste = ctx.project.taste();
 
@@ -164,21 +165,29 @@ The two images are contact sheets of the key frames, light theme then dark theme
   // the judge's notes replace its earlier open ones, so a re-run does not pile up duplicates
   let saved: Note[] = [];
   if (i.save !== false) {
-    const d = ctx.project.get('compositions', i.composition);
+    const lib = new Library(ctx.project);
     const sceneAt = (t: number) => (c.scenes.find((s) => t >= s.start && t < s.end) || c.scenes[c.scenes.length - 1]).id;
     const stamp = Date.now().toString(36);
-    saved = v.notes.map((n, k) => ({
-      id: `j${stamp}${k}`,
-      t: +n.t.toFixed(3),
-      scene: n.scene && c.scenes.some((s) => s.id === n.scene) ? n.scene : sceneAt(n.t),
-      ...(n.layer ? { layer: n.layer } : {}),
-      text: n.text,
-      verdict: n.verdict,
-      author: 'judge',
-      status: 'open' as const,
-    }));
-    d.notes = [...(d.notes || []).filter((n) => !(n.author === 'judge' && n.status !== 'resolved' && !n.answer)), ...saved];
-    ctx.project.put('compositions', i.composition, d);
+    for (const e of lib.examples({ composition: i.composition, all: true }))
+      if (e.author === 'judge' && statusOf(e) !== 'resolved' && !e.answer && !isMark(e)) lib.remove(e.id);
+    saved = v.notes.map((n, k) => {
+      const e: Example = {
+        id: `j${stamp}${k}`,
+        scope: 'frame',
+        composition: i.composition,
+        t: +n.t.toFixed(3),
+        scene: n.scene && c.scenes.some((s) => s.id === n.scene) ? n.scene : sceneAt(n.t),
+        ...(n.layer ? { layer: n.layer } : {}),
+        note: n.text,
+        verdict: n.verdict,
+        author: 'judge',
+        status: 'open',
+        tags: [],
+        createdAt: new Date().toISOString(),
+      };
+      lib.save(e);
+      return asNote(e);
+    });
   }
   return { ...v, model: JUDGE.model, sheets: sheets.map((f) => path.relative(ctx.project.dir, f)), saved };
 }

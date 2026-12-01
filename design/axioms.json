@@ -36,6 +36,7 @@
         "styles/",
         "vendor/m3e-kit/",
         "ops/library.ts",
+        "ops/feedback.ts",
         "ops/references.ts",
         "ops/ratings.ts",
         "ops/organize.ts",

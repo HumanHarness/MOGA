@@ -90,7 +90,8 @@ export type Scene = { id: string; start: Time; end: Time; transition?: Transitio
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
  * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
- * rules, and what an accepted rule is checked against.
+ * rules, and what an accepted rule is checked against. It is a view of a feedback record in the library (ops/feedback.ts):
+ * `mark` says the record is a good or bad mark, which keeps a snapshot of what was judged.
  */
 export type Note = {
   id: string;
@@ -124,6 +125,7 @@ export type Note = {
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
   anchor?: { offset: number; version: string };
+  mark?: boolean;
 };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**
@@ -163,6 +165,7 @@ export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
   scenes?: Scene[];
+  /** Where comments used to live: read once into the library (ops/project.ts) and gone from the file after. */
   notes?: Note[];
   assets?: Record<string, Asset>;
   motion?: Record<string, MotionPreset>;

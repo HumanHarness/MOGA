@@ -68,7 +68,8 @@ export type Note = {
   /** A person's answer to a model's finding: agreed (it became an example) or disagreed (the model's view was wrong). */
   answer?: 'agreed' | 'disagreed';
   why?: string;
-  example?: string;
+  /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
+  mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
   thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
   /** The person's verdict on the last fix. */
