@@ -3,10 +3,12 @@
 //   GET /runtime/*, /core/*, bundled fonts    → static files
 //   GET /media/*                              → the project's media/ folder (screenshots, icons for image layers)
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
+//   GET /footage?src=…&fps=30&index           → how to decode the clip in the page and which frame each still is
+//   GET /footage?src=…&bytes                  → the clip itself (byte ranges)
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
-import { footageFrame, referenceFile } from './references.ts';
+import { footageFrame, footageIndex, referenceFile } from './references.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -116,6 +118,9 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     if (path.isAbsolute(src) && !(project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(src))
       return (res.writeHead(403).end('not a linked video'), true);
     const fps = Number(u.searchParams.get('fps')) || 30;
+    // while it plays, the stage decodes the clip itself: its bytes, by ranges, and where each frame is in them
+    if (u.searchParams.has('bytes')) return sendFile(res, referenceFile(project.dir, src), req.headers.range);
+    if (u.searchParams.has('index')) return (json(res, 200, footageIndex(project.dir, src, fps)), true);
     return sendFile(res, footageFrame(project.dir, src, fps, Number(u.searchParams.get('n')) || 0));
   }
   if (u.pathname.startsWith('/media/')) {
