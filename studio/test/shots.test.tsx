@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     // a comment on a stretch, opened from its lane
     await app.press('label:取消选中');
-    await app.press('label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.press('label:AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
 

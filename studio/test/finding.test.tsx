@@ -9,8 +9,8 @@ const wrong = '结尾 logo 太小，看不清';
 
 test('answer a model finding (light)', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
-  await app.waitFor(`label:批注：${real}`, { timeout: 15000 });
-  await app.press(`label:批注：${real}`);
+  await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
+  await app.press(`label:AI 评审：${real}`);
   await app.waitFor('id:finding-agree', { timeout: 5000 });
   await app.screenshot(out('finding-light'));
   await app.press('id:finding-agree');
@@ -19,7 +19,7 @@ test('answer a model finding (light)', async () => {
   await app.waitFor('id:finding-answer', { timeout: 10000 });
   await app.wait(400);
   await app.screenshot(out('finding-accepted-light'));
-  await app.press(`label:批注：${wrong}`);
+  await app.press(`label:AI 评审：${wrong}`);
   await app.press('id:finding-disagree');
   await app.press('id:finding-submit');
   await app.waitFor('text:不同意：下次评审不会再这样说', { timeout: 10000 });
@@ -27,8 +27,8 @@ test('answer a model finding (light)', async () => {
 
 test('answered findings say what was decided (dark)', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
-  await app.waitFor(`label:批注：${real}`, { timeout: 15000 });
-  await app.press(`label:批注：${real}`);
+  await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
+  await app.press(`label:AI 评审：${real}`);
   await app.waitFor('id:finding-answer', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out('finding-accepted-dark'));

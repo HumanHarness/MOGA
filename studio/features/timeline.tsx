@@ -40,7 +40,6 @@ const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
 const HEAD = 10;
 const HEADER = 'w-40';
 
-type Span = { t: number; to?: number };
 const same = (a: Partial<Selection> | null, b: Partial<Selection>) =>
   !!a && a.scope === b.scope && a.scene === b.scene && a.track === b.track && a.layer === b.layer;
 
@@ -119,9 +118,9 @@ function NoteCard() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
   const W = 380;
-  // under its own lane (comments are the third lane, findings the fourth), beside its start, kept inside the lanes
-  // kept inside the panel: a long thread lifts the card over the lanes above rather than running off the bottom
-  const top = computed(() => Math.max(4, Math.min(LANE * (note()?.author === 'judge' ? 4 : 3) + 4, areaH() - cardH() - 8)));
+  // under the row of the feedback lane it sits in (the ruler and scenes are above), beside its start, kept inside the
+  // panel: a long thread lifts the card over the lanes above rather than running off the bottom
+  const top = computed(() => Math.max(4, Math.min(LANE * 2 + FEED * ((note() && feedRow().get(`note-${note()!.id}`)) ?? 0) + FEED + 4, areaH() - cardH() - 8)));
   const x = computed(() => {
     const n = note();
     return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
@@ -422,9 +421,12 @@ function Lane(props: {
   label?: string;
   /** A track's row, counted from the first track: a brush started here takes the layers of the rows it covers. */
   track?: number;
+  /** A height of its own (pixels), for a lane that grows (feedback that stacks into rows). */
+  height?: number;
 }) {
   return (
     <View
+      style={props.height !== undefined ? { height: props.height } : undefined}
       class={`${props.row} relative mb-(--space-1) overflow-hidden bg-surface-container-lowest`}
       testID={props.testID}
       onLayout={props.track !== undefined ? (e) => (rows[props.track!] = { y: e.bounds.origin.y, h: e.bounds.size.height + GAP }) : undefined}
@@ -551,73 +553,95 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
   'bad-foreground': 'text-bad-foreground',
 };
 
-/** Comments (notes) as chips over the stretch they are about: open ones in the accent, resolved ones quiet. */
-function Comments(props: { notes: Note[]; pps: number; testID: string }) {
+/**
+ * Feedback, one lane: people's comments, the model's findings and good / bad marks are all things said about a moment
+ * or a stretch, by a person or a model. The icon says what it is (a comment, a finding, a thumb) and who said it
+ * (sparkles: the model); the colour says which way it leans. Chips that would overlap stack into rows.
+ */
+type FeedItem = { key: string; t: number; to?: number; note?: Note; example?: Example };
+const FEED = 28 + 4; // one row of the lane: h-7 and the gap under it
+const CHIP = 22; // a moment's chip, in pixels
+/** Which row each item sits in: the first row whose last chip ends before it starts. */
+const feedRow = signal(new Map<string, number>());
+function pack(items: FeedItem[], pps: number) {
+  const ends: number[] = [];
+  const row = new Map<string, number>();
+  for (const it of [...items].sort((a, b) => a.t - b.t)) {
+    const end = it.t + Math.max(CHIP, ((it.to ?? it.t) - it.t) * pps) / pps;
+    let r = ends.findIndex((e) => e <= it.t + 1e-6);
+    if (r < 0) r = ends.push(0) - 1;
+    ends[r] = end + 2 / pps;
+    row.set(it.key, r);
+  }
+  return { row, rows: Math.max(1, ends.length) };
+}
+function Feedback(props: { items: FeedItem[]; pps: number }) {
+  const packed = computed(() => pack(props.items, props.pps));
+  effect(() => feedRow.set(packed().row));
   return (
-    <Lane row={ROW.lane} testID={props.testID}>
-      {props.notes.map((n) => {
-        const w = n.to !== undefined ? Math.max(22, (n.to - n.t) * props.pps) : 22;
-        const open = n.status === 'open';
-        return (
-          <Press
-            onPress={() => {
-              focused.set(n.id);
-              seek(n.t);
-            }}
-            selected={focused() === n.id}
-            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(n)} selected:opacity-100`}
-            style={{ left: n.t * props.pps, width: w }}
-            accessibilityLabel={`批注：${n.text}`}
-            testID={`note-${n.id}`}
-          >
-            <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
-            {w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
-          </Press>
-        );
-      })}
-    </Lane>
+    <View>
+      <Lane row="" height={packed().rows * FEED - 4} testID="comments-lane" label="反馈">
+        {props.items.map((it) => {
+          const w = it.to !== undefined ? Math.max(CHIP, (it.to - it.t) * props.pps) : CHIP;
+          const top = (packed().row.get(it.key) ?? 0) * FEED + 4;
+          const style = { left: it.t * props.pps, width: w, top, height: FEED - 12 };
+          const n = it.note;
+          if (n) {
+            const open = n.status === 'open';
+            return (
+              <Press
+                onPress={() => {
+                  focused.set(n.id);
+                  seek(n.t);
+                }}
+                selected={focused() === n.id}
+                class={`absolute flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(n)} selected:opacity-100`}
+                style={style}
+                accessibilityLabel={`${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}`}
+                testID={`note-${n.id}`}
+              >
+                <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+                {w > 60 ? (
+                  <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text>
+                ) : null}
+              </Press>
+            );
+          }
+          const e = it.example!;
+          const good = e.verdict === 'good';
+          return (
+            <Press
+              onPress={() => seek(it.t)}
+              class={`absolute flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${good ? 'bg-good' : 'bg-bad'}`}
+              style={style}
+              accessibilityLabel={`${good ? '正例' : '反例'}：${e.note}`}
+              testID={`verdict-${e.id}`}
+            >
+              <Icon name={good ? 'thumbs-up' : 'thumbs-down'} size={16} tone={good ? 'good-foreground' : 'bad-foreground'} />
+              {w > 60 ? (
+                <Text
+                  class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${good ? 'text-good-foreground' : 'text-bad-foreground'}`}
+                >
+                  {e.note}
+                </Text>
+              ) : null}
+            </Press>
+          );
+        })}
+      </Lane>
+    </View>
   );
 }
-
-/** Judged moments, stretches and scenes, as good and bad chips; judged tracks and layers sit on their blocks. */
-function Verdicts(props: { tl: Timeline; pps: number }) {
-  const span = (e: Example): Span | null => {
-    if (e.scope === 'frame') return { t: e.t ?? 0 };
-    if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
-    if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
-    if (e.scope === 'scene') {
-      const s = props.tl.scenes.find((x) => x.id === e.scene);
-      return s ? { t: s.start, to: s.end } : null;
-    }
-    return null;
-  };
-  return (
-    <Lane row={ROW.lane} testID="verdicts-lane">
-      {props.tl.examples.map((e) => {
-        const s = span(e);
-        if (!s) return null;
-        const w = s.to !== undefined ? Math.max(22, (s.to - s.t) * props.pps) : 22;
-        return (
-          <Press
-            onPress={() => seek(s.t)}
-            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${e.verdict === 'good' ? 'bg-good' : 'bg-bad'}`}
-            style={{ left: s.t * props.pps, width: w }}
-            accessibilityLabel={`${e.verdict === 'good' ? '正例' : '反例'}：${e.note}`}
-            testID={`verdict-${e.id}`}
-          >
-            <Icon name={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} size={16} tone={e.verdict === 'good' ? 'good-foreground' : 'bad-foreground'} />
-            {w > 60 ? (
-              <Text
-                class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${e.verdict === 'good' ? 'text-good-foreground' : 'text-bad-foreground'}`}
-              >
-                {e.note}
-              </Text>
-            ) : null}
-          </Press>
-        );
-      })}
-    </Lane>
-  );
+/** Where a good / bad mark sits on the timeline: its moment, stretch or scene (a layer's or track's mark sits on its block). */
+function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | null {
+  if (e.scope === 'frame') return { t: e.t ?? 0 };
+  if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
+  if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
+  if (e.scope === 'scene') {
+    const s = tl.scenes.find((x) => x.id === e.scene);
+    return s ? { t: s.start, to: s.end } : null;
+  }
+  return null;
 }
 
 /** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
@@ -704,13 +728,25 @@ export function TimelinePanel() {
   const d = computed(() => tl()?.duration || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
-  // people's comments and the model's findings each get a lane
-  // like a document's comments: settled ones leave the track unless asked for; waiting ones stay until reviewed
-  const everyone = computed(() => (tl()?.notes ?? []).filter((n) => n.author !== 'judge' && !n.lost));
-  const live = (n: Note) => n.status === 'open' || n.review === 'waiting';
-  const people = computed(() => everyone().filter((n) => showResolved() || live(n)));
-  const settled = computed(() => everyone().filter((n) => !live(n)).length);
-  const findings = computed(() => (tl()?.notes ?? []).filter((n) => n.author === 'judge'));
+  // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
+  // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
+  const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost));
+  const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
+  const settled = computed(() => notes().filter((n) => !live(n)).length);
+  const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
+  const feed = computed<FeedItem[]>(() => {
+    const t = tl();
+    if (!t) return [];
+    const out: FeedItem[] = notes()
+      .filter((n) => showResolved() || live(n))
+      .map((n) => ({ key: `note-${n.id}`, t: n.t, to: n.to, note: n }));
+    for (const e of t.examples) {
+      const s = exampleSpan(t, e);
+      if (s) out.push({ key: `example-${e.id}`, t: s.t, to: s.to, example: e });
+    }
+    return out;
+  });
+  const feedRows = computed(() => pack(feed(), pps()).rows);
   return (
     <Panel testID="timeline">
       <Bar />
@@ -733,23 +769,21 @@ export function TimelinePanel() {
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-              <HeaderCell
-                title={`批注 ${everyone().filter(live).length || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
-                icon="message-square"
-                row={ROW.lane}
-                onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
-                selected={showResolved()}
-                testID="show-resolved"
-              />
-              <HeaderCell title={`AI 评审 ${findings().filter((n) => !n.answer && n.status === 'open').length || ''}`} icon="sparkles" row={ROW.lane} />
-              <HeaderCell title="评价" icon="thumbs-up" row={ROW.lane} />
+              <View style={{ height: feedRows() * FEED - 4 }} class="mb-(--space-1)">
+                <HeaderCell
+                  title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
+                  icon="message-square"
+                  row={ROW.lane}
+                  onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
+                  selected={showResolved()}
+                  testID="show-resolved"
+                />
+              </View>
             </View>
             <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
               <Ruler pps={pps()} d={d()} />
               <Scenes tl={tl()!} pps={pps()} />
-              <Comments notes={people()} pps={pps()} testID="comments-lane" />
-              <Comments notes={findings()} pps={pps()} testID="findings-lane" />
-              <Verdicts tl={tl()!} pps={pps()} />
+              <Feedback items={feed()} pps={pps()} />
             </View>
           </View>
           <Scroll class="flex-1">
