@@ -20,12 +20,41 @@ const seek = (t: number) => {
   playhead.set(t);
 };
 import { SCOPE, where } from './describe';
+import { spot } from '../ui/spot';
+
+/** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
+export function ExampleMedia(props: { e: Example; class: string }) {
+  const e = props.e;
+  const watching = signal(false);
+  return (
+    <View class={`${props.class} self-start overflow-hidden rounded-(--radius) bg-muted`} style={{ aspectRatio: 16 / 9 }}>
+      <Press
+        onPress={() => e.clip && watching.set(!watching())}
+        accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
+        testID={`example-media-${e.id}`}
+        class="absolute inset-0 items-center justify-center"
+      >
+        {watching() && e.clip ? (
+          <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+        ) : e.still ? (
+          <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <Icon name="film" tone="muted-foreground" />
+        )}
+        {e.clip && !watching() ? (
+          <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
+            <Icon name="play" size={16} tone="primary-foreground" />
+          </View>
+        ) : null}
+      </Press>
+    </View>
+  );
+}
 
 /** A good / bad mark: the frame it was judged on (a stretch plays its clip as it looked then), what was said, and what
  * to do with it. */
 export function ExampleCard(props: { e: Example }) {
   const e = props.e;
-  const watching = signal(false);
 
   return (
     <View
@@ -33,28 +62,7 @@ export function ExampleCard(props: { e: Example }) {
       {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
       testID={`example-${e.verdict}`}
     >
-      {/* the frame it was judged on; a stretch plays its clip in place, as it looked then */}
-      <View class="w-28 self-start overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-        <Press
-          onPress={() => e.clip && watching.set(!watching())}
-          accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
-          testID={`example-media-${e.id}`}
-          class="absolute inset-0 items-center justify-center"
-        >
-          {watching() && e.clip ? (
-            <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
-          ) : e.still ? (
-            <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
-          ) : (
-            <Icon name="film" tone="muted-foreground" />
-          )}
-          {e.clip && !watching() ? (
-            <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
-              <Icon name="play" size={16} tone="primary-foreground" />
-            </View>
-          ) : null}
-        </Press>
-      </View>
+      <ExampleMedia e={e} class="w-28" />
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <Chip label={e.verdict === 'good' ? '正例' : '反例'} icon={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={e.verdict} />
@@ -172,6 +180,8 @@ const query = signal('');
 const listing = signal<Listing | null>(null);
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = signal<string[]>([]);
+/** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
+export const libraryRows = () => listing()?.items ?? [];
 const making = signal(false);
 const newName = signal('');
 export async function browse() {
@@ -219,6 +229,9 @@ export async function importFiles(files: { name: string; file: File | null }[]) 
   await refresh();
   await browse();
 }
+/** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
+export const importBytes = (name: string, bytes: Uint8Array) =>
+  importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
 async function importPaths(uris: string[]) {
   const done: string[] = [];
@@ -445,6 +458,7 @@ function ItemRow(props: { r: Row }) {
           picked.set([k]);
         }}
         role="button"
+        ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
         class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
         accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
         testID={`item-${r.kind}-${r.name}`}
@@ -557,6 +571,7 @@ export function AssetsPane() {
         void importPaths(e.uris);
       }}
       testID="library-drop"
+      ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
       <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
         <View class="flex-1">

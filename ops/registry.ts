@@ -2,6 +2,7 @@
 // for its input and a run function. The CLI, the MCP server and the HTTP API (which the Studio uses)
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
@@ -23,6 +24,7 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
+import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
@@ -61,7 +63,14 @@ export type Operation = {
 
 // every good and bad case in the project, measured
 function allCases(ctx: Context): Case[] {
-  return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, ctx.project.get('compositions', n).notes || []));
+  // the cases are what was said at a layer or a scene with a verdict: comments and findings (a mark keeps its own snapshot)
+  return ctx.project.list('compositions').flatMap((n) =>
+    casesOf(
+      ctx.project.compiled({ composition: n }),
+      n,
+      notesOf(ctx.project, n).filter((x) => !x.mark),
+    ),
+  );
 }
 
 /** Video encoders want even sides. */
@@ -295,14 +304,9 @@ function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['co
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
 }
-function onNote(ctx: Context, composition: string, id: string, fn: (n: Note) => void): Note {
-  let note: Note | undefined;
-  mutateComposition(ctx, composition, (d) => {
-    note = (d.notes || []).find((n) => n.id === id);
-    if (!note) throw new Error(`note ${id} not found`);
-    fn(note);
-  });
-  return note!;
+function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) => void): Note {
+  ctx.project.get('compositions', composition); // a composition that is not there says so
+  return onFeedback(ctx.project, composition, id, fn);
 }
 const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
   const s = (doc.scenes || []).find((x) => x.id === scene);
@@ -333,7 +337,7 @@ export const OPERATIONS: Operation[] = [
           width: c.meta.width,
           height: c.meta.height,
           fps: c.meta.fps,
-          openNotes: (c.doc.notes || []).filter((x) => x.status !== 'resolved').length,
+          openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
         };
       }),
       assets: ctx.project.list('assets'),
@@ -367,7 +371,7 @@ export const OPERATIONS: Operation[] = [
           const a = l && e.composition && assetOf.get(`${e.composition}/${l}`);
           if (a) names.add(a);
         }
-        for (const a of names) (judged[a] = judged[a] || { good: [], bad: [] })[e.verdict].push(e.id);
+        for (const a of names) if (e.verdict) (judged[a] = judged[a] || { good: [], bad: [] })[e.verdict].push(e.id);
       }
       return Object.entries(ctx.project.assets()).map(([name, a]) => ({
         name,
@@ -397,7 +401,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_composition',
     fr: 'FR1',
-    description: 'Read one composition document (scenes, layers, keyframe segments, notes).',
+    description: 'Read one composition document (scenes, layers, keyframe segments). Its review notes are in list_notes.',
     input: { type: 'object', required: ['name'], properties: { name: S.name } },
     positional: ['name'],
     run: (ctx, i) => ctx.project.get('compositions', i.name),
@@ -714,7 +718,10 @@ export const OPERATIONS: Operation[] = [
     description: 'Review notes on a composition, anchored to a time and optionally a layer.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, status: { enum: ['open', 'resolved'] } } },
     positional: ['composition'],
-    run: (ctx, i) => (ctx.project.get('compositions', i.composition).notes || []).filter((n) => !i.status || (n.status || 'open') === i.status),
+    run: (ctx, i) => {
+      ctx.project.get('compositions', i.composition);
+      return notesOf(ctx.project, i.composition).filter((n) => !i.status || (n.status || 'open') === i.status);
+    },
   },
   {
     name: 'add_note',
@@ -739,31 +746,34 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => {
-      let note: Note | undefined;
-      mutateComposition(ctx, i.composition, (d) => {
-        const c = MG.compile({ ...d, assets: ctx.project.assets() }, ctx.project.tokens());
-        const scene = i.scene || (c.scenes.find((s) => i.t >= s.start && i.t < s.end) || c.scenes[c.scenes.length - 1]).id;
-        note = {
-          id: 'n' + Date.now().toString(36),
-          t: +i.t.toFixed(3),
-          ...(i.to !== undefined && i.to > i.t ? { to: +i.to.toFixed(3) } : {}),
-          scene,
-          ...(i.layer ? { layer: i.layer } : {}),
-          text: i.text,
-          author: i.author || 'human',
-          status: 'open',
-          ...(i.verdict ? { verdict: i.verdict } : {}),
-          ...(i.tags?.length ? { tags: i.tags } : {}),
-          ...(i.refines ? { refines: i.refines } : {}),
-        };
-        // where it sits is the element's, not the film's: it follows the scene when the cut moves, and knows the
-        // version it was said about, so a later change shows it may be out of date
-        const sc = c.scenes.find((s) => s.id === scene)!;
-        const at = history.checkpoint(ctx.project);
-        note!.anchor = { offset: +(i.t - sc.start).toFixed(3), version: at };
-        d.notes = [...(d.notes || []), note!];
-      });
-      return note;
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = i.scene || (c.scenes.find((s) => i.t >= s.start && i.t < s.end) || c.scenes[c.scenes.length - 1]).id;
+      const t = +i.t.toFixed(3);
+      const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
+      // where it sits is the element's, not the film's: it follows the scene when the cut moves, and knows the
+      // version it was said about, so a later change shows it may be out of date
+      const sc = c.scenes.find((s) => s.id === scene)!;
+      const e: Example = {
+        id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
+        scope: to !== undefined ? 'range' : 'frame',
+        composition: i.composition,
+        scene,
+        ...(i.layer ? { layer: i.layer } : {}),
+        t,
+        ...(to !== undefined ? { from: t, to } : {}),
+        note: i.text,
+        author: i.author || 'human',
+        status: 'open',
+        ...(i.verdict ? { verdict: i.verdict } : {}),
+        tags: i.tags ?? [],
+        ...(i.refines ? { refines: i.refines } : {}),
+        createdAt: new Date().toISOString(),
+        snapshot: undefined,
+        anchor: { offset: +(i.t - sc.start).toFixed(3), version: history.checkpoint(ctx.project) },
+      };
+      delete e.snapshot;
+      new Library(ctx.project).save(e);
+      return asNote(e);
     },
   },
   {
@@ -901,7 +911,7 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: async (ctx, i) => {
-      const n = (ctx.project.get('compositions', i.composition).notes || []).find((x) => x.id === i.id);
+      const n = notesOf(ctx.project, i.composition).find((x) => x.id === i.id);
       if (!n) throw new Error(`note ${i.id} not found`);
       if (n.author !== 'judge') throw new Error(`note ${i.id} is by ${n.author}, not a model finding: resolve_note it instead`);
       const verdict = n.verdict ?? 'bad';
@@ -917,28 +927,37 @@ export const OPERATIONS: Operation[] = [
             verdict,
             note: i.why ? `${n.text}（${i.why}）` : n.text,
             tags: ['judge'],
-            refines: n.id,
             author: 'human',
             still: i.still,
+            clip: false,
           },
           ctx,
         )) as { id: string };
         example = e.id;
       }
-      let note: Note | undefined;
-      mutateComposition(ctx, i.composition, (d) => {
-        note = (d.notes || []).find((x) => x.id === i.id)!;
+      // the finding itself becomes the mark: one record, with what the mark kept (its snapshot, frame, clip)
+      const lib = new Library(ctx.project);
+      if (example) {
+        const m = lib.example(example);
+        const f = lib.example(i.id);
+        // what the finding said stays its words; the person's why is beside it (answer, why)
+        const { id: _id, createdAt: _at, author: _by, note: _said, tags, ...kept } = m;
+        lib.save({ ...f, ...kept, tags: [...new Set([...(f.tags ?? []), ...tags])] });
+        fs.rmSync(path.join(ctx.project.dir, 'library', 'examples', example + '.json'));
+        if (kept.still !== undefined || i.still !== false) keepClip(ctx, lib.example(i.id));
+      }
+      const answered = onNote(ctx, i.composition, i.id, (note) => {
         Object.assign(note, {
           answer: i.answer === 'agree' ? 'agreed' : 'disagreed',
           ...(i.why ? { why: i.why } : {}),
-          ...(example ? { example } : {}),
           // only an agreed bad finding is work left to do
           ...(i.answer === 'disagree' || verdict === 'good'
             ? { status: 'resolved', resolution: `${i.answer === 'agree' ? 'agreed' : 'disagreed'}${i.why ? `: ${i.why}` : ''}` }
-            : {}),
+            : { status: 'open' }),
         });
       });
-      return note;
+      // agreeing made the finding an example (the same record, so the same id)
+      return example ? { ...answered, example: i.id } : answered;
     },
   },
   // ------------------------------------------------------------------ timeline and the library
@@ -969,7 +988,7 @@ export const OPERATIONS: Operation[] = [
       }
       needTarget(i);
       const c = ctx.project.compiled(target(i));
-      const raw: { scenes?: { id: string; layers?: Layer[] }[]; notes?: unknown[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
+      const raw: { scenes?: { id: string; layers?: Layer[] }[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
       const tracks = new Map<
         string,
         { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
@@ -996,7 +1015,8 @@ export const OPERATIONS: Operation[] = [
         // the top layer first, as an editor or Figma lists them: a scene draws its layers in order, the last on top
         tracks: [...tracks.values()].reverse(),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
-        notes: i.composition ? placeNotes(ctx, i.composition, c, (raw.notes || []) as Note[]) : [],
+        // every piece of feedback, comments and marks alike, where it sits now
+        notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
       };
@@ -2297,7 +2317,7 @@ export const OPERATIONS: Operation[] = [
     name: 'show_in_studio',
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays a walk-through of the Studio. Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
@@ -2308,10 +2328,16 @@ export const OPERATIONS: Operation[] = [
         layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
         guide: {
           type: 'string',
-          enum: ['studio'],
-          description: 'Plays a walk-through instead: a pointer moves to each control, says what it is for and clicks it.',
+          enum: ['onboarding', 'studio'],
+          description:
+            'Plays the onboarding instead (studio is the same one): seven tasks (new composition, Claude Code as the agent, a stretch on the timeline, an asset, feedback, a message and its reply, an import); in each a pointer does it on the real Studio, then the person does it.',
         },
-        auto: { type: 'boolean', description: 'With guide: it goes on by itself, for a recording.' },
+        task: {
+          type: 'string',
+          enum: ['composition', 'agent', 'range', 'asset', 'feedback', 'chat', 'import'],
+          description: 'With guide: start at this task.',
+        },
+        auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
       },
     },
     run: (ctx, i) => {
@@ -2848,7 +2874,7 @@ export const registry = {
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
     let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
     if (comp && ctx.project.list('compositions').includes(comp)) {
-      const r = reminder(before, ctx.project.get('compositions', comp));
+      const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });

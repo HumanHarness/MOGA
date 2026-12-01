@@ -2,6 +2,8 @@
 // changed after it was said (it may be out of date), and is lost, not misplaced, when its element is gone.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -45,4 +47,19 @@ test('the fix made for a note does not make it out of date', async () => {
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { y: 600 } });
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: '往上挪了' });
   assert.equal((await placed(n.id)).changed, undefined);
+});
+
+test('comments, findings and marks are one kind of record: notes a composition still holds move into the library', async () => {
+  const file = path.join(ctx.project.dir, 'compositions', 'teaser.json');
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+  doc.notes = [{ id: 'nold1', t: 1, text: '旧文件里的批注', author: 'human', status: 'open', verdict: 'bad', scene: 'intro' }];
+  fs.writeFileSync(file, JSON.stringify(doc));
+  const notes = await run('list_notes', { composition: 'teaser' });
+  assert.ok(notes.some((n: any) => n.id === 'nold1' && n.text === '旧文件里的批注' && n.status === 'open' && n.verdict === 'bad'));
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).notes, undefined);
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, 'library', 'examples', 'nold1.json')));
+  // a mark is a note too, marked as one; list_examples still lists only marks
+  const m = await run('mark_example', { verdict: 'good', scope: 'scene', composition: 'teaser', scene: 'team', note: '节奏好', still: false });
+  assert.ok((await run('list_notes', { composition: 'teaser' })).some((n: any) => n.id === m.id && n.mark));
+  assert.ok(!(await run('list_examples', {})).some((e: any) => e.id === 'nold1'));
 });

@@ -6,6 +6,7 @@ import type { Doc, Note, NoteReply } from '../core/types.ts';
 import * as history from './history.ts';
 import { fieldDiff } from './history.ts';
 import type { Project } from './project.ts';
+import { notesOf } from './feedback.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -41,8 +42,8 @@ export function keepOf(p: Project, composition: string, thread: NoteReply[]): No
 }
 
 /** Kept values a document sets back to what the person rejected. */
-export function regressions(doc: Doc): { note: Note; path: string; value: unknown }[] {
-  return (doc.notes || []).flatMap((n) =>
+export function regressions(doc: Doc, notes: Note[]): { note: Note; path: string; value: unknown }[] {
+  return notes.flatMap((n) =>
     n.review === 'accepted'
       ? (n.keep || [])
           .filter((k) => k.rejected !== undefined && same(valueAt(doc, k.path), k.rejected))
@@ -55,9 +56,9 @@ export function regressions(doc: Doc): { note: Note; path: string; value: unknow
  * What a change set back to a value the person once rejected, as a reminder for the agent (never a block: the person
  * may well have asked for the old value). Only what this change did, not what was already so before it.
  */
-export function reminder(before: Doc | null, after: Doc): string | undefined {
-  const was = new Set((before ? regressions(before) : []).map((b) => `${b.note.id}${b.path}`));
-  const now = regressions(after).filter((b) => !was.has(`${b.note.id}${b.path}`));
+export function reminder(before: Doc | null, after: Doc, notes: Note[]): string | undefined {
+  const was = new Set((before ? regressions(before, notes) : []).map((b) => `${b.note.id}${b.path}`));
+  const now = regressions(after, notes).filter((b) => !was.has(`${b.note.id}${b.path}`));
   if (!now.length) return undefined;
   return `Heads-up: this set ${now.map((b) => `${b.path} back to ${JSON.stringify(b.value)}`).join(', ')}, the value the person moved away from in note ${now.map((b) => `${b.note.id} "${b.note.text}"`).join(', ')} (they accepted the fix). Fine if they asked for it; otherwise read trail and keep moving forward.`;
 }
@@ -65,6 +66,7 @@ export function reminder(before: Doc | null, after: Doc): string | undefined {
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
 export function trail(p: Project, composition: string) {
   const doc = p.get('compositions', composition);
+  const notes = notesOf(p, composition);
   const file = `compositions/${composition}.json`;
   const change = (id: string) => {
     const c = history.get(p, id);
@@ -76,10 +78,10 @@ export function trail(p: Project, composition: string) {
   };
   return {
     composition,
-    notes: (doc.notes || []).map((n) => ({
+    notes: notes.map((n) => ({
       ...n,
       thread: (n.thread || []).map((r) => (r.commit ? { ...r, change: change(r.commit) } : r)),
     })),
-    kept: regressions(doc).length ? 'BROKEN: a kept value is back to a rejected one' : 'all kept values hold',
+    kept: regressions(doc, notes).length ? 'BROKEN: a kept value is back to a rejected one' : 'all kept values hold',
   };
 }

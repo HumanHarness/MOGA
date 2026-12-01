@@ -56,6 +56,11 @@ export const asset = signal('');
 export const reference = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
+/**
+ * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
+ * model's finding a person agreed with, which stays a finding (its answer and why), with the example's data beside it.
+ */
+export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
 export const lint = signal<Lint | null>(null);

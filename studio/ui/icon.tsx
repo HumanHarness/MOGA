@@ -13,7 +13,9 @@ export type Tone =
   | 'good-foreground'
   | 'bad-foreground'
   | 'good-strong'
-  | 'destructive';
+  | 'destructive'
+  | 'on-tertiary'
+  | 'on-tertiary-container';
 
 export function Icon(props: { name: IconName; size?: 16 | 18 | 20 | 24; tone?: Tone }) {
   const size = props.size ?? 20;

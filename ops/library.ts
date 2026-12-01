@@ -1,5 +1,8 @@
 // The library (DP1.8, DP1.2): what a person judged, and what can be reused.
-//   library/examples/<id>.json   a judged example: good (an exemplar to reuse) or bad (a failure to never repeat)
+//   library/examples/<id>.json   one piece of feedback: a comment or a model's finding at a moment, or a judged example
+//                                (good: an exemplar to reuse; bad: a failure to never repeat). One record for all of
+//                                them: a comment can carry a verdict and scores, a mark can carry a thread and a status.
+//                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
 //   library/examples/<id>.png    the frame it was judged on, when one was rendered
 //   library/templates/<name>.json  a reusable clip, track or whole composition, promoted from a good example
 // Scores on the library's dimensions and reusable feedback phrases live in ratings.ts.
@@ -9,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Doc, Layer, Scene } from '../core/types.ts';
+import type { Asset, Doc, Layer, NoteReply, Scene } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 
@@ -20,7 +23,8 @@ export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'lay
 export type Region = { x: number; y: number; w: number; h: number };
 export type Example = {
   id: string;
-  verdict: Verdict;
+  /** Good or bad; a plain comment has none. */
+  verdict?: Verdict;
   scope: Scope;
   composition?: string;
   asset?: string;
@@ -58,8 +62,8 @@ export type Example = {
    */
   clip?: string;
   strip?: string;
-  /** Exactly what was judged, as it was then. */
-  snapshot: unknown;
+  /** Exactly what was judged, as it was then: only a mark has one (a comment or a finding points at the live document). */
+  snapshot?: unknown;
   /** Fingerprint of the judged element (layer, scene, track or asset), used to catch it coming back. */
   hash?: string;
   /** Bad: the rule that now catches it, and the reason it does. */
@@ -68,7 +72,19 @@ export type Example = {
   address?: string;
   /** Good: what it became. */
   promoted?: { asset?: string; template?: string };
+  // ---- as a review note (a comment, or a model's finding): see Note in core/types.ts
+  /** Open: something to do about it; resolved: done (a mark without one: a bad one is open until a rule guards it). */
+  status?: 'open' | 'resolved';
+  resolution?: string;
+  answer?: 'agreed' | 'disagreed';
+  why?: string;
+  thread?: NoteReply[];
+  review?: 'waiting' | 'accepted' | 'rejected';
+  keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  anchor?: { offset: number; version: string };
 };
+/** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
+export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
 export type TemplateKind = 'clip' | 'track' | 'composition';
 /** A reusable piece of a timeline. Scene times start at 0. */
 export type Template = {
@@ -86,7 +102,8 @@ const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
 };
-const ID = /^x[a-z0-9]{4,20}$/;
+// x…: made here; n… and j…: a person's comment and a model's finding, from when they lived in the composition
+const ID = /^[a-z][a-z0-9]{4,24}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 // key order never changes a fingerprint
@@ -185,6 +202,8 @@ export class Library {
       min?: number;
       max?: number;
       phrase?: string;
+      /** Comments too, not only marks. */
+      all?: boolean;
     } = {},
   ): Example[] {
     const d = this.dir('examples');
@@ -195,6 +214,7 @@ export class Library {
       .map((n) => readJSON<Example>(path.join(d, n)))
       .filter(
         (e) =>
+          (f.all || isMark(e)) &&
           (!f.verdict || e.verdict === f.verdict) &&
           (!f.composition || e.composition === f.composition) &&
           (!f.asset || e.asset === f.asset) &&
