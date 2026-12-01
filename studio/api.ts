@@ -121,7 +121,22 @@ export type Message = {
   tools?: ToolCall[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The version the project was at when this reply started. */
+  checkpoint?: string;
 };
+/** One change in the version history (op history). */
+export type Commit = {
+  id: string;
+  parent: string | null;
+  at: string;
+  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+  op: string;
+  message: string;
+  changes: { path: string; before: string | null; after: string | null }[];
+  snapshot?: string;
+};
+export type FieldChange = { path: string; before?: unknown; after?: unknown };
+export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {
   id: string;

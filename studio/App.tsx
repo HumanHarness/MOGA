@@ -9,6 +9,7 @@ import { Window } from 'nsh/desktop';
 import { Panel, PanelBody, PanelHeader } from './ui/panel';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
+import { HistoryPane } from './features/history';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
@@ -19,6 +20,7 @@ import { loadChats, loadProject, mode } from './store';
 
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
 registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', order: 20, render: () => <AssetsPane /> });
+registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place: 'side', order: 30, render: () => <HistoryPane /> });
 registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
 registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
 

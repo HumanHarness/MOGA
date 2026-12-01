@@ -39,7 +39,12 @@ import {
   stop,
   templates,
   timeline,
+  restoreTo,
+  versions,
 } from '../store';
+
+// replies taken back with 回到这条之前: the version to return to if that is undone
+const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
@@ -274,6 +279,30 @@ function Bubble(props: { m: Message }) {
         >
           <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">引用</Text>
         </Press>
+        <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
+          <Press
+            onPress={async () => {
+              const back = undo()[m.id];
+              if (back) {
+                await restoreTo(back, false, '撤销回退');
+                const { [m.id]: _, ...rest } = undo();
+                undo.set(rest);
+              } else {
+                const now = versions()[0]?.id;
+                await restoreTo(m.checkpoint!, false, `回到 Agent 这条回复之前：${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}`);
+                if (now) undo.set({ ...undo(), [m.id]: now });
+              }
+            }}
+            accessibilityLabel={undo()[m.id] ? '撤销回退，回到回退之前' : '回到这条回复之前：撤销它改的东西'}
+            class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+            testID={`before-${m.id}`}
+          >
+            <Icon name="undo-2" size={16} tone="primary" />
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
+              {undo()[m.id] ? '撤销回退' : '回到这条之前'}
+            </Text>
+          </Press>
+        </If>
       </View>
     </View>
   );

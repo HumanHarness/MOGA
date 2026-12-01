@@ -2141,7 +2141,13 @@ for (const o of OPERATIONS)
   if (o.mutates && !o.keepsHistory) o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
 function commitOf(ctx: Context, op: string, i: In) {
-  const what = i.name ?? i.composition ?? i.asset ?? i.template ?? i.commit ?? '';
+  const what = i.name ?? i.composition ?? i.asset ?? i.template ?? '';
+  // a restore says which version it went back to, in the words that version was recorded with
+  const back = () => {
+    const c = history.get(ctx.project, i.commit);
+    const said = c.snapshot ?? c.message;
+    return i.before ? `回到「${said}」之前` : `恢复到「${said}」`;
+  };
   return {
     author: {
       kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
@@ -2149,7 +2155,7 @@ function commitOf(ctx: Context, op: string, i: In) {
       ...(ctx.by ? { by: ctx.by } : {}),
     },
     op,
-    message: i.message || [op, what].filter(Boolean).join(' '),
+    message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
   };
 }
 

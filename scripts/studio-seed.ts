@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import * as history from '../ops/history.ts';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const flag = process.argv.indexOf('--reference');
@@ -74,6 +75,25 @@ await run('mark_example', {
   note: '@agent 这里卡片进场的节奏可以照着做',
 });
 
+// a named version, then the agent's changes in answer to the conversation below, kept in the history
+await run('snapshot', { name: '给客户的第一版' });
+const checkpoint = history.checkpoint(ctx.project);
+const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'cdemo0001', message: 'mdemo02' } };
+await registry.run(
+  'patch_composition',
+  {
+    name: 'teaser',
+    patch: [{ op: 'replace', path: '/scenes/2/layers/1/motion/1', value: { use: 'press', at: 1.4, scale: 0.96 } }],
+    message: '按下只缩放 0.96，圆角不变',
+  },
+  agent,
+);
+await registry.run(
+  'set_props',
+  { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 }, message: '结尾 logo 放大到 200，看得清' },
+  agent,
+);
+
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();
 fs.mkdirSync(path.join(dir, 'chats'), { recursive: true });
@@ -99,7 +119,12 @@ fs.writeFileSync(
           text: `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。我把按下改成只缩放 0.96，圆角不变，lint 也过了。`,
           at: at(29),
           status: 'done',
-          tools: [{ name: 'mark_example', input: { scope: 'frame', t: 6.2 }, ok: true }],
+          checkpoint,
+          tools: [
+            { name: 'mark_example', input: { scope: 'frame', t: 6.2 }, ok: true },
+            { name: 'patch_composition', input: { name: 'teaser' }, ok: true },
+            { name: 'set_props', input: { layer: 'logo' }, ok: true },
+          ],
         },
       ],
     },

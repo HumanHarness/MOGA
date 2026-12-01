@@ -5,6 +5,11 @@ import folder from '../icons/folder.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
 import arrowUp from '../icons/arrow-up.svg';
+import bot from '../icons/bot.svg';
+import user from '../icons/user.svg';
+import bookmark from '../icons/bookmark.svg';
+import undo2 from '../icons/undo-2.svg';
+import gitCompare from '../icons/git-compare.svg';
 import messageSquarePlus from '../icons/message-square-plus.svg';
 import stickyNote from '../icons/sticky-note.svg';
 import zoomIn from '../icons/zoom-in.svg';
@@ -62,6 +67,11 @@ export const ICONS = {
   'folder-plus': folderPlus,
   'folder-input': folderInput,
   'arrow-up': arrowUp,
+  bot: bot,
+  user: user,
+  bookmark: bookmark,
+  'undo-2': undo2,
+  'git-compare': gitCompare,
   'message-square-plus': messageSquarePlus,
   'sticky-note': stickyNote,
   'zoom-in': zoomIn,

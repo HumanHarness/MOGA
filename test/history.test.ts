@@ -91,3 +91,10 @@ test('a conversation turn starts at a checkpoint, and going back to it undoes wh
   // nothing changed since: the checkpoint is the version the project is at
   assert.equal(checkpoint(ctx.project), (await run('history', { limit: 1 }))[0].id);
 });
+
+test('a restore says which version it went back to', async () => {
+  const [last] = await run('history', {});
+  await run('restore', { commit: last.id, before: true });
+  const [r] = await run('history', {});
+  assert.match(r.message, /^回到「.+」之前$/);
+});

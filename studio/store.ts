@@ -3,6 +3,7 @@ import { batch, setColorScheme, signal, Storage } from 'nsh';
 import {
   op,
   type Chat,
+  type Commit,
   type ChatSummary,
   type Engine,
   type Reference,
@@ -42,6 +43,19 @@ export const examples = signal<Example[]>([]);
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
 export const lint = signal<Lint | null>(null);
+/** The version history, newest first. */
+export const versions = signal<Commit[]>([]);
+/** Bumped when the files change under the open tab (a restore): the stage loads it again. */
+export const revision = signal(0);
+export async function loadVersions() {
+  versions.set(await op<Commit[]>('history', { limit: 200 }).catch(() => [] as Commit[]));
+}
+/** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
+export async function restoreTo(commit: string, before = false, message?: string) {
+  await op('restore', { commit, before, ...(message ? { message } : {}) });
+  revision.update((n) => n + 1);
+  await Promise.all([refresh(), loadVersions()]);
+}
 export const error = signal('');
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
@@ -97,6 +111,7 @@ export async function refresh() {
     dimensions.set(dm);
     phrases.set(ph);
   });
+  void loadVersions();
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
   op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));

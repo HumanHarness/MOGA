@@ -33,6 +33,7 @@ import {
   tabs,
   timeline,
   type Tab,
+  revision,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
@@ -110,6 +111,7 @@ effect(() => {
   asset();
   reference();
   lang();
+  revision();
   ready.set(false);
   load();
 });
