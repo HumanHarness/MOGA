@@ -1,10 +1,9 @@
-// The onboarding as data: seven tasks a new person learns by watching, then doing. In each task a pointer first does it
+// The onboarding as data: six tasks a new person learns by watching, then doing. In each task a pointer first does it
 // on the real Studio (the beats: it moves, clicks, types, picks from a menu, drags a stretch or a box, lets a file go),
 // so every change on screen is what the click really does; then it is the person's turn, and the guide watches for the
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
-import { chat, composition, draftRefs, engines, examples, info, selection, timeline, type Selection } from '../store';
-import { libraryRows } from './assets';
+import { chat, composition, engines, examples, info, media, selection, timeline, type Selection } from '../store';
 
 /** Something on screen, by its testID, or computed when the beat runs (the first asset there is, a free name). */
 export type Target = string | (() => string | null);
@@ -45,10 +44,6 @@ export type Task = {
   blocked?: () => string | null;
 };
 
-const enc = new TextEncoder();
-/** The MOGA mark as a file: one rounded M3 Expressive polygon on its colour, nothing else. */
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="32" fill="#4f378b"/><path d="M60 22c6 0 9 6 14 8s12 0 16 4 2 11 4 16 8 8 8 14-6 9-8 14 0 12-4 16-11 2-16 4-8 8-14 8-9-6-14-8-12 0-16-4-2-11-4-16-8-8-8-14 6-9 8-14 0-12 4-16 11-2 16-4 8-8 14-8z" fill="#eaddff"/></svg>`;
-
 const firstFree = (base: string) => {
   const names = new Set((info()?.compositions ?? []).map((c) => c.name));
   for (let i = 1; ; i++) if (!names.has(`${base}-${i}`)) return `${base}-${i}`;
@@ -70,7 +65,6 @@ const back: Beat = {
   say: '先回到原来那支片子。',
   skip: () => !film || composition() === film,
 };
-const firstAsset = () => libraryRows().find((r) => r.kind === 'asset' || r.kind === 'media') ?? libraryRows()[0];
 const range = (s: Selection | null) => (s?.scope === 'range' || (s?.scope === 'layer' && s.to! > s.from!) ? `${s.from}-${s.to}` : null);
 /** The testID of the timeline's n-th track row (rows are named after their track). */
 const track = (n: number) => {
@@ -78,7 +72,17 @@ const track = (n: number) => {
   const k = t?.[Math.min(n, t.length - 1)]?.track;
   return k ? `track-${k}` : null;
 };
+/** The picture to @ in the last task: in the sample the desk photo, elsewhere the first picture in media/. */
+const picture = () => media().find((m) => m.name === 'desk.webp') ?? media().find((m) => m.kind === 'image');
+/** What to ask of it, after its chip. */
+const use = () => (picture()?.name === 'desk.webp' ? '放到结尾那一幕，铺在 logo 后面，做成淡淡的背景' : '放到第一幕，做成铺满画面的背景');
+/** What to ask: in the sample, its postcard picture gets an entrance; elsewhere, the title. */
+const ask = () =>
+  info()?.compositions.some((c) => c.name === 'promo')
+    ? '把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正'
+    : '标题出现得再慢一点，带一点弹性';
 const ready = () => engines().find((e) => e.ok);
+const busy = () => !!chat()?.messages.some((m) => m.status === 'running');
 const answered = () => chat()?.messages.filter((m) => m.role === 'agent' && m.status !== 'running' && m.text).length ?? 0;
 /** While the agent works: what it is doing, so the wait reads as progress. */
 const working = () => {
@@ -147,18 +151,6 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       yours: { say: '你来框一段：在任意一条轨道上按住，向右拖。', target: () => track(2), open: 'timeline', done: () => range(selection()) },
     },
     {
-      id: 'asset',
-      title: '选一个素材',
-      why: '素材是片子用到的图片、视频、音乐和动效；选中它，就能让 AI 用它。',
-      demo: [
-        { do: 'press', target: 'rail-library', say: '打开「素材」。' },
-        { do: 'press', target: () => (firstAsset() ? `item-${firstAsset()!.kind}-${firstAsset()!.name}` : null), say: '点一下，选中它。', open: 'library' },
-        { do: 'press', target: () => (firstAsset() ? `cite-${firstAsset()!.kind}-${firstAsset()!.name}` : null), say: '点 @，把它带进对话：「用这个」。' },
-        { do: 'point', target: 'composer-box', open: 'chat', say: '它在对话框里了，发消息时 AI 就知道你说的是哪个。' },
-      ],
-      yours: { say: '你来选一个：点一个素材，再点它的 @。', target: 'browser', open: 'library', done: () => draftRefs().length || null },
-    },
-    {
       id: 'feedback',
       title: '给一条反馈',
       why: '看到不对的地方，直接在画面上指出来。说过的话 MOGA 都记着，以后每次检查都会对照。',
@@ -185,28 +177,32 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       blocked: () => (ready() ? null : '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'),
       demo: [
         { do: 'press', target: 'rail-chat', say: '打开「对话」。' },
-        { do: 'type', target: 'composer', text: '标题出现得再慢一点，带一点弹性', say: '一句话说想怎么改。', open: 'chat' },
+        { do: 'type', target: 'composer', text: ask, say: '一句话说想怎么改。', open: 'chat' },
         { do: 'press', target: 'send', say: '发出去。' },
-        { do: 'wait', target: 'messages', until: () => !chat()?.messages.some((m) => m.status === 'running'), timeout: 300000, say: working },
+        { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working },
       ],
       yours: { say: '你来问一句，发出去，等它回复。', target: 'composer-box', open: 'chat', done: answered },
     },
     {
-      id: 'import',
-      title: '把素材导入工程',
-      why: '自己的图片、实拍视频和音乐，放进来就能用。',
+      id: 'mention',
+      title: '@ 一个素材，让 AI 用上它',
+      why: '工程里的图片和音乐，在对话里打 @ 和它的名字就能点名，AI 知道你说的是哪一个。',
+      blocked: () =>
+        !ready()
+          ? '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'
+          : picture()
+            ? null
+            : '这个工程的 media/ 里还没有图片：放一张进来再做这一步。',
       demo: [
-        { do: 'point', target: 'import', say: '点 + 从电脑里选文件。', open: 'library' },
-        { do: 'drop', target: 'library-drop', file: 'moga-logo.svg', bytes: () => enc.encode(LOGO_SVG), say: '也可以直接把文件拖进来。' },
-        {
-          do: 'wait',
-          target: 'browser',
-          until: () => libraryRows().some((r) => r.title.startsWith('moga-logo')),
-          timeout: 8000,
-          say: '导入好了，就在列表里。',
-        },
+        { do: 'press', target: 'rail-chat', say: '回到「对话」。' },
+        { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: '等 AI 改完上一条，再发下一条。', skip: () => !busy() },
+        { do: 'type', target: 'composer', text: () => `把 @${picture()!.name.slice(0, 4)}`, say: '打 @，再打素材名字的开头。', open: 'chat' },
+        { do: 'press', target: () => (picture() ? `option-media:${picture()!.path}` : null), say: '从列表里点它，它就成了一个标签。' },
+        { do: 'type', target: 'composer', text: use, say: '再说想怎么用它。' },
+        { do: 'press', target: 'send', say: '发出去。' },
+        { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working },
       ],
-      yours: { say: '你来导入一个：点 +，或把电脑里的文件拖进素材。', target: 'library-drop', open: 'library', done: () => libraryRows().length },
+      yours: { say: '你来 @ 一个：在对话框里打 @ 和素材名字，选中它，说想怎么用，发出去。', target: 'composer-box', open: 'chat', done: answered },
     },
   ],
 };

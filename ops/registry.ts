@@ -516,7 +516,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'put_composition',
     fr: 'FR1',
-    description: 'Create or replace a whole composition document.',
+    description:
+      'Create or replace a whole composition document. Footage is a layer of type "video" (props src under media/, in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
@@ -567,6 +568,38 @@ export const OPERATIONS: Operation[] = [
         d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'add_sound',
+    fr: 'FR1',
+    description:
+      "Put music, a voice-over or an effect under a composition (meta.sounds); it is mixed in when a video renders. src is a sound file under media/ (bring one in with import_file first); at = video seconds it starts; in = seconds into the file; dur = how long it plays (default: to the file's end or the video's); volume (1 = as recorded); fadeIn and fadeOut in seconds. A video layer's own sound is not played: add its file here to hear it.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'src'],
+      properties: {
+        composition: S.composition,
+        src: { type: 'string', minLength: 1 },
+        at: { type: 'number', minimum: 0, default: 0 },
+        in: { type: 'number', minimum: 0 },
+        dur: { type: 'number', exclusiveMinimum: 0 },
+        volume: { type: 'number', minimum: 0, maximum: 4 },
+        fadeIn: { type: 'number', minimum: 0 },
+        fadeOut: { type: 'number', minimum: 0 },
+      },
+    },
+    positional: ['composition', 'src'],
+    run: (ctx, i) => {
+      const { composition, ...sound } = i;
+      const src = String(sound.src).replace(/^\//, '');
+      if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
+      if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
+      const doc = mutateComposition(ctx, composition, (d) => {
+        d.meta = { ...d.meta, sounds: [...(d.meta?.sounds ?? []), { ...sound, src }] };
+      });
+      return { composition, sounds: doc.meta!.sounds };
     },
   },
   {
@@ -1361,6 +1394,14 @@ export const OPERATIONS: Operation[] = [
       ctx.project.config.references = cfg.references;
       return r;
     },
+  },
+  {
+    name: 'list_media',
+    fr: 'FR1',
+    description:
+      "Pictures, sounds and subtitle files under media/ (videos are list_references): path in the project (media/…; an image layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listMedia(ctx.project.dir),
   },
   {
     name: 'find_media',
@@ -2392,11 +2433,11 @@ export const OPERATIONS: Operation[] = [
           type: 'string',
           enum: ['onboarding', 'studio'],
           description:
-            'Plays the onboarding instead (studio is the same one): seven tasks (new composition, Claude Code as the agent, a stretch on the timeline, an asset, feedback, a message and its reply, an import); in each a pointer does it on the real Studio, then the person does it.',
+            'Plays the onboarding instead (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it.',
         },
         task: {
           type: 'string',
-          enum: ['composition', 'agent', 'range', 'asset', 'feedback', 'chat', 'import'],
+          enum: ['composition', 'agent', 'range', 'feedback', 'chat', 'mention'],
           description: 'With guide: start at this task.',
         },
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
@@ -2734,10 +2775,19 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'new_project',
     fr: 'FR1',
-    description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
+    description:
+      "Make a project: empty (moga.json, compositions/, assets/, media/), or with sample: a copy of MOGA's sample project (a short film with footage, pictures and music to try things on; the copy is the person's own). In dir, or a folder named after it in the MOGA home; a sample already copied there is opened again. Returns its id.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80 },
+        dir: { type: 'string' },
+        sample: { type: 'boolean', description: "Start from MOGA's sample project." },
+      },
+    },
     positional: ['name'],
-    run: (_ctx, i) => projects.newProject(i.name, i.dir),
+    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample),
   },
   {
     name: 'import_item',

@@ -15,6 +15,9 @@ import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
+
+/** How often a silent turn's stream says it is still alive (a test may shorten it). */
+export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
@@ -450,11 +453,18 @@ When the person says something is good or bad, record it with mark_example (scop
             }
           }
           if (live.end) break;
+          // a long silence (a render, a slow tool) still says the turn is alive: something between here and the App
+          // may close a stream that sends nothing for a minute, and the App would wait on it for ever
           await new Promise<void>((r) => {
             const f = () => {
+              clearTimeout(beat);
               live.listeners.delete(f);
               r();
             };
+            const beat = setTimeout(() => {
+              writer.write({ type: 'data-alive', data: { at: Date.now() }, transient: true });
+              f();
+            }, HEARTBEAT.ms);
             live.listeners.add(f);
           });
         }

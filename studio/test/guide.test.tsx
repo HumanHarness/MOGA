@@ -1,4 +1,4 @@
-// The onboarding: from Settings, seven tasks. In each a pointer does the task on the real Studio (a new composition
+// The onboarding: from Settings, six tasks. In each a pointer does the task on the real Studio (a new composition
 // really opens, the timeline really holds a stretch, the feedback is really saved, the file is really imported), then
 // it is the person's turn and the guide waits until they did it too.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
@@ -9,10 +9,9 @@ type App = Awaited<ReturnType<typeof open>>;
 const TITLES: Record<string, string> = {
   composition: '新建一个合成',
   range: '在时间线上框选一段',
-  asset: '选一个素材',
   feedback: '给一条反馈',
   chat: '发一条消息，等 AI 回复',
-  import: '把素材导入工程',
+  mention: '@ 一个素材，让 AI 用上它',
 };
 
 /** Waits for the person's turn in the task `id` (or that task to be done or passed over). */
@@ -30,7 +29,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:settings-guide');
     await app.waitFor('id:guide-intro');
     await app.screenshot(out(`onboarding-intro-${colorScheme}`));
+    // the tasks run in a copy of the sample project, opened in this window
     await app.press('id:guide-start');
+    await app.waitFor('id:tab-composition-promo', { timeout: 20000 });
 
     // 1: the pointer makes a composition; it opens as a tab
     await app.waitFor('id:guide-action', { timeout: 10000 });
@@ -51,39 +52,40 @@ for (const colorScheme of ['light', 'dark'] as const)
     await turn(app, 'range');
     // the person's own drag on another track ends the task
     await app.press('label:取消选中').catch(() => undefined);
-    await app.drag('id:track-cardLabel', { x: 200 });
+    await app.drag('id:track-tile', { x: 200 });
     await app.waitFor('id:guide-card >> text:做到了', { timeout: 5000 });
     await app.screenshot(out(`onboarding-3-done-${colorScheme}`));
 
-    // 4: an asset picked and cited
-    await turn(app, 'asset');
-    await app.press('id:rail-chat');
-    expect(app.shows('id:composer >> label:引用 botCard')).toBe(true);
-    await app.press('id:guide-next');
-
-    // 5: a box on the frame, 👎, a sentence, saved
+    // 4: a box on the frame, 👎, a sentence, saved
     await app.waitFor('id:marquee', { timeout: 20000 });
-    await app.screenshot(out(`onboarding-5-marquee-${colorScheme}`));
+    await app.screenshot(out(`onboarding-4-marquee-${colorScheme}`));
     await app.waitFor('id:feedback-draft', { timeout: 20000 });
     await turn(app, 'feedback');
     await app.press('id:guide-next');
 
-    // 6: a message to the agent, answered (or passed over where no agent is ready)
+    // 5: a message to the agent, answered (or passed over where no agent is ready)
     await app.waitFor('id:guide-step-chat', { timeout: 10000 });
-    await app.waitFor('id:messages >> text:标题出现得再慢一点，带一点弹性', { timeout: 30000 });
+    await app.waitFor('id:messages >> text:把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正', { timeout: 30000 });
     // the real agent works for a while; the caption follows its steps. Watching all of it is optional
-    await app.waitUntil(() => app.texts().some((t) => t.startsWith('AI 在改，已经做了')), { timeout: 60000 });
-    await app.screenshot(out(`onboarding-6-sent-${colorScheme}`));
-    await app.press('id:guide-skip-step');
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('AI 在改，已经做了') || t === 'AI 回复了。'), { timeout: 60000 });
+    await app.screenshot(out(`onboarding-5-sent-${colorScheme}`));
+    if (app.shows('id:guide-skip-step')) await app.press('id:guide-skip-step');
+    else await turn(app, 'chat').then(() => app.press('id:guide-next'));
 
-    // 7: a file carried in from outside and dropped on the library
-    await app.waitFor('id:guide-file', { timeout: 20000 });
-    await app.screenshot(out(`onboarding-7-drop-${colorScheme}`));
-    await turn(app, 'import');
-    expect(app.shows('id:browser >> text:moga-logo.svg')).toBe(true);
-    await app.press('id:guide-next');
+    // 6: a picture @-mentioned by name in the composer becomes a chip, and the agent is asked to use it
+    await app.waitFor('id:guide-step-mention', { timeout: 20000 });
+    await app.waitFor('id:option-media:media/desk.webp', { timeout: 330000 });
+    await app.screenshot(out(`onboarding-6-at-${colorScheme}`));
+    // picked, it is a chip; the sentence goes on after it
+    await app.waitFor('id:composer >> label:引用 desk.webp', { timeout: 20000 });
+    await new Promise((r) => setTimeout(r, 1500));
+    await app.screenshot(out(`onboarding-6-chip-${colorScheme}`));
+    await app.waitUntil(() => app.texts().some((t) => t.includes('放到结尾那一幕，铺在 logo 后面，做成淡淡的背景')), { timeout: 30000 });
+    expect(app.texts().some((t) => t.includes('desk.webp'))).toBe(true);
+    if (app.shows('id:guide-skip-step')) await app.press('id:guide-skip-step');
+    else await turn(app, 'mention').then(() => app.press('id:guide-next'));
     await app.waitFor('id:guide-finish', { timeout: 10000 });
     await app.screenshot(out(`onboarding-finished-${colorScheme}`));
     await app.press('id:guide-finish');
     expect(app.shows('id:guide')).toBe(false);
-  }, 420000);
+  }, 900000);

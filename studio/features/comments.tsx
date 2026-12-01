@@ -174,9 +174,6 @@ function Row(props: { it: Item; fps: number }) {
           </View>
         </If>
       </View>
-      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place, on the right, so the words of
-          every row start at the same edge whether or not it has something to see */}
-      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
         <IconButton icon="check" label="标为已处理" size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
       ) : null}
@@ -202,6 +199,9 @@ function Row(props: { it: Item; fps: number }) {
           />
         </View>
       ) : null}
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place in the last column, after the
+          row's buttons, so the words of every row start at the same edge and every picture lines up at the right */}
+      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
     </Press>
   );
 }

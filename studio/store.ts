@@ -9,6 +9,7 @@ import {
   type Commit,
   type ChatSummary,
   type Engine,
+  type Media,
   type Reference,
   type Example,
   type Info,
@@ -68,6 +69,8 @@ export const examples = signal<Example[]>([]);
 export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
+/** The pictures, sounds and subtitles under media/, for @ by name. */
+export const media = signal<Media[]>([]);
 export const lint = signal<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = signal<Commit[]>([]);
@@ -173,27 +176,31 @@ export async function switchProject(id: string) {
 
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
-  if (!target) return;
-  const [tl, ex, tp, rf, dm, ph] = await Promise.all([
-    op<Timeline>('timeline', target),
+  // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
+  // in the @ list at once
+  const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
+    target ? op<Timeline>('timeline', target) : Promise.resolve(null),
     op<Example[]>('list_examples', {}),
     op<Template[]>('list_templates'),
     op<Reference[]>('list_references').catch(() => [] as Reference[]),
     op<Dimension[]>('list_dimensions').catch(() => [] as Dimension[]),
     op<Phrase[]>('list_phrases', { limit: 200 }).catch(() => [] as Phrase[]),
+    op<Media[]>('list_media').catch(() => [] as Media[]),
   ]);
   batch(() => {
-    timeline.set(tl);
+    if (tl) timeline.set(tl);
     // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
-    const first = tl.scenes?.[0];
+    const first = tl?.scenes?.[0];
     if (poster && poster === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
     poster = '';
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
+    media.set(md);
     dimensions.set(dm);
     phrases.set(ph);
   });
+  if (!target) return;
   void loadVersions();
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
@@ -379,6 +386,8 @@ export const draftRefs = signal<Ref[]>([]);
 /** Words to put in the composer from elsewhere (a starter card): it takes them, at the end of what is there, and clears
  * this. With a trailing @ or /, its list opens as typing it would. */
 export const prefill = signal<string | null>(null);
+/** What a starter asks the person to bring (素材, 参考视频): the composer shows a place to drop or pick files for it. */
+export const asking = signal<string | null>(null);
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
@@ -502,8 +511,13 @@ export async function send(text: string, skill?: string) {
     },
   );
   if (r.error) error.set(r.error);
-  // the saved conversation is the truth: read it back, with the list and what the agent changed
-  if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));
+  // the saved conversation is the truth: read it back, with the list and what the agent changed; a turn still going
+  // there (its stream went silent and was dropped) is followed until it is done
+  if (chat()?.id === id) {
+    const saved = await op<Chat>('get_chat', { id });
+    chat.set(saved);
+    if (saved.messages.at(-1)?.status === 'running') return follow(id);
+  }
   chats.set(await op<ChatSummary[]>('list_chats'));
   await refresh();
 }

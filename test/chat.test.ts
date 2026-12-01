@@ -180,6 +180,46 @@ test('over HTTP, chat_send with stream answers as an AI SDK UI message stream: t
   }
 });
 
+test('a turn that goes quiet (a long render) keeps its stream alive with transient heartbeats', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { ENGINES } = await import('../agent/engines.ts');
+  const { HEARTBEAT } = await import('../agent/chat.ts');
+  const real = ENGINES.claude;
+  const was = HEARTBEAT.ms;
+  HEARTBEAT.ms = 30;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(_i, on) {
+      await new Promise((r) => setTimeout(r, 200));
+      on({ kind: 'text', text: 'rendered' });
+      return { text: 'rendered', tools: [] };
+    },
+  };
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '渲染一下', stream: true }),
+    });
+    const body = await res.text();
+    const alive = body.split('\n').filter((l) => l.includes('"data-alive"'));
+    assert.ok(alive.length >= 2, 'heartbeats while the turn says nothing');
+    assert.ok(
+      alive.every((l) => l.includes('"transient":true')),
+      'a heartbeat never becomes part of the message',
+    );
+    assert.match(body, /"type":"finish"/);
+  } finally {
+    server.close();
+    HEARTBEAT.ms = was;
+    ENGINES.claude = real;
+  }
+});
+
 test('the agent asks before what the person has not allowed, and goes on with their answer', async () => {
   const { ENGINES } = await import('../agent/engines.ts');
   const real = ENGINES.claude;
