@@ -439,6 +439,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
           );
           const p = yield* attempt('open page', () => ctx.newPage());
           yield* attempt(`load ${url}`, () => p.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }).then(() => p.waitForTimeout(800)));
+          yield* attempt('hide consent banners', () => p.evaluate(hideConsent));
           shots[theme] = path.join(outDir, `${theme}.png`);
           yield* attempt('screenshot', () => p.screenshot({ path: shots[theme] }));
           if (theme === 'light') {
@@ -446,7 +447,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
             yield* attempt('full page', () => p.screenshot({ path: shots.full, fullPage: true }));
             title = yield* attempt('title', () => p.title());
             style = (yield* attempt('read style', () => p.evaluate(readSiteStyle))) as SiteStyle;
-          }
+          } else style!.darkVars = ((yield* attempt('read dark style', () => p.evaluate(readSiteStyle))) as SiteStyle).vars;
         }
         return { url, title, shots, style: style! };
       }),
@@ -552,6 +553,20 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
 }
 
 // Runs in the page: the design values it uses, weighted by how much of the first screens they cover.
+// Runs in the page: hides cookie and consent prompts (a box laid over the page that asks about cookies, tracking or
+// privacy and has a button to answer) so the pictures show the site, not the prompt.
+function hideConsent(): void {
+  const asks = /cookie|consent|gdpr|privacy|tracking|analytics|隐私|统计|追踪/i;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('body *'))) {
+    const pos = getComputedStyle(el).position;
+    if (pos === 'static' || pos === 'relative' || el.matches('header, nav') || el.querySelector('nav')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.width * r.height > innerWidth * innerHeight * 0.5) continue;
+    if (asks.test(el.innerText || '') && el.querySelector('button, [role=button], a[class*=btn i], a[class*=button i]'))
+      el.style.setProperty('display', 'none', 'important');
+  }
+}
+
 function readSiteStyle(): SiteStyle {
   const area = new Map<string, { share: number; as: 'background' | 'text' | 'border' }>();
   const fonts = new Map<string, number>();
@@ -579,18 +594,27 @@ function readSiteStyle(): SiteStyle {
     if (parseFloat(cs.borderTopWidth) > 0) add(cs.borderTopColor, a / 10, 'border');
     if (cs.borderRadius && cs.borderRadius !== '0px') radii.set(cs.borderRadius, (radii.get(cs.borderRadius) ?? 0) + 1);
   }
-  const vars: Record<string, string> = {};
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue; // another origin's sheet
+  // the custom properties set on the root (in media queries and theme selectors too), as the page computes them now;
+  // long values (inline SVG, gradients of gradients) are left out
+  const names = new Set<string>();
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of Array.from(rules)) {
+      if (rule instanceof CSSStyleRule && /(^|[\s,(])(:root|html|body)\b/.test(rule.selectorText))
+        for (const name of Array.from(rule.style)) if (name.startsWith('--')) names.add(name);
+      if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules) walk((rule as CSSGroupingRule).cssRules);
     }
-    for (const rule of Array.from(rules))
-      if (rule instanceof CSSStyleRule && /^(:root|html|body)$/.test(rule.selectorText.trim()))
-        for (const name of Array.from(rule.style))
-          if (name.startsWith('--') && Object.keys(vars).length < 120) vars[name] = rule.style.getPropertyValue(name).trim();
+  };
+  for (const sheet of Array.from(document.styleSheets))
+    try {
+      walk(sheet.cssRules);
+    } catch {
+      // another origin's sheet
+    }
+  const vars: Record<string, string> = {};
+  const root = getComputedStyle(document.documentElement);
+  for (const name of names) {
+    const v = root.getPropertyValue(name).trim();
+    if (v && v.length <= 120 && !v.includes('url(') && Object.keys(vars).length < 120) vars[name] = v;
   }
   const fontTotal = [...fonts.values()].reduce((a, b) => a + b, 0) || 1;
   const words = (sel: string, n: number) =>
