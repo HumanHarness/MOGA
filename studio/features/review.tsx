@@ -11,7 +11,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Changes, type Message, type Unit } from '../api';
-import { composition as current, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
+import { composition as current, error, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = signal<Record<string, Changes>>({});
@@ -108,23 +108,37 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
     const id = r.notes[u.id];
     if (id && u.composition) mention({ kind: 'note', id, composition: u.composition, label: `反馈 ${unitName(u)}` });
   }
+  error.set('');
   await send(`我把 ${names} 退回了：${feedback}\n请按这条反馈重新改它，其他的保持不变。`);
-  tell(`退回了 ${names}，已经告诉 Agent`);
+  // the reason is kept as a note either way; say plainly when the agent did not get it
+  if (error()) tell(`退回了 ${names}，原因记成了批注，但没能发给 Agent：${error()}`);
+  else tell(`退回了 ${names}，已经告诉 Agent`);
 }
 
 /** Keep / take back / take back and say why, for one element. */
 export function UnitActions(props: { from: string; to: string; u: Unit; onFeedback: () => void; where?: 'card' | 'focus' }) {
   // the same element has buttons in the reply's card and in the compare tab: each place its own ids
   const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
-  const u = props.u;
   return (
     <View class="flex-row items-center">
-      <If when={!(u.decision === 'accepted') && u.now !== 'before'}>
-        <IconButton icon="check" label={`接受 ${unitName(u)}`} size="sm" onPress={() => void accept(props.from, props.to, [u])} testID={id('accept')} />
+      <If when={!(props.u.decision === 'accepted') && props.u.now !== 'before'}>
+        <IconButton
+          icon="check"
+          label={`接受 ${unitName(props.u)}`}
+          size="sm"
+          onPress={() => void accept(props.from, props.to, [props.u])}
+          testID={id('accept')}
+        />
       </If>
-      <If when={u.now !== 'before'}>
-        <IconButton icon="undo-2" label={`回滚 ${unitName(u)}`} size="sm" onPress={() => void rollback(props.from, props.to, [u])} testID={id('rollback')} />
-        <IconButton icon="thumbs-down" label={`退回 ${unitName(u)} 并说明`} size="sm" onPress={props.onFeedback} testID={id('reject')} />
+      <If when={props.u.now !== 'before'}>
+        <IconButton
+          icon="undo-2"
+          label={`回滚 ${unitName(props.u)}`}
+          size="sm"
+          onPress={() => void rollback(props.from, props.to, [props.u])}
+          testID={id('rollback')}
+        />
+        <IconButton icon="thumbs-down" label={`退回 ${unitName(props.u)} 并说明`} size="sm" onPress={props.onFeedback} testID={id('reject')} />
       </If>
     </View>
   );
