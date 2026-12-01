@@ -32,6 +32,8 @@ import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
+import { PERIODS, usageReport } from './usage.ts';
+import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -2366,6 +2368,53 @@ export const OPERATIONS: Operation[] = [
       s.active = p.id;
       writeProviders(s);
       return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+    },
+  },
+  {
+    name: 'usage',
+    fr: 'FR10',
+    description:
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Cost comes from list_prices (a subscription such as Claude Code or Codex shows what the same tokens would cost on a key); a model with no price counts what the service reported, else nothing (unpriced).",
+    input: {
+      type: 'object',
+      properties: {
+        period: { enum: PERIODS, default: '7d' },
+        by: { enum: ['model', 'provider'], default: 'model' },
+        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+      },
+    },
+    positional: ['period'],
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+  },
+  {
+    name: 'list_prices',
+    fr: 'FR10',
+    description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
+    input: { type: 'object', properties: {} },
+    run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
+  },
+  {
+    name: 'set_price',
+    fr: 'FR10',
+    description:
+      'Set what a model costs, in US dollars per million tokens, for the usage page and the usage operation (kept in the MOGA home, not the project). Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.',
+    input: {
+      type: 'object',
+      required: ['model'],
+      properties: {
+        model: { type: 'string' },
+        input: { type: 'number', minimum: 0 },
+        output: { type: 'number', minimum: 0 },
+        cacheRead: { type: 'number', minimum: 0 },
+        cacheWrite: { type: 'number', minimum: 0 },
+        remove: { type: 'boolean' },
+      },
+    },
+    positional: ['model'],
+    run: (_ctx, i) => {
+      if (i.remove) return { price: setPrice(i.model, null) };
+      if (i.input === undefined || i.output === undefined) throw new Error('give input and output prices (US dollars per million tokens), or remove');
+      return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
     },
   },
   {

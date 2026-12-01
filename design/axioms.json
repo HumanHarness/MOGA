@@ -148,7 +148,7 @@
       "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
       "level": 5,
       "modules": ["ops/verify.ts", "ops/judge.ts", "ops/compare.ts"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4"],
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP10"],
       "children": [
         {
           "id": "FR5.1",
@@ -173,6 +173,14 @@
       "dp": "DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server.",
       "level": 5,
       "modules": ["agent/", "skills/"],
+      "dependsOn": ["DP1", "DP10"]
+    },
+    {
+      "id": "FR10",
+      "fr": "Show a person what the agents' model calls used and what they cost, by service and model, over time.",
+      "dp": "DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read.",
+      "level": 2,
+      "modules": ["ops/usage.ts", "ops/pricing.ts"],
       "dependsOn": ["DP1"]
     },
     {
@@ -181,7 +189,7 @@
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
       "modules": ["ops/registry.ts", "ops/context.ts", "cli/", "mcp/", "server/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10"]
     },
     {
       "id": "FR7",

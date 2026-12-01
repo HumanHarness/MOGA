@@ -1,0 +1,155 @@
+// What model calls used and cost (ops/usage.ts, ops/pricing.ts): each service's usage read the same way, an API turn
+// that reports every call as it happens, and a period's report costed at the price table.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { fromClaudeCode, fromCodex, fromCompletion, readUsage, recordUsage, usageReport } from '../ops/usage.ts';
+import { costOf, modelKey, priceOf } from '../ops/pricing.ts';
+import { apiTurn } from '../agent/api-chat.ts';
+import type { TurnEvent } from '../agent/turn.ts';
+import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const ctx = createContext(tmpProject());
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+const reset = () => fs.rmSync(path.join(process.env.MOGA_HOME!, 'usage.jsonl'), { force: true });
+
+test('every service is read into the same kinds: input without the cache, cache read, cache write, output', () => {
+  // DeepSeek counts its cache hits and misses
+  assert.deepEqual(
+    fromCompletion('deepseek', 'deepseek-chat', { prompt_tokens: 1000, completion_tokens: 50, prompt_cache_hit_tokens: 800, prompt_cache_miss_tokens: 200 }),
+    { provider: 'deepseek', model: 'deepseek-chat', input: 200, output: 50, cacheRead: 800, cacheWrite: 0 },
+  );
+  // OpenAI-style prompt tokens include the cached ones; OpenRouter adds the cost
+  assert.deepEqual(
+    fromCompletion('openrouter', 'openai/gpt-5.5', {
+      prompt_tokens: 1000,
+      completion_tokens: 300,
+      prompt_tokens_details: { cached_tokens: 600 },
+      completion_tokens_details: { reasoning_tokens: 100 },
+      cost: 0.012,
+    }),
+    { provider: 'openrouter', model: 'openai/gpt-5.5', input: 400, output: 300, cacheRead: 600, cacheWrite: 0, reasoning: 100, reported: 0.012 },
+  );
+  assert.equal(fromCompletion('x', 'y', undefined), null);
+  assert.deepEqual(
+    fromClaudeCode({ 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 400, cacheReadInputTokens: 30000, cacheCreationInputTokens: 2000, costUSD: 0.02 } }),
+    [{ provider: 'anthropic', model: 'claude-sonnet-5-5', input: 10, output: 400, cacheRead: 30000, cacheWrite: 2000, reported: 0.02 }],
+  );
+  assert.deepEqual(fromCodex('gpt-5.5', { inputTokens: 5000, cachedInputTokens: 4000, outputTokens: 200, reasoningOutputTokens: 50 }), {
+    provider: 'openai',
+    model: 'gpt-5.5',
+    input: 1000,
+    output: 200,
+    cacheRead: 4000,
+    cacheWrite: 0,
+    reasoning: 50,
+  });
+});
+
+test('a model finds its price without its provider prefix or a context tag; a price of my own wins', async () => {
+  assert.equal(modelKey('deepseek/DeepSeek-V4.1-Flash'), 'deepseek-v4.1-flash');
+  assert.equal(priceOf('claude-opus-5-5[1m]')?.model, 'claude-opus-5-5');
+  assert.equal(priceOf('claude-opus-5-5-20261001')?.model, 'claude-opus-5-5');
+  assert.equal(priceOf('some-unknown-model'), undefined);
+  // a million of each kind
+  assert.equal(costOf({ input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }), 14.6);
+  // cache without its own price costs as input
+  assert.equal(costOf({ input: 0, output: 0, cacheRead: 1e6, cacheWrite: 0 }, { input: 2, output: 12 }), 2);
+  await run('set_price', { model: 'kimi-k3', input: 0.6, output: 2.5, cacheRead: 0.15 });
+  assert.deepEqual(
+    (await run('list_prices', {})).prices.find((p: { model: string }) => p.model === 'kimi-k3'),
+    { model: 'kimi-k3', input: 0.6, output: 2.5, cacheRead: 0.15, source: 'mine' },
+  );
+  await assert.rejects(run('set_price', { model: 'kimi-k3', input: 1 }), /input and output/);
+  await run('set_price', { model: 'kimi-k3', remove: true });
+  assert.equal(priceOf('kimi-k3'), undefined);
+});
+
+test('an API turn reports every model call as it happens', async (t) => {
+  reset();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    const usage = { prompt_tokens: 1000 * calls, completion_tokens: 100, prompt_cache_hit_tokens: 900, prompt_cache_miss_tokens: 1000 * calls - 900 };
+    const message =
+      calls === 1
+        ? { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'info', arguments: '{}' } }] }
+        : { role: 'assistant', content: 'done' };
+    return Response.json({ model: 'deepseek-v4.1-flash', usage, choices: [{ message }] });
+  });
+  const events: TurnEvent[] = [];
+  const tools = { list: async () => [], call: async () => ({ ok: true, text: 'ok' }), close() {} };
+  await apiTurn(
+    { url: 'https://x', key: 'k', model: 'deepseek-v4.1-flash', provider: 'opencode-go' },
+    tools,
+    { system: '', prompt: 'hi', conversation: 'c1', projectDir: '', repo: '' },
+    (e) => events.push(e),
+  );
+  const used = events.filter((e) => e.kind === 'usage');
+  assert.equal(used.length, 2);
+  assert.deepEqual(used[1], {
+    kind: 'usage',
+    billing: 'key',
+    usage: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', input: 1100, output: 100, cacheRead: 900, cacheWrite: 0 },
+  });
+});
+
+test('a period: totals, a bar per day split by model, each model costed, the latest calls first', async () => {
+  reset();
+  const now = new Date(2026, 11, 1, 15, 0);
+  const at = (daysAgo: number, h = 10) => new Date(2026, 11, 1 - daysAgo, h).toISOString();
+  const base = { engine: 'api', purpose: 'chat' as const, billing: 'key' as const, cacheWrite: 0 };
+  recordUsage({ ...base, at: at(0), provider: 'deepseek', model: 'deepseek-chat', input: 1e6, output: 1e6, cacheRead: 1e6 });
+  recordUsage({
+    ...base,
+    at: at(2),
+    provider: 'anthropic',
+    model: 'claude-sonnet-5-5',
+    input: 1e6,
+    output: 0,
+    cacheRead: 0,
+    engine: 'claude',
+    billing: 'subscription',
+  });
+  recordUsage({ ...base, at: at(2), provider: 'custom', model: 'my-model', input: 5, output: 5, cacheRead: 0 });
+  recordUsage({ ...base, at: at(30), provider: 'deepseek', model: 'deepseek-chat', input: 1e6, output: 0, cacheRead: 0 });
+  // a call that used nothing is not kept
+  recordUsage({ ...base, provider: 'deepseek', model: 'deepseek-chat', input: 0, output: 0, cacheRead: 0 });
+  assert.equal(readUsage().length, 4);
+
+  const r = usageReport({ period: '7d', now });
+  assert.equal(r.buckets.length, 7);
+  assert.equal(r.start, '2026-11-25');
+  assert.equal(r.end, '2026-12-01');
+  assert.equal(r.totals.calls, 3);
+  assert.equal(r.totals.unpriced, 1);
+  // deepseek-chat: 1M input at 0.14, 1M output at 0.28, 1M cache read at 0.0028; sonnet: 1M input at 2
+  assert.equal(Math.round(r.totals.cost * 1e4) / 1e4, 2.4228);
+  assert.deepEqual(r.series, ['claude-sonnet-5-5', 'deepseek-chat', 'my-model']);
+  assert.equal(r.buckets[4]!.parts['claude-sonnet-5-5']!.cost, 2);
+  assert.equal(r.buckets[6]!.parts['deepseek-chat']!.tokens, 3e6);
+  assert.deepEqual(
+    r.models.map((m) => [m.model, m.billing, m.price ? m.price.input : null]),
+    [
+      ['claude-sonnet-5-5', 'subscription', 2],
+      ['deepseek-chat', 'key', 0.14],
+      ['my-model', 'key', null],
+    ],
+  );
+  assert.equal(r.recent[0]!.model, 'deepseek-chat');
+  assert.equal(r.recent.at(-1)!.cost, 2);
+  assert.equal(r.recent.find((x) => x.model === 'my-model')!.cost, null);
+
+  // today goes by the hour; by service groups the series
+  const today = usageReport({ period: 'today', by: 'provider', now });
+  assert.equal(today.buckets.length, 24);
+  assert.deepEqual(Object.keys(today.buckets[10]!.parts), ['deepseek']);
+  assert.equal(usageReport({ period: '12w', now }).totals.calls, 4);
+  // the operation is the same report
+  assert.equal((await run('usage', { period: '4w' })).period, '4w');
+});

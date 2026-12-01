@@ -1,0 +1,126 @@
+# The Studio's words for the usage page in Settings, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+usage.bar:
+  en: '%{when}: %{value}'
+  zh: '%{when}：%{value}'
+usage.by_model:
+  en: 'By service and model'
+  zh: '按服务和模型'
+usage.by_model_body:
+  en: 'Costed at the prices below. Claude Code and Codex run on your subscription: their cost is what the same tokens would cost on an API key.'
+  zh: '按下方价格计算。Claude Code 和 Codex 用的是你的订阅：费用是同样的 token 用 API key 要付的钱。'
+usage.cache_share:
+  en: 'Input from cache'
+  zh: '缓存命中'
+usage.call_tokens:
+  en: 'in %{input} (cache %{cached}) · out %{output}'
+  zh: '输入 %{input}（缓存 %{cached}）· 输出 %{output}'
+usage.calls:
+  en: 'Model calls'
+  zh: '模型调用'
+usage.cost:
+  en: 'Cost'
+  zh: '费用'
+usage.empty:
+  en: 'No model calls in this period.'
+  zh: '这段时间没有模型调用。'
+usage.focus:
+  en: '%{when} · %{value}'
+  zh: '%{when} · %{value}'
+usage.kind.cacheRead:
+  en: 'Cache read'
+  zh: '缓存读'
+usage.kind.cacheWrite:
+  en: 'Cache write'
+  zh: '缓存写'
+usage.kind.input:
+  en: 'Input'
+  zh: '输入'
+usage.kind.output:
+  en: 'Output'
+  zh: '输出'
+usage.metric.cost:
+  en: 'Cost'
+  zh: '费用'
+usage.model:
+  en: 'Model'
+  zh: '模型'
+usage.model_line:
+  en: '%{provider} · %{calls} calls'
+  zh: '%{provider} · %{calls} 次调用'
+usage.no_price:
+  en: 'No price'
+  zh: '未定价'
+usage.other:
+  en: 'Others'
+  zh: '其他'
+usage.period.12w:
+  en: '12 weeks'
+  zh: '12 周'
+usage.period.4w:
+  en: '4 weeks'
+  zh: '4 周'
+usage.period.7d:
+  en: '7 days'
+  zh: '7 天'
+usage.period.today:
+  en: 'Today'
+  zh: '今天'
+usage.price_add:
+  en: 'Price another model'
+  zh: '给其他模型定价'
+usage.price_add_hint:
+  en: 'Model id, then Enter'
+  zh: '输入模型 id，回车'
+usage.price_cancel:
+  en: 'Cancel'
+  zh: '取消'
+usage.price_edit:
+  en: 'Edit the price of %{model}'
+  zh: '修改 %{model} 的价格'
+usage.price_mine:
+  en: 'Mine'
+  zh: '自定'
+usage.price_missing:
+  en: 'Used, but has no price yet'
+  zh: '用过，但还没有价格'
+usage.price_reset:
+  en: 'Back to the built-in price of %{model}'
+  zh: '恢复 %{model} 的内置价格'
+usage.price_save:
+  en: 'Save'
+  zh: '保存'
+usage.prices:
+  en: 'Pricing'
+  zh: '计价'
+usage.prices_body:
+  en: 'US dollars per million tokens. Built-in prices are as the makers listed them in %{date}; change any of them, and past calls are costed again. Cache prices left empty cost as input.'
+  zh: '每百万 token 的美元价格。内置价格取自 %{date} 各家公布的价格；改了之后，过去的调用也按新价格重算。缓存价格留空就按输入价计。'
+usage.purpose.chat:
+  en: 'Chat'
+  zh: '对话'
+usage.purpose.judge:
+  en: 'Judge'
+  zh: '评审'
+usage.recent:
+  en: 'Latest calls'
+  zh: '最近的调用'
+usage.refresh:
+  en: 'Refresh'
+  zh: '刷新'
+usage.subscription:
+  en: 'subscription, at API prices'
+  zh: '订阅，按 API 价折算'
+usage.title:
+  en: 'AI usage'
+  zh: 'AI 用量'
+usage.tokens:
+  en: 'Tokens'
+  zh: 'Tokens'
+usage.total:
+  en: 'Cost'
+  zh: '费用'
+usage.unpriced:
+  en: '%{n} calls are to models with no price, and are not in the total. Give them a price under Pricing.'
+  zh: '有 %{n} 次调用的模型还没有价格，没算进总额。在下方「计价」里补上。'

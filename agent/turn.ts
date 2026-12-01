@@ -1,4 +1,6 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
+import type { Usage } from '../ops/usage.ts';
+
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
 /** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit. */
 export type Ask = { id: string; tool: string; input?: unknown; title?: string };
@@ -6,7 +8,9 @@ export type TurnEvent =
   | { kind: 'text'; text: string }
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'ask'; ask: Ask }
-  | { kind: 'answered'; id: string; allow: boolean };
+  | { kind: 'answered'; id: string; allow: boolean }
+  /** What one model call used, as soon as it is known (a turn stopped half-way has still spent it). */
+  | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' };
 export type TurnInput = {
   system: string;
   prompt: string;
