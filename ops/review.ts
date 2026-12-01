@@ -1,0 +1,365 @@
+// Reviewing a change element by element (FR1.9): one agent turn (or any stretch of the history) can touch many
+// elements at once. Its field changes are grouped by the element they belong to (a layer, a scene, a composition's
+// own settings, an asset, a file), and a person keeps or takes back each one on its own, as a code review keeps or
+// takes back each hunk. Taking one back writes the values it had before into the files as they are now, so the
+// other elements keep what the agent did; it is a commit of its own and can be undone. What a person decided is
+// kept in history/reviews.jsonl, last word wins. Any version can be shown on the stage, so before and after are seen
+// as pictures, not only as values.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Asset, Doc } from '../core/types.ts';
+import * as history from './history.ts';
+import type { FieldChange } from './history.ts';
+import { valueAt } from './trail.ts';
+import { MG, type Project } from './project.ts';
+
+/** A version: a commit id, or "now" (the files as they are). */
+export type Version = string;
+export type Place = { start: number; end: number; enter: number; at: number };
+export type Unit = {
+  /** Stable within a from..to range: c:<composition>/<scene>/<layer>, c:<composition>/<scene>, c:<composition>, a:<asset>, f:<file>. */
+  id: string;
+  file: string;
+  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  layer?: string;
+  /** Added or removed by the change (a whole layer, scene, asset or file), or changed in place. */
+  status: 'added' | 'removed' | 'changed';
+  fields: FieldChange[];
+  /**
+   * What kind of change it is, which decides how to compare it: added (nothing before), removed (nothing after),
+   * restyled (the same moment looks different: lay one over the other), retimed (it moved in time: play each side
+   * from its own entrance), or both.
+   */
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
+  /** Where it is in each version: the scene's span, when it comes in, and a moment it has landed. */
+  before?: Place;
+  after?: Place;
+  /** Where it is on the timeline (seconds), in the version that shows it (after, or before for a removal). */
+  start?: number;
+  end?: number;
+  /** A moment to look at it: where it has come in and settled. */
+  at?: number;
+  /** What the files hold now: what the change made (after), what was there before (before: taken back), or neither. */
+  now: 'after' | 'before' | 'moved';
+  decision?: 'accepted' | 'rolled_back';
+  /** The feedback a person gave when taking it back: the note it became. */
+  note?: string;
+  /** A layer that went from one scene to another (like a renamed file in a code diff): the scene it was in. */
+  was?: { scene: string };
+};
+
+const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
+const rel = (kind: 'compositions' | 'assets', name: string) => `${kind}/${name}.json`;
+
+/** A tracked file as it was in a version (undefined when it did not exist). */
+export function fileAt(p: Project, version: Version, file: string): unknown {
+  if (version === 'now') {
+    const abs = path.join(p.dir, file);
+    if (!fs.existsSync(abs)) return undefined;
+    const text = fs.readFileSync(abs, 'utf8');
+    return file.endsWith('.json') ? JSON.parse(text) : text;
+  }
+  return history.get(p, version).tree[file] ? history.show(p, version, file) : undefined;
+}
+function assetsAt(p: Project, version: Version): Record<string, Asset> {
+  if (version === 'now') return p.assets();
+  const tree = history.get(p, version).tree;
+  return Object.fromEntries(
+    Object.keys(tree)
+      .filter((f) => f.startsWith('assets/') && f.endsWith('.json'))
+      .map((f) => [f.slice('assets/'.length, -'.json'.length), history.show(p, version, f) as Asset]),
+  );
+}
+
+/** What the stage paints for a composition or an asset as it was in a version. */
+export function stageDocAt(p: Project, version: Version, target: { composition?: string; asset?: string; lang?: string }): Doc {
+  if (target.asset) {
+    const a = assetsAt(p, version)[target.asset];
+    if (!a) throw new Error(`asset "${target.asset}" is not in version ${version}`);
+    return p.assetDoc(target.asset, target.lang, a);
+  }
+  const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
+  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
+  return p.stageDocOf(doc, assetsAt(p, version), target.lang);
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Which element a field of a document belongs to. */
+function unitOf(file: string, field: string): Omit<Unit, 'status' | 'fields' | 'now' | 'change'> | null {
+  const comp = /^compositions\/(.+)\.json$/.exec(file)?.[1];
+  if (comp !== undefined) {
+    if (field.startsWith('/notes')) return null; // comments are not the change, they outlive versions
+    const m = /^\/scenes\/([^/]+)(?:\/layers\/([^/]+))?/.exec(field);
+    if (m?.[2]) return { id: `c:${comp}/${m[1]}/${m[2]}`, file, kind: 'layer', composition: comp, scene: m[1], layer: m[2] };
+    if (m) return { id: `c:${comp}/${m[1]}`, file, kind: 'scene', composition: comp, scene: m[1] };
+    return { id: `c:${comp}`, file, kind: 'composition', composition: comp };
+  }
+  const asset = /^assets\/(.+)\.json$/.exec(file)?.[1];
+  if (asset !== undefined) return { id: `a:${asset}`, file, kind: 'asset', asset };
+  return { id: `f:${file}`, file, kind: 'file' };
+}
+/** The path of the element itself: a field at exactly this path is the whole element coming or going. */
+const elementPath = (u: Pick<Unit, 'kind' | 'scene' | 'layer'>) =>
+  u.kind === 'layer' ? `/scenes/${u.scene}/layers/${u.layer}` : u.kind === 'scene' ? `/scenes/${u.scene}` : '/';
+
+type Decision = { at: string; from: string; to: string; unit: string; decision: 'accepted' | 'rolled_back'; note?: string };
+const reviewsFile = (p: Project) => path.join(p.dir, 'history', 'reviews.jsonl');
+function decisions(p: Project, from: string, to: string): Map<string, Decision> {
+  const f = reviewsFile(p);
+  const out = new Map<string, Decision>();
+  if (!fs.existsSync(f)) return out;
+  for (const l of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
+    const d = JSON.parse(l) as Decision;
+    if (d.from === from && d.to === to) out.set(d.unit, d);
+  }
+  return out;
+}
+function decide(p: Project, d: Omit<Decision, 'at'>) {
+  fs.mkdirSync(path.dirname(reviewsFile(p)), { recursive: true });
+  fs.appendFileSync(reviewsFile(p), JSON.stringify({ at: new Date().toISOString(), ...d }) + '\n');
+}
+
+/** Where a layer or scene is on the timeline of a composition in a version. */
+function placeOf(p: Project, version: Version, u: Unit, scene = u.scene): Place | undefined {
+  if (!u.composition || !scene) return undefined;
+  try {
+    const c = MG.compile(stageDocAt(p, version, { composition: u.composition }), p.tokens());
+    const s = c.scenes.find((x) => x.id === scene);
+    if (!s) return undefined;
+    const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
+    if (u.layer && !l) return undefined;
+    const steps = (l?.anim ?? []).map((a) => a.at);
+    // when it comes in: its first step (never before its scene)
+    const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
+    // where its entrance has landed: the latest step that starts in the first part of the scene, plus a beat
+    const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
+    const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
+    const r = (x: number) => +x.toFixed(3);
+    return { start: r(s.start), end: r(s.end), enter: r(enter), at: r(Math.max(s.start, landed)) };
+  } catch {
+    return undefined;
+  }
+}
+/** A field that says when, not how it looks. */
+const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset|to)(\/|$)/;
+/** Every leaf that differs between two values, arrays by position (to tell a moved step from a changed one). */
+function leaves(a: unknown, b: unknown, at: string): string[] {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  const box = (x: unknown) => !!x && typeof x === 'object';
+  if (box(a) && box(b) && Array.isArray(a) === Array.isArray(b)) {
+    const o = a as Record<string, unknown>,
+      p = b as Record<string, unknown>;
+    return [...new Set([...Object.keys(o), ...Object.keys(p)])].flatMap((k) => leaves(o[k], p[k], `${at}/${k}`));
+  }
+  return [at];
+}
+function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
+  if (u.status !== 'changed') return u.status;
+  // a layer gone to another scene: how it looked there against how it looks here
+  const paths = u.was
+    ? leaves(u.fields.find((f) => f.after === undefined)?.before, u.fields.find((f) => f.before === undefined)?.after, '')
+    : u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
+  const moved =
+    !!before &&
+    !!after &&
+    (Math.abs(before.enter - after.enter) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
+  const retimed = moved || paths.some((x) => TIMING.test(x));
+  const restyled = paths.some((x) => !TIMING.test(x));
+  return retimed && restyled ? 'both' : retimed ? 'retimed' : 'restyled';
+}
+
+/** A layer taken out of one scene and put in another is one move, not a removal and an addition (as a code diff
+ * finds a renamed file): the same layer id, or the same layer under a new id, in the same composition. */
+function pairMoves(units: Map<string, Unit>) {
+  const whole = (u: Unit) => u.fields.find((f) => f.path === elementPath(u));
+  const strip = (x: unknown) => (x && typeof x === 'object' ? JSON.stringify({ ...(x as object), id: undefined }) : '');
+  const gone = [...units.values()].filter((u) => u.kind === 'layer' && u.status === 'removed' && whole(u));
+  for (const u of [...units.values()].filter((x) => x.kind === 'layer' && x.status === 'added' && whole(x))) {
+    const after = whole(u)!.after;
+    const i = gone.findIndex(
+      (g) => g.composition === u.composition && g.scene !== u.scene && (g.layer === u.layer || strip(whole(g)!.before) === strip(after)),
+    );
+    if (i < 0) continue;
+    const g = gone.splice(i, 1)[0];
+    units.delete(g.id);
+    units.set(u.id, { ...u, status: 'changed', was: { scene: g.scene! }, fields: [...g.fields, ...u.fields] });
+  }
+}
+
+/** What changed from one version to another, element by element, with what a person decided about each. */
+export function changes(p: Project, from: string, to: Version = 'now') {
+  const fromId = history.get(p, from).id;
+  const toId = to === 'now' ? 'now' : history.get(p, to).id;
+  const d = history.diff(p, fromId, toId === 'now' ? undefined : toId);
+  const units = new Map<string, Unit>();
+  for (const f of d.files) {
+    const fields = f.path.endsWith('.json') ? f.changes : [{ path: '/', before: fileAt(p, fromId, f.path), after: fileAt(p, toId, f.path) }];
+    // a whole JSON file coming or going: one unit for the file (a new composition, a deleted asset)
+    if (f.status !== 'changed') {
+      const base = unitOf(f.path, '/')!;
+      units.set(base.id, {
+        ...base,
+        status: f.status as 'added' | 'removed',
+        change: f.status as 'added' | 'removed',
+        fields: [{ path: '/', before: fileAt(p, fromId, f.path), after: fileAt(p, toId, f.path) }],
+        now: 'after',
+      });
+      continue;
+    }
+    for (const x of fields) {
+      const base = unitOf(f.path, x.path);
+      if (!base) continue;
+      const u = units.get(base.id) ?? { ...base, status: 'changed' as const, change: 'restyled' as const, fields: [], now: 'after' as const };
+      u.fields.push(x);
+      if (x.path === elementPath(u)) u.status = x.before === undefined ? 'added' : x.after === undefined ? 'removed' : 'changed';
+      units.set(u.id, u);
+    }
+  }
+  pairMoves(units);
+  const said = decisions(p, fromId, toId);
+  const nowFiles = new Map<string, unknown>();
+  const current = (file: string) => {
+    if (!nowFiles.has(file)) nowFiles.set(file, fileAt(p, 'now', file));
+    return nowFiles.get(file);
+  };
+  const order = { composition: 0, scene: 1, layer: 2, asset: 3, file: 4 };
+  return {
+    from: fromId,
+    to: toId,
+    units: [...units.values()]
+      .map((u) => {
+        const doc = current(fileOf(u));
+        const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
+        const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
+        const dec = said.get(u.id);
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u);
+        const shown = after ?? before;
+        return {
+          ...u,
+          now,
+          change: kindOf(u, before, after),
+          ...(before ? { before } : {}),
+          ...(after ? { after } : {}),
+          ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
+          ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+        } as Unit;
+      })
+      .sort(
+        (a, b) =>
+          (a.composition ?? a.asset ?? a.file).localeCompare(b.composition ?? b.asset ?? b.file) ||
+          order[a.kind] - order[b.kind] ||
+          (a.start ?? 0) - (b.start ?? 0),
+      ),
+  };
+}
+
+// ---- writing a value at a history path: items with ids by id; a missing item comes back where it was
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => isObj(y) && typeof y.id === 'string');
+/** Sets `path` in `doc` to `value` (undefined removes it). `like` is a document where the path exists, to place an item
+ * that has to come back at the position it had there. Returns false when the parent of the path is gone. */
+function setAt(doc: unknown, field: string, value: unknown, like: unknown): boolean {
+  const segs = field.split('/').slice(1);
+  let at: unknown = doc;
+  let ref: unknown = like;
+  for (let i = 0; i < segs.length; i++) {
+    const k = segs[i]!;
+    const last = i === segs.length - 1;
+    if (byId(at)) {
+      const arr = at as { id: string }[];
+      const j = arr.findIndex((x) => x.id === k);
+      if (last) {
+        if (value === undefined) {
+          if (j >= 0) arr.splice(j, 1);
+        } else if (j >= 0) arr[j] = structuredClone(value) as { id: string };
+        else {
+          // where it was among the items that are still here
+          const refArr = byId(ref) ? ref : [];
+          const was = refArr.findIndex((x) => x.id === k);
+          const before = refArr.slice(0, Math.max(0, was)).map((x) => x.id);
+          const after = arr.reduce((n, x, idx) => (before.includes(x.id) ? idx + 1 : n), 0);
+          arr.splice(after, 0, structuredClone(value) as { id: string });
+        }
+        return true;
+      }
+      if (j < 0) return false;
+      at = arr[j];
+      ref = byId(ref) ? ref.find((x) => x.id === k) : undefined;
+      continue;
+    }
+    if (!isObj(at) && !Array.isArray(at)) return false;
+    const o = at as Record<string, unknown>;
+    if (last) {
+      if (value === undefined) delete o[k];
+      else o[k] = structuredClone(value);
+      return true;
+    }
+    if (o[k] === undefined) {
+      if (value === undefined) return true;
+      o[k] = {};
+    }
+    at = o[k];
+    ref = isObj(ref) || Array.isArray(ref) ? (ref as Record<string, unknown>)[k] : undefined;
+  }
+  return false;
+}
+
+/**
+ * Takes elements back to what they were before the change, in the files as they are now (everything else stays).
+ * Returns the files written and the fields that could not be put back (their element is gone since).
+ */
+export function rollback(p: Project, from: string, to: Version, ids: string[]) {
+  const all = changes(p, from, to);
+  const chosen = all.units.filter((u) => ids.includes(u.id));
+  const missing = ids.filter((id) => !chosen.some((u) => u.id === id));
+  if (missing.length) throw new Error(`no change to "${missing.join('", "')}" in ${from}..${to} (changes lists them)`);
+  const next = new Map<string, unknown>();
+  const skipped: string[] = [];
+  for (const u of chosen) {
+    if (!next.has(u.file)) next.set(u.file, structuredClone(fileAt(p, 'now', u.file)));
+    const before = fileAt(p, all.from, u.file);
+    for (const x of u.fields) {
+      if (x.path === '/') next.set(u.file, structuredClone(before));
+      else if (next.get(u.file) === undefined || !setAt(next.get(u.file), x.path, valueAt(before, x.path), before)) skipped.push(`${u.id}${x.path}`);
+    }
+  }
+  // a broken document is never written: every composition must still compile with the assets as they will be
+  const assets = { ...p.assets() };
+  for (const [f, v] of next) {
+    const a = /^assets\/(.+)\.json$/.exec(f)?.[1];
+    if (a) {
+      if (v === undefined) delete assets[a];
+      else assets[a] = v as Asset;
+    }
+  }
+  for (const [f, v] of next)
+    if (f.startsWith('compositions/') && v !== undefined) MG.compile({ ...(v as Doc), assets: { ...assets, ...(v as Doc).assets } }, p.tokens());
+  for (const [f, v] of next) {
+    const abs = path.join(p.dir, f);
+    if (v === undefined) fs.rmSync(abs, { force: true });
+    else {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+    }
+  }
+  return { from: all.from, to: all.to, units: chosen, files: [...next.keys()], skipped };
+}
+
+/** Records what a person decided about elements of a change. */
+export function record(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], notes: Record<string, string> = {}) {
+  for (const unit of ids) decide(p, { from, to, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
+}
+
+/** Words for an element, for messages and the Studio. */
+export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer' | 'file' | 'was'>) {
+  if (u.kind === 'layer') return `${u.was ? `${u.was.scene} → ` : ''}${u.scene} › ${u.layer}`;
+  if (u.kind === 'scene') return `场景 ${u.scene}`;
+  if (u.kind === 'composition') return `${u.composition} 整体`;
+  if (u.kind === 'asset') return `素材 ${u.asset}`;
+  return u.file;
+}
