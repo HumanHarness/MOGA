@@ -1,5 +1,7 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, computed, setColorScheme, signal, Storage } from 'nsh';
+import { batch, computed, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import base from './theme.json';
+import themes from './themes.json';
 import {
   op,
   projectId,
@@ -43,7 +45,12 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
-export type Tab = { kind: 'composition' | 'asset' | 'reference'; name: string };
+export type Tab = {
+  kind: 'composition' | 'asset' | 'reference' | 'compare';
+  name: string;
+  /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
+  compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
+};
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
 /** The composition on screen ('' when the tab shows an asset). */
@@ -54,6 +61,11 @@ export const asset = signal('');
 export const reference = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
+/**
+ * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
+ * model's finding a person agreed with, which stays a finding (its answer and why), with the example's data beside it.
+ */
+export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
 export const lint = signal<Lint | null>(null);
@@ -71,29 +83,48 @@ export async function restoreTo(commit: string, before = false, message?: string
   await Promise.all([refresh(), loadVersions()]);
 }
 export const error = signal('');
-/** A short word on what just happened (撤回了…), shown for a moment at the bottom of the window. */
-export const notice = signal('');
+/** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack
+ * bar: above all when it happened in another panel than the one pressed. `action` offers one step on from it
+ * (撤回, 去看看). */
+export type Notice = { text: string; action?: { label: string; run: () => void } };
+export const notice = signal<Notice | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-export function tell(text: string) {
-  notice.set(text);
+export function tell(text: string, action?: Notice['action']) {
+  notice.set({ text, action });
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.set(''), 3000);
+  noticeTimer = setTimeout(() => notice.set(null), action ? 6000 : 3000);
 }
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
 export const lang = signal<string | null>(null);
 export const defaultEngine = signal<Engine['id'] | null>(null);
+/** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
+export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
+export const scheme = signal<string>(DEFAULT_SCHEME);
+const applyScheme = (id: string) => {
+  const s = (themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>)[id];
+  setTheme(id === DEFAULT_SCHEME || !s ? null : { cssVars: { theme: base.cssVars.theme, light: s.light, dark: s.dark } });
+};
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null };
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
   lang.set(s.lang ?? null);
   defaultEngine.set(s.engine ?? null);
+  // a scheme no longer offered (the expressive variant) falls back to the default
+  if (s.scheme && s.scheme in themes.schemes) {
+    scheme.set(s.scheme);
+    applyScheme(s.scheme);
+  }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null }) {
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.engine !== undefined) defaultEngine.set(s.engine);
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine() }));
+  if (s.scheme !== undefined) {
+    scheme.set(s.scheme);
+    applyScheme(s.scheme);
+  }
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme() }));
 }
 
 export function setMode(m: 'light' | 'dark') {
@@ -173,6 +204,8 @@ export async function refresh() {
 const views = new Map<string, { playhead: number; selection: Selection | null }>();
 let poster = '';
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
+/** The tab in front. */
+export const activeTab = computed(() => tabs()[active()] ?? null);
 function keep() {
   const cur = tabs()[active()];
   if (cur) views.set(keyOf(cur), { playhead: playhead(), selection: selection() });
@@ -186,8 +219,9 @@ function show(i: number) {
     playing.set(false);
     timeline.set(null);
     lint.set(null);
-    composition.set(t.kind === 'composition' ? t.name : '');
-    asset.set(t.kind === 'asset' ? t.name : '');
+    // a compare tab shows its change on a composition or an asset: the timeline and the playhead are that one's
+    composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
+    asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
@@ -279,6 +313,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
       ...said,
     });
     await refresh();
+    refer({ kind: 'example', id: e.id });
     return e;
   }
   // in an asset's tab, the whole thing is the asset itself
@@ -296,6 +331,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
   }
   const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
   await refresh();
+  refer({ kind: 'example', id: e.id });
   return e;
 }
 
@@ -310,6 +346,7 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
     text,
   });
   await refresh();
+  refer({ kind: 'note', composition: composition(), id: n.id });
   return n;
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
@@ -339,6 +376,9 @@ export const chats = signal<ChatSummary[]>([]);
 export const chat = signal<Chat | null>(null);
 export const draftQuotes = signal<Quote[]>([]);
 export const draftRefs = signal<Ref[]>([]);
+/** Words to put in the composer from elsewhere (a starter card): it takes them, at the end of what is there, and clears
+ * this. With a trailing @ or /, its list opens as typing it would. */
+export const prefill = signal<string | null>(null);
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
@@ -347,7 +387,13 @@ export const sessionsOpen = signal(false);
 export const withTab = signal(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
-  return t ? { kind: t.kind, id: t.name, focus: true } : null;
+  if (!t) return null;
+  // a compare tab is about the composition (or asset) it shows
+  if (t.kind === 'compare') {
+    const c = t.compare;
+    return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
+  }
+  return { kind: t.kind, id: t.name, focus: true };
 };
 
 export async function loadChats() {
@@ -398,6 +444,11 @@ export function watchSessions() {
   };
   void tick();
 }
+/** What was just said (a comment, a mark) waits in the composer as a chip, so talking about it to the agent is one
+ * send away; the conversation is not brought forward for it. */
+function refer(q: Quote) {
+  draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
+}
 /** Quote something into the composer and bring the conversation forward. */
 export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
@@ -407,6 +458,10 @@ export function quote(q: Quote) {
 export const dragging = signal<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
+}
+/** Takes a reference back out of the message being written. */
+export function unmention(r: Ref) {
+  draftRefs.update((all) => all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)));
 }
 
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */

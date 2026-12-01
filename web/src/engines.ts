@@ -5,26 +5,17 @@
 // directly go through this site's relay (worker.ts).
 import type { Context } from '../../ops/context.ts';
 import { apiTurn, type Tools } from '../../agent/api-chat.ts';
-import { active, route } from '../../agent/providers.ts';
+import { active, listModels, readProviders, route } from '../../agent/providers.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
-export type TurnEvent = { kind: 'text'; text: string } | { kind: 'tool'; call: ToolCall };
-export type TurnInput = {
-  system: string;
-  prompt: string;
-  session?: string;
-  conversation: string;
-  turn?: string;
-  projectDir: string;
-  repo: string;
-  signal?: AbortSignal;
-};
-export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
+export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
+import type { TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
+export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
   id: EngineId;
   label: string;
   available(): { ok: boolean; detail: string };
+  models(): Promise<EngineModel[]>;
   turn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult>;
 };
 
@@ -100,6 +91,7 @@ const desktop = (label: string, id: EngineId): Engine => ({
   id,
   label,
   available: () => ({ ok: false, detail: '需要 MOGA 桌面版（它在你的电脑上启动这个 Agent）' }),
+  models: async () => [],
   turn: () => Promise.reject(new Error(`${label} 需要 MOGA 桌面版`)),
 });
 
@@ -113,10 +105,16 @@ const api: Engine = {
     const a = active();
     return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
   },
+  async models() {
+    const a = active();
+    if ('missing' in a) return [];
+    const ids = await listModels(a.provider, a.key, readProviders()).catch(() => [a.model]);
+    return [a.model, ...ids.filter((m) => m !== a.model)].map((id, n) => ({ id, name: id, ...(n === 0 ? { isDefault: true } : {}) }));
+  },
   async turn(i, on) {
     const a = active();
     if ('missing' in a) throw new Error(a.missing);
-    return apiTurn({ url: a.url, key: a.key, model: a.model, headers: a.headers }, registryTools(), { ...i, system: i.system + WEB_NOTE }, on);
+    return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers }, registryTools(), { ...i, system: i.system + WEB_NOTE }, on);
   },
 };
 

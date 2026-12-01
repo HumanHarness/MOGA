@@ -7,6 +7,9 @@ import pin from '../icons/pin.svg';
 import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
+import folderCode from '../icons/folder-code.svg';
+import fileCode from '../icons/file-code.svg';
+import globe from '../icons/globe.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
@@ -66,6 +69,13 @@ import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
+import mousePointerClick from '../icons/mouse-pointer-click.svg';
+import palette from '../icons/palette.svg';
+import keyboard from '../icons/keyboard.svg';
+import star from '../icons/star.svg';
+import server from '../icons/server.svg';
+import slidersHorizontal from '../icons/sliders-horizontal.svg';
+import panelsTopLeft from '../icons/panels-top-left.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -76,6 +86,9 @@ export const ICONS = {
   'pin-off': pinOff,
   'folder-plus': folderPlus,
   'folder-input': folderInput,
+  'folder-code': folderCode,
+  'file-code': fileCode,
+  globe: globe,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
@@ -135,5 +148,12 @@ export const ICONS = {
   'panel-bottom': panelBottom,
   video: video,
   'chevron-right': chevronRight,
+  'mouse-pointer-click': mousePointerClick,
+  palette: palette,
+  keyboard: keyboard,
+  star: star,
+  server: server,
+  'sliders-horizontal': slidersHorizontal,
+  'panels-top-left': panelsTopLeft,
 };
 export type IconName = keyof typeof ICONS;

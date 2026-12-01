@@ -78,8 +78,7 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
   if (kind === 'compositions') {
     const doc = structuredClone(src.get('compositions', name));
     for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
-    // notes are a conversation about the original, not about this copy
-    delete doc.notes;
+    // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
     mediaIn(doc).forEach((m) => result.media.push(m));
@@ -184,12 +183,9 @@ export function pushBack(here: Project, origin: Project, kind: Kind, name: strin
       if (f?.project === from.project && f.name !== a) back.set(a, f.name);
     }
     for (const s of copy.scenes ?? []) for (const l of s.layers ?? []) if (l.use && back.has(l.use)) l.use = back.get(l.use);
-    const theirs = origin.list('compositions').includes(from.name) ? origin.get('compositions', from.name) : null;
-    // the original keeps its own conversation (notes) and has no origin of its own
+    // the original keeps its own conversation (its library's notes) and has no origin of its own
     const { from: _f, ...meta } = copy.meta ?? {};
     copy.meta = meta;
-    if (theirs?.notes) copy.notes = theirs.notes;
-    else delete copy.notes;
     if (!copy.meta || !Object.keys(copy.meta).length) delete copy.meta;
   } else delete copy.from;
   origin.put(kind, from.name, copy);

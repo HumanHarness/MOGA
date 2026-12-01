@@ -41,6 +41,7 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // a key of one's own, in Settings
     await app.press('id:rail-settings');
+    await app.press('id:settings-nav-keys');
     await app.waitFor('id:key-play');
     await app.press('id:key-edit-next-frame');
     await app.type('id:key-input-next-frame', 'space');
@@ -51,8 +52,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.submit('id:key-input-next-frame');
     await app.waitFor('label:下一帧 恢复默认', { timeout: 3000 });
     await app.screenshot(out(`settings-keys-${colorScheme}`));
+    // back to the panels, the new key steps a frame
+    await app.press('id:rail-settings');
+    await app.wait(300);
     const before = clock();
     await app.keyboard.press('.');
+    await app.wait(500);
     await app.waitUntil(() => clock() !== before, { timeout: 3000 });
+    await app.press('id:rail-settings');
     await app.press('label:下一帧 恢复默认');
   }, 120000);

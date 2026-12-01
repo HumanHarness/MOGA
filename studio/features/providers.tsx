@@ -5,6 +5,7 @@ import { openUrl, signal, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Button } from '../ui/button';
+import { brandOf, providerBrand } from '../ui/brand';
 import { op } from '../api';
 import { engines } from '../store';
 import type { Engine } from '../api';
@@ -60,7 +61,7 @@ export function ProviderSettings() {
   return (
     <View class="gap-(--space-3)">
       <Picker
-        items={(providers()?.providers ?? []).map((p) => ({ value: p.id, title: p.hasKey ? `${p.label}（已填 key）` : p.label }))}
+        items={(providers()?.providers ?? []).map((p) => ({ value: p.id, title: p.hasKey ? `${p.label}（已填 key）` : p.label, brand: providerBrand(p.id) }))}
         value={id()}
         onChange={pick}
         label="模型服务"
@@ -79,7 +80,7 @@ export function ProviderSettings() {
         testID="settings-key"
       />
       <Picker
-        items={options().map((m) => ({ value: m, title: m }))}
+        items={options().map((m) => ({ value: m, title: m, brand: brandOf({ model: m, provider: id() }) }))}
         value={model() ?? row()?.model ?? null}
         placeholder="模型"
         onChange={model.set}

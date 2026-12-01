@@ -5,8 +5,9 @@ import { effect } from 'nsh';
 import { base } from '../api';
 import { asset, composition, openTab, refresh, revision, timeline } from '../store';
 import { pickLayer, seek } from './feedback';
+import { startGuide } from './guide';
 
-type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; at: string };
+type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
 let wait: ReturnType<typeof setTimeout> | undefined;
 let seen = '';
@@ -22,6 +23,7 @@ async function show(s: Show) {
   // the stream may tell one show twice (the file is written once, watched twice)
   if (s.at === seen) return;
   seen = s.at;
+  if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);
   if (!s.layer) return;

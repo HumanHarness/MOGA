@@ -526,7 +526,8 @@ test('marks in the library count as taste cases next to review notes', async () 
     still: false,
   });
   try {
-    const c = (await run('cases', {})).find((x: any) => x.id === 'teaser#library:' + e.id);
+    // a mark is the same feedback record as a review note, so its case carries the record's own id
+    const c = (await run('cases', {})).find((x: any) => x.id === 'teaser#' + e.id);
     assert.ok(c, 'the mark is a case');
     assert.equal(c.verdict, 'bad');
     assert.ok(c.layerType);

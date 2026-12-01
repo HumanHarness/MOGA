@@ -39,6 +39,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:phrase-画面太简陋', { timeout: 5000 });
     await app.press('label:取消选中');
     await app.press('id:rail-settings');
+    await app.press('id:settings-nav-rating');
     await app.waitFor('id:dimension-可读性', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`dimensions-${colorScheme}`));

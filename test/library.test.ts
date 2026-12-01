@@ -304,9 +304,11 @@ test("a model's finding is agreed or disagreed with, good or bad; agreeing makes
   const a = await run('answer_finding', { composition: 'teaser', id: bad.id, answer: 'agree', why: '后半秒是死的', still: false });
   assert.equal(a.answer, 'agreed');
   assert.equal(a.status, 'open'); // a bad one agreed with is work to do
+  // the finding is the example now: one record, the same id
+  assert.equal(a.example, bad.id);
   const e = (await run('list_examples', {})).find((x: any) => x.id === a.example);
-  assert.deepEqual([e.verdict, e.scope, e.layer, e.refines], ['bad', 'layer', 'ask', bad.id]);
-  assert.match(e.note, /问题停得太久（后半秒是死的）/);
+  assert.deepEqual([e.verdict, e.scope, e.layer, e.author], ['bad', 'layer', 'ask', 'judge']);
+  assert.deepEqual([e.note, a.why], ['问题停得太久', '后半秒是死的']);
 
   const g = await run('answer_finding', { composition: 'teaser', id: good.id, answer: 'agree', still: false });
   assert.equal(g.status, 'resolved');
@@ -405,4 +407,8 @@ test('show_in_studio points the Studio at a moment without changing the project'
   assert.equal(file.layer, 'cta');
   await assert.rejects(run('show_in_studio', { composition: 'nope' }), /no composition/);
   await assert.rejects(run('show_in_studio', {}), /say what to show/);
+  // or a walk-through of the Studio, played by itself for a recording
+  const g = await run('show_in_studio', { guide: 'studio', auto: true });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).guide, g.guide);
+  await assert.rejects(run('show_in_studio', { guide: 'nope' }));
 });

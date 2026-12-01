@@ -6,24 +6,55 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
+import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
-import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates } from '../store';
+import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
+import { isOpen, openSide } from '../panels';
 
 const seek = (t: number) => {
   playing.set(false);
   playhead.set(t);
 };
 import { SCOPE, where } from './describe';
+import { spot } from '../ui/spot';
+
+/** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
+export function ExampleMedia(props: { e: Example; class: string }) {
+  const e = props.e;
+  const watching = signal(false);
+  return (
+    <View class={`${props.class} self-start overflow-hidden rounded-(--radius) bg-muted`} style={{ aspectRatio: 16 / 9 }}>
+      <Press
+        onPress={() => e.clip && watching.set(!watching())}
+        accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
+        testID={`example-media-${e.id}`}
+        class="absolute inset-0 items-center justify-center"
+      >
+        {watching() && e.clip ? (
+          <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+        ) : e.still ? (
+          <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <Icon name="film" tone="muted-foreground" />
+        )}
+        {e.clip && !watching() ? (
+          <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
+            <Icon name="play" size={16} tone="primary-foreground" />
+          </View>
+        ) : null}
+      </Press>
+    </View>
+  );
+}
 
 /** A good / bad mark: the frame it was judged on (a stretch plays its clip as it looked then), what was said, and what
  * to do with it. */
 export function ExampleCard(props: { e: Example }) {
   const e = props.e;
-  const watching = signal(false);
 
   return (
     <View
@@ -31,28 +62,7 @@ export function ExampleCard(props: { e: Example }) {
       {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
       testID={`example-${e.verdict}`}
     >
-      {/* the frame it was judged on; a stretch plays its clip in place, as it looked then */}
-      <View class="w-28 self-start overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-        <Press
-          onPress={() => e.clip && watching.set(!watching())}
-          accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
-          testID={`example-media-${e.id}`}
-          class="absolute inset-0 items-center justify-center"
-        >
-          {watching() && e.clip ? (
-            <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
-          ) : e.still ? (
-            <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
-          ) : (
-            <Icon name="film" tone="muted-foreground" />
-          )}
-          {e.clip && !watching() ? (
-            <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
-              <Icon name="play" size={16} tone="primary-foreground" />
-            </View>
-          ) : null}
-        </Press>
-      </View>
+      <ExampleMedia e={e} class="w-28" />
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
           <Chip label={e.verdict === 'good' ? '正例' : '反例'} icon={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={e.verdict} />
@@ -76,7 +86,16 @@ export function ExampleCard(props: { e: Example }) {
               />
             )
           ) : null}
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'example', id: e.id })} />
+          <Button
+            label="引用"
+            icon="quote"
+            variant="text"
+            size="sm"
+            onPress={() => {
+              quote({ kind: 'example', id: e.id });
+              tell('这条案例引用进了对话框');
+            }}
+          />
           <If when={e.t !== undefined || e.from !== undefined}>
             <Button label="跳到" icon="play" variant="text" size="sm" onPress={() => seek(e.t ?? e.from ?? 0)} />
           </If>
@@ -88,7 +107,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -115,8 +134,8 @@ type Listing = {
 };
 
 // what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
-// 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
+// 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
 const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'motion', label: '动效', icon: 'component' },
@@ -124,6 +143,8 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'image', label: '图片', icon: 'image' },
   { id: 'audio', label: '音频', icon: 'mic' },
   { id: 'subtitle', label: '字幕', icon: 'type' },
+  { id: 'code', label: '代码', icon: 'folder-code' },
+  { id: 'web', label: '网站', icon: 'globe' },
 ];
 const media = signal<Media[]>([]);
 const KIND_NAME: Record<Kind, string> = {
@@ -131,6 +152,9 @@ const KIND_NAME: Record<Kind, string> = {
   asset: '素材',
   reference: '素材',
   media: '素材',
+  codebase: '代码库',
+  code: '代码文件',
+  site: '网站',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -140,6 +164,9 @@ const KIND_ICON: Record<Kind, IconName> = {
   asset: 'shapes',
   reference: 'video',
   media: 'image',
+  codebase: 'folder-code',
+  code: 'file-code',
+  site: 'globe',
   template: 'layout-template',
   skill: 'slash',
   example: 'quote',
@@ -158,6 +185,8 @@ const query = signal('');
 const listing = signal<Listing | null>(null);
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = signal<string[]>([]);
+/** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
+export const libraryRows = () => listing()?.items ?? [];
 const making = signal(false);
 const newName = signal('');
 export async function browse() {
@@ -165,8 +194,8 @@ export async function browse() {
     await op<Listing>('browse', {
       folder: folder(),
       scope: scope(),
-      // 素材 covers the videos brought in to learn from too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media'] : [k])),
+      // 素材 covers the videos brought in to learn from, and the product's codebases, too
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -186,16 +215,26 @@ function base64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
+/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
+export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'skill'; name: string; path: string };
+/** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
+export const refOfImport = (x: Imported): Ref =>
+  x.kind === 'asset'
+    ? { kind: 'asset', id: x.name, label: x.name }
+    : x.kind === 'video'
+      ? { kind: 'reference', id: x.path, label: x.name }
+      : { kind: 'media', id: x.path, label: x.name };
 /** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
-export async function importFiles(files: { name: string; file: File | null }[]) {
+export async function importFiles(files: { name: string; file: File | null }[]): Promise<Imported[]> {
   const done: string[] = [];
+  const got: Imported[] = [];
   for (const f of files) {
     if (!f.file) {
       tell(`${f.name} 太大，没有导入`);
       continue;
     }
     try {
-      await op('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+      got.push(await op<Imported>('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) }));
       done.push(f.name);
     } catch (e) {
       tell(`${f.name}：${(e as Error).message}`);
@@ -204,15 +243,20 @@ export async function importFiles(files: { name: string; file: File | null }[]) 
   if (done.length) tell(`导入了 ${done.join('、')}`);
   await refresh();
   await browse();
+  return got;
 }
+/** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
+export const importBytes = (name: string, bytes: Uint8Array) =>
+  importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
-async function importPaths(uris: string[]) {
+export async function importPaths(uris: string[]): Promise<Imported[]> {
   const done: string[] = [];
+  const got: Imported[] = [];
   for (const u of uris) {
     const p = decodeURIComponent(u.replace(/^file:\/\//, ''));
     const name = p.split('/').pop() ?? p;
     try {
-      await op('import_file', { path: p });
+      got.push(await op<Imported>('import_file', { path: p }));
       done.push(name);
     } catch (e) {
       tell(`${name}：${(e as Error).message}`);
@@ -221,6 +265,7 @@ async function importPaths(uris: string[]) {
   if (done.length) tell(`导入了 ${done.join('、')}`);
   await refresh();
   await browse();
+  return got;
 }
 async function importPicked() {
   const files = await Files.pickFiles({
@@ -258,6 +303,36 @@ async function importPicked() {
   });
   if (files.length) await importFiles(files);
 }
+/** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
+ * files and folders, its components and design tokens.
+ * A folder dropped on the library is linked the same way. */
+const linking = signal(false);
+const codePath = signal('');
+async function linkCodebase() {
+  const p = codePath().trim();
+  if (!p) return;
+  try {
+    // a repository is cloned, a folder linked where it is; any other web address is a site to take the look from
+    const repo =
+      /^(ssh:\/\/|git@)/.test(p) ||
+      /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/]+\/[^/]+/.test(p) ||
+      /^https?:\/\/.+\.git\/?$/.test(p);
+    if (/^https?:\/\//.test(p) && !repo) {
+      tell(`正在打开 ${p}，截图并读取它的设计风格…`);
+      const w = await op<{ name: string; title: string }>('add_site', { url: p });
+      tell(`加入了网站 ${w.title || w.name}，在对话里 @${w.name} 就能照它的风格做`);
+    } else {
+      if (repo) tell(`正在克隆 ${p}…`);
+      const c = await op<{ name: string; files: number }>('link_codebase', repo ? { url: p } : { path: p });
+      tell(`链接了代码库 ${c.name}（${c.files} 个文件），在对话里 @ 文件名就能引用`);
+    }
+    linking.set(false);
+    codePath.set('');
+  } catch (e) {
+    tell((e as Error).message);
+  }
+  await browse();
+}
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
@@ -266,13 +341,20 @@ const enter = (f: string) => {
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
 /** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
-function cite(r: Row) {
-  if (r.kind === 'skill') return draftSkill.set(r.name);
-  const ref = refOf(r);
-  if (ref) mention(ref);
+function cite(r: Row, quiet = false) {
+  const ref = r.kind === 'skill' ? null : refOf(r);
+  if (r.kind === 'skill') draftSkill.set(r.name);
+  else if (ref) mention(ref);
+  else return;
+  if (!quiet) said(r.kind === 'skill' ? `对话框里用上了 /${r.name}` : `在对话框里引用了 ${r.title}`, ref ? [ref] : [], r.kind === 'skill');
+}
+/** The snack bar after citing: what went where, and a step on (to the conversation when it is not showing, else undo). */
+function said(text: string, refs: Ref[], skill = false) {
+  if (!isOpen('chat')) return tell(text, { label: '去看看', run: () => openSide('chat') });
+  tell(text, { label: '撤回', run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media';
+const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media' && r.kind !== 'codebase' && r.kind !== 'site';
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -295,6 +377,7 @@ async function importRow(r: Row) {
     await refresh();
     await browse();
     if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+    tell(`把 ${r.title} 复制进了这个工程`);
   } finally {
     importing.set('');
   }
@@ -302,6 +385,7 @@ async function importRow(r: Row) {
 async function moveRows(rows: Row[], to: string) {
   await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
   picked.set([]);
+  tell(`${rows.length} 个移到了${to || '项目顶层'}`, { label: '去看看', run: () => enter(to) });
   await browse();
 }
 /** The picked rows still listed here. */
@@ -401,6 +485,7 @@ function ItemRow(props: { r: Row }) {
           picked.set([k]);
         }}
         role="button"
+        ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
         class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
         accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
         testID={`item-${r.kind}-${r.name}`}
@@ -465,6 +550,13 @@ function ItemRow(props: { r: Row }) {
   );
 }
 
+function citeAll(rows: Row[]) {
+  rows.forEach((r) => cite(r, true));
+  said(
+    `在对话框里引用了 ${rows.length} 个`,
+    rows.map(refOf).filter((x): x is Ref => !!x),
+  );
+}
 /** Several rows picked: cite them all in the conversation, or move them into a folder together. */
 function Picked() {
   const rows = () => pickedRows().filter((r) => !r.project);
@@ -475,7 +567,7 @@ function Picked() {
         testID="picked-bar"
       >
         <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">{`选了 ${rows().length} 个`}</Text>
-        <IconButton icon="at-sign" label={`在对话里引用这 ${rows().length} 个`} size="sm" onPress={() => rows().forEach(cite)} testID="picked-cite" />
+        <IconButton icon="at-sign" label={`在对话里引用这 ${rows().length} 个`} size="sm" onPress={() => citeAll(rows())} testID="picked-cite" />
         <Picker
           icon="folder-input"
           label={`把这 ${rows().length} 个移动到文件夹`}
@@ -506,12 +598,19 @@ export function AssetsPane() {
         void importPaths(e.uris);
       }}
       testID="library-drop"
+      ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
       <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
         <View class="flex-1">
           <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
         </View>
         <IconButton icon="plus" label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）" onPress={() => void importPicked()} testID="import" />
+        <IconButton
+          icon="folder-code"
+          label="添加代码库或网站：源码文件夹、Git 仓库，或照着做风格的官网网址"
+          onPress={() => linking.set(!linking())}
+          testID="link-codebase"
+        />
         <IconButton icon="folder-plus" label="新建文件夹" onPress={() => making.set(!making())} testID="new-folder" />
       </View>
       {/* which projects: this one, every project (to import from), or what of this one other projects use */}
@@ -524,7 +623,7 @@ export function AssetsPane() {
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
         {SHOWN.map((k) => (
           <Chip
-            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) : 0) || ''}`}
+            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
             icon={KIND_ICON[k]}
             selected={kinds().includes(k)}
             onPress={() => toggle(k)}
@@ -547,6 +646,22 @@ export function AssetsPane() {
         </View>
       </If>
       <Crumbs />
+      <If when={linking()}>
+        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
+          <View class="flex-1">
+            <TextField
+              value={codePath()}
+              onChange={codePath.set}
+              onSubmit={linkCodebase}
+              autoFocus
+              label="代码库或网站"
+              placeholder="源码文件夹路径、Git 仓库地址，或官网网址"
+              testID="codebase-path"
+            />
+          </View>
+          <Button label="加入" icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
+        </View>
+      </If>
       <If when={making()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
           <View class="flex-1">
@@ -581,13 +696,18 @@ export function AssetsPane() {
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
           </Press>
         ))}
-        {/* marks keep their richer card (the clip plays in place); everything else is a row */}
-        {(listing()?.items ?? [])
-          .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
-          .map((r) => {
-            const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
-            return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
-          })}
+        {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
+            they have loaded, not in a cut */}
+        <If when={!!listing()}>
+          <Enter class="gap-(--space-1)">
+            {(listing()?.items ?? [])
+              .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
+              .map((r) => {
+                const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
+                return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
+              })}
+          </Enter>
+        </If>
         <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
           <Empty
             icon="folder"
