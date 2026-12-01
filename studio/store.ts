@@ -28,6 +28,7 @@ import {
 } from './api';
 import { streamTurn } from './chat-stream';
 import { openSide } from './panels';
+import { setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 /** A time as a timestamp: m:ss.cc (0:04.97). */
@@ -47,7 +48,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare';
+  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media';
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
@@ -60,6 +61,8 @@ export const composition = signal('');
 export const asset = signal('');
 /** The reference video on screen, by its path ('' otherwise). */
 export const reference = signal('');
+/** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
+export const mediaFile = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
 /**
@@ -101,7 +104,11 @@ export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
 export const lang = signal<string | null>(null);
+/** An engine's name; the server names a model service not set up yet in Chinese, so that one follows the Studio's language. */
+export const engineLabel = (e: { label: string }) => (e.label === '自己的模型' ? tr('settings.api_engine') : e.label);
 export const defaultEngine = signal<Engine['id'] | null>(null);
+/** The language Studio itself shows (a BCP 47 tag), or null to follow the device's. */
+export const uiLang = signal<string | null>(null);
 /** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
@@ -114,8 +121,10 @@ export type Appearance = 'light' | 'dark' | 'system';
 export const appearance = signal<Appearance>('system');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
+  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
   lang.set(s.lang ?? null);
+  uiLang.set(s.ui ?? null);
+  if (s.ui) setLocale(s.ui);
   if (s.appearance) {
     appearance.set(s.appearance);
     setColorScheme(s.appearance);
@@ -127,8 +136,12 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
+export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
   if (s.lang !== undefined) lang.set(s.lang);
+  if (s.ui !== undefined) {
+    uiLang.set(s.ui);
+    setLocale(s.ui);
+  }
   if (s.appearance !== undefined) {
     appearance.set(s.appearance);
     setColorScheme(s.appearance);
@@ -138,7 +151,7 @@ export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | 
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
 }
 
 /** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
@@ -241,6 +254,7 @@ function show(i: number) {
     composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
+    mediaFile.set(t.kind === 'media' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -272,6 +286,7 @@ export function closeTab(i: number) {
       composition.set('');
       asset.set('');
       reference.set('');
+      mediaFile.set('');
       timeline.set(null);
       selection.set(null);
     });
@@ -354,7 +369,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
 }
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
-export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string) {
+export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string, rating: Rating = {}) {
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
@@ -362,10 +377,36 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
     ...(at.scene ? { scene: at.scene } : {}),
     ...(at.layer ? { layer: at.layer } : {}),
     text,
+    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
+    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
+    ...(rating.tags?.length ? { tags: rating.tags } : {}),
   });
   await refresh();
   refer({ kind: 'note', composition: composition(), id: n.id });
   return n;
+}
+/**
+ * What happens once a comment or a mark is said (the feedback card's split button, and Settings › 通用):
+ * - `fix`: the agent is asked to fix it at once, in a new conversation;
+ * - `chat`: it is sent into the conversation that is open (a new one if none is);
+ * - `note`: it is only kept, waiting in the composer as a chip to talk about later (the chat is not opened).
+ */
+export type AfterSaying = 'fix' | 'chat' | 'note';
+export const afterSaying = signal<AfterSaying>('note');
+void Storage.getItem('moga.after-saying').then((v) => (v === 'fix' || v === 'chat' || v === 'note') && afterSaying.set(v));
+export function setAfterSaying(v: AfterSaying) {
+  afterSaying.set(v);
+  void Storage.setItem('moga.after-saying', v);
+}
+/** Does what `afterSaying` says with what was just said (its record already waits in the composer as a chip). */
+export async function followUp(text: string, how: AfterSaying = afterSaying()) {
+  if (how === 'note') return;
+  if (how === 'fix') {
+    const ready = engines().find((e) => e.ok && e.id === sendingTo()) ?? engines().find((e) => e.ok);
+    if (ready) await newChat(ready.id);
+  }
+  openSide('chat');
+  await send(text || tr('feedback.fix_this'));
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
 export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
@@ -499,7 +540,7 @@ export async function send(text: string, skill?: string) {
   const to = sendingTo();
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
-    if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
+    if (!ready) throw new Error(tr('chat.no_agent'));
     await newChat(ready.id);
     c = chat()!;
   }

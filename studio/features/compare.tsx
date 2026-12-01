@@ -6,12 +6,13 @@
 // looked at, what it did field by field and the buttons to keep it or take it back.
 import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { Slider } from 'nsh/base';
-import { base, type Unit } from '../api';
+import { base, WEB, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { IconButton } from '../ui/button';
 import { changes, focused, leaf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
+import { IconButton } from '../ui/button';
+import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -63,10 +64,10 @@ const clock = (t: number) => {
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
-  const name = side === 'before' ? '改动前' : '改动后';
+  const name = side === 'before' ? tr('compare.before') : tr('compare.after');
   const at = `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
-  if (u?.change === 'added' && side === 'before') return `${at} · 还没有 ${unitName(u)}`;
-  if (u?.change === 'removed' && side === 'after') return `${at} · ${unitName(u)} 已删掉`;
+  if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
+  if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
   return at;
 };
 
@@ -98,13 +99,24 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
     const t = target();
     if (!t) return;
     const alone = (scope() === 'alone' && t.asset) || !t.composition;
-    post({
+    const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
+    const msg = {
       type: 'load',
-      ...(alone ? { asset: t.asset } : { composition: t.composition }),
+      ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
-    });
+    };
+    if (!WEB) post(msg);
+    // on the web the stage's frame has no origin of its own and cannot fetch: the app hands it the version's document,
+    // as the preview does (features/preview.tsx)
+    else
+      void fetch(
+        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
+      )
+        .then((r) => r.json())
+        .then((s: { doc?: unknown; tokens?: unknown }) => post(s.doc ? { ...msg, ...s } : msg))
+        .catch(() => post(msg));
     // a version without it (an element, a composition that is new) never says loaded
     setTimeout(() => missing.set(!ready()), 2500);
   };
@@ -154,7 +166,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {missing() ? '这个版本里还没有它' : '加载中…'}
+            {missing() ? tr('compare.missing') : tr('common.loading')}
           </Text>
         </View>
       </If>
@@ -227,7 +239,7 @@ function Frames(props: { width: number; height: number }) {
               drag(e.locationX);
             }}
             onResponderMove={(e) => drag(e.locationX)}
-            accessibilityLabel="拖动对比线"
+            accessibilityLabel={tr('compare.drag')}
             testID="wipe"
           />
         </If>
@@ -240,35 +252,36 @@ function Frames(props: { width: number; height: number }) {
 
 /** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
 const short = (v: unknown): string => {
-  if (v === undefined) return '无';
+  if (v === undefined) return tr('compare.none');
   const named = (x: unknown) => (x && typeof x === 'object' && 'use' in x ? String((x as { use: unknown }).use) : null);
-  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join('、');
+  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join(tr('common.list_sep'));
   if (named(v)) return named(v)!;
-  if (v && typeof v === 'object') return Array.isArray(v) ? `${v.length} 项` : '…';
+  if (v && typeof v === 'object') return Array.isArray(v) ? tr('compare.items', { n: v.length }) : '…';
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 14 ? s.slice(0, 13) + '…' : s;
 };
 /** The words on an element's chip: its name and, for one field, the value before and after. */
 /** What a change did to an element, in a line: logo · fontSize 160 → 200, sub · 入场 0:00.6 → 0:01.2. */
 export function chipText(u: Unit) {
-  if (u.change === 'added') return `${unitName(u)} · 新增`;
-  if (u.change === 'removed') return `${unitName(u)} · 删除`;
+  if (u.change === 'added') return `${unitName(u)} · ${tr('review.added')}`;
+  if (u.change === 'removed') return `${unitName(u)} · ${tr('review.removed')}`;
   if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
-  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
+  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001)
+    return `${unitName(u)} · ${tr('compare.enter')} ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
   // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice
   return f && short(f.before) !== short(f.after)
     ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
-    : `${unitName(u)} · ${u.change === 'restyled' ? '改了样子' : u.change === 'both' ? '改了样子和时间' : unitWhat(u)}`;
+    : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 
 /** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
 function Controls() {
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
-      <Chip label="并排" icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
-      <Chip label="滑杆" icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
-      <Chip label="叠影" icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
+      <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
+      <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
+      <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
       <If when={look() !== 'side'}>
         <View class="w-28">
           <Slider
@@ -277,7 +290,7 @@ function Controls() {
             max={1}
             step={0.01}
             onChange={({ value }) => split.set(value as number)}
-            accessibilityLabel={look() === 'wipe' ? '对比线的位置' : '改动前叠上去的浓淡'}
+            accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
             class="h-8 justify-center"
             trackClass="h-1 rounded-(--radius-full) bg-muted"
             rangeClass="rounded-(--radius-full) bg-primary"
@@ -287,7 +300,7 @@ function Controls() {
       </If>
       <If when={moved(unit())}>
         <Chip
-          label="按入场对齐"
+          label={tr('compare.align_enter')}
           icon="clock"
           selected={align() === 'element'}
           onPress={() => {
@@ -300,14 +313,14 @@ function Controls() {
           }}
           testID="align-element"
         />
-        <Chip label="同一时刻" icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
+        <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
       </If>
-      <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
+      <Chip label={tr('chat.whole_frame')} icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
       <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
-        <Chip label="只看它" icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
+        <Chip label={tr('compare.solo')} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
       </If>
       <If when={target()?.asset}>
-        <Chip label="素材单独看" icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
+        <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
       <View class="flex-1" />
       <If when={unit() && target()}>
@@ -321,9 +334,15 @@ function Controls() {
       {/* what else waits for a look, from any agent: count it, and go on without deciding this one */}
       <If when={target() && queue().length}>
         <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="compare-waiting">
-          {`共 ${queue().length} 处待看`}
+          {tr('compare.waiting', { n: queue().length })}
         </Text>
-        <IconButton icon="skip-forward" label="下一个待看的" size="sm" onPress={() => skip(target()!.from, target()!.to, focused())} testID="compare-next" />
+        <IconButton
+          icon="skip-forward"
+          label={tr('compare.next_waiting')}
+          size="sm"
+          onPress={() => skip(target()!.from, target()!.to, focused())}
+          testID="compare-next"
+        />
       </If>
     </View>
   );
@@ -335,7 +354,7 @@ export function CompareStage(props: { room: { width: number; height: number } })
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    // only the row of controls under the frames: the frames take the rest
+    // only the row of controls under the frames: the frames take the rest (elements are picked in the history)
     const h = Math.max(80, props.room.height - 48 - 24);
     const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
     const k = Math.max(0, Math.min(w / aw, h / ah));

@@ -11,6 +11,7 @@
 import { computed, signal, Storage, type JSX } from 'nsh';
 import { WEB } from './api';
 import type { IconName } from './ui/icon';
+import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
   id: string;
@@ -33,7 +34,9 @@ export const panels = signal<PanelDef[]>([]);
 
 /** Adds a panel, or replaces the one with the same id. */
 export function registerPanel(def: PanelDef) {
-  panels.update((all) => [...all.filter((p) => p.id !== def.id), { source: 'moga' as const, ...def }].sort((a, b) => a.order - b.order));
+  // copy the descriptors, not the values: a built-in's title is a getter that follows the language
+  const own = Object.defineProperties({ source: 'moga' as const }, Object.getOwnPropertyDescriptors(def)) as PanelDef;
+  panels.update((all) => [...all.filter((p) => p.id !== def.id), own].sort((a, b) => a.order - b.order));
 }
 export function unregisterPanel(id: string) {
   panels.update((all) => all.filter((p) => p.id !== id));
@@ -67,11 +70,24 @@ const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
  * least (talk and watch, as on the web). Each is a place to start; panels can still be moved and opened after. */
 export type Preset = 'default' | 'pro' | 'simple';
 export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
-  { id: 'default', title: '默认', body: '对话、预览和时间线', make: FULL },
+  {
+    id: 'default',
+    get title() {
+      return tr('preset.default');
+    },
+    get body() {
+      return tr('preset.default_body');
+    },
+    make: FULL,
+  },
   {
     id: 'pro',
-    title: '专业',
-    body: '再加上素材：点、拖或粘贴就能导入',
+    get title() {
+      return tr('preset.pro');
+    },
+    get body() {
+      return tr('preset.pro_body');
+    },
     make: () => ({
       t: 'split',
       id: 'root',
@@ -81,8 +97,12 @@ export const PRESETS: { id: Preset; title: string; body: string; make: () => Nod
   },
   {
     id: 'simple',
-    title: '简洁',
-    body: '只有对话和预览，像网页版一样',
+    get title() {
+      return tr('preset.simple');
+    },
+    get body() {
+      return tr('preset.simple_body');
+    },
     make: SIMPLE,
   },
 ];

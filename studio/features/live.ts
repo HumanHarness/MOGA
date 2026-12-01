@@ -3,7 +3,7 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there.
 import { effect } from 'nsh';
 import { base } from '../api';
-import { asset, composition, openTab, refresh, revision, timeline } from '../store';
+import { asset, composition, openTab, refresh, revision, tabs, timeline } from '../store';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
 import { loadPending } from './review';
@@ -17,6 +17,9 @@ function changed(file: string) {
   // what is on the stage changed: draw it again
   if ((composition() && f === `compositions/${composition()}.json`) || (asset() && f.startsWith('assets/')) || f.startsWith('tokens'))
     revision.update((n) => n + 1);
+  // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
+  const made = /^compositions\/([^/]+)\.json$/.exec(f);
+  if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
   clearTimeout(wait);
   // and what agents changed waits for a look in the stack over the preview
   wait = setTimeout(() => void Promise.all([refresh(), loadPending()]), 150);

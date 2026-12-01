@@ -2,12 +2,11 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
-import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op, WEB } from '../api';
@@ -24,6 +23,7 @@ import {
   lang,
   reference,
   references,
+  mediaFile,
   lint,
   mode,
   openTab,
@@ -36,6 +36,10 @@ import {
   tabs,
   timeline,
   type Tab,
+  afterSaying,
+  setAfterSaying,
+  type AfterSaying,
+  listedAsNote,
   revision,
   refresh,
 } from '../store';
@@ -45,6 +49,7 @@ import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
+import { heard, held, seekSound, sounding, toggleSound } from './listen';
 import {
   canSubmit,
   draft,
@@ -59,6 +64,7 @@ import {
   quoteSelection,
   scores,
   seek,
+  life,
   setEnd,
   solo,
   span,
@@ -67,11 +73,13 @@ import {
   tag,
   tagged,
   writing,
+  AFTER,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
 import { CompareStage, comparing } from './compare';
 import { Inbox } from './inbox';
+import { t as tr } from 'nsh/i18n';
 
 let web: WebViewRef | null = null;
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -104,8 +112,11 @@ function onMessage(data: string) {
   if (m.type === 'hello') load();
   else if (m.type === 'loaded') {
     ready.set(true);
-    post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+    if (playing()) post({ type: 'play', t: playhead() });
+    else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'time' && playing()) playhead.set((m as { t: number }).t);
+  else if (m.type === 'ended') playing.set(false);
+  else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -114,7 +125,15 @@ function onMessage(data: string) {
 }
 function load() {
   const l = lang() ? { lang: lang() } : {};
-  if (reference()) return post({ type: 'load', reference: reference() });
+  if (reference()) {
+    const ref = reference();
+    if (!WEB) return post({ type: 'load', reference: ref });
+    // the stage's frame cannot fetch on the web: the app reads the video and hands it over
+    return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
+      .then((r) => r.json())
+      .then((r: { src?: string }) => ref === reference() && post({ type: 'load', reference: ref, src: r.src }))
+      .catch(() => post({ type: 'load', reference: ref }));
+  }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), ...l };
@@ -141,16 +160,22 @@ effect(() => post({ type: 'theme', theme: mode() }));
 effect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
+// while it plays, the stage keeps the time and the playhead follows it
 effect(() => {
-  if (ready()) post({ type: 'frame', t: playhead() });
+  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
-// play in real time from the playhead
+// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
+// rate and frame-exact (the stage reports each one); a reference video is stepped from here
 let timer: ReturnType<typeof setInterval> | undefined;
 effect(() => {
   clearInterval(timer);
   if (!playing()) return;
-  const start = Date.now() - playhead() * 1000;
+  if (!reference()) {
+    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
+    return;
+  }
+  const start = Date.now() - untracked(playhead) * 1000;
   timer = setInterval(() => {
     const d = timeline()?.duration ?? 0;
     const t = (Date.now() - start) / 1000;
@@ -236,7 +261,7 @@ function Canvas(props: { width: number; height: number }) {
       region,
       layers,
       scene: r.scene || undefined,
-      label: `圈选 ${regionText(region)}${layers.length ? ' · ' + layers.join('、') : ''}`,
+      label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
     });
   };
   const grant = (e: Point) => {
@@ -277,7 +302,7 @@ function Canvas(props: { width: number; height: number }) {
         from.set(null);
         to.set(null);
       }}
-      accessibilityLabel="在画面上选组件：点选，拖动框选，按住 Shift 加选"
+      accessibilityLabel={tr('preview.inspector')}
       testID="inspector"
     >
       <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
@@ -331,37 +356,232 @@ function Outlines(props: { width: number }) {
 
 /** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
  * and the comment or judgement. */
-function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const W = 380;
-  const measured = signal(150);
-  // beside the picked component when there is room in the pane (so it never covers it), else below or above it
-  const pos = computed(() => {
-    const H = measured();
-    const padX = Math.max(0, (props.room.width - props.width) / 2) + 16;
-    const padY = Math.max(0, (props.room.height - props.height) / 2);
-    const minX = -padX + 8,
-      maxX = props.width + padX - W - 8,
-      minY = -padY + 8,
-      maxY = props.height + padY - H - 8;
-    const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
-    const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
-    const b = selection()?.box;
-    if (!b) return { left: clampX(12), top: clampY(props.height - H - 12) };
-    const x = b.x * k(),
-      y = b.y * k(),
-      w = b.w * k(),
-      h = b.h * k();
-    if (x + w + 12 <= maxX) return { left: x + w + 12, top: clampY(y) };
-    if (x - W - 12 >= minX) return { left: x - W - 12, top: clampY(y) };
-    if (y + h + 12 <= maxY) return { left: clampX(x), top: y + h + 12 };
-    return { left: clampX(x), top: Math.max(minY, y - H - 12) };
+/** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
+ * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
+ * over it. Dragging a handle moves that end and the preview with it, so it lands where the problem starts or stops:
+ * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
+ * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
+ * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
+/** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
+const GAP = 8;
+function RangeBar() {
+  const width = signal(0);
+  const fps = () => timeline()?.fps || 30;
+  const d = () => timeline()?.duration || 1;
+  const x = (t: number) => (t / d()) * width();
+  const tOf = (px: number) => (px / Math.max(1, width())) * d();
+  const dragging = signal<'from' | 'to' | null>(null);
+  const mode = signal<'frames' | 'seconds' | 'fine'>('frames');
+  let x0 = 0;
+  let t0 = 0;
+  let which: 'from' | 'to' = 'from';
+  const snap = (t: number) => (mode() === 'seconds' ? Math.round(t) : Math.round(t * fps()) / fps());
+  /** An end's time as the timeline shows it: seconds to the hundredth and the frame. */
+  const stamp = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * fps())}`;
+  const done = () => dragging.set(null);
+  const handle = (end: 'from' | 'to') => (
+    <View
+      class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
+      style={{ left: x(span()[end]) }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        t0 = span()[end];
+        which = end;
+        mode.set(e.modifiers?.shift ? 'seconds' : e.modifiers?.alt ? 'fine' : 'frames');
+        dragging.set(end);
+      }}
+      onResponderMove={(e) => {
+        const dt = tOf(e.pageX - x0) / (mode() === 'fine' ? 8 : 1);
+        // from a moment both handles sit together: the drag's direction says which end it pulls out
+        if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
+        if (dragging() !== which) dragging.set(which);
+        setEnd(which, snap(t0 + dt));
+      }}
+      onResponderRelease={done}
+      onResponderTerminate={done}
+      accessibilityLabel={tr('range.handle', { end: end === 'from' ? tr('timeline.from') : tr('timeline.to'), at: stamp(span()[end]) })}
+      testID={`card-range-${end}`}
+    >
+      <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
+    </View>
+  );
+  // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
+  const label = (end: 'from' | 'to') => {
+    const W = 120;
+    const at = () => Math.max(0, Math.min(width() - W, x(span()[end]) - (end === 'from' ? W - 12 : 12)));
+    return (
+      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: at() }}>
+        <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
+          <Text
+            class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}
+            testID={`card-range-${end}-time`}
+          >
+            {stamp(span()[end])}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+  const both = () => span().from === span().to;
+  /** A stretch of track from a to b (px): active between the handles, else inactive with the elements' time inside. */
+  const seg = (a: number, b: number, active: boolean) => {
+    const w = b - a;
+    if (w <= 0) return null;
+    const outerL = a <= 0,
+      outerR = b >= width();
+    const l = life();
+    return (
+      <View
+        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-sm)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-sm)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        style={{ left: a, width: w }}
+      >
+        {!active && l ? (
+          <View class="absolute top-0 bottom-0 bg-secondary-container" style={{ left: x(l.start) - a, width: Math.max(2, x(l.end) - x(l.start)) }} />
+        ) : null}
+      </View>
+    );
+  };
+  return (
+    <View class="gap-(--space-1)">
+      <View class="h-6">
+        {label('from')}
+        <If when={!both()}>{label('to')}</If>
+      </View>
+      <View
+        class="h-11 justify-center"
+        onLayout={(e) => width.set(e.bounds.size.width)}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          const t = snap(tOf(e.locationX));
+          const { from, to } = span();
+          setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
+        }}
+        accessibilityLabel={tr('range.label')}
+        testID="card-range"
+      >
+        {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
+            sits exactly on its time. Outer ends are half its height round, the ends at a handle extra-small (radius-full beside a small corner would scale the small one to nothing); the picked elements'
+            time shows inside the inactive track */}
+        {seg(0, x(span().from) - GAP, false)}
+        <If when={!both()}>{seg(x(span().from) + GAP, x(span().to) - GAP, true)}</If>
+        {seg(x(span().to) + GAP, width(), false)}
+        {handle('from')}
+        {handle('to')}
+      </View>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
+        {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
+      </Text>
+    </View>
+  );
+}
+
+/** What is said about the picked part sits beside the preview, never over it: a side panel of the preview's own (not
+ * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
+ * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
+ * to its moment. */
+const sideWidth = signal(380);
+void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(300, Math.min(640, +v || 380))));
+function FeedbackSide() {
+  let x0 = 0;
+  let w0 = 0;
+  return (
+    <View class="flex-row" style={{ width: sideWidth() }} testID="feedback-side">
+      {/* its edge: drag it to make the side wider or narrower */}
+      <View
+        class="w-3 items-center justify-center hover:bg-accent"
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          x0 = e.pageX;
+          w0 = sideWidth();
+        }}
+        onResponderMove={(e) => sideWidth.set(Math.max(300, Math.min(640, w0 - (e.pageX - x0))))}
+        onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
+        accessibilityLabel={tr('range.resize')}
+        testID="feedback-side-edge"
+      >
+        <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
+      </View>
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
+        <Scroll class="flex-1" contentClass="gap-(--space-4) p-(--space-3)">
+          <FeedbackCard />
+          <Thread />
+        </Scroll>
+      </View>
+    </View>
+  );
+}
+
+/** What was said before about the picked elements (or scene), as one thread under the card. */
+function Thread() {
+  const said = computed(() => {
+    const s = selection();
+    const tl = timeline();
+    if (!s || !tl) return [];
+    const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
+    const at = (s.from ?? s.t ?? playhead()) as number;
+    const about = (layer?: string, layers?: string[], scene?: string) =>
+      names.size ? !!((layer && names.has(layer)) || layers?.some((l) => names.has(l))) : !!scene && scene === s.scene;
+    const rows = [
+      ...tl.notes
+        .filter((n) => listedAsNote(n) && about(n.layer, undefined, n.scene))
+        .map((n) => ({
+          key: 'n' + n.id,
+          t: n.t,
+          text: n.text,
+          who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'),
+          judge: n.author === 'judge',
+          verdict: n.verdict,
+          open: n.status !== 'resolved',
+        })),
+      ...tl.examples
+        .filter((e) => about(e.layer, e.layers, e.scene))
+        .map((e) => ({
+          key: 'e' + e.id,
+          t: e.t ?? e.from ?? 0,
+          text: e.note || (e.verdict === 'good' ? tr('common.good') : tr('common.bad')),
+          who: e.verdict === 'good' ? tr('common.good') : tr('common.bad'),
+          verdict: e.verdict,
+          open: true,
+        })),
+    ];
+    return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
   });
+  return (
+    <If when={said().length}>
+      <View class="gap-(--space-2)" testID="feedback-thread">
+        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+          {tr('range.said', { n: said().length })}
+        </Text>
+        {said().map((r) => (
+          <Press
+            onPress={() => seek(r.t)}
+            class="flex-row items-start gap-(--space-2) rounded-(--radius) px-(--space-2) py-(--space-1) hover:bg-accent"
+            accessibilityLabel={`${r.who}：${r.text}`}
+          >
+            <Icon
+              name={r.verdict === 'good' ? 'thumbs-up' : r.verdict === 'bad' ? 'thumbs-down' : r.who === tr('common.ai_review') ? 'sparkles' : 'message-square'}
+              size={16}
+              tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
+            />
+            <View class="flex-1">
+              <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {r.text}
+              </Text>
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
+            </View>
+          </Press>
+        ))}
+      </View>
+    </If>
+  );
+}
+
+function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View class="absolute" style={{ left: pos().left, top: pos().top, width: W }} onLayout={(e) => measured.set(e.bounds.size.height)} testID="feedback-card">
-      {/* it grows into place on a spring, its own view only */}
-      <Enter from="grow" class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg">
+    <View class="gap-(--space-3)" testID="feedback-card">
+      <View class="gap-(--space-3)">
         <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
           {levels().map((l, i) => (
             <>
@@ -382,7 +602,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
         <View class="absolute right-(--space-2) top-(--space-2)">
           <IconButton
             icon="x"
-            label={selection() ? '取消选中' : '关闭'}
+            label={selection() ? tr('shortcut.clear') : tr('rail.close')}
             size="sm"
             onPress={() => {
               selection.set(null);
@@ -396,14 +616,12 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
             {spanText()}
           </Text>
-          <View class="flex-1" />
-          <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
-          <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
         </View>
+        <RangeBar />
         <View class="flex-row items-center gap-(--space-2)">
           <If when={selection()?.layer}>
             <Button
-              label={isSolo() ? '看全部' : '只看这个'}
+              label={isSolo() ? tr('preview.see_all') : tr('preview.solo')}
               icon="scan"
               variant={isSolo() ? 'filled' : 'tonal'}
               size="sm"
@@ -423,9 +641,9 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           <View class="flex-1" />
           {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
           <If when={composition()}>
-            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
+            <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
             <Button
-              label="批注"
+              label={tr('common.comment')}
               icon="message-square-plus"
               variant={writing() === 'note' ? 'filled' : 'text'}
               size="sm"
@@ -435,7 +653,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           </If>
           <IconButton
             icon="thumbs-up"
-            label="好"
+            label={tr('common.good')}
             variant={writing() === 'good' ? 'filled' : 'tonal'}
             size="sm"
             onPress={() => writing.set('good')}
@@ -443,7 +661,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           />
           <IconButton
             icon="thumbs-down"
-            label="不好"
+            label={tr('common.bad')}
             variant={writing() === 'bad' ? 'filled' : 'tonal'}
             size="sm"
             onPress={() => writing.set('bad')}
@@ -456,25 +674,48 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
               <TextField
                 value={draft()}
                 onChange={draft.set}
-                onSubmit={submit}
+                onSubmit={() => void submit()}
                 autoFocus
-                label={writing() === 'note' ? '写批注' : '写原因'}
+                label={writing() === 'note' ? tr('preview.write_comment') : tr('preview.write_reason')}
                 placeholder={
-                  writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
+                  writing() === 'note'
+                    ? tr('preview.comment_placeholder')
+                    : writing() === 'good'
+                      ? tr('preview.good_placeholder')
+                      : tr('preview.bad_placeholder')
                 }
                 testID="feedback-draft"
               />
             </View>
-            <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
+            {/* a split button: the press does what the person chose last (or in Settings); the arrow chooses */}
+            <View class="flex-row items-center gap-(--space-1)">
+              <Button
+                split
+                label={AFTER[afterSaying()].button}
+                icon={AFTER[afterSaying()].icon}
+                size="sm"
+                onPress={() => void submit()}
+                disabled={!canSubmit()}
+                testID="feedback-submit"
+              />
+              <Picker
+                items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+                value={afterSaying()}
+                onChange={(v) => setAfterSaying(v as AfterSaying)}
+                label={tr('after.label')}
+                split
+                testID="feedback-after"
+              />
+            </View>
           </View>
           {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-          <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+          <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
             <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
               {picked().map((id) => (
                 <Chip
                   label={phrases().find((p) => p.id === id)?.text ?? id}
                   icon="quote"
-                  tone={writing() === 'good' ? 'good' : 'bad'}
+                  tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
                   onRemove={() => picked.set(picked().filter((x) => x !== id))}
                 />
               ))}
@@ -485,7 +726,13 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
                 <DimensionChip id={d.id} name={d.name} />
               ))}
               {offeredTags().map((o) => (
-                <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
+                <Chip
+                  label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
+                  icon="hash"
+                  tone="raised"
+                  onPress={() => tag(o.tag)}
+                  testID={`tag-${o.tag}`}
+                />
               ))}
               {offered().map((p) => (
                 <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
@@ -493,7 +740,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
             </View>
           </If>
         </If>
-      </Enter>
+      </View>
     </View>
   );
 }
@@ -534,7 +781,7 @@ function DimensionChip(props: { id: string; name: string }) {
       }}
       onResponderRelease={end}
       onResponderTerminate={end}
-      accessibilityLabel={`${props.name} ${score() ?? '未评分'}，按住左右拖动打分`}
+      accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
       testID={`rate-${props.id}`}
       class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
         live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
@@ -567,16 +814,19 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频', compare: '改动对比' };
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare' };
+const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
+const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare', media: 'image' };
+/** A picture or a sound under media/, by its file's extension. */
+export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
+const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
-    { value: 'new:composition', title: '新建合成…' },
-    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
-    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
-    ...references().map((r) => ({ value: `reference:${r.path}`, title: `参考 · ${r.name}` })),
+    { value: 'new:composition', title: tr('preview.new_composition') },
+    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
+    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
+    ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
   ]);
   const title = (t: Tab) =>
     t.kind === 'composition'
@@ -584,8 +834,10 @@ function Tabs() {
       : t.kind === 'reference'
         ? (references().find((r) => r.path === t.name)?.name ?? t.name)
         : t.kind === 'compare'
-          ? (t.compare?.title ?? '改动对比')
-          : t.name;
+          ? (t.compare?.title ?? tr('preview.kind.compare'))
+          : t.kind === 'media'
+            ? t.name.slice(t.name.lastIndexOf('/') + 1)
+            : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -612,7 +864,7 @@ function Tabs() {
   return (
     <View class="flex-1 flex-row items-center gap-(--space-1)">
       <If when={x() > 1}>
-        <IconButton icon="chevron-left" label="前面的标签" size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
+        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
       </If>
       <Scroll
         horizontal
@@ -634,22 +886,28 @@ function Tabs() {
                 onPress={() => switchTab(i)}
                 selected={i === active()}
                 class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                accessibilityLabel={`${KIND_NAME[t.kind]} ${title(t)}`}
+                accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
               >
-                <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
                 <Text
                   class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
                 >
                   {title(t)}
                 </Text>
               </Press>
-              <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
+              <IconButton
+                icon="x"
+                label={tr('layout.close_panel', { name: title(t) })}
+                size="sm"
+                onPress={() => closeTab(i)}
+                testID={`close-${t.kind}-${t.name}`}
+              />
             </View>
           ))}
         </View>
       </Scroll>
       <If when={max() - x() > 1}>
-        <IconButton icon="chevron-right" label="后面的标签" size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
+        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
       </If>
       <Picker
         items={items()}
@@ -660,7 +918,7 @@ function Tabs() {
           const [kind, ...rest] = v.split(':');
           openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
         }}
-        label="打开合成、素材或参考"
+        label={tr('preview.open_tab')}
         testID="open-tab"
       />
     </View>
@@ -668,7 +926,7 @@ function Tabs() {
 }
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
-const showing = computed(() => !!(composition() || asset() || reference()));
+const showing = computed(() => !!(composition() || asset() || reference() || mediaFile()));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -684,12 +942,12 @@ effect(() => {
 });
 function CopyNote() {
   const from = computed(() => timeline()?.from ?? null);
-  const where = () => from()?.projectName ?? '别的工程';
+  const where = () => from()?.projectName ?? tr('common.another_project');
   const write = async () => {
     const kind = composition() ? 'composition' : 'asset';
     await op('update_original', { kind, name: composition() || asset() });
     confirming.set(false);
-    wrote.set(`已经写回 ${where()} 的原件，那边的历史里可以撤回。`);
+    wrote.set(tr('preview.wrote_back', { where: where() }));
     await refresh();
   };
   return (
@@ -700,15 +958,15 @@ function CopyNote() {
       >
         <Icon name="folder-input" size={16} tone="on-secondary-container" />
         <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
-          {wrote() ||
-            (confirming()
-              ? `把这个工程里的样子写回 ${where()} 的「${from()?.name}」？${where()} 那边会变，别的工程里的副本不会。`
-              : `从 ${where()} 复制来的。在这里改只改这个工程的副本，原件不变。`)}
+          {wrote() || (confirming() ? tr('preview.write_back_confirm', { where: where(), name: from()?.name }) : tr('preview.copied_from', { where: where() }))}
         </Text>
         <If when={!wrote()}>
-          <If when={confirming()} else={<Button label="也改原件" variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}>
-            <Button label="取消" variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
-            <Button label="写回原件" variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
+          <If
+            when={confirming()}
+            else={<Button label={tr('preview.update_original')} variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}
+          >
+            <Button label={tr('common.cancel')} variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
+            <Button label={tr('preview.write_back')} variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
           </If>
         </If>
       </View>
@@ -719,19 +977,19 @@ function CopyNote() {
 function Toolbar() {
   const status = computed(() => {
     const l = lint();
-    if (!l) return { label: '检查中', tone: 'neutral' as const };
-    if (l.errors) return { label: `${l.errors} 个错误`, tone: 'bad' as const };
-    if (l.warnings) return { label: `${l.warnings} 个提醒`, tone: 'neutral' as const };
-    return { label: '检查通过', tone: 'good' as const };
+    if (!l) return { label: tr('preview.checking'), tone: 'neutral' as const };
+    if (l.errors) return { label: tr('preview.errors', { n: l.errors }), tone: 'bad' as const };
+    if (l.warnings) return { label: tr('preview.warnings', { n: l.warnings }), tone: 'neutral' as const };
+    return { label: tr('preview.checks_pass'), tone: 'good' as const };
   });
   return (
-    <PanelHeader icon="video" title="预览" handle={PREVIEW}>
+    <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
       <If when={composition()}>
         <FormatChip />
       </If>
-      <If when={showing() && !reference()}>
+      <If when={showing() && !reference() && !mediaFile()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
     </PanelHeader>
@@ -768,12 +1026,14 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
     <View class="h-10 flex-row items-center rounded-(--radius) bg-muted" testID="clock-chip">
       <Press
         onPress={() => setTimeUnit(frames() ? 'time' : 'frame')}
-        accessibilityLabel={frames() ? '按帧计，换成时间' : '按时间计，换成帧'}
+        accessibilityLabel={frames() ? tr('preview.in_frames') : tr('preview.in_seconds')}
         class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
         testID="clock-unit"
       >
         <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{frames() ? '帧' : '秒'}</Text>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">
+          {frames() ? tr('preview.frames_unit') : tr('preview.seconds_unit')}
+        </Text>
       </Press>
       <Input
         value={editing() ? props.jump : now()}
@@ -795,10 +1055,57 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
         }}
         ref={(r: InputRef) => (field = r)}
         placeholder={now()}
-        accessibilityLabel={frames() ? '跳到第几帧' : '跳到时间（秒或 分:秒）'}
+        accessibilityLabel={frames() ? tr('preview.go_frame') : tr('preview.go_time')}
         class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
         testID="clock"
       />
+    </View>
+  );
+}
+
+const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
+
+/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
+function MediaStage(props: { path: string }) {
+  const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
+  const mine = () => held() === props.path;
+  const t = () => (mine() ? heard().t : 0);
+  const d = () => (mine() ? heard().d : NaN);
+  return (
+    <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
+      {isSound(props.path) ? (
+        <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
+          <View class="flex-row items-center gap-(--space-4)">
+            <IconButton
+              icon={sounding() === props.path ? 'pause' : 'play'}
+              label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
+              variant="filled"
+              onPress={() => toggleSound(props.path)}
+              testID="media-play"
+            />
+            <View class="flex-1 gap-(--space-1)">
+              <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
+              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
+                {`${clockOf(t())} / ${clockOf(d())}`}
+              </Text>
+            </View>
+          </View>
+          <Slider
+            value={t()}
+            min={0}
+            max={Number.isFinite(d()) ? d() : 1}
+            step={0.1}
+            onChange={({ value }) => seekSound(props.path, value as number)}
+            accessibilityLabel={tr('preview.heard')}
+            class="h-8 justify-center"
+            trackClass="h-1 rounded-(--radius-full) bg-muted"
+            rangeClass="rounded-(--radius-full) bg-primary"
+            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+          />
+        </View>
+      ) : (
+        <Image src={`${base()}/${props.path}`} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
+      )}
     </View>
   );
 }
@@ -818,85 +1125,93 @@ export function PreviewPane() {
     <Panel testID="panel-preview">
       <Toolbar />
       <CopyNote />
-      <View
-        class="flex-1 items-center justify-center px-(--space-7)"
-        onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
-      >
-        <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
-          <If when={!comparing()} else={<CompareStage room={room()} />}>
-            <View style={{ width: size().width, height: size().height }}>
-              <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                <If when={stageHtml()}>
-                  <WebView
-                    ref={(r) => (web = r)}
-                    html={stageHtml()}
-                    baseUrl={`${base()}/runtime/stage.html`}
-                    scrollable={false}
-                    onMessage={(e) => onMessage(e.data)}
-                    class="absolute inset-0"
-                    testID="stage"
-                  />
-                </If>
-                {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+      <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
+        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
+        <If when={!mediaFile()} else={<MediaStage path={mediaFile()} />}>
+          <View class="flex-1">
+            <View
+              class="flex-1 items-center justify-center px-(--space-7)"
+              onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+            >
+              <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={!comparing()} else={<CompareStage room={room()} />}>
+                  <View style={{ width: size().width, height: size().height }}>
+                    <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                      <If when={stageHtml()}>
+                        <WebView
+                          ref={(r) => (web = r)}
+                          html={stageHtml()}
+                          baseUrl={`${base()}/runtime/stage.html`}
+                          scrollable={false}
+                          onMessage={(e) => onMessage(e.data)}
+                          class="absolute inset-0"
+                          testID="stage"
+                        />
+                      </If>
+                      {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                <If
-                  when={ready()}
-                  else={
-                    <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                        {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
-                      </Text>
+                      <If
+                        when={ready()}
+                        else={
+                          <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                              {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
+                            </Text>
+                          </View>
+                        }
+                      >
+                        <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                      </If>
+                      <PickedRegion width={size().width} />
                     </View>
-                  }
-                >
-                  <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                    <Canvas width={size().width} height={size().height} />
+                    <Outlines width={size().width} />
+                  </View>
                 </If>
-                <PickedRegion width={size().width} />
-              </View>
-              <Canvas width={size().width} height={size().height} />
-              <Outlines width={size().width} />
-              <If when={selection() || writing()}>
-                <FeedbackCard width={size().width} height={size().height} room={room()} />
+              </If>
+              {/* what agents changed that waits for a look: over the preview, not in the compare tab it opens */}
+              <If when={!comparing()}>
+                <Inbox />
               </If>
             </View>
-          </If>
+            <If when={showing()}>
+              <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                <View class="flex-row items-center gap-(--space-4)">
+                  <IconButton
+                    icon={playing() ? 'pause' : 'play'}
+                    label={playing() ? tr('preview.pause') : tr('preview.play')}
+                    variant="filled"
+                    onPress={() => playing.set(!playing())}
+                    testID="play"
+                  />
+                  <View class="flex-1">
+                    <Slider
+                      value={playhead()}
+                      min={0}
+                      max={Math.max(d() - 1 / 30, 0.01)}
+                      step={1 / 30}
+                      onChange={({ value }) => {
+                        playing.set(false);
+                        playhead.set(value as number);
+                      }}
+                      accessibilityLabel={tr('preview.time')}
+                      class="h-8 justify-center"
+                      trackClass="h-1 rounded-(--radius-full) bg-muted"
+                      rangeClass="rounded-(--radius-full) bg-primary"
+                      thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+                    />
+                  </View>
+                  <Clock jump={jump()} onJump={jump.set} />
+                </View>
+              </View>
+            </If>
+          </View>
         </If>
-        {/* what agents changed that waits for a look: over the preview, not in the compare tab it opens */}
-        <If when={!comparing()}>
-          <Inbox />
+        {/* what is said about the picked part, beside the picture so it never covers it */}
+        <If when={showing() && !mediaFile() && !comparing() && (selection() || writing())}>
+          <FeedbackSide />
         </If>
       </View>
-      <If when={showing()}>
-        <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-          <View class="flex-row items-center gap-(--space-4)">
-            <IconButton
-              icon={playing() ? 'pause' : 'play'}
-              label={playing() ? '暂停' : '播放'}
-              variant="filled"
-              onPress={() => playing.set(!playing())}
-              testID="play"
-            />
-            <View class="flex-1">
-              <Slider
-                value={playhead()}
-                min={0}
-                max={Math.max(d() - 1 / 30, 0.01)}
-                step={1 / 30}
-                onChange={({ value }) => {
-                  playing.set(false);
-                  playhead.set(value as number);
-                }}
-                accessibilityLabel="时间"
-                class="h-8 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-primary"
-                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-              />
-            </View>
-            <Clock jump={jump()} onJump={jump.set} />
-          </View>
-        </View>
-      </If>
     </Panel>
   );
 }

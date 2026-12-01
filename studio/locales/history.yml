@@ -1,0 +1,78 @@
+# The Studio's words for history, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+history.agent_chat:
+  en: 'Agent · chat'
+  zh: 'Agent · 对话'
+history.before:
+  en: 'Go back to before this'
+  zh: '回到这次之前'
+history.compare:
+  en: 'Compare before and after'
+  zh: '对比前后'
+history.empty_body:
+  en: "Every change from now on, yours or an agent's, is kept here to compare and restore."
+  zh: '之后每次改动（你做的或 Agent 做的）都会记在这里，可以对比和恢复。'
+history.empty_title:
+  en: 'No changes yet'
+  zh: '还没有改动'
+history.file_added:
+  en: ' · new'
+  zh: ' · 新建'
+history.file_changed:
+  en: ' · %{n} changes'
+  zh: ' · 改了 %{n} 处'
+history.file_changed_one:
+  en: ' · 1 change'
+  zh: ' · 改了 1 处'
+history.file_removed:
+  en: ' · deleted'
+  zh: ' · 删除'
+history.me:
+  en: 'Me'
+  zh: '我'
+history.more:
+  en: '%{n} more'
+  zh: '还有 %{n} 处'
+history.none:
+  en: 'none'
+  zh: '无'
+history.now:
+  en: 'now'
+  zh: '现在'
+history.outside:
+  en: 'Outside'
+  zh: '外部'
+history.outside_change:
+  en: 'Changed outside MOGA'
+  zh: '在 MOGA 之外改的'
+history.restore:
+  en: 'Restore this version'
+  zh: '恢复到这个版本'
+history.row:
+  en: '%{title}, %{who}, %{when}'
+  zh: '%{title}，%{who}，%{when}'
+history.save:
+  en: 'Save'
+  zh: '存'
+history.snapshot:
+  en: 'Save now as a version'
+  zh: '把现在存成一个版本'
+history.snapshot_name:
+  en: 'Version name'
+  zh: '版本的名字'
+history.snapshot_placeholder:
+  en: 'e.g. First cut for the client'
+  zh: '比如：给客户的第一版'
+history.start:
+  en: 'Started tracking'
+  zh: '开始记录'
+history.this_tab:
+  en: 'This tab'
+  zh: '这个标签'
+history.waiting:
+  en: 'Waiting for a look'
+  zh: '待看'
+history.whole_project:
+  en: 'Whole project'
+  zh: '整个工程'

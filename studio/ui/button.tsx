@@ -35,6 +35,10 @@ export function Button(props: {
   variant?: Variant;
   icon?: IconName;
   size?: 'sm' | 'md';
+  /** The leading half of an M3 split button (sm, 32 px tall): its outer corners half its height, its right corners
+   * extra-small against the menu half (Picker split). Not radius-full: a 9999 px corner beside a 4 px one makes the
+   * renderer scale both down, and the small one goes square. */
+  split?: boolean;
   disabled?: boolean;
   onPress?: () => void;
   testID?: string;
@@ -49,7 +53,7 @@ export function Button(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) rounded-(--radius-full) ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`flex-row items-center justify-center gap-(--space-3) ${props.split ? 'rounded-l-(--radius-lg) rounded-r-(--radius-xs)' : 'rounded-(--radius-full)'} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
       <Text

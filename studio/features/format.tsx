@@ -8,13 +8,34 @@ import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
 import { op } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
+import { t as tr } from 'nsh/i18n';
 
 const SIZES = [
-  { value: '1920x1080', label: '横屏 1920×1080' },
-  { value: '1080x1920', label: '竖屏 1080×1920' },
-  { value: '1080x1080', label: '方形 1080×1080' },
+  {
+    value: '1920x1080',
+    get label() {
+      return tr('format.landscape');
+    },
+  },
+  {
+    value: '1080x1920',
+    get label() {
+      return tr('format.portrait');
+    },
+  },
+  {
+    value: '1080x1080',
+    get label() {
+      return tr('format.square');
+    },
+  },
   { value: '3840x2160', label: '4K 3840×2160' },
-  { value: 'custom', label: '自定义' },
+  {
+    value: 'custom',
+    get label() {
+      return tr('format.custom');
+    },
+  },
 ];
 const RATES = ['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: `${v} fps` }));
 
@@ -61,11 +82,11 @@ export function FormatDialog() {
         await op('new_composition', { name: name(), width, height, fps: Number(fps()) });
         await loadProject();
         openTab({ kind: 'composition', name: name() });
-        tell(`新建了合成 ${name()}，${width}×${height} · ${fps()} fps`);
+        tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: fps() }));
       } else {
         await op('set_format', { composition: composition(), width, height, fps: Number(fps()) });
         await refresh();
-        tell(`${composition()} 现在是 ${width}×${height} · ${fps()} fps`);
+        tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: fps() }));
       }
       formatDialog.set(null);
     } catch (e) {
@@ -77,23 +98,31 @@ export function FormatDialog() {
     <Dialog
       open={!!formatDialog()}
       onOpenChange={({ open }) => !open && formatDialog.set(null)}
-      accessibilityLabel={formatDialog() === 'new' ? '新建合成' : '画幅和帧率'}
+      accessibilityLabel={formatDialog() === 'new' ? tr('format.new') : tr('format.title')}
       style={{ width: 480 }}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="format-dialog"
     >
       <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-        {formatDialog() === 'new' ? '新建合成' : `${composition()} 的画幅和帧率`}
+        {formatDialog() === 'new' ? tr('format.new') : tr('format.title_of', { name: composition() })}
       </Text>
       {formatDialog() === 'new' ? (
         <View class="gap-(--space-2)">
-          <Text class={label}>名字</Text>
-          <TextField value={name()} onChange={name.set} onSubmit={save} autoFocus label="合成的名字" placeholder="例如 launch-vertical" testID="format-name" />
+          <Text class={label}>{tr('format.name')}</Text>
+          <TextField
+            value={name()}
+            onChange={name.set}
+            onSubmit={save}
+            autoFocus
+            label={tr('format.name_label')}
+            placeholder={tr('format.name_placeholder')}
+            testID="format-name"
+          />
         </View>
       ) : null}
       <View class="gap-(--space-2)">
-        <Text class={label}>画幅</Text>
+        <Text class={label}>{tr('format.size')}</Text>
         <View class="flex-row flex-wrap gap-(--space-2)">
           {SIZES.map((s) => (
             <Chip label={s.label} selected={size() === s.value} onPress={() => size.set(s.value)} testID={`size-${s.value}`} />
@@ -102,26 +131,24 @@ export function FormatDialog() {
         {size() === 'custom' ? (
           <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
-              <TextField value={w()} onChange={w.set} label="宽（像素）" placeholder="宽" testID="format-width" />
+              <TextField value={w()} onChange={w.set} label={tr('format.width_label')} placeholder={tr('format.width')} testID="format-width" />
             </View>
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">×</Text>
             <View class="flex-1">
-              <TextField value={h()} onChange={h.set} label="高（像素）" placeholder="高" testID="format-height" />
+              <TextField value={h()} onChange={h.set} label={tr('format.height_label')} placeholder={tr('format.height')} testID="format-height" />
             </View>
           </View>
         ) : null}
       </View>
       <View class="gap-(--space-2)">
-        <Text class={label}>帧率</Text>
+        <Text class={label}>{tr('format.fps')}</Text>
         <Segmented value={fps()} onChange={fps.set} items={RATES} />
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          预览按这个帧率一帧一帧走，导出也是这个帧率。时间按秒记，改帧率不会改变场景的长短。
-        </Text>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
       </View>
       {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
       <View class="flex-row justify-end gap-(--space-2)">
-        <Button label="取消" variant="text" onPress={() => formatDialog.set(null)} testID="format-cancel" />
-        <Button label={formatDialog() === 'new' ? '新建' : '保存'} onPress={save} disabled={!valid()} testID="format-save" />
+        <Button label={tr('common.cancel')} variant="text" onPress={() => formatDialog.set(null)} testID="format-cancel" />
+        <Button label={formatDialog() === 'new' ? tr('format.create') : tr('format.save')} onPress={save} disabled={!valid()} testID="format-save" />
       </View>
     </Dialog>
   );

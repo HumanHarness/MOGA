@@ -1,0 +1,75 @@
+# The Studio's words for layout, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+layout.close_panel:
+  en: 'Close %{name}'
+  zh: '关闭 %{name}'
+layout.drop_beside:
+  en: 'Let go to put %{me} %{side} %{host}'
+  zh: '松开，%{me}放在%{host}%{side}'
+layout.drop_column:
+  en: 'Let go to put %{me} in a new column here'
+  zh: '松开，%{me}在这里插入一列'
+layout.drop_edge:
+  en: 'Let go to give %{me} %{edge}'
+  zh: '松开，%{me}占%{edge}'
+layout.drop_move:
+  en: 'Let go to move %{me} here'
+  zh: '松开，%{me}换到这个位置'
+layout.drop_row:
+  en: 'Let go to put %{me} in a new row here'
+  zh: '松开，%{me}在这里插入一行'
+layout.drop_tab:
+  en: 'Let go to add %{me} to %{host} as a tab'
+  zh: '松开，%{me}放进%{host}当标签'
+layout.handle_back:
+  en: 'Press to switch here, drag to move or reorder'
+  zh: '点一下切到这里，拖动换位置或换顺序'
+layout.handle_front:
+  en: 'Drag to move it, press to hide it'
+  zh: '拖动换位置，点一下收起'
+layout.hide:
+  en: 'Hide'
+  zh: '收起'
+layout.menu_beside:
+  en: 'Put it %{side} this panel'
+  zh: '放在这个面板%{side}'
+layout.menu_edge:
+  en: 'Move to %{edge}'
+  zh: '移到%{edge}'
+layout.menu_tab:
+  en: 'Add to this panel as a tab'
+  zh: '放进这个面板当标签'
+layout.no_other_panels:
+  en: 'No other panels are open'
+  zh: '没有别的面板开着'
+layout.resize_height:
+  en: 'Resize panel height'
+  zh: '调整面板高度'
+layout.resize_width:
+  en: 'Resize panel width'
+  zh: '调整面板宽度'
+layout.side.bottom:
+  en: 'below'
+  zh: '下方'
+layout.side.left:
+  en: 'left of'
+  zh: '左边'
+layout.side.right:
+  en: 'right of'
+  zh: '右边'
+layout.side.top:
+  en: 'above'
+  zh: '上方'
+layout.window.bottom:
+  en: "the window's bottom row"
+  zh: '窗口最下方一行'
+layout.window.left:
+  en: "the window's leftmost column"
+  zh: '窗口最左边一列'
+layout.window.right:
+  en: "the window's rightmost column"
+  zh: '窗口最右边一列'
+layout.window.top:
+  en: "the window's top row"
+  zh: '窗口最上方一行'

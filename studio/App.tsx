@@ -41,18 +41,85 @@ import { error, loadChats, loadProject, mode, notice, type Notice } from './stor
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
+import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
+import { t as tr } from 'nsh/i18n';
 
-registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
-registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
-registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', order: 20, render: () => <AssetsPane /> });
-registerPanel({ id: 'comments', title: '反馈', icon: 'sticky-note', place: 'side', order: 25, render: () => <CommentsPane /> });
-registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place: 'side', order: 30, render: () => <HistoryPane /> });
-registerPanel({ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, chrome: false, render: () => <PreviewPane /> });
-registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
+registerPanel({
+  id: 'projects',
+  get title() {
+    return tr('panel.projects');
+  },
+  icon: 'folder-open',
+  place: 'side',
+  order: 5,
+  render: () => <ProjectsPane />,
+});
+registerPanel({
+  id: 'chat',
+  get title() {
+    return tr('panel.chat');
+  },
+  icon: 'message-square',
+  place: 'side',
+  order: 10,
+  render: () => <ChatPane />,
+});
+registerPanel({
+  id: 'library',
+  get title() {
+    return tr('panel.library');
+  },
+  icon: 'shapes',
+  place: 'side',
+  order: 20,
+  render: () => <AssetsPane />,
+});
+registerPanel({
+  id: 'comments',
+  get title() {
+    return tr('panel.comments');
+  },
+  icon: 'sticky-note',
+  place: 'side',
+  order: 25,
+  render: () => <CommentsPane />,
+});
+registerPanel({
+  id: 'history',
+  get title() {
+    return tr('panel.history');
+  },
+  icon: 'rotate-ccw-clock',
+  place: 'side',
+  order: 30,
+  render: () => <HistoryPane />,
+});
+registerPanel({
+  id: PREVIEW,
+  get title() {
+    return tr('panel.preview');
+  },
+  icon: 'video',
+  place: 'sub',
+  order: 0,
+  chrome: false,
+  render: () => <PreviewPane />,
+});
+registerPanel({
+  id: 'timeline',
+  get title() {
+    return tr('panel.timeline');
+  },
+  icon: 'panel-bottom',
+  place: 'sub',
+  order: 10,
+  chrome: false,
+  render: () => <TimelinePanel />,
+});
 
 /** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview and
  * the timeline draw their own panel and header, and have a place to themselves. */
@@ -140,7 +207,7 @@ function Part(props: { n: Node }) {
       axis={n.axis === 'row' ? 'horizontal' : 'vertical'}
       class="flex-1 gap-(--panel-gap)"
       handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
-      handleAccessibilityLabel={n.axis === 'row' ? '调整面板宽度' : '调整面板高度'}
+      handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
       onResize={(e) => setSizes(n.id, e.sizes)}
     >
       {n.kids.map((k, i) => (
@@ -233,7 +300,9 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
-    .finally(splashReady);
+    .finally(splashReady)
+    // what is new since the version last seen, over the start screen
+    .then(showWhatsNew);
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -259,6 +328,7 @@ function App() {
       <FormatDialog />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
+      <ChangelogDialog />
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />

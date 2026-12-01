@@ -1,0 +1,21 @@
+# The Studio's words for update, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+update.check:
+  en: 'Check for updates'
+  zh: '检查更新'
+update.check_menu:
+  en: 'Check for Updates…'
+  zh: '检查更新…'
+update.checking:
+  en: 'Checking…'
+  zh: '正在检查…'
+update.menu_edit:
+  en: 'Edit'
+  zh: '编辑'
+update.menu_window:
+  en: 'Window'
+  zh: '窗口'
+update.no_auto:
+  en: 'This copy does not update itself (dev run or web)'
+  zh: '这份不会自动更新（开发运行或网页版）'

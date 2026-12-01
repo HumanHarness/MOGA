@@ -7,12 +7,12 @@
 //   skipped; once the person chose automatic updates, it installs as the app quits.
 // - 检查更新… in the app menu (macOS) and in Settings: a check the person asked for, which reports every outcome.
 // A development run (`nsh run`) and the web target never update; shellInfo() then has no version.
-import { signal, Text, View } from 'nsh';
+import { effect, locale, signal, Text, View } from 'nsh';
 import { Menu } from 'nsh/desktop';
 import { promptForUpdate, shellInfo } from 'nsh/updater';
 import { Button } from '../ui/button';
+import { t as tr } from 'nsh/i18n';
 
-const LOCALE = 'zh-CN';
 const EVERY = 6 * 60 * 60 * 1000;
 
 /** The installed app, or null in a development run and on the web, where nothing updates. */
@@ -28,7 +28,7 @@ export async function checkNow() {
   if (checking()) return;
   checking.set(true);
   try {
-    await promptForUpdate({ locale: LOCALE });
+    await promptForUpdate({ locale: locale() });
   } finally {
     checking.set(false);
   }
@@ -41,7 +41,7 @@ function setMenu() {
       label: 'MOGA Studio',
       submenu: [
         { role: 'about' },
-        { label: '检查更新…', onSelect: () => void checkNow() },
+        { label: tr('update.check_menu'), onSelect: () => void checkNow() },
         { type: 'separator' },
         { role: 'hide' },
         { role: 'hideOthers' },
@@ -51,18 +51,22 @@ function setMenu() {
       ],
     },
     {
-      label: '编辑',
+      label: tr('update.menu_edit'),
       submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }],
     },
-    { label: '窗口', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'toggleFullScreen' }, { type: 'separator' }, { role: 'close' }] },
+    {
+      label: tr('update.menu_window'),
+      submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'toggleFullScreen' }, { type: 'separator' }, { role: 'close' }],
+    },
   ]);
 }
 
 /** Called once from the app: the menu item, then a quiet check now and every few hours. */
 export function watchForUpdates() {
   if (!installed()) return;
-  setMenu();
-  const quiet = () => void promptForUpdate({ quiet: true, locale: LOCALE });
+  // the menu is native: set it again when the language changes
+  effect(() => setMenu());
+  const quiet = () => void promptForUpdate({ quiet: true, locale: locale() });
   quiet();
   setInterval(quiet, EVERY);
 }
@@ -73,13 +77,13 @@ export function UpdateRow() {
   return (
     <View class="flex-row items-center gap-(--space-3)" testID="settings-update">
       <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">
-        {app ? `MOGA Studio ${app.version}${app.build === null ? '' : ` (${app.build})`} · NSH ${app.nsh}` : '这份不会自动更新（开发运行或网页版）'}
+        {app ? `MOGA Studio ${app.version}${app.build === null ? '' : ` (${app.build})`} · NSH ${app.nsh}` : tr('update.no_auto')}
       </Text>
       {app ? (
         <Button
           variant="outlined"
           size="sm"
-          label={checking() ? '正在检查…' : '检查更新'}
+          label={checking() ? tr('update.checking') : tr('update.check')}
           onPress={() => void checkNow()}
           disabled={checking()}
           testID="settings-check-update"

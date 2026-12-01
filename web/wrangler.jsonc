@@ -18,9 +18,7 @@
   // readSiteStyle is sent to the page as source: no name helpers in it
   "keep_names": false,
   "routes": [
-    // the Studio's own address; trymoga.app becomes the marketing site (its own Worker) once that is ready
+    // the Studio's own address; trymoga.app and www are the marketing site (HumanHarness/moga-site, its own Worker)
     { "pattern": "app.trymoga.app", "custom_domain": true },
-    { "pattern": "trymoga.app", "custom_domain": true },
-    { "pattern": "www.trymoga.app", "custom_domain": true },
   ],
 }

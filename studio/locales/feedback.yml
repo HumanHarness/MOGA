@@ -1,0 +1,6 @@
+# The Studio's words for feedback, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+feedback.fix_this:
+  en: 'Fix it as this feedback says'
+  zh: '按这条反馈改'

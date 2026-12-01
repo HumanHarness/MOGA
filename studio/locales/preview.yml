@@ -1,0 +1,147 @@
+# The Studio's words for preview, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+preview.bad_placeholder:
+  en: "What's off? #tag says what it is"
+  zh: '哪里不好？#标签 说它是什么'
+preview.checking:
+  en: 'Checking'
+  zh: '检查中'
+preview.checks_pass:
+  en: 'Checks pass'
+  zh: '检查通过'
+preview.comment_placeholder:
+  en: 'What should change? The agent will follow it'
+  zh: '哪里要改？Agent 会照着改'
+preview.copied_from:
+  en: "Copied from %{where}. Changes here only change this project's copy; the original stays."
+  zh: '从 %{where} 复制来的。在这里改只改这个工程的副本，原件不变。'
+preview.empty_body:
+  en: 'Ask the agent to make one in the chat, or bring one in from another project.'
+  zh: '在对话里让 Agent 做一个，或者把别的工程里的合成导进来。'
+preview.empty_title:
+  en: 'No compositions in this project yet'
+  zh: '这个工程还没有合成'
+preview.errors:
+  en: '%{n} errors'
+  zh: '%{n} 个错误'
+preview.frames_unit:
+  en: 'f'
+  zh: '帧'
+preview.go_frame:
+  en: 'Go to frame'
+  zh: '跳到第几帧'
+preview.go_time:
+  en: 'Go to time (seconds or min:sec)'
+  zh: '跳到时间（秒或 分:秒）'
+preview.good_placeholder:
+  en: 'What works? #tag says what it is'
+  zh: '好在哪里？#标签 说它是什么'
+preview.heard:
+  en: 'Where it is playing'
+  zh: '听到哪里'
+preview.in_frames:
+  en: 'In frames; switch to time'
+  zh: '按帧计，换成时间'
+preview.in_seconds:
+  en: 'In time; switch to frames'
+  zh: '按时间计，换成帧'
+preview.inspector:
+  en: 'Pick components on the frame: click, drag a box, hold Shift to add'
+  zh: '在画面上选组件：点选，拖动框选，按住 Shift 加选'
+preview.keep:
+  en: 'Keep'
+  zh: '存档'
+preview.kind.asset:
+  en: 'Asset'
+  zh: '素材'
+preview.kind.compare:
+  en: 'Compare changes'
+  zh: '改动对比'
+preview.kind.composition:
+  en: 'Composition'
+  zh: '合成'
+preview.kind.media:
+  en: 'Asset'
+  zh: '素材'
+preview.kind.reference:
+  en: 'Video'
+  zh: '视频'
+preview.loading:
+  en: 'Loading the preview…'
+  zh: '预览加载中…'
+preview.new_composition:
+  en: 'New composition…'
+  zh: '新建合成…'
+preview.new_tag:
+  en: 'New tag %{tag}'
+  zh: '新标签 %{tag}'
+preview.no_server:
+  en: "Can't reach the server, so the preview can't open"
+  zh: '连不上服务器，预览打不开'
+preview.open_tab:
+  en: 'Open a composition, asset or reference'
+  zh: '打开合成、素材或参考'
+preview.pause:
+  en: 'Pause'
+  zh: '暂停'
+preview.play:
+  en: 'Play'
+  zh: '播放'
+preview.post:
+  en: 'Post'
+  zh: '发表'
+preview.rate:
+  en: '%{name} %{score}, hold and drag left or right to score'
+  zh: '%{name} %{score}，按住左右拖动打分'
+preview.reference:
+  en: 'Reference'
+  zh: '参考'
+preview.seconds_unit:
+  en: 's'
+  zh: '秒'
+preview.see_all:
+  en: 'Show all'
+  zh: '看全部'
+preview.set_from:
+  en: 'Start'
+  zh: '起点'
+preview.set_to:
+  en: 'End'
+  zh: '终点'
+preview.solo:
+  en: 'Only this'
+  zh: '只看这个'
+preview.tabs_back:
+  en: 'Earlier tabs'
+  zh: '前面的标签'
+preview.tabs_more:
+  en: 'Later tabs'
+  zh: '后面的标签'
+preview.time:
+  en: 'Time'
+  zh: '时间'
+preview.unrated:
+  en: 'unrated'
+  zh: '未评分'
+preview.update_original:
+  en: 'Change the original too'
+  zh: '也改原件'
+preview.warnings:
+  en: '%{n} warnings'
+  zh: '%{n} 个提醒'
+preview.write_back:
+  en: 'Write back'
+  zh: '写回原件'
+preview.write_back_confirm:
+  en: 'Write this project''s version back to "%{name}" in %{where}? %{where} changes; copies in other projects don''t.'
+  zh: '把这个工程里的样子写回 %{where} 的「%{name}」？%{where} 那边会变，别的工程里的副本不会。'
+preview.write_comment:
+  en: 'Write a comment'
+  zh: '写批注'
+preview.write_reason:
+  en: 'Say why'
+  zh: '写原因'
+preview.wrote_back:
+  en: 'Written back to the original in %{where}; its history can undo it.'
+  zh: '已经写回 %{where} 的原件，那边的历史里可以撤回。'

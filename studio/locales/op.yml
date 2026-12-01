@@ -1,0 +1,75 @@
+# The Studio's words for op, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+op.accept_rule:
+  en: 'Added rule'
+  zh: '加规则'
+op.add_note:
+  en: 'Added comment'
+  zh: '加批注'
+op.answer_finding:
+  en: 'Answered AI review'
+  zh: '回答 AI 评审'
+op.delete_asset:
+  en: 'Deleted asset'
+  zh: '删除素材'
+op.delete_composition:
+  en: 'Deleted composition'
+  zh: '删除合成'
+op.judge:
+  en: 'AI review'
+  zh: 'AI 评审'
+op.link_reference:
+  en: 'Linked reference'
+  zh: '链接参考'
+op.new_composition:
+  en: 'New composition'
+  zh: '新建合成'
+op.outside:
+  en: 'Changed outside MOGA'
+  zh: '在 MOGA 之外改的'
+op.patch_composition:
+  en: 'Edited composition'
+  zh: '改合成'
+op.promote_example:
+  en: 'Saved as template'
+  zh: '存成模板'
+op.put_asset:
+  en: 'Edited asset'
+  zh: '改素材'
+op.put_composition:
+  en: 'Wrote composition'
+  zh: '写入合成'
+op.put_strings:
+  en: 'Edited translations'
+  zh: '改翻译'
+op.redo:
+  en: 'Redo'
+  zh: '重做'
+op.resolve_note:
+  en: 'Resolved comment'
+  zh: '处理批注'
+op.restore:
+  en: 'Restored version'
+  zh: '恢复版本'
+op.set_format:
+  en: 'Changed format'
+  zh: '改画幅帧率'
+op.set_keyframe:
+  en: 'Changed keyframe'
+  zh: '改关键帧'
+op.set_motion:
+  en: 'Changed motion'
+  zh: '改动效'
+op.set_props:
+  en: 'Changed properties'
+  zh: '改属性'
+op.start:
+  en: 'Started recording'
+  zh: '开始记录'
+op.undo:
+  en: 'Undo'
+  zh: '撤回'
+op.use_template:
+  en: 'Used template'
+  zh: '用模板'

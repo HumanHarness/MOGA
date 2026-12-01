@@ -1,0 +1,72 @@
+# The Studio's words for compare, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+compare.after:
+  en: 'After'
+  zh: '改动后'
+compare.align_clock:
+  en: 'Same time'
+  zh: '同一时刻'
+compare.align_enter:
+  en: 'Align by entrance'
+  zh: '按入场对齐'
+compare.alone:
+  en: 'Asset alone'
+  zh: '素材单独看'
+compare.before:
+  en: 'Before'
+  zh: '改动前'
+compare.deleted:
+  en: '%{name} deleted'
+  zh: '%{name} 已删掉'
+compare.drag:
+  en: 'Drag the compare line'
+  zh: '拖动对比线'
+compare.enter:
+  en: 'enters'
+  zh: '入场'
+compare.items:
+  en: '%{n} items'
+  zh: '%{n} 项'
+compare.look:
+  en: 'Look at %{what}'
+  zh: '看 %{what}'
+compare.missing:
+  en: 'Not in this version yet'
+  zh: '这个版本里还没有它'
+compare.next_waiting:
+  en: 'Next one waiting'
+  zh: '下一个待看的'
+compare.none:
+  en: 'none'
+  zh: '无'
+compare.not_yet:
+  en: 'no %{name} yet'
+  zh: '还没有 %{name}'
+compare.onion:
+  en: 'Onion skin'
+  zh: '叠影'
+compare.onion_strength:
+  en: 'Opacity of the before frame'
+  zh: '改动前叠上去的浓淡'
+compare.restyled:
+  en: 'restyled'
+  zh: '改了样子'
+compare.restyled_retimed:
+  en: 'restyled and retimed'
+  zh: '改了样子和时间'
+compare.side:
+  en: 'Side by side'
+  zh: '并排'
+compare.solo:
+  en: 'Only it'
+  zh: '只看它'
+compare.waiting:
+  en: '%{n} waiting'
+  zh: '共 %{n} 处待看'
+compare.wipe:
+  en: 'Wipe'
+  zh: '滑杆'
+compare.wipe_at:
+  en: 'Compare line position'
+  zh: '对比线的位置'

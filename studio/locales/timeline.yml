@@ -1,0 +1,168 @@
+# The Studio's words for timeline, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+timeline.accepted:
+  en: 'You accepted this fix'
+  zh: '你认可了这次修改'
+timeline.accepted_kept:
+  en: 'You accepted this fix; its %{n} changes are kept for the agent to follow next time'
+  zh: '你认可了这次修改，记下了这 %{n} 处改动，Agent 之后改的时候会参考'
+timeline.agent_says_fixed:
+  en: "The agent says it's fixed. What do you think?"
+  zh: 'Agent 说改好了，你看呢？'
+timeline.agree:
+  en: 'Agree'
+  zh: '同意'
+timeline.agree_because:
+  en: 'Agree, because'
+  zh: '同意，因为'
+timeline.agreed_bad:
+  en: 'Agreed: kept as a bad example, waiting for a fix'
+  zh: '同意：记成了反例，等着修'
+timeline.agreed_good:
+  en: 'Agreed: kept as a good example'
+  zh: '同意：记成了正例'
+timeline.ai_thinks_bad:
+  en: "The AI thinks this doesn't work. Do you agree?"
+  zh: 'AI 觉得这里不好，你同意吗？'
+timeline.ai_thinks_good:
+  en: 'The AI thinks this works. Do you agree?'
+  zh: 'AI 觉得这里好，你同意吗？'
+timeline.ask_options:
+  en: 'Not sure how to say it? Ask the agent for a few options'
+  zh: '说不清？让 Agent 出几个方案'
+timeline.clip:
+  en: 'Clip %{name}'
+  zh: '片段 %{name}'
+timeline.cluster:
+  en: '%{n} pieces of feedback, zoom in'
+  zh: '%{n} 条反馈，放大看'
+timeline.cluster_hint:
+  en: '%{n} pieces of feedback, press to zoom in'
+  zh: '%{n} 条反馈，点一下放大'
+timeline.disagree:
+  en: 'Disagree'
+  zh: '不同意'
+timeline.disagree_because:
+  en: 'Disagree, because'
+  zh: '不同意，因为'
+timeline.disagreed:
+  en: "Disagreed: the next review won't say this again"
+  zh: '不同意：下次评审不会再这样说'
+timeline.fixed:
+  en: 'Good now'
+  zh: '好了'
+timeline.follow_up:
+  en: 'Follow up'
+  zh: '追加评论'
+timeline.follow_up_placeholder:
+  en: 'Go on'
+  zh: '接着说'
+timeline.from:
+  en: 'Start'
+  zh: '开始'
+timeline.hide:
+  en: 'Hide %{name} in the preview'
+  zh: '在预览里藏起 %{name}'
+timeline.hide_resolved:
+  en: 'hide %{n} resolved'
+  zh: '收起已解决 %{n}'
+timeline.not_fixed_unsure:
+  en: "Still not right, but I can't say how to fix it"
+  zh: '还不行，但说不清该怎么调'
+timeline.not_yet:
+  en: 'Not yet'
+  zh: '还不行'
+timeline.note_changed:
+  en: 'Changed in %{n} places since this was said; it may be out of date'
+  zh: '说完之后这里又改过 %{n} 处，这条可能已经过时'
+timeline.note_label:
+  en: '%{who}: %{text}'
+  zh: '%{who}：%{text}'
+timeline.optional:
+  en: 'Optional'
+  zh: '可以不写'
+timeline.options_prompt:
+  en: "This comment isn't fixed yet. I can't say how to fix it. Read the trail first and don't go back to anything I rejected; give me 2 or 3 fixes that go in different directions, save each as a version (snapshot), say what each one changed, and I'll pick."
+  zh: '这条批注还没改好。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。'
+timeline.options_prompt_said:
+  en: "This comment isn't fixed yet: %{said}. I can't say how to fix it. Read the trail first and don't go back to anything I rejected; give me 2 or 3 fixes that go in different directions, save each as a version (snapshot), say what each one changed, and I'll pick."
+  zh: '这条批注还没改好：%{said}。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。'
+timeline.order.back:
+  en: 'Send to back'
+  zh: '移到最下层'
+timeline.order.backward:
+  en: 'Send backward'
+  zh: '下移一层'
+timeline.order.forward:
+  en: 'Bring forward'
+  zh: '上移一层'
+timeline.order.front:
+  en: 'Bring to front'
+  zh: '移到最上层'
+timeline.order_of:
+  en: 'Stacking order of %{name}'
+  zh: '%{name} 的层级'
+timeline.position:
+  en: 'Timeline position'
+  zh: '时间线位置'
+timeline.resolution:
+  en: 'Resolved: %{text}'
+  zh: '处理：%{text}'
+timeline.resolve:
+  en: 'Resolve'
+  zh: '解决'
+timeline.ruler:
+  en: 'Time ruler'
+  zh: '时间尺'
+timeline.see_change:
+  en: 'See the change: %{what}'
+  zh: '看改动：%{what}'
+timeline.select_all:
+  en: 'Select the whole film'
+  zh: '选中整段'
+timeline.show:
+  en: 'Show %{name}'
+  zh: '显示 %{name}'
+timeline.show_resolved:
+  en: 'show %{n} resolved'
+  zh: '显示已解决 %{n}'
+timeline.solo:
+  en: 'Watch only %{name}'
+  zh: '只看 %{name}'
+timeline.state.accepted:
+  en: ' · you accepted it'
+  zh: ' · 你认可了'
+timeline.state.rejected:
+  en: ' · not fixed yet'
+  zh: ' · 还没改好'
+timeline.state.resolved:
+  en: ' · resolved'
+  zh: ' · 已解决'
+timeline.state.waiting:
+  en: ' · waiting for you'
+  zh: ' · 等你确认'
+timeline.still_wrong:
+  en: "What's still wrong"
+  zh: '哪里还不行'
+timeline.still_wrong_placeholder:
+  en: "What's off? e.g. still small, a bit bigger"
+  zh: '哪里不好？比如：还是小，再大一点'
+timeline.this_change:
+  en: 'this change'
+  zh: '这次修改'
+timeline.to:
+  en: 'End'
+  zh: '结束'
+timeline.unsolo:
+  en: 'Stop watching only %{name}'
+  zh: '不再只看 %{name}'
+timeline.zoom_in:
+  en: 'Zoom in'
+  zh: '放大'
+timeline.zoom_out:
+  en: 'Zoom out'
+  zh: '缩小'
+timeline.zoom_to:
+  en: 'Zoom in'
+  zh: '放大看'
