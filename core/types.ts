@@ -34,7 +34,7 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
 /** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'html';
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'html' | 'code';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
@@ -54,6 +54,7 @@ export type Asset = {
 /**
  * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
+ * accent (a colour for the words in [brackets], so a line can carry one key word in a second tone),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
  * clipX, clipY, clipW, clipH, clipR (props): the layer shows only inside that rounded box (world px), e.g. a ripple inside its button.
@@ -65,6 +66,9 @@ export type Asset = {
  * html layers take src (a /sites/<name>/html/... piece of a captured page: its own markup, styles and fonts), w (scales
  * it, keeping its proportions), h (crops it) and build (seconds: from then its blocks enter one after another, each
  * rising 24 px and fading in over 0.5 s, buildGap s apart, 0.12 by default), so a page part assembles itself.
+ * code layers draw themselves: src is a module in the project's code/ folder ("/code/rings.js") whose default export
+ * setup(el, { w, h, props }) builds into el (a canvas, a Three.js renderer: `import * as THREE from 'three'`) and returns
+ * draw(t, props), called every frame with the scene time; draw must depend only on t and props, so frames repeat.
  * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang
  * off it by at most half its own size.
  */

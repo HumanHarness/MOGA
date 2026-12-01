@@ -104,6 +104,7 @@ type Theme = 'light' | 'dark';
     f.innerHTML = await frozenHtml.get(src)!;
     const root = f.firstElementChild as HTMLElement | null;
     e.dataset.w = String(parseFloat(root?.style.width || '') || 0);
+    e.dataset.h = String(parseFloat(root?.style.height || '') || 0);
     // the blocks a build reveals: down through single-child wrappers to the first level with several children
     let box = root;
     while (box && box.children.length === 1) box = box.firstElementChild as HTMLElement;
@@ -117,18 +118,28 @@ type Theme = 'light' | 'dark';
     if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
     return Array.from(text);
   }
-  function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
+  // [words] in brackets are the line's accent: drawn in its accent colour (a sentence in two tones, as "New [Payment] terms")
+  function marked(text: string): { t: string; acc: boolean }[] {
+    return text
+      .split(/(\[[^\]]*\])/)
+      .filter((x) => x !== '')
+      .map((x) => (x.startsWith('[') && x.endsWith(']') ? { t: x.slice(1, -1), acc: true } : { t: x, acc: false }));
+  }
+  function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number, accent?: string) {
     const split = String(l.props.split);
-    const key = split + '|' + text;
+    const key = split + '|' + text + '|' + accent;
     if (e._units !== key) {
       e.replaceChildren(
-        ...units(text, split).map((u) => {
-          if (/^\s+$/.test(u)) return document.createTextNode(u);
-          const span = document.createElement('span');
-          span.className = 'unit';
-          span.textContent = u;
-          return span;
-        }),
+        ...marked(text).flatMap((m) =>
+          units(m.t, split).map((u) => {
+            if (/^\s+$/.test(u)) return document.createTextNode(u);
+            const span = document.createElement('span');
+            span.className = 'unit';
+            span.textContent = u;
+            if (m.acc && accent) span.style.color = accent;
+            return span;
+          }),
+        ),
       );
       e._units = key;
     }
@@ -244,7 +255,7 @@ type Theme = 'light' | 'dark';
       const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
       // a split line enters unit by unit; typing (typed, caret) writes it out instead
       if (l.typing) paintTyping(e, l, p, full, lt);
-      else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+      else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt, p.accent);
       else if (p.caret || p.typed !== undefined) {
         // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
         // rest's space instead, so the typed part never moves
@@ -261,6 +272,16 @@ type Theme = 'light' | 'dark';
           rest.textContent = full.slice(shown.length);
           e.appendChild(rest);
         }
+      } else if (full.includes('[')) {
+        e.replaceChildren(
+          ...marked(full).map((m) => {
+            if (!m.acc) return document.createTextNode(m.t);
+            const span = document.createElement('span');
+            span.textContent = m.t;
+            if (p.accent) span.style.color = p.accent;
+            return span;
+          }),
+        );
       } else e.textContent = full;
       if (!p.split || p.caret || p.typed !== undefined || l.typing) (e as LayerEl & { _units?: string })._units = undefined;
       e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
@@ -292,7 +313,9 @@ type Theme = 'light' | 'dark';
       const f = e.firstElementChild as HTMLElement;
       f.style.transform = k === 1 ? '' : `scale(${k})`;
       e.style.width = (w || native) + 'px';
-      e.style.height = h ? h + 'px' : '';
+      // the box is the scaled piece's own size, so x, y is its centre (the scaled content does not resize its box)
+      const nativeH = Number(e.dataset.h) || 0;
+      e.style.height = h ? h + 'px' : nativeH ? nativeH * k + 'px' : '';
       e.style.borderRadius = (p.radius || 0) + 'px';
       e.style.overflow = h ? 'hidden' : '';
       const blocks = (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks ?? [];
@@ -305,6 +328,11 @@ type Theme = 'light' | 'dark';
           b.style.translate = `0 ${(24 * (1 - eased)).toFixed(2)}px`;
         });
       }
+    } else if (l.type === 'code') {
+      e.style.width = (w || C.meta.width) + 'px';
+      e.style.height = (h || C.meta.height) + 'px';
+      const draw = (e as LayerEl & { _draw?: (t: number, p: Record<string, any>) => void })._draw;
+      if (draw) draw(lt, p);
     } else if (l.type === 'component') {
       const ce = e._c!;
       for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
@@ -464,6 +492,19 @@ type Theme = 'light' | 'dark';
       document.head.appendChild(link);
       await done;
     }
+    // code layers: each module builds its drawing once, then draws any frame from its time
+    await Promise.all(
+      C.scenes.flatMap((s) =>
+        s.layers
+          .filter((l) => l.type === 'code' && l.props.src)
+          .map(async (l) => {
+            const e = nodes.get(s.id + '/' + l.id)! as LayerEl & { _draw?: (t: number, p: Record<string, any>) => void };
+            const mod = await import(/* @vite-ignore */ local(String(l.props.src)));
+            e.replaceChildren();
+            e._draw = await mod.default(e, { w: Number(l.props.w) || C.meta.width, h: Number(l.props.h) || C.meta.height, props: l.props });
+          }),
+      ),
+    );
     await Promise.all(
       C.scenes.flatMap((s) =>
         s.layers.filter((l) => l.type === 'html' && l.props.src).map((l) => fillHtml(nodes.get(s.id + '/' + l.id)!, String(l.props.src))),

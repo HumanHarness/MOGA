@@ -92,6 +92,11 @@
         line-height: normal;
         letter-spacing: normal;
       }
+      .layer.code > canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
       .layer.html > .frozen {
         transform-origin: 0 0;
       }
@@ -106,6 +111,10 @@
   </head>
   <body>
     <div id="stage"></div>
+    <!-- code layers import Three.js by its bare name -->
+    <script type="importmap">
+      { "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }
+    </script>
     <script type="module" src="../vendor/m3e-kit/m3e-elements.js"></script>
     <script type="module" src="runtime.ts"></script>
     <script type="module" src="host.ts"></script>

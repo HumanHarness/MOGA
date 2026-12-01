@@ -44,6 +44,9 @@ importers:
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
+      three:
+        specifier: 0.170.0
+        version: 0.170.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -2935,6 +2938,9 @@ packages:
     engines: {node: '>=10.18'}
     peerDependencies:
       tslib: ^2
+
+  three@0.170.0:
+    resolution: {integrity: sha512-FQK+LEpYc0fBD+J8g6oSEyyNzjp+Q7Ks1C568WWaoMRLW+TkNNWmenWeGgJjV105Gd+p/2ql1ZcjYvNiPZBhuQ==}
 
   timers-browserify@2.0.12:
     resolution: {integrity: sha512-9phl76Cqm6FhSX9Xe1ZUAMLtm1BLkKj2Qd5ApyWkXzsMRaA7dgr81kf4wJmQf/hAvg8EEyJxDo3du/0KlhPiKQ==}
@@ -5940,6 +5946,8 @@ snapshots:
   thingies@2.6.1(tslib@2.9.1):
     dependencies:
       tslib: 2.9.1
+
+  three@0.170.0: {}
 
   timers-browserify@2.0.12:
     dependencies:
