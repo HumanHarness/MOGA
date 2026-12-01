@@ -13,7 +13,23 @@ import { Button, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
 import type { Example, Note, Timeline } from '../api';
-import { answerFinding, composition, fmt, playhead, quote, replyNote, resolveNote, reviewNote, selection, timeline, versions, type Selection } from '../store';
+import {
+  answerFinding,
+  composition,
+  fmt,
+  phrases,
+  playhead,
+  quote,
+  replyNote,
+  resolveNote,
+  reviewNote,
+  selection,
+  send,
+  timeline,
+  versions,
+  type Selection,
+} from '../store';
+import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
 import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
@@ -103,13 +119,16 @@ function Bar() {
  * panel): who said it, when, what, and for a model's finding, whether the person agrees.
  */
 const LANE = 28 + 4; // h-7 and the gap under it
+const areaH = signal(10000);
+const cardH = signal(0);
 const STATE: Record<string, string> = { waiting: ' · 等你确认', accepted: ' · 你认可了', rejected: ' · 还没改好' };
 function NoteCard() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
   const W = 380;
   // under its own lane (comments are the third lane, findings the fourth), beside its start, kept inside the lanes
-  const top = computed(() => LANE * (note()?.author === 'judge' ? 4 : 3) + 4);
+  // kept inside the panel: a long thread lifts the card over the lanes above rather than running off the bottom
+  const top = computed(() => Math.max(4, Math.min(LANE * (note()?.author === 'judge' ? 4 : 3) + 4, areaH() - cardH() - 8)));
   const x = computed(() => {
     const n = note();
     return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
@@ -121,6 +140,7 @@ function NoteCard() {
       <View
         class="absolute gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg"
         style={{ top: top(), left: 160 + 4 + x(), width: W }}
+        onLayout={(e) => cardH.set(e.bounds.size.height)}
         testID="note-focus"
       >
         {/* who, when, on what */}
@@ -164,7 +184,7 @@ function NoteCard() {
           </Scroll>
         </If>
         {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
-        <If when={!judge() && note()!.review === 'waiting'}>
+        <If when={!judge() && note()!.review === 'waiting' && !following()}>
           <View class="flex-row items-center gap-(--space-2)">
             <Text class={`flex-1 ${small}`}>Agent 说改好了，你看呢？</Text>
             <Button label="好了" icon="check" variant="tonal" size="sm" onPress={() => reviewNote(note()!.id, 'accepted')} testID="review-accept" />
@@ -183,13 +203,29 @@ function NoteCard() {
                 value={followUp()}
                 onChange={followUp.set}
                 onSubmit={() => void follow(note())}
-                label={note()!.review === 'waiting' ? '还有哪里不行' : '追加评论'}
-                placeholder={note()!.review === 'waiting' ? '比如：还是小，再大一点' : '接着说'}
+                label={following() ? '哪里还不行' : '追加评论'}
+                placeholder={following() ? '哪里不好？比如：还是小，再大一点' : '接着说'}
                 testID="note-follow"
               />
             </View>
             <IconButton icon="send" label="发送" size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
           </View>
+          {/* not sure how to say it: words said before, or ask the agent for a few ways to try */}
+          <If when={following()}>
+            <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              {badWords().map((w) => (
+                <Chip label={w} onPress={() => followUp.set(followUp() ? `${followUp()}，${w}` : w)} testID={`follow-word-${w}`} />
+              ))}
+              <Button
+                label="说不清？让 Agent 出几个方案"
+                icon="sparkles"
+                variant="text"
+                size="sm"
+                onPress={() => void askOptions(note())}
+                testID="ask-options"
+              />
+            </View>
+          </If>
         </If>
         <If when={note()!.answer}>
           <Text class={small} testID="finding-answer">
@@ -245,9 +281,30 @@ effect(() => {
   following.set(false);
   followUp.set('');
 });
+/** Things said before about what was wrong, to pick instead of typing. */
+const badWords = computed(() =>
+  phrases()
+    .filter((p) => p.verdict === 'bad')
+    .sort((a, b) => b.uses - a.uses)
+    .slice(0, 5)
+    .map((p) => p.text),
+);
+/** Not fixed, and the person cannot say how: the agent tries a few different ways for them to compare. */
+async function askOptions(n: Note | null) {
+  if (!n) return;
+  const said = followUp().trim();
+  await reviewNote(n.id, 'not_fixed', said || '还不行，但说不清该怎么调');
+  following.set(false);
+  followUp.set('');
+  quote({ kind: 'note', composition: composition(), id: n.id });
+  openSide('chat');
+  await send(
+    `这条批注还没改好${said ? `：${said}` : ''}。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。`,
+  );
+}
 async function follow(n: Note | null) {
   if (!n || !followUp().trim()) return;
-  if (n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
+  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
   else await replyNote(n.id, followUp());
   following.set(false);
   followUp.set('');
@@ -644,7 +701,7 @@ export function TimelinePanel() {
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        <View class="relative flex-1">
+        <View class="relative flex-1" onLayout={(e) => areaH.set(e.bounds.size.height)}>
           {/* the ruler family stays put; the tracks scroll under it */}
           <View class="flex-row">
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>

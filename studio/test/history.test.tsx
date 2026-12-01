@@ -54,6 +54,9 @@ test('a comment is a thread: what the agent changed, and the person says fixed o
   await app.wait(400);
   await app.screenshot(out('thread-waiting-light'));
   await app.press('id:review-reject');
+  await app.waitFor('id:ask-options', { timeout: 5000 });
+  await app.wait(300);
+  await app.screenshot(out('thread-why-light'));
   await app.type('id:note-follow', '还是小，再大一点');
   await app.press('id:note-follow-send');
   await app.waitFor('text:还是小，再大一点', { timeout: 5000 });
