@@ -8,6 +8,7 @@ import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { MG } from '../ops/project.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 const source = createContext(tmpProject());
@@ -92,4 +93,67 @@ test('a bundle carries a composition with what it needs to another project', asy
   assert.equal(r.from.name, 'teaser-slash');
   assert.ok(dst.project.list('assets').includes('title'));
   await assert.rejects(registry.run('export_item', { kind: 'composition', name: 'teaser-slash', to: out }, source), /exists already/);
+});
+
+test('a bundle carries the media, translations, project tokens and motion presets a composition needs, and nothing more', async () => {
+  // a composition that shows a picture, colours a layer with the project's own token, says something translated and
+  // moves with a preset only this project's taste defines
+  const p = source.project;
+  fs.mkdirSync(path.join(p.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(p.dir, 'media/poster.webp'), 'picture');
+  fs.writeFileSync(path.join(p.dir, 'media/unused.webp'), 'not this one');
+  fs.writeFileSync(
+    path.join(p.dir, 'brand.json'),
+    JSON.stringify({
+      brand: { ink: { $type: 'color', $value: '{brand.base}' }, base: { $type: 'color', $value: '#123456' }, spare: { $type: 'color', $value: '#000000' } },
+    }),
+  );
+  const cfg = JSON.parse(fs.readFileSync(path.join(p.dir, 'moga.json'), 'utf8'));
+  fs.writeFileSync(path.join(p.dir, 'moga.json'), JSON.stringify({ ...cfg, tokens: 'brand.json' }));
+  p.config.tokens = 'brand.json';
+  p.putMessages('en', { ...p.messages('en'), 海报: 'Poster' });
+  p.put('compositions', 'poster', {
+    meta: { fps: 30, width: 1920, height: 1080 },
+    scenes: [
+      {
+        id: 'a',
+        start: 0,
+        end: 2,
+        background: '{brand.ink}',
+        layers: [
+          { id: 'pic', type: 'image', props: { src: '/media/poster.webp', x: 960, y: 540, w: 800, h: 600 } },
+          { id: 'cap', type: 'text', props: { text: '海报', x: 960, y: 980 }, motion: [{ use: 'focus', at: 0.2 }] },
+        ],
+      },
+    ],
+  });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
+  const e = await src('export_item', { kind: 'composition', name: 'poster', to: out });
+  assert.deepEqual(e.media, ['media/poster.webp']);
+  assert.ok(fs.existsSync(path.join(e.bundle, 'media/poster.webp')));
+  assert.ok(!fs.existsSync(path.join(e.bundle, 'media/unused.webp')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(e.bundle, 'locales/en.json'), 'utf8')), { 海报: 'Poster' });
+  assert.deepEqual(e.tokens.sort(), ['brand.base', 'brand.ink']);
+  assert.deepEqual(e.presets, ['focus']);
+
+  // someone else imports it by the bundle alone
+  const dst = createContext((await src('new_project', { name: '别人的工程' })).dir);
+  opened.push(dst);
+  dst.project.putMessages('en', { 别的: 'Other' });
+  const r: any = await registry.run('import_item', { bundle: e.bundle }, dst);
+  assert.equal(r.name, 'poster');
+  assert.deepEqual(r.media, ['media/poster.webp']);
+  assert.equal(fs.readFileSync(path.join(dst.project.dir, 'media/poster.webp'), 'utf8'), 'picture');
+  assert.deepEqual(r.strings, { en: 1 });
+  assert.deepEqual(dst.project.messages('en'), { 别的: 'Other', 海报: 'Poster' });
+  assert.deepEqual(r.tokens.sort(), ['brand.base', 'brand.ink']);
+  assert.equal(dst.project.config.tokens, 'tokens.json');
+  assert.equal(MG.flattenTokens(dst.project.tokens())['brand.ink']?.value, '{brand.base}');
+  assert.equal(MG.flattenTokens(dst.project.tokens())['brand.base']?.value, '#123456');
+  assert.equal(MG.flattenTokens(dst.project.tokens())['brand.spare'], undefined);
+  assert.ok(dst.project.get('compositions', 'poster').motion?.focus);
+  assert.deepEqual(r.warnings, []);
+  // it reads the same there: no unknown preset, no missing token, English without gaps
+  const lint: any = await registry.run('lint', { composition: 'poster', render: false, lang: 'en' }, dst);
+  assert.ok(!lint.issues.some((d: { rule: string }) => /unknown-preset|token\/|i18n\/missing/.test(d.rule)), JSON.stringify(lint.issues));
 });

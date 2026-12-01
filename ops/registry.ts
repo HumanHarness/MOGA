@@ -2793,11 +2793,10 @@ export const OPERATIONS: Operation[] = [
     name: 'import_item',
     fr: 'FR1',
     description:
-      "Copy a composition or an asset into this project from another project (project: its id, from list_projects) or from an exported bundle (bundle: a .moga folder): with the assets its layers use and its media. The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise).",
+      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). Read warnings: what may not read the same here.",
     mutates: true,
     input: {
       type: 'object',
-      required: ['kind', 'name'],
       properties: {
         project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
         bundle: { type: 'string' },
@@ -2806,13 +2805,17 @@ export const OPERATIONS: Operation[] = [
         as: { type: 'string' },
       },
     },
+    positional: ['bundle'],
     run: (ctx, i) => {
       if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
-      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
       if (i.bundle) {
         const b = exchange.readBundle(i.bundle);
-        return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, i.name, { as: i.as, from: b.name === i.name ? b.from : undefined });
+        const kind = i.kind ? (i.kind === 'composition' ? 'compositions' : 'assets') : b.kind;
+        const name = i.name ?? b.name;
+        return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, name, { as: i.as, from: b.name === name ? b.from : undefined });
       }
+      if (!i.kind || !i.name) throw new Error('give kind and name: what to copy from that project');
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
       return exchange.copyInto(new ProjectDir(projects.projectById(i.project).dir), ctx.project, kind, i.name, { as: i.as });
     },
   },
@@ -2850,7 +2853,7 @@ export const OPERATIONS: Operation[] = [
     name: 'export_item',
     fr: 'FR1',
     description:
-      'Write a composition or an asset with the assets and media it needs to <to>/<name>.moga, a folder another project imports with import_item { bundle }.',
+      'Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/) and the project tokens it names that MOGA does not define (tokens.json). Returns what went in; missing lists media it points at that are not on disk.',
     input: {
       type: 'object',
       required: ['kind', 'name', 'to'],
@@ -2860,6 +2863,7 @@ export const OPERATIONS: Operation[] = [
         to: { type: 'string', description: 'The folder to write the bundle in' },
       },
     },
+    positional: ['kind', 'name', 'to'],
     run: (ctx, i) => exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to),
   },
   {

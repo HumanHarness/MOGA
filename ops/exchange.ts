@@ -2,7 +2,13 @@
 // with the assets its layers use and the media files it points at. A copy is the project's own from then on: changing
 // it never touches the original, and the original changing never moves it. It remembers where it came from
 // ({ project, name, version }), so a library can say what was taken from where, and what of its own others use.
-//   bundle  <dir>/<name>.moga/  moga-bundle.json { kind, name, from }, compositions/ or assets/, assets/, media/
+//   bundle  <dir>/<name>.moga/  moga-bundle.json { kind, name, from }, compositions/ or assets/, assets/, media/,
+//           locales/<lang>.json (the translations of its strings), tokens.json (the project tokens it names),
+//           TASTE.md (the motion presets it names that MOGA's default style lacks)
+// What travels with an item: the assets its layers use, the media files it points at, the translations of its
+// readable strings and the project tokens it names ({brand.*}, {site.<name>.*}, a taste's own) that the kit does not
+// define, and the motion presets its taste defines (carried in a copied composition's own motion map). Translations
+// and tokens already here win; what is missing is added.
 // An asset of the same name that is already here and the same is shared; one that differs is copied under a new
 // name (<name>-2, …) and the copied layers point at it, so nothing of this project changes by importing.
 import fs from 'node:fs';
@@ -10,8 +16,10 @@ import path from 'node:path';
 import { idOf, listProjects } from './projects.ts';
 import { Project as ProjectClass } from './project.ts';
 import { head } from './history.ts';
-import type { Project } from './project.ts';
-import type { Asset, Doc, Origin } from '../core/types.ts';
+import { MG, REPO, type Project } from './project.ts';
+import { readTaste } from './taste.ts';
+import { collectText } from '../core/i18n.ts';
+import type { Asset, Doc, MotionPreset, Origin, TokenTree } from '../core/types.ts';
 
 export type Kind = 'compositions' | 'assets';
 export type ImportResult = {
@@ -21,6 +29,14 @@ export type ImportResult = {
   /** Assets copied in (renamed: [from, to]), and the ones that were here already and the same. */
   assets: { copied: string[]; renamed: [string, string][]; shared: string[] };
   media: string[];
+  /** Translations added here, per language (one already here is kept). */
+  strings: Record<string, number>;
+  /** Motion presets of the original's taste the copy carries in its own motion map (a composition). */
+  presets: string[];
+  /** Project tokens added to this project's own tokens. */
+  tokens: string[];
+  /** What came over but may not read the same here. */
+  warnings: string[];
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -35,10 +51,11 @@ export function assetsUsed(doc: Doc): string[] {
   for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.use) out.add(l.use);
   return [...out];
 }
-/** Paths under media/ that any string in a document points at. */
+/** Paths under media/ that any string in a document points at (`/media/x.webp` as layers write it, or `media/x.webp`). */
 export function mediaIn(v: unknown, out = new Set<string>()): Set<string> {
   if (typeof v === 'string') {
-    if (v.startsWith('media/')) out.add(v);
+    const m = v.replace(/^\//, '');
+    if (m.startsWith('media/') && !m.includes('..')) out.add(m);
   } else if (Array.isArray(v)) v.forEach((x) => mediaIn(x, out));
   else if (v && typeof v === 'object') Object.values(v).forEach((x) => mediaIn(x, out));
   return out;
@@ -51,11 +68,120 @@ function free(p: Project, kind: Kind, name: string): string {
   for (let k = 2; ; k++) if (!taken.has(`${name}-${k}`)) return `${name}-${k}`;
 }
 
+/** The item with the assets it uses, as one doc: what its strings and token names are read from. */
+function itemDoc(p: Project, kind: Kind, name: string): Doc {
+  if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, scenes: [] } as unknown as Doc;
+  const doc = p.get('compositions', name);
+  const assets = Object.fromEntries(
+    assetsUsed(doc)
+      .filter((a) => p.list('assets').includes(a))
+      .map((a) => [a, p.get('assets', a)]),
+  );
+  return { ...doc, assets: { ...assets, ...doc.assets } };
+}
+
+/** The translations of the item's strings, per language of `p` that has any. */
+function stringsOf(p: Project, doc: Doc): Record<string, Record<string, string>> {
+  const used = [...collectText(doc, p.components()).keys()];
+  const out: Record<string, Record<string, string>> = {};
+  for (const lang of p.langs().filter((l) => l !== p.sourceLang)) {
+    const m = p.messages(lang);
+    const mine = Object.fromEntries(used.filter((k) => typeof m[k] === 'string').map((k) => [k, m[k]]));
+    if (Object.keys(mine).length) out[lang] = mine;
+  }
+  return out;
+}
+
+const refsIn = (v: unknown, out = new Set<string>()): Set<string> => {
+  if (typeof v === 'string') for (const m of v.matchAll(/\{([^{}\s]+)\}/g)) out.add(m[1]);
+  else if (Array.isArray(v)) v.forEach((x) => refsIn(x, out));
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => refsIn(x, out));
+  return out;
+};
+const nodeAt = (tree: TokenTree, ref: string): unknown => ref.split('.').reduce<any>((n, k) => (n && typeof n === 'object' ? n[k] : undefined), tree);
+const setAt = (tree: TokenTree, ref: string, v: unknown) => {
+  const ks = ref.split('.');
+  let n: any = tree;
+  for (const k of ks.slice(0, -1)) n = n[k] && typeof n[k] === 'object' ? n[k] : (n[k] = {});
+  n[ks.at(-1)!] = v;
+};
+/** Every token MOGA itself defines (m3e-kit's and video's): these never travel. */
+const kitTokens = () =>
+  MG.flattenTokens(
+    MG.mergeTokens(
+      JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8')),
+      JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/tokens.json'), 'utf8')),
+    ),
+  );
+/**
+ * The token nodes from `p` that `v` names and `known` lacks, with the ones those alias in turn: a project's own
+ * colours ({brand.*}), a site's ({site.<name>.*}), a taste's.
+ */
+function tokensNeeded(p: Project, v: unknown, known: Record<string, unknown>): TokenTree {
+  const tree = p.tokens();
+  const out: TokenTree = {};
+  const todo = [...refsIn(v)];
+  const seen = new Set<string>();
+  while (todo.length) {
+    const ref = todo.pop()!;
+    if (seen.has(ref) || ref in known) continue;
+    seen.add(ref);
+    const node = nodeAt(tree, ref);
+    if (!node || typeof node !== 'object' || !('$value' in node)) continue;
+    setAt(out, ref, node);
+    todo.push(...refsIn(node));
+  }
+  return out;
+}
+/** The motion presets a document names (layers', the camera's and its assets' motion lists). */
+function presetsUsed(v: unknown, out = new Set<string>()): Set<string> {
+  if (Array.isArray(v)) v.forEach((x) => presetsUsed(x, out));
+  else if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'motion' && Array.isArray(x)) for (const m of x) if (m && typeof m.use === 'string') out.add(m.use);
+      presetsUsed(x, out);
+    }
+  return out;
+}
+/** The presets the item names that `theirs` (a taste) defines and `mine` lacks or defines otherwise; the doc's own travel with it. */
+function presetsToBring(whole: Doc, theirs: Record<string, MotionPreset>, mine: Record<string, MotionPreset>): Record<string, MotionPreset> {
+  const out: Record<string, MotionPreset> = {};
+  for (const n of presetsUsed(whole)) if (!whole.motion?.[n] && theirs[n] && !same(theirs[n], mine[n])) out[n] = theirs[n];
+  return out;
+}
+const flatRefs = (tree: TokenTree): string[] => Object.keys(MG.flattenTokens(tree));
+
+/** Adds token nodes to the project's own tokens file (moga.json "tokens"; tokens.json when it has none). */
+function addTokens(p: Project, add: TokenTree): void {
+  if (!flatRefs(add).length) return;
+  if (!p.config.tokens) {
+    p.config.tokens = 'tokens.json';
+    const f = path.join(p.dir, 'moga.json');
+    const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fs.writeFileSync(f, JSON.stringify({ ...cfg, tokens: p.config.tokens }, null, 2) + '\n');
+  }
+  const f = path.resolve(p.dir, p.config.tokens);
+  const own = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {};
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(MG.mergeTokens(own, add), null, 2) + '\n');
+}
+
 /** Copies one composition or asset from `src` (a project, or an unpacked bundle laid out like one) into `dst`. */
 export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o: { as?: string; from?: Origin } = {}): ImportResult {
   if (path.resolve(src.dir) === path.resolve(dst.dir)) throw new Error(`"${name}" is in this project already`);
   const from: Origin = o.from ?? { project: idOf(src.dir), projectName: src.name, name, version: head(src)?.id };
-  const result: ImportResult = { kind, name: '', from, assets: { copied: [], renamed: [], shared: [] }, media: [] };
+  const result: ImportResult = {
+    kind,
+    name: '',
+    from,
+    assets: { copied: [], renamed: [], shared: [] },
+    media: [],
+    strings: {},
+    presets: [],
+    tokens: [],
+    warnings: [],
+  };
+  const whole = itemDoc(src, kind, name);
   // the assets first, so the composition can point at whatever name each one ends up with
   const rename = new Map<string, string>();
   const wanted = kind === 'compositions' ? assetsUsed(src.get('compositions', name)) : [];
@@ -75,18 +201,46 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
     }
   }
   const target = free(dst, kind, o.as || name);
+  // motion presets its taste defines and this project's does not (or defines otherwise): a composition carries them
+  // in its own motion map, which wins over the taste; an asset has none, so the person adds them to TASTE.md
+  const bring = presetsToBring(whole, src.taste().motion, dst.taste().motion);
+  result.presets = Object.keys(bring);
+  if (result.presets.length) whole.motion = { ...bring, ...whole.motion };
   if (kind === 'compositions') {
     const doc = structuredClone(src.get('compositions', name));
+    if (result.presets.length) doc.motion = { ...bring, ...doc.motion };
     for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
     // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
-    mediaIn(doc).forEach((m) => result.media.push(m));
   } else {
     const a = src.get('assets', name);
     dst.put('assets', target, { ...a, from });
-    mediaIn(a).forEach((m) => result.media.push(m));
+    for (const n of result.presets)
+      result.warnings.push(`动效预设「${n}」这个工程${dst.taste().motion[n] ? '的定义不同' : '没有'}：要它动得和原来一样，把它加进 TASTE.md 的 motion.presets`);
   }
+  // the media of the item and of every asset it uses (shared ones too: their files may not be here)
+  result.media = [...mediaIn(whole)];
+  // translations of its strings: one already here stays
+  if (src.sourceLang !== dst.sourceLang)
+    result.warnings.push(`它的文字是 ${src.sourceLang} 写的，这个工程的源语言是 ${dst.sourceLang}：译文按原文对应，可能要重新翻译`);
+  for (const [lang, m] of Object.entries(stringsOf(src, whole))) {
+    if (lang === dst.sourceLang) continue;
+    const here = dst.messages(lang);
+    const add = Object.entries(m).filter(([k]) => !(k in here));
+    for (const [k, v] of Object.entries(m)) if (k in here && here[k] !== v) result.warnings.push(`${lang}「${k}」这里已有译文「${here[k]}」，保留了这里的`);
+    if (add.length) {
+      dst.putMessages(lang, { ...here, ...Object.fromEntries(add) });
+      result.strings[lang] = add.length;
+    }
+  }
+  // project tokens it names that are not defined here
+  const add = tokensNeeded(src, whole, MG.flattenTokens(dst.tokens()));
+  addTokens(dst, add);
+  result.tokens = flatRefs(add);
+  const here = MG.flattenTokens(dst.tokens());
+  for (const ref of refsIn(whole))
+    if (!(ref in here) && /^[a-z]/i.test(ref) && ref.includes('.')) result.warnings.push(`{${ref}} 在这里没有定义，原工程里也找不到`);
   // media: copied when it is not here; one of the same path that differs is a conflict the person settles
   for (const m of result.media) {
     const a = path.join(src.dir, m),
@@ -104,7 +258,12 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
 }
 
 /** Writes a composition or an asset with everything it needs to <dir>/<name>.moga/, for another project to import. */
-export function exportBundle(p: Project, kind: Kind, name: string, dir: string): { bundle: string; files: number } {
+export function exportBundle(
+  p: Project,
+  kind: Kind,
+  name: string,
+  dir: string,
+): { bundle: string; files: number; media: string[]; languages: string[]; presets: string[]; tokens: string[]; missing?: string[] } {
   const out = path.resolve(dir, `${name}.moga`);
   if (fs.existsSync(out)) throw new Error(`${out} exists already`);
   const doc = p.get(kind as 'compositions', name) as Doc | Asset;
@@ -112,23 +271,51 @@ export function exportBundle(p: Project, kind: Kind, name: string, dir: string):
   const files: [string, string][] = [[p.file(kind, name), path.join(out, kind, `${name}.json`)]];
   if (kind === 'compositions')
     for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) files.push([p.file('assets', a), path.join(out, 'assets', `${a}.json`)]);
-  const media = new Set<string>();
-  for (const [f] of files) mediaIn(JSON.parse(fs.readFileSync(f, 'utf8')), media);
-  for (const m of media) if (fs.existsSync(path.join(p.dir, m))) files.push([path.join(p.dir, m), path.join(out, m)]);
+  const whole = itemDoc(p, kind, name);
+  const missing: string[] = [];
+  for (const m of mediaIn(whole))
+    if (fs.existsSync(path.join(p.dir, m))) files.push([path.join(p.dir, m), path.join(out, m)]);
+    else missing.push(m);
   for (const [a, b] of files) {
     fs.mkdirSync(path.dirname(b), { recursive: true });
     fs.copyFileSync(a, b);
   }
+  const write = (f: string, v: unknown) => {
+    fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
+    fs.writeFileSync(path.join(out, f), JSON.stringify(v, null, 2) + '\n');
+  };
+  // the presets its taste defines beyond MOGA's default style travel as the bundle's own TASTE.md (JSON is YAML)
+  const presets = presetsToBring(whole, p.taste().motion, readTaste(out).motion);
+  if (Object.keys(presets).length) {
+    fs.writeFileSync(
+      path.join(out, 'TASTE.md'),
+      `---\n${JSON.stringify({ motion: { presets } }, null, 2)}\n---\nThe motion presets this ${kind === 'compositions' ? 'composition' : 'asset'} uses.\n`,
+    );
+    whole.motion = { ...presets, ...whole.motion };
+  }
+  const strings = stringsOf(p, whole);
+  for (const [lang, m] of Object.entries(strings)) write(`locales/${lang}.json`, m);
+  const tokens = tokensNeeded(p, whole, kitTokens());
+  const hasTokens = flatRefs(tokens).length > 0;
+  if (hasTokens) write('tokens.json', tokens);
   // a bundle reads as a small project, so importing one is copying from a project
-  fs.writeFileSync(path.join(out, 'moga.json'), JSON.stringify({ name: p.name }, null, 2) + '\n');
-  fs.writeFileSync(path.join(out, 'moga-bundle.json'), JSON.stringify({ kind, name, from }, null, 2) + '\n');
-  return { bundle: out, files: files.length };
+  write('moga.json', { name: p.name, lang: p.sourceLang, ...(hasTokens ? { tokens: 'tokens.json' } : {}) });
+  write('moga-bundle.json', { kind, name, from });
+  return {
+    bundle: out,
+    files: files.length,
+    media: [...mediaIn(whole)].filter((m) => !missing.includes(m)),
+    languages: Object.keys(strings),
+    presets: Object.keys(presets),
+    tokens: flatRefs(tokens),
+    ...(missing.length ? { missing } : {}),
+  };
 }
 
 /** What a bundle holds: its kind, name and origin. */
 export function readBundle(dir: string): { kind: Kind; name: string; from: Origin } {
   const f = path.join(dir, 'moga-bundle.json');
-  if (!fs.existsSync(f)) throw new Error(`${dir} is not a MOGA bundle (no moga-bundle.json; export_bundle makes one)`);
+  if (!fs.existsSync(f)) throw new Error(`${dir} is not a MOGA bundle (no moga-bundle.json; export_item makes one)`);
   return JSON.parse(fs.readFileSync(f, 'utf8'));
 }
 
