@@ -1745,6 +1745,8 @@ export const OPERATIONS: Operation[] = [
         good?: number;
         bad?: number;
         verdict?: 'good' | 'bad';
+        /** A composition's or a video's length in seconds (its thumbnail is a frame from it). */
+        duration?: number;
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
         media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
@@ -1773,6 +1775,7 @@ export const OPERATIONS: Operation[] = [
           name: c.name,
           title: c.title || c.name,
           detail: `合成 · ${c.duration.toFixed(1)} s · ${c.scenes} 个场景`,
+          duration: c.duration,
           folder: folderOf('composition', c.name),
           tags: [],
           ...count((e) => e.composition === c.name),
@@ -1796,6 +1799,7 @@ export const OPERATIONS: Operation[] = [
           title: r.name,
           // a video brought in to learn from is a video 素材 like any other: @ it to ask the agent to follow it
           detail: `素材 · 视频 · ${r.duration.toFixed(1)} s`,
+          duration: r.duration,
           media: 'video',
           folder: folderOf('reference', r.path),
           tags: [],

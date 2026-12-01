@@ -100,6 +100,9 @@ library.go_to:
 library.gone:
   en: 'The original is gone; kept as it looked then'
   zh: '原素材已删除，留着当时的样子'
+library.grid:
+  en: 'Grid'
+  zh: '网格'
 library.guarded:
   en: 'Rule %{rule} guards it'
   zh: '规则 %{rule} 已守住'
@@ -181,6 +184,9 @@ library.kinds.skill:
 library.kinds.template:
   en: 'Templates'
   zh: '模板'
+library.list:
+  en: 'List'
+  zh: '列表'
 library.make_rule:
   en: 'Make it a rule'
   zh: '变成规则'
