@@ -9,11 +9,13 @@
 //       (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and archived again.
 //   node scripts/studio-release.ts upload
 //       Uploads this machine's archives to the GitHub release v<version> (made if missing, as a draft until publish).
-//   node scripts/studio-release.ts publish --notes <CHANGES.md> [--notes en=<CHANGES.en.md>]
+//   node scripts/studio-release.ts publish [--notes <CHANGES.md> [--notes en=<CHANGES.en.md>]]
 //       Once every OS has uploaded: downloads the release's archives, writes latest.json signed with the update key,
-//       uploads it last (so no app sees a manifest whose archive is missing) and publishes the release.
+//       uploads it last (so no app sees a manifest whose archive is missing) and publishes the release. Without
+//       --notes, the notes are this version's entry in studio/changelog.json, in Chinese and English.
 //
-// Raise "version" and "build" in studio/nsh.json before packaging: the updater offers only a newer version.
+// Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json before packaging:
+// the updater offers only a newer version.
 // Needs nsh on PATH; upload and publish need gh. A source given with --url is uploaded by hand (archives first).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -61,6 +63,20 @@ function repoOf(a: NshJson) {
   const repo = a.updater?.github;
   if (!repo) fail('studio/nsh.json "updater" has no "github" source: run `keys --github <owner/repo>` first, or upload by hand');
   return repo;
+}
+
+/** This version's entry in studio/changelog.json as notes files, Chinese first (the release's own notes), then English. */
+function changelogNotes(version: string) {
+  type Entry = { version: string; date: string; summary: Record<'zh' | 'en', string>; changes: Record<'zh' | 'en', string>[] };
+  const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: Entry[] };
+  const v = log.versions.find((x) => x.version === version);
+  if (!v) fail(`studio/changelog.json has no ${version}: add what it brings first, or give --notes`);
+  fs.mkdirSync(OUT, { recursive: true });
+  return (['zh', 'en'] as const).map((lang) => {
+    const file = path.join(OUT, `CHANGES.${lang}.md`);
+    fs.writeFileSync(file, `${v.summary[lang]}\n\n${v.changes.map((c) => `- ${c[lang]}`).join('\n')}\n`);
+    return lang === 'zh' ? file : `en=${file}`;
+  });
 }
 
 if (command === 'keys') {
@@ -115,7 +131,7 @@ if (command === 'keys') {
   const repo = repoOf(a);
   const tag = `v${a.version}`;
   const notes = flags('notes');
-  if (!notes.length) fail('give --notes <CHANGES.md>: the update prompt shows it');
+  if (!notes.length) notes.push(...changelogNotes(a.version));
   if (!fs.existsSync(`${UPDATE_KEY}.secret`)) fail(`no update key at ${UPDATE_KEY}.secret: run \`keys\` on the machine that has it, or set MOGA_KEYS`);
   fs.mkdirSync(OUT, { recursive: true });
   run('gh', ['release', 'download', tag, '-R', repo, '--dir', OUT, '--clobber', '--pattern', `*-${a.version}-*`]);

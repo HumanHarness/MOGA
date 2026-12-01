@@ -1,6 +1,6 @@
 // What changed: on opening, when this is a newer version than the one the person last saw, a dialog lists every
 // version since (desktop and web alike); Settings › 通用 › 更新日志 opens the whole list, and both link to the
-// website's /changelog. The versions are studio/changelog.json; the running version is studio/nsh.json's.
+// website's /changelog (an anchor per version, #v0.1.0). The versions are studio/changelog.json; the running version is studio/nsh.json's.
 import { openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -85,7 +85,12 @@ export function ChangelogDialog() {
         ))}
       </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
-        <Button label="在网站上看" variant="text" onPress={() => void openUrl(CHANGELOG_URL).catch(() => {})} testID="changelog-web" />
+        <Button
+          label="在网站上看"
+          variant="text"
+          onPress={() => void openUrl(`${CHANGELOG_URL}#v${s()?.releases[0]?.version ?? VERSION}`).catch(() => {})}
+          testID="changelog-web"
+        />
         <Button label="知道了" onPress={() => shown.set(null)} testID="changelog-close" />
       </View>
     </Dialog>
