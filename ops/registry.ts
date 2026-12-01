@@ -5,11 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, type Target } from './project.ts';
+import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { listReferences, probeReference, referenceFrame } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { spawnSync } from 'node:child_process';
+import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
@@ -17,6 +19,11 @@ import { casesOf, distill, features, regressions, type Case } from '../core/tast
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
+import * as history from './history.ts';
+import { keepOf, reminder, trail } from './trail.ts';
+import * as projects from './projects.ts';
+import * as exchange from './exchange.ts';
+import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -32,6 +39,8 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
+  keepsHistory?: boolean;
   run: (ctx: Context, i: In) => unknown;
   validate?: ValidateFunction;
 };
@@ -41,7 +50,13 @@ function allCases(ctx: Context): Case[] {
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, ctx.project.get('compositions', n).notes || []));
 }
 
+/** Video encoders want even sides. */
+function evenSides(i: { width?: number; height?: number }) {
+  for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
+}
 const S = {
+  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
+  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second: 24, 25, 30, 50 or 60' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
@@ -102,12 +117,178 @@ const toFrame = (ctx: Context, i: In, t: number | string) => {
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
 
+/** Bytes under a file or folder. */
+const sizeOf = (f: string): number => {
+  const st = fs.statSync(f);
+  return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
+};
+/** What was made from a composition or asset under out/: renders, previews, judge sheets. Removed with it. */
+function dropMade(ctx: Context, name: string) {
+  const made: string[] = [];
+  const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
+  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview'), path.join(ctx.outDir, 'judge')])
+    if (fs.existsSync(d))
+      for (const f of fs.readdirSync(d))
+        if (mine(f)) {
+          fs.rmSync(path.join(d, f), { recursive: true, force: true });
+          made.push(rel(ctx, path.join(d, f)));
+        }
+  return made.length ? { removed: made } : {};
+}
+/** Marks on something deleted: kept (they list as gone, with their clip and snapshot) or deleted with their files. */
+function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'delete' = 'keep') {
+  const lib = new Library(ctx.project);
+  const ids = lib
+    .examples()
+    .filter(on)
+    .map((e) => e.id);
+  if (what === 'delete')
+    for (const id of ids) {
+      lib.remove(id);
+      forget(ctx.project, { kind: 'example', name: id });
+    }
+  return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
+}
+
+// ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
+const clipping = new Set<Promise<void>>();
+/** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
+export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
+
+/** The seconds a mark covers on its own clock, or undefined for a single frame. */
+async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: number } | undefined> {
+  const real = (from?: number, to?: number) => (from !== undefined && to !== undefined && to > from ? { from, to } : undefined);
+  if (e.scope === 'reference' || e.scope === 'range') return real(e.from, e.to);
+  if (e.scope === 'frame') return undefined;
+  if (e.scope === 'asset' && !e.composition) {
+    const c = ctx.project.compiled({ asset: e.asset! });
+    return { from: 0, to: c.frames / c.meta.fps };
+  }
+  if (e.from !== undefined) return real(e.from, e.to);
+  const tl = (await registry.run('timeline', { composition: e.composition }, ctx)) as {
+    duration: number;
+    scenes: { id: string; start: number; end: number }[];
+    tracks: { track: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+  };
+  if (e.scope === 'composition') return { from: 0, to: tl.duration };
+  if (e.scope === 'scene') {
+    const sc = tl.scenes.find((x) => x.id === e.scene);
+    return sc && real(sc.start, sc.end);
+  }
+  const parts = tl.tracks
+    .filter((t) => (e.scope === 'track' ? t.track === e.track : true))
+    .flatMap((t) => t.parts)
+    .filter((p) => (e.scope === 'layer' ? p.scene === e.scene && p.layer === e.layer : true));
+  return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
+}
+
+/** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
+function keepClip(ctx: Context, e: Example) {
+  const job = (async () => {
+    const at = await stretchOf(ctx, e);
+    if (!at) return;
+    const lib = new Library(ctx.project);
+    const clip = lib.clipPath(e.id);
+    fs.mkdirSync(path.dirname(clip), { recursive: true });
+    let strip: string | undefined;
+    if (e.scope === 'reference') {
+      const p = spawnSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-ss',
+        String(at.from),
+        '-to',
+        String(at.to),
+        '-i',
+        referenceFile(ctx.project.dir, e.reference!),
+        '-vf',
+        'scale=-2:540',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-pix_fmt',
+        'yuv420p',
+        '-an',
+        clip,
+      ]);
+      if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+    } else {
+      const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
+      const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
+      const r = await ctx.renderer.run(
+        ctx.renderer.previewE(tg, { range: rg, scale: 0.5, strip: 6, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name: e.id }),
+      );
+      if (!r.video) return;
+      fs.copyFileSync(r.video, clip);
+      if (r.strip) fs.copyFileSync(r.strip, (strip = lib.stripPath(e.id)));
+    }
+    // the example may have changed meanwhile (scored, guarded): add to what is there now, if it is still there
+    let now: Example;
+    try {
+      now = lib.example(e.id);
+    } catch {
+      for (const f of [clip, strip]) if (f) fs.rmSync(f, { force: true });
+      return;
+    }
+    lib.save({ ...now, clip: rel(ctx, clip), ...(strip ? { strip: rel(ctx, strip) } : {}) });
+    ctx.onChange?.({ op: 'mark_example', input: { id: e.id, clip: true } });
+  })().catch((err) => console.error(`keeping the clip of ${e.id} failed: ${err instanceof Error ? err.message : err}`));
+  clipping.add(job);
+  void job.finally(() => clipping.delete(job));
+}
+
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
   // a new name starts from an empty document (put_composition creates)
   const draft: Doc = ctx.project.list('compositions').includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { scenes: [] };
   const next = fn(draft) || draft;
   MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
   return ctx.project.put('compositions', name, next);
+}
+/**
+ * Where each note sits now: an anchored note follows its scene (its offset into it), is lost when its element is gone,
+ * and is stale when what it is about changed after it was said (changed: how many fields).
+ */
+function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
+  const file = `compositions/${composition}.json`;
+  const since = new Map<string, string[]>();
+  const changedSince = (v: string) => {
+    if (!since.has(v))
+      try {
+        since.set(
+          v,
+          history.diff(ctx.project, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
+        );
+      } catch {
+        since.set(v, []);
+      }
+    return since.get(v)!;
+  };
+  return notes.map((n) => {
+    if (!n.anchor || !n.scene) return n;
+    const s = c.scenes.find((x) => x.id === n.scene);
+    const lost = !s || (n.layer !== undefined && !s.layers.some((l) => l.id === n.layer));
+    if (lost) return { ...n, lost: true };
+    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
+    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
+    const under = `/scenes/${n.scene}${n.layer ? `/layers/${n.layer}` : ''}`;
+    // moving the scene in the cut is not a change to what the note is about
+    const moved = new Set([`/scenes/${n.scene}/start`, `/scenes/${n.scene}/end`]);
+    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
+    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
+    const changed = changedSince(from).filter((p) => (p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
+    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
+  });
+}
+function onNote(ctx: Context, composition: string, id: string, fn: (n: Note) => void): Note {
+  let note: Note | undefined;
+  mutateComposition(ctx, composition, (d) => {
+    note = (d.notes || []).find((n) => n.id === id);
+    if (!note) throw new Error(`note ${id} not found`);
+    fn(note);
+  });
+  return note!;
 }
 const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
   const s = (doc.scenes || []).find((x) => x.id === scene);
@@ -125,6 +306,7 @@ export const OPERATIONS: Operation[] = [
     description: 'Project summary: name, compositions with duration, assets, token count.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
+      id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
       compositions: ctx.project.list('compositions').map((n) => {
@@ -134,6 +316,9 @@ export const OPERATIONS: Operation[] = [
           title: c.meta.title || n,
           duration: MG.duration(c),
           scenes: c.scenes.length,
+          width: c.meta.width,
+          height: c.meta.height,
+          fps: c.meta.fps,
           openNotes: (c.doc.notes || []).filter((x) => x.status !== 'resolved').length,
         };
       }),
@@ -324,6 +509,53 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition),
   },
   {
+    name: 'new_composition',
+    fr: 'FR1',
+    description:
+      'Start an empty composition with its format: size in pixels (1920x1080 landscape, 1080x1920 vertical, 1080x1080 square, 3840x2160 4K) and frame rate (24, 25, 30, 50, 60). The format sets how the preview steps and what render writes. One empty scene of `duration` seconds to start from.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name', 'width', 'height', 'fps'],
+      properties: {
+        name: S.name,
+        title: { type: 'string' },
+        width: S.side,
+        height: S.side,
+        fps: S.fps,
+        duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
+        theme: { enum: ['light', 'dark'], default: 'light' },
+      },
+    },
+    positional: ['name'],
+    run: (ctx, i) => {
+      if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
+      evenSides(i);
+      const doc = mutateComposition(ctx, i.name, () => ({
+        version: 1,
+        meta: { ...(i.title ? { title: i.title } : {}), width: i.width, height: i.height, fps: i.fps, theme: i.theme ?? 'light' },
+        scenes: [{ id: 'scene-1', start: 0, end: i.duration ?? 5, layers: [] }],
+      }));
+      return { name: i.name, meta: doc.meta };
+    },
+  },
+  {
+    name: 'set_format',
+    fr: 'FR1',
+    description:
+      "Change a composition's size (width, height in pixels) or frame rate. Times stay in seconds, so scenes keep their length; frames are counted at the new rate.",
+    mutates: true,
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, width: S.side, height: S.side, fps: S.fps } },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      evenSides(i);
+      const doc = mutateComposition(ctx, i.composition, (d) => {
+        d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
+      });
+      return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
     name: 'patch_composition',
     fr: 'FR1',
     description: 'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything.',
@@ -345,6 +577,36 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['name'],
     run: (ctx, i) => mutateComposition(ctx, i.name, (d) => applyPatch(d, i.patch)),
+  },
+  {
+    name: 'move_track',
+    fr: 'FR1',
+    description:
+      "Change which layers a track sits above or below. In every scene the track is in, its layer moves among that scene's layers, which are drawn in order (the last on top): front (top of all), forward (above the next one), backward (below the one under it), back (under all).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'track', 'to'],
+      properties: { composition: S.composition, track: { type: 'string' }, to: { enum: ['front', 'forward', 'backward', 'back'] } },
+    },
+    run: (ctx, i) => {
+      let moved = 0;
+      mutateComposition(ctx, i.composition, (d) => {
+        for (const s of d.scenes || []) {
+          const ls = s.layers || [];
+          const k = ls.findIndex((l) => trackOf(l) === i.track);
+          if (k < 0) continue;
+          const to = i.to === 'front' ? ls.length - 1 : i.to === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (i.to === 'forward' ? 1 : -1)));
+          if (to === k) continue;
+          const [l] = ls.splice(k, 1);
+          ls.splice(to, 0, l);
+          moved++;
+        }
+        if (!moved && !(d.scenes || []).some((s) => (s.layers || []).some((l) => trackOf(l) === i.track)))
+          throw new Error(`track "${i.track}" is not in ${i.composition}`);
+      });
+      return { track: i.track, to: i.to, scenes: moved };
+    },
   },
   {
     name: 'set_props',
@@ -480,6 +742,11 @@ export const OPERATIONS: Operation[] = [
           ...(i.tags?.length ? { tags: i.tags } : {}),
           ...(i.refines ? { refines: i.refines } : {}),
         };
+        // where it sits is the element's, not the film's: it follows the scene when the cut moves, and knows the
+        // version it was said about, so a later change shows it may be out of date
+        const sc = c.scenes.find((s) => s.id === scene)!;
+        const at = history.checkpoint(ctx.project);
+        note!.anchor = { offset: +(i.t - sc.start).toFixed(3), version: at };
         d.notes = [...(d.notes || []), note!];
       });
       return note;
@@ -543,19 +810,119 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'resolve_note',
     fr: 'FR7',
-    description: 'Mark a review note resolved, with what was changed.',
+    description:
+      "Mark a review note fixed, saying what was changed: the answer joins the note's thread with the change that made the fix (commit; default the latest change), and the note waits for the person's review_note.",
     mutates: true,
     input: {
       type: 'object',
       required: ['composition', 'id'],
-      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' } },
+      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
     },
-    run: (ctx, i) => {
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        const commit = i.commit ?? history.head(ctx.project)?.id;
+        const by = commitOf(ctx, 'resolve_note', {}).author.kind;
+        note.thread = [...(note.thread || []), { author: by, text: i.resolution || '改好了', at: new Date().toISOString(), ...(commit ? { commit } : {}) }];
+        Object.assign(note, { status: 'resolved', review: 'waiting', ...(i.resolution ? { resolution: i.resolution } : {}) });
+      }),
+  },
+  {
+    name: 'reply_note',
+    fr: 'FR7',
+    description: "Add to a note's thread: a follow-up, a question, or why something was done.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'text'],
+      properties: { composition: S.composition, id: { type: 'string' }, text: { type: 'string', minLength: 1 } },
+    },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        note.thread = [...(note.thread || []), { author: commitOf(ctx, 'reply_note', {}).author.kind, text: i.text, at: new Date().toISOString() }];
+      }),
+  },
+  {
+    name: 'review_note',
+    fr: 'FR7',
+    description:
+      "The person's verdict on a fix. accepted: the note is done, and what its fixes changed is kept (each value with the one it replaced); an agent can no longer set those back. not_fixed: the note opens again, and text says what is still wrong.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'verdict'],
+      properties: { composition: S.composition, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+    },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
+        if (i.verdict === 'accepted')
+          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) });
+        else Object.assign(note, { status: 'open', review: 'rejected' });
+      }),
+  },
+  {
+    name: 'trail',
+    fr: 'FR7',
+    description:
+      'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    positional: ['composition'],
+    run: (ctx, i) => trail(ctx.project, i.composition),
+  },
+  {
+    name: 'answer_finding',
+    fr: 'FR5',
+    description:
+      "Agree or disagree with a model's review finding (a note by \"judge\" saying a moment is bad, or good); both are the person's taste. agree: it becomes an example with the model's verdict on its layer (or its frame); a bad one stays open to fix. disagree: the model's view was wrong, the note is resolved, and the next judge run is told not to say it again. why says what the person thinks.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'answer'],
+      properties: {
+        composition: S.composition,
+        id: { type: 'string' },
+        answer: { enum: ['agree', 'disagree'] },
+        why: { type: 'string', description: 'What the person sees: why it really is (or is not) bad or good' },
+        still: { type: 'boolean', default: true, description: 'Render the frame (and clip) of the example an agreed finding becomes' },
+      },
+    },
+    run: async (ctx, i) => {
+      const n = (ctx.project.get('compositions', i.composition).notes || []).find((x) => x.id === i.id);
+      if (!n) throw new Error(`note ${i.id} not found`);
+      if (n.author !== 'judge') throw new Error(`note ${i.id} is by ${n.author}, not a model finding: resolve_note it instead`);
+      const verdict = n.verdict ?? 'bad';
+      let example: string | undefined;
+      if (i.answer === 'agree') {
+        const where =
+          n.layer && n.scene ? { scope: 'layer', scene: n.scene, layer: n.layer } : { scope: 'frame', t: n.t, ...(n.scene ? { scene: n.scene } : {}) };
+        const e = (await registry.run(
+          'mark_example',
+          {
+            composition: i.composition,
+            ...where,
+            verdict,
+            note: i.why ? `${n.text}（${i.why}）` : n.text,
+            tags: ['judge'],
+            refines: n.id,
+            author: 'human',
+            still: i.still,
+          },
+          ctx,
+        )) as { id: string };
+        example = e.id;
+      }
       let note: Note | undefined;
       mutateComposition(ctx, i.composition, (d) => {
-        note = (d.notes || []).find((n) => n.id === i.id);
-        if (!note) throw new Error(`note ${i.id} not found`);
-        Object.assign(note, { status: 'resolved', ...(i.resolution ? { resolution: i.resolution } : {}) });
+        note = (d.notes || []).find((x) => x.id === i.id)!;
+        Object.assign(note, {
+          answer: i.answer === 'agree' ? 'agreed' : 'disagreed',
+          ...(i.why ? { why: i.why } : {}),
+          ...(example ? { example } : {}),
+          // only an agreed bad finding is work left to do
+          ...(i.answer === 'disagree' || verdict === 'good'
+            ? { status: 'resolved', resolution: `${i.answer === 'agree' ? 'agreed' : 'disagreed'}${i.why ? `: ${i.why}` : ''}` }
+            : {}),
+        });
       });
       return note;
     },
@@ -612,9 +979,12 @@ export const OPERATIONS: Operation[] = [
         width: c.meta.width,
         height: c.meta.height,
         scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
-        tracks: [...tracks.values()],
+        // the top layer first, as an editor or Figma lists them: a scene draws its layers in order, the last on top
+        tracks: [...tracks.values()].reverse(),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
-        notes: raw.notes || [],
+        notes: i.composition ? placeNotes(ctx, i.composition, c, (raw.notes || []) as Note[]) : [],
+        // a copy taken from another project says where from
+        from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
       };
     },
   },
@@ -655,11 +1025,16 @@ export const OPERATIONS: Operation[] = [
 
         author: { type: 'string', default: 'human' },
         still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
+        clip: {
+          type: 'boolean',
+          description:
+            'Keep the judged stretch as a small MP4 and a strip of frames (good or bad), rendered after the mark is saved. Default: on for a stretch (not a single frame) whenever still is on',
+        },
       },
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const { still, phrases: said, ...rest } = i;
+      const { still, clip, phrases: said, ...rest } = i;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       rest.scores = checkScores(ctx.project, rest.scores);
       if (!rest.scores) delete rest.scores;
@@ -687,6 +1062,7 @@ export const OPERATIONS: Operation[] = [
         e.still = rel(ctx, out);
       }
       lib.save(e);
+      if (clip ?? still !== false) keepClip(ctx, e);
       const { snapshot: _s, ...shown } = e;
       return shown;
     },
@@ -957,6 +1333,386 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'import_file',
+    fr: 'FR1',
+    description:
+      'Bring a file into the project, by what it is: a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true. Returns { kind, name, path }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
+        data: { type: 'string', description: 'The bytes, base64' },
+        path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
+        replace: { type: 'boolean', default: false },
+      },
+    },
+    run: (ctx, i) => {
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+      const base = path.basename(i.name ?? i.path);
+      if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      const stem = base.replace(/\.[^.]+$/, '');
+      const ext = path.extname(base).toLowerCase();
+      const write = (f: string) => {
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${path.relative(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, bytes);
+        return path.relative(ctx.project.dir, f);
+      };
+      const media = mediaKind(base);
+      if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
+      if (ext === '.json') {
+        const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
+        if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
+        const asset = JSON.parse(bytes.toString('utf8'));
+        MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: 'a', use: name }] }], assets: { [name]: asset } }, ctx.project.tokens());
+        ctx.project.put('assets', name, asset);
+        return { kind: 'asset', name, path: `assets/${name}.json` };
+      }
+      if (ext === '.md') {
+        const text = bytes.toString('utf8');
+        const head = /^---\n([\s\S]*?)\n---/.exec(text);
+        const named =
+          head &&
+          /^name:\s*(.+)$/m
+            .exec(head[1])?.[1]
+            ?.trim()
+            .replace(/^['"]|['"]$/g, '');
+        const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+          throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
+        return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
+      }
+      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+    },
+  },
+  {
+    name: 'delete_composition',
+    fr: 'FR1',
+    description:
+      'Delete a composition and what was made from it: its renders, previews, judge sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: S.composition, examples: { enum: ['keep', 'delete'], default: 'keep' } },
+    },
+    positional: ['name'],
+    run: (ctx, i) => {
+      ctx.project.get('compositions', i.name); // throws when there is none
+      ctx.project.remove('compositions', i.name);
+      forget(ctx.project, { kind: 'composition', name: i.name });
+      return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.composition === i.name, i.examples) };
+    },
+  },
+  {
+    name: 'delete_asset',
+    fr: 'FR1',
+    description:
+      'Delete a reusable asset and its previews. Refused while a composition still shows it (the error names them). Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: S.asset, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      ctx.project.get('assets', i.name);
+      const users = ctx.project
+        .list('compositions')
+        .filter((c) => (ctx.project.get('compositions', c).scenes || []).some((s) => (s.layers || []).some((l) => l.use === i.name)));
+      if (users.length) throw new Error(`asset "${i.name}" is still shown in ${users.join(', ')}: remove those layers first`);
+      ctx.project.remove('assets', i.name);
+      forget(ctx.project, { kind: 'asset', name: i.name });
+      return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.asset === i.name && !e.composition, i.examples) };
+    },
+  },
+  {
+    name: 'delete_reference',
+    fr: 'FR1',
+    description:
+      'Stop using a reference video: a linked one is unlinked (the file on disk is left alone; a link whose file is gone is dropped too), one under media/ is deleted. Marks on it keep their clip and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const abs = path.resolve(ctx.project.dir, i.path);
+      const linked = (cfg.references ?? []) as string[];
+      let how: 'unlinked' | 'deleted';
+      if (linked.some((l) => path.resolve(ctx.project.dir, l) === abs)) {
+        cfg.references = linked.filter((l) => path.resolve(ctx.project.dir, l) !== abs);
+        fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+        ctx.project.config.references = cfg.references;
+        how = 'unlinked';
+      } else if (abs.startsWith(path.join(ctx.project.dir, 'media') + path.sep) && fs.existsSync(abs)) {
+        fs.rmSync(abs);
+        how = 'deleted';
+      } else throw new Error(`"${i.path}" is neither a linked reference nor a video under media/`);
+      forget(ctx.project, { kind: 'reference', name: i.path });
+      const same = (r?: string) => !!r && path.resolve(ctx.project.dir, r) === abs;
+      return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
+    },
+  },
+  {
+    name: 'browse',
+    fr: 'FR1',
+    description:
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+    input: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', default: '' },
+        kind: { type: 'array', items: { enum: [...KINDS] } },
+        q: { type: 'string' },
+        tag: { type: 'string' },
+        deep: { type: 'boolean', default: false },
+        scope: {
+          enum: ['here', 'all', 'shared'],
+          default: 'here',
+          description:
+            'here: this project; all: also the compositions and assets of every other project (to import); shared: what of this project other projects use',
+        },
+      },
+    },
+    run: async (ctx, i) => {
+      const at = folderPath(i.folder ?? '');
+      const where = filed(ctx.project);
+      const mediaOf = (type: string) =>
+        type === 'image'
+          ? ('image' as const)
+          : type === 'video'
+            ? ('video' as const)
+            : type === 'audio'
+              ? ('audio' as const)
+              : /subtitle|caption/.test(type)
+                ? ('subtitle' as const)
+                : ('motion' as const);
+      const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
+      type Row = {
+        kind: (typeof KINDS)[number];
+        name: string;
+        title: string;
+        detail: string;
+        folder: string;
+        tags: string[];
+        good?: number;
+        bad?: number;
+        verdict?: 'good' | 'bad';
+        /** What kind of 素材 it is: code that moves (motion), or imported media. */
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
+        still?: string;
+        clip?: string;
+        gone?: boolean;
+        /** In another project (scope all): import_item copies it here. */
+        project?: { id: string; name: string };
+        /** A copy taken from another project. */
+        from?: { project: string; projectName?: string; name: string; version?: string };
+        /** Other projects that copied it. */
+        usedBy?: { project: string; projectName: string; as: string }[];
+      };
+      const rows: Row[] = [];
+      const lib = new Library(ctx.project);
+      const ex = lib.examples();
+      const count = (on: (e: Example) => boolean) => ({
+        good: ex.filter((e) => on(e) && e.verdict === 'good').length,
+        bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
+      });
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; scenes: number }[])
+        rows.push({
+          kind: 'composition',
+          name: c.name,
+          title: c.title || c.name,
+          detail: `合成 · ${c.duration.toFixed(1)} s · ${c.scenes} 个场景`,
+          folder: folderOf('composition', c.name),
+          tags: [],
+          ...count((e) => e.composition === c.name),
+        });
+      for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
+        rows.push({
+          kind: 'asset',
+          name: a.name,
+          title: a.name,
+          detail: `素材 · ${a.type}${a.description ? ' · ' + a.description : ''}`,
+          media: mediaOf(a.type),
+          folder: folderOf('asset', a.name),
+          tags: [],
+          good: a.good.length,
+          bad: a.bad.length,
+        });
+      for (const r of (await registry.run('list_references', {}, ctx)) as { path: string; name: string; duration: number; good: string[]; bad: string[] }[])
+        rows.push({
+          kind: 'reference',
+          name: r.path,
+          title: r.name,
+          // a video brought in to learn from is a video 素材 like any other: @ it to ask the agent to follow it
+          detail: `素材 · 视频 · ${r.duration.toFixed(1)} s`,
+          media: 'video',
+          folder: folderOf('reference', r.path),
+          tags: [],
+          good: r.good.length,
+          bad: r.bad.length,
+        });
+      for (const m of listMedia(ctx.project.dir))
+        rows.push({
+          kind: 'media',
+          name: m.path,
+          title: m.name,
+          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
+          media: m.kind,
+          folder: folderOf('media', m.path),
+          tags: [],
+        });
+      for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
+        rows.push({
+          kind: 'template',
+          name: t.name,
+          title: t.name,
+          detail: `模板 · ${t.duration.toFixed(1)} s · ${t.description}`,
+          folder: folderOf('template', t.name),
+          tags: [],
+        });
+      // skills are part of the library too: what "/name" asks the agent to do, MOGA's own and the project's
+      for (const k of ctx.chats.skills())
+        rows.push({
+          kind: 'skill',
+          name: k.name,
+          title: '/' + k.name,
+          detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
+          folder: folderOf('skill', k.name),
+          tags: [],
+        });
+      for (const e of ex)
+        rows.push({
+          kind: 'example',
+          name: e.id,
+          title: e.note,
+          detail: e.address ?? '',
+          folder: folderOf('example', e.id),
+          tags: e.tags,
+          verdict: e.verdict,
+          ...(e.still ? { still: e.still } : {}),
+          ...(e.clip ? { clip: e.clip } : {}),
+          ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
+        });
+      // where each composition and asset came from, and who else uses it
+      const scope = i.scope ?? 'here';
+      const others = scope === 'here' ? [] : exchange.otherProjects(ctx.project);
+      const shared = new Map(
+        exchange.usedElsewhere(ctx.project, scope === 'here' ? exchange.otherProjects(ctx.project) : others).map((x) => [`${x.kind}:${x.name}`, x.usedBy]),
+      );
+      for (const r of rows) {
+        if (r.kind !== 'composition' && r.kind !== 'asset') continue;
+        const x = r.kind === 'composition' ? ctx.project.get('compositions', r.name).meta?.from : ctx.project.get('assets', r.name).from;
+        if (x) r.from = x;
+        const u = shared.get(`${r.kind}:${r.name}`);
+        if (u) r.usedBy = u;
+      }
+      if (scope === 'all')
+        for (const o of others) {
+          const project = { id: projects.idOf(o.dir), name: o.name };
+          for (const n of o.list('compositions')) {
+            const doc = o.get('compositions', n);
+            rows.push({ kind: 'composition', name: n, title: doc.meta?.title || n, detail: `合成 · ${o.name}`, folder: '', tags: [], project });
+          }
+          for (const n of o.list('assets')) {
+            const a = o.get('assets', n);
+            rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
+          }
+        }
+      if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
+      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const searching = words.length > 0 || !!i.tag || i.deep;
+      const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
+      const items = rows.filter(
+        (r) =>
+          under(r.folder) &&
+          (!i.kind?.length || i.kind.includes(r.kind)) &&
+          (!i.tag || r.tags.includes(i.tag)) &&
+          words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w)),
+      );
+      // the folders right inside this one, each with everything filed below it
+      const all = folders(ctx.project);
+      const sub = all.filter((f) => (at ? f.startsWith(at + '/') && !f.slice(at.length + 1).includes('/') : !f.includes('/')));
+      return {
+        folder: at,
+        folders: searching
+          ? []
+          : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
+        items,
+        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+      };
+    },
+  },
+  {
+    name: 'make_folder',
+    fr: 'FR1',
+    description: 'Make a folder (a path: "片头/卡片" makes both levels).',
+    mutates: true,
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
+  },
+  {
+    name: 'move_to_folder',
+    fr: 'FR1',
+    description:
+      'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['items', 'folder'],
+      properties: {
+        folder: { type: 'string' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
+        },
+      },
+    },
+    run: (ctx, i) => moveTo(ctx.project, i.items as Item[], i.folder),
+  },
+  {
+    name: 'rename_folder',
+    fr: 'FR1',
+    description: 'Rename or move a folder, with everything filed under it ("片头" to "开场", or "卡片" to "片头/卡片").',
+    mutates: true,
+    input: { type: 'object', required: ['folder', 'to'], properties: { folder: { type: 'string' }, to: { type: 'string' } } },
+    run: (ctx, i) => ({ folder: renameFolder(ctx.project, i.folder, i.to) }),
+  },
+  {
+    name: 'remove_folder',
+    fr: 'FR1',
+    description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
+    mutates: true,
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => removeFolder(ctx.project, i.folder),
+  },
+  {
+    name: 'clean',
+    fr: 'FR1',
+    description:
+      'Free disk space the project does not need: the frame cache, temporary renders, previews, and library files no example points at. Reports what it removed (or would, with dry_run), how many bytes, and broken links: linked reference videos whose file is gone. Examples, their clips and finished renders are kept.',
+    mutates: true,
+    input: { type: 'object', properties: { dry_run: { type: 'boolean', default: false } } },
+    run: (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const targets = [
+        path.join(ctx.outDir, 'cache'),
+        path.join(ctx.outDir, 'tmp'),
+        path.join(ctx.outDir, 'preview'),
+        ...lib.orphans().map((f) => path.join(ctx.project.dir, f)),
+      ].filter((f) => fs.existsSync(f));
+      const bytes = targets.reduce((n, f) => n + sizeOf(f), 0);
+      if (!i.dry_run) for (const f of targets) fs.rmSync(f, { recursive: true, force: true });
+      const broken = ((ctx.project.config.references ?? []) as string[]).filter((l) => !fs.existsSync(path.resolve(ctx.project.dir, l)));
+      return { [i.dry_run ? 'would_remove' : 'removed']: targets.map((f) => rel(ctx, f)), bytes, broken_links: broken };
+    },
+  },
+  {
     name: 'reference_frame',
     fr: 'FR1',
     description:
@@ -1015,6 +1771,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
+      forget(ctx.project, { kind: 'example', name: i.id });
       return { removed: i.id };
     },
   },
@@ -1203,7 +1960,7 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference'] },
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media'] },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },
@@ -1629,9 +2386,250 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
   },
+  {
+    name: 'list_projects',
+    fr: 'FR1',
+    description:
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+    input: { type: 'object', properties: {} },
+    run: () => projects.listProjects(),
+  },
+  {
+    name: 'open_project',
+    fr: 'FR1',
+    description: 'Remember a project folder (one with moga.json) and mark it opened now; returns its id.',
+    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
+    positional: ['dir'],
+    run: (_ctx, i) => projects.openProject(i.dir),
+  },
+  {
+    name: 'indexed_folders',
+    fr: 'FR1',
+    description:
+      'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with list_projects (found: that folder) without being opened first, so work continues on another computer from the files alone.',
+    input: { type: 'object', properties: {} },
+    run: () => projects.indexedFolders(),
+  },
+  {
+    name: 'index_folder',
+    fr: 'FR1',
+    description: 'Add a folder to index for projects (remove=true: stop indexing it; its files stay). Returns the indexed folders.',
+    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' }, remove: { type: 'boolean', default: false } } },
+    positional: ['dir'],
+    run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
+  },
+  {
+    name: 'export_project',
+    fr: 'FR1',
+    description:
+      'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where list_projects finds it on any computer that indexes that folder. Returns where it went.',
+    input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
+    run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
+  },
+  {
+    name: 'new_project',
+    fr: 'FR1',
+    description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => projects.newProject(i.name, i.dir),
+  },
+  {
+    name: 'import_item',
+    fr: 'FR1',
+    description:
+      "Copy a composition or an asset into this project from another project (project: its id, from list_projects) or from an exported bundle (bundle: a .moga folder): with the assets its layers use and its media. The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: {
+        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        bundle: { type: 'string' },
+        kind: { enum: ['composition', 'asset'] },
+        name: { type: 'string' },
+        as: { type: 'string' },
+      },
+    },
+    run: (ctx, i) => {
+      if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
+      if (i.bundle) {
+        const b = exchange.readBundle(i.bundle);
+        return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, i.name, { as: i.as, from: b.name === i.name ? b.from : undefined });
+      }
+      return exchange.copyInto(new ProjectDir(projects.projectById(i.project).dir), ctx.project, kind, i.name, { as: i.as });
+    },
+  },
+  {
+    name: 'update_original',
+    fr: 'FR1',
+    description:
+      'Write this copy (of a composition or asset taken from another project with import_item) back over its original, in that project: the original project records it as a version of its own, which can be restored there. Use it only when the person asks to change the original too; by default a copy is changed on its own.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['composition', 'asset'] }, name: { type: 'string' }, message: { type: 'string' } },
+    },
+    run: async (ctx, i) => {
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
+      const x = ctx.project.get(kind as 'compositions', i.name) as { meta?: { from?: { project: string } }; from?: { project: string } };
+      const from = kind === 'compositions' ? x.meta?.from : x.from;
+      if (!from) throw new Error(`"${i.name}" was not copied from another project: there is no original to change`);
+      const origin = new ProjectDir(projects.projectById(from.project).dir);
+      const who = commitOf(ctx, 'update_original', i);
+      const r = await history.around(origin, { ...who, message: i.message || `从「${ctx.project.name}」改了原件 ${i.name}` }, () =>
+        exchange.pushBack(ctx.project, origin, kind, i.name),
+      );
+      // the copy now follows the version it wrote
+      const v = history.head(origin)?.id;
+      const now = ctx.project.get(kind as 'compositions', i.name) as any;
+      if (kind === 'compositions') now.meta.from = { ...now.meta.from, version: v };
+      else now.from = { ...now.from, version: v };
+      ctx.project.put(kind, i.name, now);
+      return { ...r, version: v };
+    },
+  },
+  {
+    name: 'export_item',
+    fr: 'FR1',
+    description:
+      'Write a composition or an asset with the assets and media it needs to <to>/<name>.moga, a folder another project imports with import_item { bundle }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name', 'to'],
+      properties: {
+        kind: { enum: ['composition', 'asset'] },
+        name: { type: 'string' },
+        to: { type: 'string', description: 'The folder to write the bundle in' },
+      },
+    },
+    run: (ctx, i) => exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to),
+  },
+  {
+    name: 'history',
+    fr: 'FR1',
+    description:
+      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
+        snapshots: { type: 'boolean', default: false },
+        limit: { type: 'integer', minimum: 1, default: 50 },
+      },
+    },
+    run: (ctx, i) =>
+      history
+        .commits(ctx.project)
+        .reverse()
+        .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
+        .slice(0, i.limit)
+        .map(({ tree: _t, ...c }) => c),
+  },
+  {
+    name: 'diff',
+    fr: 'FR1',
+    description:
+      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (scenes, layers and other items with ids are matched by id, so a path reads /scenes/intro/layers/headline/props/y).',
+    input: { type: 'object', required: ['from'], properties: { from: { type: 'string' }, to: { type: 'string' }, path: { type: 'string' } } },
+    positional: ['from', 'to'],
+    run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
+  },
+  {
+    name: 'show',
+    fr: 'FR1',
+    description: 'A file as it was in a commit (a composition or asset as JSON, TASTE.md as text).',
+    input: { type: 'object', required: ['commit', 'path'], properties: { commit: { type: 'string' }, path: { type: 'string' } } },
+    positional: ['commit', 'path'],
+    run: (ctx, i) => history.show(ctx.project, i.commit, i.path),
+  },
+  {
+    name: 'restore',
+    fr: 'FR1',
+    description:
+      'Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['commit'],
+      properties: { commit: { type: 'string' }, before: { type: 'boolean', default: false }, paths: { type: 'array', items: { type: 'string' } } },
+    },
+    positional: ['commit'],
+    run: (ctx, i) => history.restore(ctx.project, i.commit, { before: i.before, paths: i.paths }),
+  },
+  {
+    name: 'undo',
+    fr: 'FR1',
+    description:
+      'Take back the last change to the project, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
+      return { id: c.id, message: c.message, undoes: c.undoes };
+    },
+  },
+  {
+    name: 'redo',
+    fr: 'FR1',
+    description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author);
+      return { id: c.id, message: c.message, redoes: c.redoes };
+    },
+  },
+  {
+    name: 'undo_state',
+    fr: 'FR1',
+    description: 'What undo would take back and what redo would put back now (their messages), or null.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const { done, undone } = history.stacks(ctx.project);
+      const brief = (c?: history.Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
+      return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
+    },
+  },
+  {
+    name: 'snapshot',
+    fr: 'FR1',
+    description: 'Name the current version (e.g. "给客户的第一版"), so it is easy to find and go back to.',
+    keepsHistory: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 } } },
+    positional: ['name'],
+    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
+  },
 ];
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
+
+// every change can say why in one line, kept in the history
+for (const o of OPERATIONS)
+  if (o.mutates && !o.keepsHistory) o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+/** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
+function commitOf(ctx: Context, op: string, i: In) {
+  const what = i.name ?? i.composition ?? i.asset ?? i.template ?? '';
+  // a restore says which version it went back to, in the words that version was recorded with
+  const back = () => {
+    const c = history.get(ctx.project, i.commit);
+    const said = c.snapshot ?? c.message;
+    return i.before ? `回到「${said}」之前` : `恢复到「${said}」`;
+  };
+  return {
+    author: {
+      kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
+      ...(ctx.surface ? { surface: ctx.surface } : {}),
+      ...(ctx.by ? { by: ctx.by } : {}),
+    },
+    op,
+    message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+  };
+}
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
@@ -1644,7 +2642,15 @@ export const registry = {
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
-    const result = await op.run(ctx, i);
+    const who = commitOf(ctx, name, i);
+    // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
+    const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
+    const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+    let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
+    if (comp && ctx.project.list('compositions').includes(comp)) {
+      const r = reminder(before, ctx.project.get('compositions', comp));
+      if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
   },

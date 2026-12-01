@@ -25,6 +25,8 @@ export const seek = (t: number) => {
   playhead.set(Math.max(0, t));
 };
 
+const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
+
 // ---- choosing: every way of pointing ends in a Selection with the stretch it covers
 const partOf = (tl: Timeline, scene: string, layer: string) =>
   tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
@@ -39,6 +41,32 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
     ...(box ? { box } : {}),
     label: `组件 ${layer}`,
+  });
+}
+/** Shift-click: adds a component to what is picked, or takes it out. Several components share one stretch, from the
+ * first of them to start to the last to end, so feedback says which components and over which seconds. */
+export function toggleLayer(scene: string, layer: string, box?: Region) {
+  const s = selection();
+  const before = s && (s.scope === 'layer' || s.scope === 'frame') ? (s.layers ?? (s.layer ? [s.layer] : [])) : [];
+  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
+  const layers = before.includes(layer) ? before.filter((l) => l !== layer) : [...before, layer];
+  if (box) boxes[layer] = box;
+  for (const k of Object.keys(boxes)) if (!layers.includes(k)) delete boxes[k];
+  if (!layers.length) return selection.set(null);
+  if (layers.length === 1) return pickLayer(s?.scene ?? scene, layers[0]!, boxes[layers[0]!]);
+  const tl = timeline();
+  const parts = tl ? layers.map((l) => partOf(tl, s?.scene ?? scene, l) ?? partOf(tl, scene, l)).filter((p) => !!p) : [];
+  const all = Object.values(boxes);
+  const x = Math.min(...all.map((b) => b.x)),
+    y = Math.min(...all.map((b) => b.y));
+  selection.set({
+    scope: 'layer',
+    scene: s?.scene ?? scene,
+    layer: layers[0],
+    layers,
+    ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
+    ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes } : {}),
+    label: `组件 ${layers.join('、')}`,
   });
 }
 export function pickScene(scene: string) {
@@ -56,13 +84,25 @@ export function pickComposition() {
   selection.set({ scope: 'composition', from: 0, to: d, label: composition() ? `整段 ${composition()}` : `素材 ${asset()}` });
 }
 
+/** The whole frame at the playhead, of whatever the open tab shows: what a comment from the timeline's header is about. */
+export function pickFrame(t = playhead()) {
+  selection.set({ scope: 'frame', t: +t.toFixed(3), label: '画面' });
+}
+
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 export const levels = computed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
   const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
-  const layer = s.scope === 'layer' ? s.layer : undefined;
+  // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
+  if (s.scope === 'frame' && !s.region)
+    out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: '画面', active: true, go: () => pickFrame(s.t) });
+  if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: '一段', active: true, go: () => {} });
+  // several components picked together: one level naming them all
+  if (s.scope === 'layer' && s.layers && s.layers.length > 1)
+    out.push({ key: 'layers', label: s.layers.join('、'), detail: `${s.layers.length} 个组件`, active: true, go: () => {} });
+  const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });
@@ -70,7 +110,7 @@ export const levels = computed(() => {
   out.push({
     key: 'composition',
     label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
-    detail: tl.asset ? '素材' : tl.reference ? '参考' : '整段',
+    detail: tl.asset ? '素材' : tl.reference ? '视频' : '整段',
     active: s.scope === 'composition',
     go: pickComposition,
   });
@@ -97,7 +137,6 @@ export function setEnd(end: 'from' | 'to', t: number) {
   else selection.set({ scope: 'frame', t: next.from, label: '画面' });
   seek(v);
 }
-const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
 /** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
 export const spanText = computed(() => {
   const { from, to } = span();
@@ -211,3 +250,15 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = signal<string | null>(null);
+/** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
+export const hiddenTracks = signal<string[]>([]);
+export const soloTracks = signal<string[]>([]);
+const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
+export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
+/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
+export const looking = computed(() => {
+  const tl = timeline();
+  const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
+  return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+});

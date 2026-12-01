@@ -9,7 +9,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`studio ${colorScheme}`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // open the conversation that has messages from the list of all of them
+    // open the conversation that has messages from the list of all of them (once the last one has opened)
+    await app.waitFor('id:messages', { timeout: 15000 });
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
     await app.waitFor('id:messages', { timeout: 15000 });
@@ -21,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:scene-action');
     await app.wait(800);
     await app.screenshot(out(`timeline-${colorScheme}`));
-    await app.press('id:inspector');
+    await app.drag('id:inspector', { x: 0 });
     await app.wait(1500);
     await app.screenshot(out(`pick-${colorScheme}`));
     await app.drag('id:range-to', { x: -60 });
@@ -34,14 +35,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`solo-${colorScheme}`));
     await app.press('id:solo');
 
-    // a comment on a stretch, opened from its lane
+    // a comment on a stretch, opened from its lane: the overlapping ones gather; pressing them zooms in
     await app.press('label:取消选中');
-    await app.press('label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.press('id:feed-cluster-2.20');
+    await app.press('label:AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
 
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 220, y: 120 });
+    await app.drag('id:inspector', { x: 220, y: 120 });
     await app.wait(600);
     await app.screenshot(out(`circle-${colorScheme}`));
 
@@ -53,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:play');
     await app.wait(1200);
     await app.press('id:play');
-    await app.press('id:inspector');
+    await app.drag('id:inspector', { x: 0 });
     await app.wait(1200);
     await app.screenshot(out(`tabs-${colorScheme}`));
     await app.press('label:合成 Tobs teaser');
@@ -74,30 +75,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
 
     await app.press('label:素材');
-    await app.waitFor('id:asset-list', { timeout: 10000 });
+    await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`assets-${colorScheme}`));
-    await app.press('id:segment-library');
-    await app.waitFor('id:library', { timeout: 10000 });
-    await app.wait(1200);
+    await app.press('id:kind-asset');
+    await app.press('id:media-video');
+    await app.wait(800);
     await app.screenshot(out(`library-${colorScheme}`));
 
-    // a reference video as a tab, a part of its frame circled
-    await app.press('id:segment-assets');
-    await app.press('label:打开参考 reference');
-    await app.waitFor('label:参考 reference', { timeout: 10000 });
+    // a video brought in to learn from, as a tab, a part of its frame circled
+    await app.press('label:打开素材 reference');
+    await app.waitFor('label:视频 reference', { timeout: 10000 });
     await app.type('id:clock', '12');
     await app.wait(1500);
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 300, y: 160 });
+    await app.drag('id:inspector', { x: 300, y: 160 });
     await app.wait(800);
     await app.screenshot(out(`reference-${colorScheme}`));
     await app.press('label:取消选中');
 
-    // a project plugin's panel on the rail, then settings
-    await app.press('id:rail-marks');
-    await app.wait(2000);
-    await app.screenshot(out(`plugin-${colorScheme}`));
+    // settings
     await app.press('id:rail-settings');
     await app.waitFor('id:settings', { timeout: 5000 });
     await app.wait(600);

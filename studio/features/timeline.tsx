@@ -6,22 +6,62 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, type JSX, type PinchEvent, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
-import { Icon, type IconName } from '../ui/icon';
-import type { Example, Note, Timeline } from '../api';
-import { composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
-import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
+import { Button, Hint, IconButton } from '../ui/button';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { TextField } from '../ui/field';
+import { op, type Example, type Note, type Timeline } from '../api';
+import { Picker } from '../ui/select';
+import {
+  answerFinding,
+  composition,
+  fmt,
+  phrases,
+  playhead,
+  quote,
+  refresh,
+  replyNote,
+  resolveNote,
+  reviewNote,
+  selection,
+  send,
+  timeline,
+  versions,
+  type Selection,
+} from '../store';
+import { openSide } from '../panels';
+import { showVersion } from './history';
+import { Chip } from '../ui/chip';
+import {
+  hiddenTracks,
+  pickComposition,
+  pickFrame,
+  pickLayer,
+  pickScene,
+  pickTrack,
+  quoteSelection,
+  seek,
+  setEnd,
+  soloTracks,
+  span,
+  toggleHidden,
+  toggleLayer,
+  toggleSolo,
+  writing,
+} from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
-const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
+const ROW = { ruler: 'h-12', lane: 'h-7', track: 'h-10' } as const;
+/** The ruler (chapters over the ticks) and the gap under it, in pixels. */
+const RULER = 48 + 4;
 // the playhead's head is h-2.5 w-2.5 (10 px), centred on the time it marks
 const HEAD = 10;
-const HEADER = 'w-40';
+// the track headers' column: name, eye, solo and 层级; HEAD_W is its width in points, for what is placed by hand
+const HEADER = 'w-48';
+const HEAD_W = 192;
 
-type Span = { t: number; to?: number };
 const same = (a: Partial<Selection> | null, b: Partial<Selection>) =>
   !!a && a.scope === b.scope && a.scene === b.scene && a.track === b.track && a.layer === b.layer;
 
@@ -56,78 +96,289 @@ const TYPE_INK: Record<string, string> = {
   video: 'text-on-secondary-container',
 };
 
-// ---- the bar above the lanes: what is selected, the stretch it is about, and what to say about it
-const focused = signal<string | null>(null);
+// ---- the bar above the lanes: its title, a word about the current frame, and zoom
+export const focused = signal<string | null>(null);
 
 function Bar() {
-  const tl = timeline;
-  const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
-  const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
     <View>
-      <PanelHeader icon="panel-bottom" title="时间线">
-        <Text
-          class="ml-(--space-3) flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
-          testID="timeline-selection"
-        >
-          {selection() ? `${selection()!.label} · ${spanText()}` : `画面 ${fmt(playhead(), tl()?.fps ?? 30)} · 在画面上点组件，或在这里点场景、素材、片段`}
-        </Text>
-        {/* with something selected the card beside it carries these; here they speak about the current frame */}
-        <If when={!selection() && !writing()}>
-          <If when={composition()}>
-            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="quote-selection" />
-            <Button
-              label="批注"
-              icon="message-square-plus"
-              variant={writing() === 'note' ? 'filled' : 'text'}
-              size="sm"
-              onPress={() => start('note')}
-              testID="comment"
-            />
-          </If>
-          <Button label="好" icon="thumbs-up" variant={writing() === 'good' ? 'filled' : 'tonal'} size="sm" onPress={() => start('good')} testID="mark-good" />
-          <Button label="不好" icon="thumbs-down" variant={writing() === 'bad' ? 'danger' : 'tonal'} size="sm" onPress={() => start('bad')} testID="mark-bad" />
+      <PanelHeader icon="panel-bottom" title="时间线" handle="timeline">
+        <View class="flex-1" />
+        {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
+        <If when={composition() && !selection() && !writing()}>
+          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
+          <Button
+            label="批注"
+            icon="message-square-plus"
+            variant="text"
+            size="sm"
+            onPress={() => {
+              pickFrame();
+              writing.set('note');
+            }}
+            testID="comment"
+          />
         </If>
         <View class="w-2" />
         <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
         <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </PanelHeader>
-      <If when={note()}>
-        <View class="flex-row items-start gap-(--space-3) bg-surface-container-low px-(--space-4) py-(--space-3)" testID="note-focus">
-          <Icon name={note()!.author === 'judge' ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
-          <View class="flex-1 gap-(--space-1)">
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {`${note()!.author === 'judge' ? '模型评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${note()!.status === 'resolved' ? ' · 已解决' : ''}`}
-            </Text>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
-            <If when={note()!.resolution}>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`处理：${note()!.resolution}`}</Text>
-            </If>
-          </View>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
-          <If when={note()!.status === 'open'}>
-            <Button label="解决" icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
-          </If>
-          <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
-        </View>
-      </If>
     </View>
   );
 }
 
+/**
+ * The note picked on its lane, floating just under that lane next to where it sits (a tooltip, not a band of the
+ * panel): who said it, when, what, and for a model's finding, whether the person agrees.
+ */
+const LANE = 28 + 4; // h-7 and the gap under it
+const areaH = signal(10000);
+const showResolved = signal(false);
+const cardH = signal(0);
+const STATE: Record<string, string> = { waiting: ' · 等你确认', accepted: ' · 你认可了', rejected: ' · 还没改好' };
+function NoteCard() {
+  const tl = timeline;
+  const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
+  const W = 380;
+  // under the row of the feedback lane it sits in (the ruler and scenes are above), beside its start, kept inside the
+  // panel: a long thread lifts the card over the lanes above rather than running off the bottom
+  const top = computed(() => {
+    const n = note();
+    const lanes = RULER;
+    // on an element's block: under that track's row; on the feedback lane: under its row there
+    const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
+    const r = home ? rows[home.track] : undefined;
+    const y = r ? lanes + FEED + r.y + r.h : lanes + FEED + 4;
+    return Math.max(4, Math.min(y, areaH() - cardH() - 8));
+  });
+  const x = computed(() => {
+    const n = note();
+    return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
+  });
+  const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
+  const judge = () => note()!.author === 'judge';
+  return (
+    <If when={note()}>
+      <View
+        class="absolute gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg"
+        style={{ top: top(), left: HEAD_W + 4 + x(), width: W }}
+        onLayout={(e) => cardH.set(e.bounds.size.height)}
+        testID="note-focus"
+      >
+        {/* who, when, on what */}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
+          <Text class={`tabular-nums flex-1 truncate ${small}`}>
+            {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE[note()!.review ?? ''] ?? (note()!.status === 'resolved' ? ' · 已解决' : '')}`}
+          </Text>
+          <IconButton icon="quote" label="引用" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
+          <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
+        </View>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
+        <If when={note()!.changed}>
+          <Text class={small} testID="note-changed">{`说完之后这里又改过 ${note()!.changed} 处，这条可能已经过时`}</Text>
+        </If>
+        <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
+          <Text class={small}>{`处理：${note()!.resolution}`}</Text>
+        </If>
+        {/* the thread: each fix with the change it made, each follow-up */}
+        <If when={note()!.thread?.length}>
+          <Scroll
+            class="rounded-(--radius) bg-surface-container"
+            style={{ maxHeight: 64 }}
+            contentClass="gap-(--space-2) px-(--space-3) py-(--space-2)"
+            testID="note-thread"
+          >
+            {(note()!.thread ?? []).map((r) => (
+              <View class="gap-(--space-1)">
+                <View class="flex-row items-center gap-(--space-2)">
+                  <Icon name={r.author === 'agent' ? 'bot' : 'user'} size={16} tone="muted-foreground" />
+                  <Text class={`flex-1 ${small}`}>{r.author === 'agent' ? 'Agent' : '我'}</Text>
+                </View>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
+                {r.commit ? (
+                  <Chip
+                    label={`看改动：${versions().find((c) => c.id === r.commit)?.message ?? '这次修改'}`}
+                    icon="git-compare"
+                    onPress={() => showVersion(r.commit!)}
+                    testID={`note-change-${r.commit}`}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </Scroll>
+        </If>
+        {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
+        <If when={!judge() && note()!.review === 'waiting' && !following()}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text class={`flex-1 ${small}`}>Agent 说改好了，你看呢？</Text>
+            <Button label="好了" icon="check" variant="tonal" size="sm" onPress={() => reviewNote(note()!.id, 'accepted')} testID="review-accept" />
+            <Button label="还不行" icon="x" variant="tonal" size="sm" onPress={() => following.set(true)} testID="review-reject" />
+          </View>
+        </If>
+        <If when={note()!.review === 'accepted'}>
+          <Text class={`tabular-nums ${small}`} testID="review-accepted">
+            {`你认可了这次修改${note()!.keep?.length ? `，记下了这 ${note()!.keep!.length} 处改动，Agent 之后改的时候会参考` : ''}`}
+          </Text>
+        </If>
+        <If when={!judge() && (following() || note()!.status === 'open')}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="flex-1">
+              <TextField
+                value={followUp()}
+                onChange={followUp.set}
+                onSubmit={() => void follow(note())}
+                label={following() ? '哪里还不行' : '追加评论'}
+                placeholder={following() ? '哪里不好？比如：还是小，再大一点' : '接着说'}
+                testID="note-follow"
+              />
+            </View>
+            <IconButton icon="send" label="发送" size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
+          </View>
+          {/* not sure how to say it: words said before, or ask the agent for a few ways to try */}
+          <If when={following()}>
+            <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              {badWords().map((w) => (
+                <Chip label={w} onPress={() => followUp.set(followUp() ? `${followUp()}，${w}` : w)} testID={`follow-word-${w}`} />
+              ))}
+              <Button
+                label="说不清？让 Agent 出几个方案"
+                icon="sparkles"
+                variant="text"
+                size="sm"
+                onPress={() => void askOptions(note())}
+                testID="ask-options"
+              />
+            </View>
+          </If>
+        </If>
+        <If when={note()!.answer}>
+          <Text class={small} testID="finding-answer">
+            {`${
+              note()!.answer === 'agreed'
+                ? `同意：记成了${note()!.verdict === 'good' ? '正例' : '反例'}${note()!.verdict === 'good' ? '' : '，等着修'}`
+                : '不同意：下次评审不会再这样说'
+            }${note()!.why ? ` · ${note()!.why}` : ''}`}
+          </Text>
+        </If>
+        {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
+        <If when={judge() && !note()!.answer}>
+          <If when={answering()}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <View class="flex-1">
+                <TextField
+                  value={why()}
+                  onChange={why.set}
+                  onSubmit={() => answer(note())}
+                  autoFocus
+                  label={answering() === 'agree' ? '同意，因为' : '不同意，因为'}
+                  placeholder="可以不写"
+                  testID="finding-why"
+                />
+              </View>
+              <Button label="确定" icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
+              <IconButton icon="x" label="取消" size="sm" onPress={() => answering.set(null)} />
+            </View>
+          </If>
+          <If when={!answering()}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <Text class={`flex-1 ${small}`}>{`AI 觉得这里${note()!.verdict === 'good' ? '好' : '不好'}，你同意吗？`}</Text>
+              <Button label="同意" icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
+              <Button label="不同意" icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
+            </View>
+          </If>
+        </If>
+        <If when={!judge() && note()!.status === 'open'}>
+          <View class="flex-row justify-end">
+            <Button label="解决" icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+          </View>
+        </If>
+      </View>
+    </If>
+  );
+}
+
+// ---- following up on a note: not fixed yet (with why), or one more thing
+const following = signal(false);
+const followUp = signal('');
+effect(() => {
+  focused();
+  following.set(false);
+  followUp.set('');
+});
+/** Things said before about what was wrong, to pick instead of typing. */
+const badWords = computed(() =>
+  phrases()
+    .filter((p) => p.verdict === 'bad')
+    .sort((a, b) => b.uses - a.uses)
+    .slice(0, 5)
+    .map((p) => p.text),
+);
+/** Not fixed, and the person cannot say how: the agent tries a few different ways for them to compare. */
+async function askOptions(n: Note | null) {
+  if (!n) return;
+  const said = followUp().trim();
+  await reviewNote(n.id, 'not_fixed', said || '还不行，但说不清该怎么调');
+  following.set(false);
+  followUp.set('');
+  quote({ kind: 'note', composition: composition(), id: n.id });
+  openSide('chat');
+  await send(
+    `这条批注还没改好${said ? `：${said}` : ''}。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。`,
+  );
+}
+async function follow(n: Note | null) {
+  if (!n || !followUp().trim()) return;
+  if (following() || n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
+  else await replyNote(n.id, followUp());
+  following.set(false);
+  followUp.set('');
+}
+
+// ---- answering a model's finding
+const answering = signal<'agree' | 'disagree' | null>(null);
+const why = signal('');
+// an answer half given belongs to the finding it was started on
+effect(() => {
+  focused();
+  answering.set(null);
+  why.set('');
+});
+async function answer(n: Note | null) {
+  const a = answering();
+  if (!n || !a) return;
+  await answerFinding(n.id, a, why());
+  answering.set(null);
+  why.set('');
+}
+
 // ---- the lanes: every lane draws the same window of time (zoom and the time at its left edge), so they stay in line
-const zoom = signal(1);
+export const zoom = signal(1);
 const width = signal(0);
 const left = signal(0);
 const pps = computed(() => (Math.max(width() - 16, 100) / (timeline()?.duration || 1)) * zoom());
 const extent = computed(() => (timeline()?.duration || 1) * pps() + 16);
 /** Zooms, keeping the playhead where it is on screen when it can. */
-function zoomTo(z: number) {
+export function zoomTo(z: number) {
   const d = timeline()?.duration || 1;
   const next = Math.max(1, Math.min(24, z));
   zoom.set(next);
   left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
 }
+/** A wheel over the ruler and the lanes: up and down zoom about the playhead (a touchpad's two fingers too), sideways
+ * (or with Shift) moves along the film. */
+function wheel(e: WheelEvent) {
+  const d = timeline()?.duration || 1;
+  const k = e.deltaMode === 'lines' ? 16 : 1;
+  const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
+  if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) {
+    left.set(Math.max(0, Math.min(d - d / zoom(), left() + (dx * k) / pps())));
+    return;
+  }
+  zoomTo(zoom() * Math.exp((-e.delta.y * k) / 200));
+}
+/** A touchpad pinch anywhere on the timeline zooms about the playhead. */
+const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
 export function frameStretch(from: number, to: number) {
   const d = timeline()?.duration || 1;
@@ -145,7 +396,7 @@ export function frameAll() {
 const GAP = 4; // mb-(--space-1) under every lane
 const rows: { y: number; h: number }[] = [];
 type Part = Timeline['tracks'][number]['parts'][number] & { track: string };
-let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean } | null = null;
+let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean; adding: boolean } | null = null;
 const fps = () => timeline()?.fps ?? 30;
 /** Frame-exact: a mark names the frame a person saw. */
 const snap = (t: number) => {
@@ -157,8 +408,14 @@ const rowAt = (y: number) => {
   const i = rows.findIndex((r) => y < r.y + r.h);
   return i < 0 ? rows.length - 1 : Math.max(0, i);
 };
-function brushStart(e: { pageX: number; pageY: number; locationY: number }, t: number, track?: number, part?: Part) {
-  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false };
+function brushStart(
+  e: { pageX: number; pageY: number; locationY: number; modifiers?: { shift: boolean; platform: boolean } },
+  t: number,
+  track?: number,
+  part?: Part,
+) {
+  const adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false, adding };
 }
 function brushMove(e: { pageX: number; pageY: number }) {
   const b = brush;
@@ -192,9 +449,11 @@ function brushEnd() {
   const b = brush;
   brush = null;
   if (!b || b.moved) return;
-  // a tap: on an element, pick it; anywhere else, let the selection go; either way, see that frame
-  if (b.part) pickLayer(b.part.scene, b.part.layer);
-  else selection.set(null);
+  // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
+  // go; either way, see that frame
+  if (b.part && b.adding) toggleLayer(b.part.scene, b.part.layer);
+  else if (b.part) pickLayer(b.part.scene, b.part.layer);
+  else if (!b.adding) selection.set(null);
   seek(b.t0);
 }
 
@@ -205,6 +464,7 @@ const brushed = (track?: number) => {
   return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
+let scrubFrom = { x: 0, page: 0 };
 function Lane(props: {
   row: string;
   children?: JSX.Element | JSX.Element[] | null;
@@ -213,9 +473,12 @@ function Lane(props: {
   label?: string;
   /** A track's row, counted from the first track: a brush started here takes the layers of the rows it covers. */
   track?: number;
+  /** A height of its own (pixels), for a lane that grows (feedback that stacks into rows). */
+  height?: number;
 }) {
   return (
     <View
+      style={props.height !== undefined ? { height: props.height } : undefined}
       class={`${props.row} relative mb-(--space-1) overflow-hidden bg-surface-container-lowest`}
       testID={props.testID}
       onLayout={props.track !== undefined ? (e) => (rows[props.track!] = { y: e.bounds.origin.y, h: e.bounds.size.height + GAP }) : undefined}
@@ -224,8 +487,15 @@ function Lane(props: {
         class="absolute inset-y-0"
         style={{ left: -left() * pps(), width: extent() }}
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => (props.scrub ? props.scrub(e.locationX) : brushStart(e, e.locationX / pps(), props.track))}
-        onResponderMove={(e) => (props.scrub ? props.scrub(e.locationX) : brushMove(e))}
+        // a scrub follows the pointer from where it went down: locationX stays in the view the finger went down on,
+        // so after the first point it is the pointer's travel (pageX) that moves the playhead, not where it is now
+        // over whichever mark or label lies under it
+        onResponderGrant={(e) => {
+          if (!props.scrub) return brushStart(e, e.locationX / pps(), props.track);
+          scrubFrom = { x: e.locationX, page: e.pageX };
+          props.scrub(e.locationX);
+        }}
+        onResponderMove={(e) => (props.scrub ? props.scrub(scrubFrom.x + e.pageX - scrubFrom.page) : brushMove(e))}
         onResponderRelease={props.scrub ? undefined : brushEnd}
         onResponderTerminate={props.scrub ? undefined : brushEnd}
         accessibilityLabel={props.label}
@@ -233,35 +503,43 @@ function Lane(props: {
         <If when={span().to > span().from}>
           <View
             class={`absolute top-0 bottom-0 ${brushed(props.track) ? 'bg-primary/25' : 'bg-primary/10'}`}
-            style={{ left: span().from * pps(), width: (span().to - span().from) * pps() }}
+            style={{ left: span().from * pps(), width: (span().to - span().from) * pps(), pointerEvents: 'none' }}
           />
         </If>
         {props.children}
-        <View class="absolute top-0 bottom-0 w-px bg-destructive" style={{ left: playhead() * pps() }} />
       </View>
     </View>
   );
 }
 
-function Ruler(props: { pps: number; d: number }) {
+function Ruler(props: { pps: number; d: number; tl: Timeline }) {
   const r = computed(() => ticks(props.d, props.pps));
   const at = (x: number) => seek(Math.min(props.d - 1 / 30, x / props.pps));
   return (
     <Lane row={ROW.ruler} scrub={at} label="时间尺" testID="ruler">
       {r().out.map((k) => (
         <>
-          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`} style={{ left: k.x }} />
+          <View
+            class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`}
+            style={{ left: k.x, pointerEvents: 'none' }}
+          />
           {k.major ? (
             <Text
-              class="absolute top-(--space-2) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
-              style={{ left: k.x + 4 }}
+              class="absolute bottom-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
+              style={{ left: k.x + 4, pointerEvents: 'none' }}
             >
               {label(k.t, r().major)}
             </Text>
           ) : null}
         </>
       ))}
-      <View class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive" style={{ left: playhead() * props.pps - HEAD / 2 }} testID="playhead" />
+      {/* chapters: the scenes as named bands along the top of the ruler */}
+      <Chapters tl={props.tl} pps={props.pps} />
+      <View
+        class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive"
+        style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }}
+        testID="playhead"
+      />
       <If when={selection()}>
         <Handle end="from" />
         <Handle end="to" />
@@ -293,9 +571,13 @@ function Handle(props: { end: 'from' | 'to' }) {
   );
 }
 
-function Scenes(props: { tl: Timeline; pps: number }) {
+/** The scenes as chapters on the ruler: a named band each, with the good / bad marks on the whole scene as counts.
+ * A press picks the scene (to say something about it, or @ it); its cuts move by asking the agent. */
+function Chapters(props: { tl: Timeline; pps: number }) {
+  const said = (id: string): FeedItem[] =>
+    props.tl.examples.filter((e) => e.scope === 'scene' && e.scene === id).map((e) => ({ key: `example-${e.id}`, t: 0, example: e }));
   return (
-    <Lane row={ROW.lane} testID="scenes-lane">
+    <>
       {props.tl.scenes.map((s) => (
         <Press
           onPress={() => {
@@ -303,119 +585,311 @@ function Scenes(props: { tl: Timeline; pps: number }) {
             pickScene(s.id);
           }}
           selected={same(selection(), { scope: 'scene', scene: s.id })}
-          class="absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
+          class="absolute top-(--space-1) h-5 flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
           style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
           accessibilityLabel={`场景 ${s.id}`}
           testID={`scene-${s.id}`}
         >
-          <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
+          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
             {s.id}
           </Text>
+          {counts(said(s.id)).map((c) => (
+            <View class="flex-row items-center gap-(--space-1)" testID={`scene-${c.kind}-${s.id}`}>
+              <Icon name={KIND_ICON[c.kind]} size={16} tone={c.kind === 'good' ? 'good-strong' : c.kind === 'bad' ? 'destructive' : 'muted-foreground'} />
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground group-selected:text-primary-foreground">
+                {c.n}
+              </Text>
+            </View>
+          ))}
         </Press>
       ))}
-    </Lane>
+    </>
   );
 }
 
-/** Comments (notes) as chips over the stretch they are about: open ones in the accent, resolved ones quiet. */
-function Comments(props: { notes: Note[]; pps: number }) {
+/** A model finding waiting for an answer says which way it leans (good or bad); answered and resolved ones go quiet. */
+export const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
+const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : n.author !== 'judge' ? 'bg-primary-container' : n.verdict === 'good' ? 'bg-good' : 'bg-bad');
+const ink = (n: Note): Tone =>
+  !waiting(n) ? 'muted-foreground' : n.author !== 'judge' ? 'on-primary-container' : n.verdict === 'good' ? 'good-foreground' : 'bad-foreground';
+const INK_TEXT: Partial<Record<Tone, string>> = {
+  'muted-foreground': 'text-muted-foreground',
+  'on-primary-container': 'text-on-primary-container',
+  'good-foreground': 'text-good-foreground',
+  'bad-foreground': 'text-bad-foreground',
+};
+
+/**
+ * Feedback on the timeline is what was said about a stretch of time: a moment or a stretch of the film. What was said
+ * about one element sits on that element's block on its track, and about a scene on the scene, as a document's comments
+ * sit beside their words. The icon says what it is (a comment, a finding, a thumb) and who said it (sparkles: the
+ * model); the colour says which way it leans. The lane is always one row, drawn on the same clock as the ruler and the
+ * tracks. Level of detail, as on a map: a chip sits at its start and reaches as far as its stretch, or the next chip;
+ * chips that would touch gather into one chip with their counts, and zooming in parts them. Pressing a gathered chip
+ * lists what is in it, to pick one (and offers to zoom in when that would part them).
+ */
+type FeedItem = { key: string; t: number; to?: number; note?: Note; example?: Example };
+const FEED = 28 + 4; // one row of the lane: h-7 and the gap under it
+const CHIP = 22; // a chip, in pixels
+/** The list a gathered chip opened: what is in it, and where (seconds) it sits. */
+const chooser = signal<{ items: FeedItem[]; t: number; parts: boolean; from: number; to: number } | null>(null);
+/** Groups of items whose chips would touch, in time order: a group of one is drawn as itself, a larger one gathered. */
+function cluster(items: FeedItem[], pps: number) {
+  const groups: { items: FeedItem[]; t: number; end: number }[] = [];
+  for (const it of [...items].sort((a, b) => a.t - b.t)) {
+    const g = groups[groups.length - 1];
+    if (g && it.t < g.end + 2 / pps) {
+      g.items.push(it);
+      g.end = it.t + CHIP / pps;
+    } else groups.push({ items: [it], t: it.t, end: it.t + CHIP / pps });
+  }
+  return groups;
+}
+type Kind = 'judge' | 'comment' | 'good' | 'bad';
+const KIND_ICON: Record<Kind, IconName> = { judge: 'sparkles', comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
+const kindOf = (it: FeedItem): Kind => (it.note ? (it.note.author === 'judge' ? 'judge' : 'comment') : it.example!.verdict === 'good' ? 'good' : 'bad');
+const counts = (items: FeedItem[]) => {
+  const c = new Map<Kind, number>();
+  for (const it of items) c.set(kindOf(it), (c.get(kindOf(it)) ?? 0) + 1);
+  return (['bad', 'judge', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
+};
+/** Several things said at once, as one chip: what kinds and how many. Pressing it frames them. */
+function Cluster(props: { items: FeedItem[]; from: number; to: number; class: string; style: Record<string, number>; testID: string; onPress?: () => void }) {
   return (
-    <Lane row={ROW.lane} testID="comments-lane">
-      {props.notes.map((n) => {
-        const w = n.to !== undefined ? Math.max(22, (n.to - n.t) * props.pps) : 22;
-        const open = n.status === 'open';
-        return (
-          <Press
-            onPress={() => {
-              focused.set(n.id);
-              seek(n.t);
-            }}
-            selected={focused() === n.id}
-            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${open ? 'bg-primary-container' : 'bg-muted opacity-60'} selected:bg-primary-container selected:opacity-100`}
-            style={{ left: n.t * props.pps, width: w }}
-            accessibilityLabel={`批注：${n.text}`}
-            testID={`note-${n.id}`}
-          >
-            <Icon
-              name={n.author === 'judge' ? 'sparkles' : open ? 'message-square' : 'check'}
-              size={16}
-              tone={open ? 'on-primary-container' : 'muted-foreground'}
-            />
-            {w > 60 ? (
-              <Text
-                class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${open ? 'text-on-primary-container' : 'text-muted-foreground'}`}
-              >
-                {n.text}
-              </Text>
-            ) : null}
-          </Press>
-        );
-      })}
-    </Lane>
+    <Press
+      onPress={props.onPress ?? (() => frameStretch(props.from, Math.max(props.to, props.from + 0.4)))}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) bg-secondary-container px-(--space-2) hover:opacity-90 ${props.class}`}
+      style={props.style}
+      accessibilityLabel={`${props.items.length} 条反馈，放大看`}
+      tooltip={<Hint>{`${props.items.length} 条反馈，点一下放大`}</Hint>}
+      testID={props.testID}
+    >
+      {counts(props.items).map((c) => (
+        <View class="flex-row items-center gap-(--space-1)">
+          <Icon name={KIND_ICON[c.kind]} size={16} tone="on-secondary-container" />
+          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-on-secondary-container">{c.n}</Text>
+        </View>
+      ))}
+    </Press>
   );
 }
-
-/** Judged moments, stretches and scenes, as good and bad chips; judged tracks and layers sit on their blocks. */
-function Verdicts(props: { tl: Timeline; pps: number }) {
-  const span = (e: Example): Span | null => {
-    if (e.scope === 'frame') return { t: e.t ?? 0 };
-    if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
-    if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
-    if (e.scope === 'scene') {
-      const s = props.tl.scenes.find((x) => x.id === e.scene);
-      return s ? { t: s.start, to: s.end } : null;
-    }
-    return null;
+/** One thing said: a comment or finding opens its card; a good / bad mark seeks to where it is. */
+function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record<string, number> }) {
+  const n = props.it.note;
+  if (n) {
+    const open = n.status === 'open';
+    return (
+      <Press
+        onPress={() => {
+          focused.set(n.id);
+          seek(n.t);
+        }}
+        selected={focused() === n.id}
+        class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${tint(n)} selected:opacity-100 ${props.class}`}
+        style={props.style}
+        accessibilityLabel={`${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}`}
+        testID={`note-${n.id}`}
+      >
+        <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+        {props.w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
+      </Press>
+    );
+  }
+  const e = props.it.example!;
+  const good = e.verdict === 'good';
+  return (
+    <Press
+      onPress={() => seek(props.it.t)}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
+      style={props.style}
+      accessibilityLabel={`${good ? '正例' : '反例'}：${e.note}`}
+      testID={`verdict-${e.id}`}
+    >
+      <Icon name={good ? 'thumbs-up' : 'thumbs-down'} size={16} tone={good ? 'good-foreground' : 'bad-foreground'} />
+      {props.w > 60 ? (
+        <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${good ? 'text-good-foreground' : 'text-bad-foreground'}`}>
+          {e.note}
+        </Text>
+      ) : null}
+    </Press>
+  );
+}
+function Feedback(props: { items: FeedItem[]; pps: number }) {
+  const groups = computed(() => cluster(props.items, props.pps));
+  // a chip reaches as far as its stretch, or the next chip, whichever is nearer
+  const next = (g: number) => (groups()[g + 1]?.t ?? Infinity) * props.pps - 4;
+  const chip = (it: FeedItem, g: number) => {
+    const reach = it.to !== undefined ? Math.min(it.to * props.pps, next(g)) : 0;
+    const w = Math.max(CHIP, reach - it.t * props.pps);
+    return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top: 4, height: FEED - 12 }} />;
   };
   return (
-    <Lane row={ROW.lane} testID="verdicts-lane">
-      {props.tl.examples.map((e) => {
-        const s = span(e);
-        if (!s) return null;
-        const w = s.to !== undefined ? Math.max(22, (s.to - s.t) * props.pps) : 22;
+    <Lane row={ROW.lane} testID="comments-lane" label="反馈">
+      {groups().map((g, i) => {
+        if (g.items.length === 1) return chip(g.items[0], i);
+        const from = g.t;
+        const to = Math.max(...g.items.map((it) => it.t));
+        // would they part at the closest zoom?
+        const parts = (to - from) * 24 * (props.pps / zoom()) >= CHIP && zoom() < 24;
         return (
-          <Press
-            onPress={() => seek(s.t)}
-            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${e.verdict === 'good' ? 'bg-good' : 'bg-bad'}`}
-            style={{ left: s.t * props.pps, width: w }}
-            accessibilityLabel={`${e.verdict === 'good' ? '正例' : '反例'}：${e.note}`}
-            testID={`verdict-${e.id}`}
-          >
-            <Icon name={e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} size={16} tone={e.verdict === 'good' ? 'good-foreground' : 'bad-foreground'} />
-            {w > 60 ? (
-              <Text
-                class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${e.verdict === 'good' ? 'text-good-foreground' : 'text-bad-foreground'}`}
-              >
-                {e.note}
-              </Text>
-            ) : null}
-          </Press>
+          <Cluster
+            items={g.items}
+            from={from}
+            to={to}
+            onPress={() => chooser.set({ items: g.items, t: g.t, parts, from, to })}
+            class="absolute"
+            style={{ left: g.t * props.pps, width: Math.max(CHIP, 24 + 32 * counts(g.items).length), top: 4, height: FEED - 12 }}
+            testID={`feed-cluster-${g.t.toFixed(2)}`}
+          />
         );
       })}
     </Lane>
   );
+}
+/** What a gathered chip holds, as a list under it: pick one to open it (a comment, a finding) or go to it (a mark). */
+function Chooser() {
+  const c = chooser;
+  const W = 320;
+  const x = computed(() => (c() ? Math.max(0, Math.min((c()!.t - left()) * pps(), width() - W - 8)) : 0));
+  const pick = (it: FeedItem) => {
+    chooser.set(null);
+    seek(it.t);
+    if (it.note) focused.set(it.note.id);
+  };
+  return (
+    <If when={c()}>
+      <View
+        class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2) shadow-lg"
+        style={{ top: RULER + LANE + 4, left: HEAD_W + 4 + x(), width: W }}
+        testID="feed-chooser"
+      >
+        {c()!.items.map((it) => {
+          const n = it.note;
+          const k = kindOf(it);
+          return (
+            <Press
+              onPress={() => pick(it)}
+              class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
+              accessibilityLabel={n ? `${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}` : `${k === 'good' ? '正例' : '反例'}：${it.example!.note}`}
+              testID={`choose-${it.key}`}
+            >
+              <Icon
+                name={KIND_ICON[k]}
+                size={16}
+                tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : k === 'judge' ? 'muted-foreground' : 'on-primary-container'}
+              />
+              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
+                {n ? n.text : it.example!.note}
+              </Text>
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${it.t.toFixed(2)} s`}</Text>
+            </Press>
+          );
+        })}
+        <View class="flex-row justify-end gap-(--space-2) pt-(--space-1)">
+          <If when={c()!.parts}>
+            <Button
+              label="放大看"
+              icon="zoom-in"
+              variant="text"
+              size="sm"
+              onPress={() => {
+                const { from, to } = c()!;
+                chooser.set(null);
+                frameStretch(from, Math.max(to, from + 0.4));
+              }}
+              testID="chooser-zoom"
+            />
+          </If>
+          <Button label="关闭" variant="text" size="sm" onPress={() => chooser.set(null)} testID="chooser-close" />
+        </View>
+      </View>
+    </If>
+  );
+}
+/** Where a good / bad mark sits on the feedback lane: its moment or stretch (a scene's sits on the scene, an element's on its block). */
+function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | null {
+  if (e.scope === 'frame') return { t: e.t ?? 0 };
+  if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
+  if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
+  return null;
 }
 
 /** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
+  if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
-  if (p.start === undefined || p.end === undefined || !s || s.scope !== 'layer' || s.scene !== p.scene || s.layer !== p.layer || s.from === undefined)
+  if (
+    p.start === undefined ||
+    p.end === undefined ||
+    !s ||
+    s.scope !== 'layer' ||
+    s.layers ||
+    s.scene !== p.scene ||
+    s.layer !== p.layer ||
+    s.from === undefined
+  )
     return false;
   return s.from > p.start + 1e-3 || (s.to ?? s.from) < p.end - 1e-3;
 };
 
-function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number }) {
+type Block = Timeline['tracks'][number]['parts'][number];
+/** The block a note about one element sits on: that element's block in its scene, the one under its moment if several. */
+function homeOf(tl: Timeline, scene: string | undefined, layer: string | undefined, t?: number): { track: number; part: Block } | null {
+  if (!layer) return null;
+  let found: { track: number; part: Block } | null = null;
+  tl.tracks.forEach((tr, i) =>
+    tr.parts.forEach((p) => {
+      if (p.layer !== layer || (scene && p.scene !== scene)) return;
+      const under = t !== undefined && p.start <= t + 1e-6 && t < p.end;
+      if (!found || under) found = { track: i, part: p };
+    }),
+  );
+  return found;
+}
+/** What was said about one element, on its block: chips while they fit, else one chip of counts that frames it. */
+function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
+  const w = () => (props.p.end - props.p.start) * props.pps;
+  // the block keeps room for its icon and the start of its name
+  const fits = () => props.items.length * (CHIP + 2) + 64 <= w();
+  return (
+    <If when={props.items.length}>
+      {fits() ? (
+        <View class="flex-row gap-(--space-1)">
+          {props.items.map((it) => (
+            <FeedChip it={it} w={CHIP} class="" style={{ width: CHIP, height: CHIP }} />
+          ))}
+        </View>
+      ) : (
+        <Cluster
+          items={props.items}
+          from={props.p.start}
+          to={props.p.end}
+          class=""
+          style={{ height: CHIP }}
+          testID={`clip-feedback-${props.p.scene}-${props.p.layer}`}
+        />
+      )}
+    </If>
+  );
+}
+
+function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
-  const judged = (scene: string, layer: string) =>
-    props.tl.examples.filter((e) => e.track === t.track || (e.scope === 'layer' && e.scene === scene && e.layer === layer));
+  // a track the preview does not show now (hidden, or others soloed) is drawn faint
+  const unseen = () => hiddenTracks().includes(t.track) || (soloTracks().length > 0 && !soloTracks().includes(t.track));
+  // a block drawn over another (the same element in the same stretch, say) carries what was said about the one under it
+  const covers = (a: Block, b: Block) => a.start <= b.start + 1e-6 && a.end >= b.end - 1e-6;
+  const shown = (p: Block) => {
+    const i = t.parts.indexOf(p);
+    return t.parts.some((q, j) => j > i && covers(q, p)) ? [] : t.parts.filter((q, j) => j <= i && (q === p || covers(p, q))).flatMap(props.said);
+  };
   return (
     <Lane row={ROW.track} testID={`track-${t.track}`} track={props.index}>
       {t.parts.map((p) => {
-        const marks = judged(p.scene, p.layer);
         return (
           <View
             onStartShouldSetResponder={() => true}
@@ -423,7 +897,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onResponderMove={brushMove}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
-            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)}`}
+            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)} ${unseen() ? 'opacity-40' : ''}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={`片段 ${p.layer}`}
             testID={`part-${p.scene}-${p.layer}`}
@@ -442,9 +916,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               >
                 {p.layer}
               </Text>
-              {marks.map((e) => (
-                <View class={`h-2 w-2 rounded-(--radius-full) ${e.verdict === 'good' ? 'bg-good-strong' : 'bg-destructive'}`} />
-              ))}
+              <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
           </View>
         );
@@ -475,80 +947,187 @@ function HeaderCell(props: { title: string; icon?: IconName; row: string; onPres
   );
 }
 
+/** A track's name, and how the preview shows it: hidden, or alone (with the other soloed tracks). */
+// a scene draws its layers in order, the last on top; a track moves among them in every scene it is in
+const LAYER_MOVES = [
+  { to: 'front', title: '移到最上层' },
+  { to: 'forward', title: '上移一层' },
+  { to: 'backward', title: '下移一层' },
+  { to: 'back', title: '移到最下层' },
+];
+async function moveTrack(track: string, to: string) {
+  const c = composition();
+  if (!c) return;
+  await op('move_track', { composition: c, track, to });
+  await refresh();
+}
+
+function TrackHeader(props: { track: string; icon: IconName }) {
+  const off = () => hiddenTracks().includes(props.track);
+  const alone = () => soloTracks().includes(props.track);
+  return (
+    <View class={`${ROW.track} mb-(--space-1) flex-row items-center pr-(--space-1)`}>
+      <Press
+        onPress={() => pickTrack(props.track)}
+        selected={same(selection(), { scope: 'track', track: props.track })}
+        class="h-full flex-1 flex-row items-center gap-(--space-2) pl-(--space-4) hover:bg-accent selected:bg-secondary-container"
+        accessibilityLabel={props.track}
+        testID={`track-header-${props.track}`}
+      >
+        <Icon name={props.icon} size={16} tone="muted-foreground" />
+        <Text
+          class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${off() ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}
+        >
+          {props.track}
+        </Text>
+      </Press>
+      <IconButton
+        icon={off() ? 'eye-off' : 'eye'}
+        label={off() ? `显示 ${props.track}` : `在预览里藏起 ${props.track}`}
+        size="sm"
+        variant={off() ? 'tonal' : 'standard'}
+        onPress={() => toggleHidden(props.track)}
+        testID={`hide-${props.track}`}
+      />
+      <IconButton
+        icon="focus"
+        label={alone() ? `不再只看 ${props.track}` : `只看 ${props.track}`}
+        size="sm"
+        variant={alone() ? 'tonal' : 'standard'}
+        onPress={() => toggleSolo(props.track)}
+        testID={`solo-${props.track}`}
+      />
+      <Picker
+        icon="layers"
+        label={`${props.track} 的层级`}
+        value={null}
+        items={LAYER_MOVES.map((m) => ({ value: m.to, title: m.title }))}
+        onChange={(to) => void moveTrack(props.track, to)}
+        testID={`order-${props.track}`}
+      />
+    </View>
+  );
+}
+
 export function TimelinePanel() {
   const tl = timeline;
   const d = computed(() => tl()?.duration || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
+  // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
+  // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
+  const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost));
+  const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
+  const settled = computed(() => notes().filter((n) => !live(n)).length);
+  const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
+  const feed = computed<FeedItem[]>(() => {
+    const t = tl();
+    if (!t) return [];
+    const out: FeedItem[] = notes()
+      .filter((n) => (showResolved() || live(n)) && !homeOf(t, n.scene, n.layer, n.t))
+      .map((n) => ({ key: `note-${n.id}`, t: n.t, to: n.to, note: n }));
+    for (const e of t.examples) {
+      const s = exampleSpan(t, e);
+      if (s) out.push({ key: `example-${e.id}`, t: s.t, to: s.to, example: e });
+    }
+    return out;
+  });
+  // what was said about one element, by its block
+  const said = computed(() => {
+    const t = tl();
+    const by = new Map<Block, FeedItem[]>();
+    if (!t) return by;
+    const put = (p: Block, it: FeedItem) => by.set(p, [...(by.get(p) ?? []), it]);
+    for (const n of notes()) {
+      const h = (showResolved() || live(n)) && homeOf(t, n.scene, n.layer, n.t);
+      if (h) put(h.part, { key: `note-${n.id}`, t: n.t, to: n.to, note: n });
+    }
+    for (const e of t.examples) {
+      const it = { key: `example-${e.id}`, t: e.from ?? e.t ?? 0, to: e.to, example: e };
+      if (e.scope === 'layer') {
+        const h = homeOf(t, e.scene, e.layer, e.t ?? e.from);
+        if (h) put(h.part, { ...it, t: it.t || h.part.start });
+      } else if (e.scope === 'track') for (const p of t.tracks.find((x) => x.track === e.track)?.parts ?? []) put(p, { ...it, t: p.start });
+    }
+    return by;
+  });
   return (
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        {/* the ruler family stays put; the tracks scroll under it */}
-        <View class="flex-row">
-          <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-            <Press
-              onPress={() => {
-                pickComposition();
-                frameAll();
-              }}
-              selected={same(selection(), { scope: 'composition' })}
-              class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
-              accessibilityLabel="选中整段"
-              testID="select-composition"
-            >
-              <Icon name="film" size={16} tone="muted-foreground" />
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
-            </Press>
-            <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-            <HeaderCell title={`批注 ${tl()!.notes.filter((n) => n.status === 'open').length || ''}`} icon="message-square" row={ROW.lane} />
-            <HeaderCell title="评价" icon="thumbs-up" row={ROW.lane} />
-          </View>
-          <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
-            <Ruler pps={pps()} d={d()} />
-            <Scenes tl={tl()!} pps={pps()} />
-            <Comments notes={tl()!.notes} pps={pps()} />
-            <Verdicts tl={tl()!} pps={pps()} />
-          </View>
-        </View>
-        <Scroll class="flex-1">
-          <View class="flex-row">
+        <View class="relative flex-1" onLayout={(e) => areaH.set(e.bounds.size.height)} onPinch={pinch}>
+          {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
+          <View class="flex-row" onWheel={wheel}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-              {tl()!.tracks.map((t) => (
-                <HeaderCell
-                  title={t.track}
-                  icon={TYPE_ICON[t.type] ?? 'box'}
-                  row={ROW.track}
-                  onPress={() => pickTrack(t.track)}
-                  selected={same(selection(), { scope: 'track', track: t.track })}
-                  testID={`track-header-${t.track}`}
-                />
-              ))}
+              <Press
+                onPress={() => {
+                  pickComposition();
+                  frameAll();
+                }}
+                selected={same(selection(), { scope: 'composition' })}
+                class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
+                accessibilityLabel="选中整段"
+                testID="select-composition"
+              >
+                <Icon name="film" size={16} tone="muted-foreground" />
+                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
+              </Press>
+              <HeaderCell
+                title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
+                icon="message-square"
+                row={ROW.lane}
+                onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
+                selected={showResolved()}
+                testID="show-resolved"
+              />
             </View>
-            <View class="flex-1">
-              {tl()!.tracks.map((t, i) => (
-                <Track tl={tl()!} t={t} pps={pps()} index={i} />
-              ))}
+            <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
+              <Ruler pps={pps()} d={d()} tl={tl()!} />
+              <Feedback items={feed()} pps={pps()} />
             </View>
           </View>
-        </Scroll>
-        <If when={zoom() > 1}>
-          <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: 160 }}>
-            <Slider
-              value={Math.min(left(), maxLeft())}
-              min={0}
-              max={Math.max(maxLeft(), 0.01)}
-              step={1 / 30}
-              onChange={({ value }) => left.set(value as number)}
-              accessibilityLabel="时间线位置"
-              class="h-5 flex-1 justify-center"
-              trackClass="h-1 rounded-(--radius-full) bg-muted"
-              rangeClass="rounded-(--radius-full) bg-transparent"
-              thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
-              testID="timeline-scroll"
+          <Scroll class="flex-1">
+            <View class="flex-row">
+              <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
+                {tl()!.tracks.map((t) => (
+                  <TrackHeader track={t.track} icon={TYPE_ICON[t.type] ?? 'box'} />
+                ))}
+              </View>
+              <View class="flex-1">
+                {tl()!.tracks.map((t, i) => (
+                  <Track tl={tl()!} t={t} pps={pps()} index={i} said={(p) => said().get(p) ?? []} />
+                ))}
+              </View>
+            </View>
+          </Scroll>
+          <If when={zoom() > 1}>
+            <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: HEAD_W }}>
+              <Slider
+                value={Math.min(left(), maxLeft())}
+                min={0}
+                max={Math.max(maxLeft(), 0.01)}
+                step={1 / 30}
+                onChange={({ value }) => left.set(value as number)}
+                accessibilityLabel="时间线位置"
+                class="h-5 flex-1 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-transparent"
+                thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
+                testID="timeline-scroll"
+              />
+            </View>
+          </If>
+          {/* the playhead: one line over every lane and the gaps between them, like a clock hand */}
+          <If when={playhead() >= left() && (playhead() - left()) * pps() <= width()}>
+            <View
+              class="absolute top-0 bottom-0 w-px bg-destructive"
+              style={{ left: HEAD_W + 2 + (playhead() - left()) * pps(), pointerEvents: 'none' }}
+              testID="playhead-line"
             />
-          </View>
-        </If>
+          </If>
+          <NoteCard />
+          <Chooser />
+        </View>
       </If>
     </Panel>
   );

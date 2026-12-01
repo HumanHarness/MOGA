@@ -37,7 +37,11 @@ export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
+/** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
+export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Asset = {
+  /** Set on a copy taken from another project (ops/exchange.ts). */
+  from?: Origin;
   description?: string;
   allow?: LayoutAllow;
   type: LayerType;
@@ -102,7 +106,26 @@ export type Note = {
   tags?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
+  /**
+   * A person's answer to a model's finding (author "judge", verdict good or bad): agreed, it becomes an example with
+   * the model's verdict (example) and, if bad, stays open to fix; disagreed, the model's view was wrong, the note is
+   * resolved and the judge is told next time.
+   */
+  answer?: 'agreed' | 'disagreed';
+  /** Why the person agreed or disagreed. */
+  why?: string;
+  /** The example an agreed finding became. */
+  example?: string;
+  /** The conversation on the note: the agent's fixes (with the change each made) and the person's follow-ups. */
+  thread?: NoteReply[];
+  /** The person's verdict on the last fix: waiting for it, accepted, or rejected (the note is open again). */
+  review?: 'waiting' | 'accepted' | 'rejected';
+  /** What an accepted fix set, each with the value the person rejected: an agent may not set it back. */
+  keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
+  anchor?: { offset: number; version: string };
 };
+export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
  * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the
@@ -133,6 +156,8 @@ export type Meta = {
   background?: string;
   seed?: string;
   variant?: string;
+  /** Set on a copy taken from another project (ops/exchange.ts). */
+  from?: Origin;
 };
 export type Doc = {
   version?: number;

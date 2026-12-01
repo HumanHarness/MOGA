@@ -1,0 +1,26 @@
+// The timeline's header says something about the frame at the playhead: 批注 opens a card already scoped to that frame of
+// the open film, and the note lands at that time.
+import { expect, open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`comment on the current frame from the timeline header (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a clean header: no 好 / 不好, no time text
+    expect(app.shows('id:mark-good')).toBe(false);
+    expect(app.shows('id:timeline-selection')).toBe(false);
+    await app.type('id:clock', '6.2');
+    await app.submit('id:clock');
+    await app.press('id:comment');
+    // the scope is there at once: this frame, of this film
+    await app.waitFor('id:level-frame', { timeout: 5000 });
+    expect(app.shows('label:画面 6.20 s')).toBe(true);
+    expect(app.shows('id:level-composition')).toBe(true);
+    expect(app.shows('id:feedback-draft')).toBe(true);
+    await app.screenshot(out(`comment-frame-${colorScheme}`));
+    await app.press('label:取消选中');
+    await app.wait(300);
+    expect(app.shows('id:feedback-card')).toBe(false);
+  }, 90000);

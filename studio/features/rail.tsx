@@ -3,10 +3,10 @@
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
-import { panels, side, toggleSide, type PanelDef } from '../panels';
+import { isOpen, panels, PREVIEW, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
-  const on = () => side() === props.p.id;
+  const on = () => isOpen(props.p.id);
   return (
     <Press
       onPress={() => toggleSide(props.p.id)}
@@ -36,6 +36,8 @@ export function Rail() {
       {top().map((p) => (
         <Switch p={p} />
       ))}
+      {/* the preview is a panel like the others: off, the panels under it take its room */}
+      <Switch p={{ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, render: () => null }} />
       <View class="flex-1" />
       {bottom().map((p) => (
         <Switch p={p} />

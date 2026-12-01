@@ -10,6 +10,32 @@ import path from 'node:path';
 type Region = { x: number; y: number; w: number; h: number };
 
 export const VIDEO = ['.mp4', '.mov', '.webm', '.m4v', '.mkv'];
+export const IMAGE = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif'];
+export const AUDIO = ['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'];
+export const SUBTITLE = ['.srt', '.vtt', '.ass', '.ssa'];
+export type MediaKind = 'video' | 'image' | 'audio' | 'subtitle';
+export const mediaKind = (name: string): MediaKind | null => {
+  const x = path.extname(name).toLowerCase();
+  return VIDEO.includes(x) ? 'video' : IMAGE.includes(x) ? 'image' : AUDIO.includes(x) ? 'audio' : SUBTITLE.includes(x) ? 'subtitle' : null;
+};
+
+/** The images, sounds and subtitles under media/ (videos are listReferences'): path, kind and size in bytes. */
+export function listMedia(dir: string): { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] {
+  const root = path.join(dir, 'media');
+  const out: { path: string; name: string; kind: Exclude<MediaKind, 'video'>; bytes: number }[] = [];
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else {
+        const k = mediaKind(e.name);
+        if (k && k !== 'video') out.push({ path: path.relative(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
+      }
+    }
+  };
+  if (fs.existsSync(root)) walk(root);
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
 
 export type Reference = {
   /** media/ref.mov for a video in the project, an absolute path for a linked one: what marks and compare name it by. */

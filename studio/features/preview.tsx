@@ -2,21 +2,22 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type ScrollRef, type WebViewRef } from 'nsh';
-import { Button as Press, Slider } from 'nsh/base';
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
-import { server } from '../api';
+import { base, op } from '../api';
 import {
   active,
   asset,
-  circling,
   closeTab,
   composition,
   dimensions,
-  fmt,
+  setTimeUnit,
+  stamp,
+  timeUnit,
   info,
   lang,
   reference,
@@ -33,11 +34,14 @@ import {
   tabs,
   timeline,
   type Tab,
+  revision,
+  refresh,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
+import { Empty } from '../ui/surface';
 import { panels, subs, toggleSub } from '../panels';
 import {
   canSubmit,
@@ -48,6 +52,8 @@ import {
   pick,
   picked,
   pickLayer,
+  looking,
+  toggleLayer,
   quoteSelection,
   scores,
   seek,
@@ -61,6 +67,7 @@ import {
   writing,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
+import { FormatChip, openFormat } from './format';
 
 let web: WebViewRef | null = null;
 const post = (m: object) => web?.postMessage(JSON.stringify(m));
@@ -73,8 +80,8 @@ const hovered = signal<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 effect(() => {
-  const base = server();
-  fetch(`${base}/runtime/stage.html`)
+  const at = base();
+  fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
     .then(stageHtml.set)
     .catch(() => stageHtml.set(''));
@@ -110,12 +117,13 @@ effect(() => {
   asset();
   reference();
   lang();
+  revision();
   ready.set(false);
   load();
 });
 effect(() => post({ type: 'theme', theme: mode() }));
 effect(() => {
-  if (ready()) post({ type: 'solo', layer: solo() });
+  if (ready()) post({ type: 'solo', ...looking() });
 });
 effect(() => {
   if (ready()) post({ type: 'frame', t: playhead() });
@@ -145,55 +153,6 @@ function hit(t: number, region: Region) {
   });
 }
 
-/** The frame and the layer a person draws a region on. Coordinates are composition pixels. */
-function Circling(props: { width: number; height: number }) {
-  const from = signal<{ x: number; y: number } | null>(null);
-  const to = signal<{ x: number; y: number } | null>(null);
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const box = computed(() => {
-    const a = from(),
-      b = to();
-    if (!a || !b) return null;
-    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
-  });
-  const finish = async () => {
-    const b = box();
-    from.set(null);
-    to.set(null);
-    if (!b || b.w < 6 || b.h < 6) return;
-    const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
-    const t = +playhead().toFixed(3);
-    const r = await hit(t, region);
-    selection.set({
-      scope: 'frame',
-      t,
-      region,
-      layers: r.layers,
-      scene: r.scene || undefined,
-      label: `圈选 ${regionText(region)}${r.layers.length ? ' · ' + r.layers.join('、') : ''}`,
-    });
-    circling.set(false);
-  };
-  return (
-    <View
-      class="absolute inset-0"
-      testID="circle-area"
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        playing.set(false);
-        from.set({ x: e.locationX, y: e.locationY });
-        to.set({ x: e.locationX, y: e.locationY });
-      }}
-      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
-      onResponderRelease={finish}
-    >
-      <If when={box()}>
-        <View class="absolute rounded-(--radius-sm) bg-primary/25" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }} />
-      </If>
-    </View>
-  );
-}
-
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
   const s = computed(() => selection());
@@ -216,31 +175,90 @@ function pickAt(x: number, y: number) {
   });
 }
 
-/** Hover to see which component is under the pointer; click to pick it, click again to pick the one beneath. */
-function Inspector(props: { width: number }) {
+/** Which component is under the pointer, asked at most every 50 ms. */
+let hoverAt = 0;
+function hover(at: { x: number; y: number }, k: number) {
+  if (playing() || Date.now() - hoverAt < 50) return;
+  hoverAt = Date.now();
+  post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
+}
+
+/**
+ * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
+ * beneath); a drag draws a marquee and picks every component it touches, with the region. Shift (or Command) adds to
+ * what is picked instead, by click or by marquee, so feedback can be about several components and how they relate.
+ */
+function Canvas(props: { width: number; height: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  let last = 0;
+  const from = signal<{ x: number; y: number } | null>(null);
+  const to = signal<{ x: number; y: number } | null>(null);
+  let adding = false;
+  const box = computed(() => {
+    const a = from(),
+      b = to();
+    if (!a || !b) return null;
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  });
+  const click = async (x: number, y: number) => {
+    const r = await pickAt(x / k(), y / k());
+    if (!r.layers.length) return adding ? undefined : selection.set(null);
+    const s = selection();
+    if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+    const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
+    const next = r.layers[(at + 1) % r.layers.length]!;
+    pickLayer(r.scene, next.layer, next.box);
+  };
+  const marquee = async (b: Region) => {
+    const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
+    const t = +playhead().toFixed(3);
+    const r = await hit(t, region);
+    const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
+    const layers = [...new Set([...before, ...r.layers])];
+    selection.set({
+      scope: 'frame',
+      t,
+      region,
+      layers,
+      scene: r.scene || undefined,
+      label: `圈选 ${regionText(region)}${layers.length ? ' · ' + layers.join('、') : ''}`,
+    });
+  };
   return (
     <View
       class="absolute inset-0"
-      onMouseMove={(e) => {
-        if (playing() || Date.now() - last < 50) return;
-        last = Date.now();
-        post({ type: 'pick', x: e.position.x / k(), y: e.position.y / k(), hover: true });
-      }}
+      onMouseMove={(e) => !from() && hover(e.position, k())}
       onMouseLeave={() => hovered.set(null)}
-      onPress={async (e) => {
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
         playing.set(false);
-        const r = await pickAt(e.position.x / k(), e.position.y / k());
-        if (!r.layers.length) return selection.set(null);
-        const s = selection();
-        const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
-        const next = r.layers[(at + 1) % r.layers.length]!;
-        pickLayer(r.scene, next.layer, next.box);
+        adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+        from.set({ x: e.locationX, y: e.locationY });
+        to.set({ x: e.locationX, y: e.locationY });
       }}
-      accessibilityLabel="在画面上选组件"
+      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
+      onResponderRelease={() => {
+        const b = box(),
+          a = from();
+        from.set(null);
+        to.set(null);
+        if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
+        else if (a) void click(a.x, a.y);
+      }}
+      onResponderTerminate={() => {
+        from.set(null);
+        to.set(null);
+      }}
+      accessibilityLabel="在画面上选组件：点选，拖动框选，按住 Shift 加选"
       testID="inspector"
-    />
+    >
+      <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
+        <View
+          class="absolute rounded-(--radius-sm) bg-primary/25"
+          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }}
+          testID="marquee"
+        />
+      </If>
+    </View>
   );
 }
 
@@ -266,9 +284,12 @@ function Outlines(props: { width: number }) {
       <If when={hovered() && hovered()!.layer !== selection()?.layer}>
         <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
       </If>
-      <If when={picked()}>
+      <If when={picked() && !selection()!.boxes}>
         <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
       </If>
+      {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
+        <Box box={b} name={name} strong k={k()} />
+      ))}
     </>
   );
 }
@@ -339,7 +360,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
       </View>
       <View class="flex-row items-center gap-(--space-2)">
         <Icon name="film" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
           {spanText()}
         </Text>
         <View class="flex-1" />
@@ -512,12 +533,13 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '参考' };
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频' };
 const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video' };
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
+    { value: 'new:composition', title: '新建合成…' },
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `参考 · ${r.name}` })),
@@ -598,6 +620,7 @@ function Tabs() {
         value={null}
         icon="plus"
         onChange={(v) => {
+          if (v === 'new:composition') return openFormat('new');
           const [kind, ...rest] = v.split(':');
           openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
         }}
@@ -605,6 +628,55 @@ function Tabs() {
         testID="open-tab"
       />
     </View>
+  );
+}
+
+/** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
+const showing = computed(() => !!(composition() || asset() || reference()));
+
+/**
+ * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
+ * 也改原件 writes it back over the original there, after one confirmation, as a version the original project keeps.
+ */
+const confirming = signal(false);
+const wrote = signal('');
+effect(() => {
+  composition();
+  asset();
+  confirming.set(false);
+  wrote.set('');
+});
+function CopyNote() {
+  const from = computed(() => timeline()?.from ?? null);
+  const where = () => from()?.projectName ?? '别的工程';
+  const write = async () => {
+    const kind = composition() ? 'composition' : 'asset';
+    await op('update_original', { kind, name: composition() || asset() });
+    confirming.set(false);
+    wrote.set(`已经写回 ${where()} 的原件，那边的历史里可以撤回。`);
+    await refresh();
+  };
+  return (
+    <If when={from()}>
+      <View
+        class="mx-(--space-7) mb-(--space-2) flex-row flex-wrap items-center gap-(--space-3) rounded-(--radius-lg) bg-secondary-container px-(--space-4) py-(--space-2)"
+        testID="copy-note"
+      >
+        <Icon name="folder-input" size={16} tone="on-secondary-container" />
+        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-on-secondary-container">
+          {wrote() ||
+            (confirming()
+              ? `把这个工程里的样子写回 ${where()} 的「${from()?.name}」？${where()} 那边会变，别的工程里的副本不会。`
+              : `从 ${where()} 复制来的。在这里改只改这个工程的副本，原件不变。`)}
+        </Text>
+        <If when={!wrote()}>
+          <If when={confirming()} else={<Button label="也改原件" variant="text" size="sm" onPress={() => confirming.set(true)} testID="update-original" />}>
+            <Button label="取消" variant="text" size="sm" onPress={() => confirming.set(false)} testID="update-original-cancel" />
+            <Button label="写回原件" variant="tonal" size="sm" onPress={() => void write()} testID="update-original-confirm" />
+          </If>
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -620,7 +692,10 @@ function Toolbar() {
     <PanelHeader>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
-      <If when={!reference()}>
+      <If when={composition()}>
+        <FormatChip />
+      </If>
+      <If when={showing() && !reference()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
       {/* the sub panels under the preview: each switch shows or hides one */}
@@ -642,6 +717,62 @@ export function parseTime(text: string): number | null {
   return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
 }
 
+/**
+ * The time under the preview as one chip: the left half switches what it counts (a timestamp or frames), the right
+ * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed.
+ */
+function Clock(props: { jump: string; onJump: (v: string) => void }) {
+  const fps = () => timeline()?.fps ?? 30;
+  const d = () => timeline()?.duration ?? 0;
+  const frames = () => timeUnit() === 'frame';
+  const editing = signal(false);
+  let field: InputRef | undefined;
+  const now = () => (frames() ? String(Math.round(playhead() * fps())) : stamp(playhead()));
+  const go = (v: string) => {
+    const t = frames() ? (/^\d+$/.test(v.trim()) ? Number(v.trim()) / fps() : null) : parseTime(v);
+    if (t === null) return;
+    playing.set(false);
+    seek(Math.min(t, Math.max(0, d() - 1 / fps())));
+  };
+  return (
+    <View class="h-10 flex-row items-center rounded-(--radius) bg-muted" testID="clock-chip">
+      <Press
+        onPress={() => setTimeUnit(frames() ? 'time' : 'frame')}
+        accessibilityLabel={frames() ? '按帧计，换成时间' : '按时间计，换成帧'}
+        class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
+        testID="clock-unit"
+      >
+        <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{frames() ? '帧' : '秒'}</Text>
+      </Press>
+      <Input
+        value={editing() ? props.jump : now()}
+        onChange={({ value }) => {
+          props.onJump(value);
+          // the frame follows as it is typed
+          go(value);
+        }}
+        onFocus={() => {
+          editing.set(true);
+          props.onJump('');
+        }}
+        onBlur={() => editing.set(false)}
+        onSubmit={() => {
+          // Return goes there and gives the keys back to the shortcuts
+          props.onJump('');
+          editing.set(false);
+          field?.blur();
+        }}
+        ref={(r: InputRef) => (field = r)}
+        placeholder={now()}
+        accessibilityLabel={frames() ? '跳到第几帧' : '跳到时间（秒或 分:秒）'}
+        class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
+        testID="clock"
+      />
+    </View>
+  );
+}
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -656,87 +787,80 @@ export function PreviewPane() {
   return (
     <Panel>
       <Toolbar />
+      <CopyNote />
       <View
         class="flex-1 items-center justify-center px-(--space-7)"
         onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
       >
-        <View style={{ width: size().width, height: size().height }}>
-          <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
-            <If when={stageHtml()}>
-              <WebView
-                ref={(r) => (web = r)}
-                html={stageHtml()}
-                baseUrl={`${server()}/runtime/stage.html`}
-                scrollable={false}
-                onMessage={(e) => onMessage(e.data)}
-                class="absolute inset-0"
-                testID="stage"
-              />
+        <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
+          <View style={{ width: size().width, height: size().height }}>
+            <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+              <If when={stageHtml()}>
+                <WebView
+                  ref={(r) => (web = r)}
+                  html={stageHtml()}
+                  baseUrl={`${base()}/runtime/stage.html`}
+                  scrollable={false}
+                  onMessage={(e) => onMessage(e.data)}
+                  class="absolute inset-0"
+                  testID="stage"
+                />
+              </If>
+              {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+                native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
+              <If
+                when={ready()}
+                else={
+                  <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                    <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                      {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                    </Text>
+                  </View>
+                }
+              >
+                <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+              </If>
+              <PickedRegion width={size().width} />
+            </View>
+            <Canvas width={size().width} height={size().height} />
+            <Outlines width={size().width} />
+            <If when={selection() || writing()}>
+              <FeedbackCard width={size().width} height={size().height} room={room()} />
             </If>
-            <PickedRegion width={size().width} />
           </View>
-          <If when={circling()} else={<Inspector width={size().width} />}>
-            <Circling width={size().width} height={size().height} />
-          </If>
-          <Outlines width={size().width} />
-          <If when={(selection() || writing()) && !circling()}>
-            <FeedbackCard width={size().width} height={size().height} room={room()} />
-          </If>
-        </View>
+        </If>
       </View>
-      <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-        <View class="flex-row items-center gap-(--space-4)">
-          <IconButton
-            icon={playing() ? 'pause' : 'play'}
-            label={playing() ? '暂停' : '播放'}
-            variant="filled"
-            onPress={() => playing.set(!playing())}
-            testID="play"
-          />
-          <View class="flex-1">
-            <Slider
-              value={playhead()}
-              min={0}
-              max={Math.max(d() - 1 / 30, 0.01)}
-              step={1 / 30}
-              onChange={({ value }) => {
-                playing.set(false);
-                playhead.set(value as number);
-              }}
-              accessibilityLabel="时间"
-              class="h-8 justify-center"
-              trackClass="h-1 rounded-(--radius-full) bg-muted"
-              rangeClass="rounded-(--radius-full) bg-primary"
-              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+      <If when={showing()}>
+        <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+          <View class="flex-row items-center gap-(--space-4)">
+            <IconButton
+              icon={playing() ? 'pause' : 'play'}
+              label={playing() ? '暂停' : '播放'}
+              variant="filled"
+              onPress={() => playing.set(!playing())}
+              testID="play"
             />
+            <View class="flex-1">
+              <Slider
+                value={playhead()}
+                min={0}
+                max={Math.max(d() - 1 / 30, 0.01)}
+                step={1 / 30}
+                onChange={({ value }) => {
+                  playing.set(false);
+                  playhead.set(value as number);
+                }}
+                accessibilityLabel="时间"
+                class="h-8 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-primary"
+                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+              />
+            </View>
+            <Clock jump={jump()} onJump={jump.set} />
           </View>
-          <View class="w-32">
-            <TextField
-              value={jump()}
-              onChange={(v) => {
-                jump.set(v);
-                // the frame follows as the time is typed
-                const t = parseTime(v);
-                if (t === null) return;
-                playing.set(false);
-                seek(Math.min(t, d()));
-              }}
-              onSubmit={() => jump.set('')}
-              label="跳到时间（秒）"
-              placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
-              testID="clock"
-            />
-          </View>
-          <Button
-            label={circling() ? '取消圈选' : '圈选'}
-            icon="scan"
-            variant={circling() ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => circling.set(!circling())}
-            testID="circle"
-          />
         </View>
-      </View>
+      </If>
     </Panel>
   );
 }

@@ -1,7 +1,7 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
 import { Text, View } from 'nsh';
-import { Button as BaseButton } from 'nsh/base';
+import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
@@ -60,6 +60,15 @@ export function Button(props: {
 }
 
 type IconVariant = 'standard' | 'tonal' | 'filled';
+/** The bubble an icon button names itself in. */
+export function Hint(props: { children: string }) {
+  return (
+    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400}>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
+    </Tooltip>
+  );
+}
+
 export function IconButton(props: {
   icon: IconName;
   label: string;
@@ -89,6 +98,8 @@ export function IconButton(props: {
       accessibilityLabel={props.label}
       testID={props.testID}
       class={`items-center justify-center rounded-(--radius-full) ${box} ${surface()} disabled:opacity-40`}
+      // an icon alone says what it does on hover (and on keyboard focus)
+      tooltip={<Hint>{props.label}</Hint>}
     >
       <View>
         <Icon name={props.icon} size={props.size === 'sm' ? 16 : 20} tone={tone()} />

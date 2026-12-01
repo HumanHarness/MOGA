@@ -6,7 +6,7 @@
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /plugins/<id>/*                          → a project plugin's panel page (list_plugins)
-//   GET  /library/examples/<id>.png                → the frame an example was judged on
+//   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
 //   GET  /*                                       → app/dist (Studio)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,25 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 
 export { listen };
+
+/**
+ * Several projects from one server: /p/<id>/… is that project's own handler (its operations, stage, files), made the
+ * first time it is asked for; everything else is the project the server was started with.
+ */
+export function withProjects(main: RequestListener, of: (id: string) => RequestListener): RequestListener {
+  return (req, res) => {
+    const m = /^\/p\/(p[0-9a-f]{10})(\/.*)?$/.exec((req.url || '/').split('?')[0]);
+    if (!m) return main(req, res);
+    let h: RequestListener;
+    try {
+      h = of(m[1]);
+    } catch (e) {
+      return json(res, 404, { ok: false, error: (e as Error).message });
+    }
+    req.url = (m[2] || '/') + (req.url!.includes('?') ? req.url!.slice(req.url!.indexOf('?')) : '');
+    return h(req, res);
+  };
+}
 
 export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
   const appDir = path.join(REPO, 'app/dist');
@@ -74,7 +93,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
       if (u.pathname.startsWith('/library/')) {
         const lib = path.join(project.dir, 'library');
         const f = path.join(lib, path.normalize(u.pathname.slice(9)));
-        if (f.startsWith(lib + path.sep) && f.endsWith('.png') && sendFile(res, f)) return;
+        if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
         const f = path.join(ctx.outDir, path.normalize(u.pathname.slice(7)));

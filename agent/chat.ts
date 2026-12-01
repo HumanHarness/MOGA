@@ -9,7 +9,8 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
-import { probeReference } from '../ops/references.ts';
+import * as versions from '../ops/history.ts';
+import { mediaKind, probeReference } from '../ops/references.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
@@ -39,7 +40,7 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
   id: string;
   scene?: string;
   /** The composition a note belongs to. */
@@ -66,6 +67,8 @@ export type Message = {
   tools?: ToolCall[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The version the project was at when this reply started: going back to before the reply restores it. */
+  checkpoint?: string;
 };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
@@ -220,6 +223,7 @@ export class Chats {
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
+      if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
         if (n)
@@ -235,7 +239,7 @@ export class Chats {
     return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
 A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
-When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
+When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
   }
 
   /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
@@ -268,16 +272,25 @@ When the person says something is good or bad, record it with mark_example (scop
       ...(i.skill ? { skill: i.skill } : {}),
     };
     const prompt = this.compose(c, user);
-    // an engine without its own session gets the conversation so far
-    const history =
-      c.session || c.engine !== 'deepseek'
-        ? ''
-        : c.messages
-            // a turn that failed taught the model nothing: leave it and its question out
-            .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
-            .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
-            .join('\n');
-    const reply: Message = { id: newId('m'), role: 'agent', text: '', at: now(), engine: c.engine, tools: [], status: 'running' };
+    // an engine without a session of this conversation (DeepSeek always; any engine switched to mid-conversation, whose
+    // session cannot carry over) gets the conversation so far, so a switch keeps the thread
+    const history = c.session
+      ? ''
+      : c.messages
+          // a turn that failed taught the model nothing: leave it and its question out
+          .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
+          .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
+          .join('\n');
+    const reply: Message = {
+      id: newId('m'),
+      role: 'agent',
+      text: '',
+      at: now(),
+      engine: c.engine,
+      tools: [],
+      status: 'running',
+      checkpoint: versions.checkpoint(this.project),
+    };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
     c.messages.push(user, reply);
     this.save(c);
@@ -299,6 +312,7 @@ When the person says something is good or bad, record it with mark_example (scop
           prompt: history ? `${history}\n\n${prompt}` : prompt,
           session: c.session,
           conversation: c.id,
+          turn: reply.id,
           projectDir: this.project.dir,
           repo: this.repo,
           signal: abort.signal,

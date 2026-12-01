@@ -7,7 +7,8 @@
 //   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
-//   → { type: "solo", layer | null }                        shows only that layer (null: all of them again)
+//   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
+//                                                            again); hidden layers stay hidden either way
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
 
@@ -24,6 +25,8 @@ type Msg = {
   y?: number;
   hover?: boolean;
   layer?: string | null;
+  layers?: string[];
+  hidden?: string[];
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
@@ -44,14 +47,18 @@ function fit() {
 addEventListener('resize', fit);
 
 let t = 0;
-let solo: string | null = null;
+let solo: string[] = [];
+let hidden: string[] = [];
 const scale = () => innerWidth / window.MOGA.compiled.meta.width;
 const visible = (l: HTMLElement) => {
   const b = l.getBoundingClientRect();
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
 };
 function applySolo() {
-  for (const l of document.querySelectorAll<HTMLElement>('.layer')) l.style.visibility = solo && l.dataset.layer !== solo ? 'hidden' : '';
+  for (const l of document.querySelectorAll<HTMLElement>('.layer')) {
+    const name = l.dataset.layer ?? '';
+    l.style.visibility = (solo.length && !solo.includes(name)) || hidden.includes(name) ? 'hidden' : '';
+  }
 }
 
 // a reference video, shown in place of the stage: frames are its own, picking finds no layers
@@ -72,7 +79,7 @@ async function loadReference(ref: string) {
   await new Promise<void>((ok, fail) => {
     video!.onloadedmetadata = () => ok();
     video!.onerror = () => fail(new Error('cannot play ' + ref));
-    video!.src = '/reference?path=' + encodeURIComponent(ref);
+    video!.src = '../reference?path=' + encodeURIComponent(ref);
   });
   video.currentTime = Math.min(t, video.duration);
   reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
@@ -116,7 +123,7 @@ async function handle(m: Msg) {
   if (m.type === 'load') {
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
-    const { doc, tokens } = await fetch('/api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
+    const { doc, tokens } = await fetch('../api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     await window.MOGA.load(doc, tokens);
@@ -129,7 +136,8 @@ async function handle(m: Msg) {
     drawSoon();
   } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
   else if (m.type === 'solo') {
-    solo = m.layer ?? null;
+    solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
+    hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
     applySolo();
   } else if (m.type === 'pick' && typeof m.x === 'number' && typeof m.y === 'number') {
     // the layers under a point, topmost first, each with its box in composition pixels

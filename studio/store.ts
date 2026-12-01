@@ -1,8 +1,10 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, setColorScheme, signal, Storage } from 'nsh';
+import { batch, computed, setColorScheme, signal, Storage } from 'nsh';
 import {
   op,
+  projectId,
   type Chat,
+  type Commit,
   type ChatSummary,
   type Engine,
   type Reference,
@@ -25,6 +27,19 @@ import { streamTurn } from './chat-stream';
 import { openSide } from './panels';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
+/** A time as a timestamp: m:ss.cc (0:04.97). */
+export const stamp = (t: number) => {
+  const cs = Math.round(Math.max(0, t) * 100);
+  const m = Math.floor(cs / 6000);
+  return `${m}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+/** How the preview's clock counts: a timestamp, or frames. Remembered. */
+export const timeUnit = signal<'time' | 'frame'>('time');
+void Storage.getItem('moga.timeUnit').then((v) => (v === 'frame' || v === 'time') && timeUnit.set(v));
+export const setTimeUnit = (u: 'time' | 'frame') => {
+  timeUnit.set(u);
+  void Storage.setItem('moga.timeUnit', u);
+};
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
@@ -42,7 +57,28 @@ export const examples = signal<Example[]>([]);
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
 export const lint = signal<Lint | null>(null);
+/** The version history, newest first. */
+export const versions = signal<Commit[]>([]);
+/** Bumped when the files change under the open tab (a restore): the stage loads it again. */
+export const revision = signal(0);
+export async function loadVersions() {
+  versions.set(await op<Commit[]>('history', { limit: 200 }).catch(() => [] as Commit[]));
+}
+/** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
+export async function restoreTo(commit: string, before = false, message?: string) {
+  await op('restore', { commit, before, ...(message ? { message } : {}) });
+  revision.update((n) => n + 1);
+  await Promise.all([refresh(), loadVersions()]);
+}
 export const error = signal('');
+/** A short word on what just happened (撤回了…), shown for a moment at the bottom of the window. */
+export const notice = signal('');
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+export function tell(text: string) {
+  notice.set(text);
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => notice.set(''), 3000);
+}
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
@@ -78,6 +114,32 @@ export async function loadProject() {
     error.set((e as Error).message);
   }
 }
+/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
+export async function switchProject(id: string) {
+  if (id === (projectId() || info()?.id)) return;
+  batch(() => {
+    tabs.set([]);
+    active.set(0);
+    composition.set('');
+    asset.set('');
+    reference.set('');
+    timeline.set(null);
+    lint.set(null);
+    selection.set(null);
+    playing.set(false);
+    playhead.set(0);
+    chat.set(null);
+    chats.set([]);
+    versions.set([]);
+    examples.set([]);
+    projectId.set(id);
+  });
+  views.clear();
+  void Storage.setItem('moga.project', id);
+  await loadProject();
+  await loadChats();
+}
+
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   if (!target) return;
@@ -91,12 +153,17 @@ export async function refresh() {
   ]);
   batch(() => {
     timeline.set(tl);
+    // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
+    const first = tl.scenes?.[0];
+    if (poster && poster === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
+    poster = '';
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
     dimensions.set(dm);
     phrases.set(ph);
   });
+  void loadVersions();
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
   op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
@@ -104,6 +171,7 @@ export async function refresh() {
 
 // each tab keeps where its playhead was and what was selected in it
 const views = new Map<string, { playhead: number; selection: Selection | null }>();
+let poster = '';
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 function keep() {
   const cur = tabs()[active()];
@@ -116,7 +184,6 @@ function show(i: number) {
   batch(() => {
     active.set(i);
     playing.set(false);
-    circling.set(false);
     timeline.set(null);
     lint.set(null);
     composition.set(t.kind === 'composition' ? t.name : '');
@@ -125,6 +192,7 @@ function show(i: number) {
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
+  poster = !v && t.kind === 'composition' ? t.name : '';
   void refresh();
 }
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
@@ -176,11 +244,12 @@ export type Selection = {
   to?: number;
   region?: Region;
   layers?: string[];
-  /** Where a picked component is drawn, in composition pixels: the outline on the preview. */
+  /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
   box?: Region;
+  /** Several components picked together (shift-click): where each is drawn. */
+  boxes?: Record<string, Region>;
 };
 export const selection = signal<Selection | null>(null);
-export const circling = signal(false);
 
 /** The library's dimensions, and its reusable feedback, most used first. */
 export const dimensions = signal<Dimension[]>([]);
@@ -243,8 +312,23 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
   await refresh();
   return n;
 }
+/** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
+export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
+  await op('answer_finding', { composition: composition(), id, answer, ...(why.trim() ? { why: why.trim() } : {}) });
+  await refresh();
+}
 export async function resolveNote(id: string) {
   await op('resolve_note', { composition: composition(), id });
+  await refresh();
+}
+/** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
+export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
+  await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
+  await refresh();
+}
+export async function replyNote(id: string, text: string) {
+  if (!text.trim()) return;
+  await op('reply_note', { composition: composition(), id, text: text.trim() });
   await refresh();
 }
 
@@ -255,6 +339,8 @@ export const chats = signal<ChatSummary[]>([]);
 export const chat = signal<Chat | null>(null);
 export const draftQuotes = signal<Quote[]>([]);
 export const draftRefs = signal<Ref[]>([]);
+/** The skill (/name) the next message asks for: picked with / or from the library. */
+export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
 export const sessionsOpen = signal(false);
 /** Whether a message carries the open tab as context (on by default; the composer's tab chip turns it off). */
@@ -317,18 +403,29 @@ export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
   openSide('chat');
 }
+/** What is being dragged from the library, to be dropped on the composer as a reference (the same as @ makes). */
+export const dragging = signal<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }
 
+/** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
+export const nextEngine = signal<Engine['id'] | null>(null);
+/** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
+export const sendingTo = computed<Engine['id'] | null>(() => nextEngine() ?? chat()?.engine ?? defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null);
+
 export async function send(text: string, skill?: string) {
   let c = chat();
+  const to = sendingTo();
   if (!c) {
-    const ready = engines().find((e) => e.ok);
+    const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
     await newChat(ready.id);
     c = chat()!;
   }
+  // a model switched to mid-conversation answers from here on; the server hands it the conversation so far
+  const engine = to && to !== c.engine ? to : undefined;
+  nextEngine.set(null);
   const quotes = draftQuotes();
   const f = withTab() ? focusRef() : null;
   const refs = [...(f ? [f] : []), ...draftRefs()];
@@ -338,14 +435,17 @@ export async function send(text: string, skill?: string) {
   });
   // the person's message and the agent's, shown at once; the agent's fills in as the stream arrives
   const mine: Message = { id: 'local-user', role: 'user', text, at: new Date().toISOString(), refs, quotes, ...(skill ? { skill } : {}) };
-  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: c.engine, tools: [], status: 'running' };
-  chat.set({ ...c, messages: [...c.messages, mine, reply] });
+  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: engine ?? c.engine, tools: [], status: 'running' };
+  chat.set({ ...c, ...(engine ? { engine } : {}), messages: [...c.messages, mine, reply] });
   const id = c.id;
-  const r = await streamTurn({ chat: id, text, ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) }, (m) => {
-    const cur = chat();
-    if (cur?.id !== id) return;
-    chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
-  });
+  const r = await streamTurn(
+    { chat: id, text, ...(engine ? { engine } : {}), ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) },
+    (m) => {
+      const cur = chat();
+      if (cur?.id !== id) return;
+      chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
+    },
+  );
   if (r.error) error.set(r.error);
   // the saved conversation is the truth: read it back, with the list and what the agent changed
   if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));

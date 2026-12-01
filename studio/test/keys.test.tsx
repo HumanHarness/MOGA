@@ -1,0 +1,58 @@
+// Keyboard shortcuts in the focused window, the clock chip that counts in time or frames, and changing a key in Settings.
+import { expect, open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`shortcuts and the time chip (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    const clock = () => app.value('id:clock');
+    await app.type('id:clock', '2');
+    await app.submit('id:clock');
+    await app.waitUntil(() => clock() === '0:02.00', { timeout: 3000 });
+    // the arrows step a frame, Shift and an arrow a second
+    await app.keyboard.press('right');
+    await app.waitUntil(() => clock() === '0:02.03', { timeout: 3000 });
+    await app.keyboard.press('shift+right');
+    await app.waitUntil(() => clock() === '0:03.03', { timeout: 3000 });
+    await app.keyboard.press('left');
+    await app.waitUntil(() => clock() === '0:03.00', { timeout: 3000 });
+    // the chip counts frames instead, and takes a frame number
+    await app.press('id:clock-unit');
+    await app.waitUntil(() => clock() === '90', { timeout: 3000 });
+    await app.screenshot(out(`clock-frames-${colorScheme}`));
+    await app.type('id:clock', '45');
+    await app.submit('id:clock');
+    await app.press('id:clock-unit');
+    await app.waitUntil(() => clock() === '0:01.50', { timeout: 3000 });
+    await app.screenshot(out(`clock-time-${colorScheme}`));
+    // Space plays and pauses
+    await app.keyboard.press('space');
+    await app.waitFor('label:暂停', { timeout: 3000 });
+    await app.keyboard.press('space');
+    await app.waitFor('label:播放', { timeout: 3000 });
+    // M comments on the frame
+    await app.keyboard.press('m');
+    await app.waitFor('id:level-frame', { timeout: 3000 });
+    await app.keyboard.press('escape');
+    await app.wait(300);
+    expect(app.shows('id:feedback-card')).toBe(false);
+
+    // a key of one's own, in Settings
+    await app.press('id:rail-settings');
+    await app.waitFor('id:key-play');
+    await app.press('id:key-edit-next-frame');
+    await app.type('id:key-input-next-frame', 'space');
+    await app.submit('id:key-input-next-frame');
+    await app.waitUntil(() => app.texts().some((t) => t.endsWith('已经用于「播放 / 暂停」')), { timeout: 3000 });
+    await app.clear('id:key-input-next-frame');
+    await app.type('id:key-input-next-frame', '.');
+    await app.submit('id:key-input-next-frame');
+    await app.waitFor('label:下一帧 恢复默认', { timeout: 3000 });
+    await app.screenshot(out(`settings-keys-${colorScheme}`));
+    const before = clock();
+    await app.keyboard.press('.');
+    await app.waitUntil(() => clock() !== before, { timeout: 3000 });
+    await app.press('label:下一帧 恢复默认');
+  }, 120000);

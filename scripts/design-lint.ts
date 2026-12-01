@@ -227,8 +227,19 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
     add('style/type', m.index, `${m[0]} is a raw type size`, 'Use an M3 type role: text-(length:--type-body-small) leading-(--type-body-small-line).');
   for (const m of code.matchAll(new RegExp(`${V}rounded(?:-[trblse]{1,2})?(?:-(?:none|xs|sm|md|lg|[2-4]?xl|full))?(?![\\w(-])`, 'g')))
     add('style/radius', m.index, `${m[0]} is a raw corner`, 'Use an M3 corner token: rounded-(--radius-sm) … rounded-(--radius-xl), rounded-(--radius-full).');
+  // a number that changes (a time, a frame, a count, a score) keeps its width as it changes, so nothing beside it moves
+  for (const m of code.matchAll(/<(Text|Input)\b[\s\S]*?(?:<\/Text>|\/>)/g))
+    if (NUMERIC.test(m[0]) && !/tabular-nums/.test(m[0]))
+      add(
+        'style/numbers',
+        m.index,
+        `this ${m[1]} shows a changing number in proportional figures`,
+        'Add tabular-nums to its class, so its digits keep one width and the layout around it holds still as the number changes.',
+      );
   return out;
 }
+/** Expressions that put a changing number into text. */
+const NUMERIC = /\.toFixed\(|\bfmt\(|\bstamp\(|\bspanText\(|\bsecs\(|\.length\b|Math\.round\(|\bplayhead\(\)|\bcount\b|\bscored\b|\bmean\b|\bduration\b/;
 
 export function checkStyle(rel: string, text: string): Finding[] {
   const out: Finding[] = [];

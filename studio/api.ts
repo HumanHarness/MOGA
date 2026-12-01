@@ -1,12 +1,16 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import { signal, Storage } from 'nsh';
+import { computed, signal, Storage } from 'nsh';
 
 export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
 export const server = signal(DEFAULT_SERVER);
 Storage.getItem('moga.server').then((v) => v && server.set(v));
+/** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
+export const projectId = signal('');
+/** Where this window's project is served: every call, page and media file of the project goes here. */
+export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {
-  const r = await fetch(`${server()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
   const body = (await r.json()) as { ok: boolean; result: T; error?: string };
   if (!body.ok) throw new Error(body.error);
   return body.result;
@@ -39,6 +43,11 @@ export type Example = {
   scores?: Record<string, number>;
   phrases?: string[];
   still?: string;
+  /** The judged stretch as it looked then (a small MP4) and a strip of its frames; kept after fixes and deletes. */
+  clip?: string;
+  strip?: string;
+  /** What it was judged on is gone (deleted, or a linked video moved); the clip and snapshot remain. */
+  gone?: boolean;
   guard?: { rule: string; how?: string };
   promoted?: { asset?: string; template?: string };
   createdAt: string;
@@ -54,8 +63,27 @@ export type Note = {
   resolution?: string;
   scene?: string;
   layer?: string;
+  /** What a note says of the moment: bad or good (a model's finding always says one). */
+  verdict?: 'good' | 'bad';
+  /** A person's answer to a model's finding: agreed (it became an example) or disagreed (the model's view was wrong). */
+  answer?: 'agreed' | 'disagreed';
+  why?: string;
+  example?: string;
+  /** The conversation on the note: fixes (with the change each made) and follow-ups. */
+  thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
+  /** The person's verdict on the last fix. */
+  review?: 'waiting' | 'accepted' | 'rejected';
+  /** What an accepted fix set: an agent may not set it back. */
+  keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  /** Fields of what it is about changed after it was said: it may be out of date. */
+  changed?: number;
+  /** What it is about is gone: it has no place on the timeline. */
+  lost?: boolean;
 };
+export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Timeline = {
+  /** Where this copy came from, when it was taken from another project. */
+  from?: Origin | null;
   /** The composition this timeline is of, or null for an asset seen on its own. */
   composition: string | null;
   asset: string | null;
@@ -69,7 +97,14 @@ export type Timeline = {
   examples: Example[];
   notes: Note[];
 };
-export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
+export type Info = {
+  id: string;
+  dir: string;
+  name: string;
+  compositions: { name: string; title: string; duration: number }[];
+  assets: string[];
+  langs: string[];
+};
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
@@ -83,7 +118,7 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
   id: string;
   scene?: string;
   composition?: string;
@@ -110,7 +145,22 @@ export type Message = {
   tools?: ToolCall[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The version the project was at when this reply started. */
+  checkpoint?: string;
 };
+/** One change in the version history (op history). */
+export type Commit = {
+  id: string;
+  parent: string | null;
+  at: string;
+  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+  op: string;
+  message: string;
+  changes: { path: string; before: string | null; after: string | null }[];
+  snapshot?: string;
+};
+export type FieldChange = { path: string; before?: unknown; after?: unknown };
+export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {
   id: string;
@@ -124,3 +174,5 @@ export type ChatSummary = {
 export type EngineId = 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 export type Skill = { name: string; description: string };
+
+export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string };

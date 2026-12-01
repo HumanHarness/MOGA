@@ -1,13 +1,14 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { computed, Image, Scroll, signal, Text, View } from 'nsh';
+import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
+import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { server, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -27,20 +28,29 @@ import {
   draftQuotes,
   defaultEngine,
   draftRefs,
+  draftSkill,
   engines,
   examples,
   references,
   mention,
+  dragging,
   newChat,
   openChat,
   quote,
   send,
+  sendingTo,
+  nextEngine,
   skills,
   stop,
-  templates,
   timeline,
+  restoreTo,
+  versions,
 } from '../store';
+
+// replies taken back with 回到这条之前: the version to return to if that is undone
+const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { quoteSelection } from './feedback';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 const TOOL_NAME: Record<string, string> = {
@@ -49,6 +59,10 @@ const TOOL_NAME: Record<string, string> = {
   promote_example: '复用正例',
   use_template: '插入模板',
   set_props: '改属性',
+  new_composition: '新建合成',
+  set_format: '改画幅帧率',
+  undo: '撤回',
+  redo: '重做',
   set_motion: '改动效',
   patch_composition: '改文档',
   lint: '检查',
@@ -140,7 +154,7 @@ function Sessions() {
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                     {c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}
                   </Text>
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton
@@ -274,6 +288,30 @@ function Bubble(props: { m: Message }) {
         >
           <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">引用</Text>
         </Press>
+        <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
+          <Press
+            onPress={async () => {
+              const back = undo()[m.id];
+              if (back) {
+                await restoreTo(back, false, '撤销回退');
+                const { [m.id]: _, ...rest } = undo();
+                undo.set(rest);
+              } else {
+                const now = versions()[0]?.id;
+                await restoreTo(m.checkpoint!, false, `回到 Agent 这条回复之前：${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}`);
+                if (now) undo.set({ ...undo(), [m.id]: now });
+              }
+            }}
+            accessibilityLabel={undo()[m.id] ? '撤销回退，回到回退之前' : '回到这条回复之前：撤销它改的东西'}
+            class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+            testID={`before-${m.id}`}
+          >
+            <Icon name="undo-2" size={16} tone="primary" />
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
+              {undo()[m.id] ? '撤销回退' : '回到这条之前'}
+            </Text>
+          </Press>
+        </If>
       </View>
     </View>
   );
@@ -294,6 +332,8 @@ type Option = {
   file?: { name: string; icon: IconName; time?: string };
   verdict?: 'good' | 'bad';
   thumb?: string;
+  /** Something to do instead of a reference: the whole frame at the playhead goes in as a moment. */
+  run?: () => void;
 };
 /** m:ss, with a tenth when either end of the stretch is not on a whole second. */
 const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
@@ -314,10 +354,47 @@ function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
   if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
   return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
 }
+/** Where a piece of feedback sits, as a path: project › scene › element (the file and its time are in the chip). */
+const whereOf = (scene?: string, element?: string) => [info()?.name, scene, element].filter(Boolean).join(' › ');
 const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
 function mentionOptions(query: string): Option[] {
   const tl = timeline();
   const out: Option[] = [];
+  // what is on screen at the playhead comes first: the whole frame, its scene, the elements in it
+  if (tl && composition()) {
+    const t = playhead();
+    const sc = tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.scenes.at(-1);
+    out.push({
+      key: 'now:frame',
+      label: '整个画面',
+      detail: `${tl.composition} · ${t.toFixed(2)} s`,
+      group: '此刻',
+      icon: 'scan',
+      search: '画面 frame 当前 现在',
+      run: () => quoteSelection(null),
+    });
+    if (sc)
+      out.push({
+        key: 'now:scene:' + sc.id,
+        label: sc.id,
+        detail: `场景 · ${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s`,
+        group: '此刻',
+        icon: 'film',
+        search: '场景 scene',
+        ref: { kind: 'scene', id: sc.id, label: sc.id },
+      });
+    for (const tr of tl.tracks)
+      for (const p of tr.parts.filter((x) => t >= x.start && t < x.end))
+        out.push({
+          key: `now:layer:${p.scene}/${p.layer}`,
+          label: p.layer,
+          detail: `组件 · ${p.scene} · 画面里`,
+          group: '此刻',
+          icon: 'component',
+          search: '组件 element layer',
+          ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+        });
+  }
   for (const t of tabs())
     out.push({
       key: `tab:${t.kind}:${t.name}`,
@@ -330,7 +407,7 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
     out.push({
       key: 'note:' + n.id,
-      label: n.layer ?? '批注',
+      label: whereOf(n.scene, n.layer),
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
@@ -342,11 +419,11 @@ function mentionOptions(query: string): Option[] {
   for (const e of examples().slice().reverse())
     out.push({
       key: 'example:' + e.id,
-      label: e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : ''),
+      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
       detail: e.note,
       file: fileOf(e),
       verdict: e.verdict,
-      thumb: e.still ? `${server()}/${e.still}` : undefined,
+      thumb: e.still ? `${base()}/${e.still}` : undefined,
       group: '反馈',
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
@@ -368,9 +445,9 @@ function mentionOptions(query: string): Option[] {
     out.push({
       key: 'reference:' + r.path,
       label: r.name,
-      detail: `参考 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      detail: `视频 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
       search: r.path,
-      group: '参考',
+      group: '素材',
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
@@ -396,25 +473,42 @@ function mentionOptions(query: string): Option[] {
         icon: 'component',
         ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
       });
-  for (const t of templates())
-    out.push({
-      key: 'template:' + t.name,
-      label: t.name,
-      detail: '模板',
-      group: '模板',
-      icon: 'layout-template',
-      ref: { kind: 'template', id: t.name, label: t.name },
-    });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query
     .toLowerCase()
     .split(/[\s+]+/)
     .filter(Boolean);
-  return out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w))).slice(0, 12);
+  const hits = out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w)));
+  // what is on screen now repeats in its own group further down: once is enough
+  const seen = new Set(hits.filter((o) => o.key.startsWith('now:')).map((o) => o.key.replace(/^now:/, '')));
+  return rank(
+    hits.filter((o) => !seen.has(o.key)),
+    query,
+  ).slice(0, 12);
+}
+/** How well an option matches what was typed: the label itself, its start, a word in it, then anywhere. */
+function score(o: Option, query: string): number {
+  const q = query.toLowerCase().trim();
+  if (!q) return 0;
+  const l = o.label.toLowerCase().replace(/^\//, '');
+  if (l === q) return 4;
+  if (l.startsWith(q)) return 3;
+  if (l.includes(q)) return 2;
+  return 1;
+}
+/** Best first; options stay together under their group, groups in the order of their best option. */
+function rank(options: Option[], query: string): Option[] {
+  const s = new Map(options.map((o, i) => [o.key, score(o, query) - i / 1e4]));
+  const best = new Map<string, number>();
+  for (const o of options) best.set(o.group, Math.max(best.get(o.group) ?? -Infinity, s.get(o.key)!));
+  return [...options].sort(
+    (a, b) => best.get(b.group)! - best.get(a.group)! || (a.group === b.group ? s.get(b.key)! - s.get(a.key)! : a.group.localeCompare(b.group)),
+  );
 }
 
 /** The chip a mention shows as, with an icon for its kind. */
 const REF_ICON: Record<Ref['kind'], IconName> = {
+  media: 'image',
   composition: 'clapperboard',
   asset: 'shapes',
   scene: 'film',
@@ -429,7 +523,7 @@ const REF_ICON: Record<Ref['kind'], IconName> = {
 function Composer() {
   const text = signal('');
   const caret = signal(0);
-  const skill = signal('');
+  const skill = draftSkill;
   const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
   // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
   const active = computed(() => {
@@ -438,23 +532,64 @@ function Composer() {
     const m = /(^|\s)([@/])([^\s@]{0,48})$/.exec(before);
     return m ? { sign: m[2], query: m[3], start: before.length - m[3].length - 1 } : null;
   });
-  const options = computed<Option[]>(() => {
+  // the list follows the typing a moment later (a small debounce), with the best match highlighted
+  const query = signal<{ sign: string; query: string } | null>(null);
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
     const a = active();
-    if (!a) return [];
+    clearTimeout(wait);
+    if (!a) return query.set(null);
+    const q = { sign: a.sign, query: a.query };
+    const cur = untracked(query);
+    // opening the list is at once; narrowing it waits for a pause
+    if (!cur || cur.sign !== q.sign) query.set(q);
+    else wait = setTimeout(() => query.set(q), 120);
+  });
+  const dismissed = signal('');
+  const options = computed<Option[]>(() => {
+    const a = query();
+    if (!a || dismissed() === `${a.sign}${a.query}`) return [];
     if (a.sign === '/')
-      return skills()
-        .filter((s) => s.name.includes(a.query))
-        .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, group: '技能', icon: 'slash' as const, skill: s.name }));
+      return rank(
+        skills()
+          .filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(a.query.toLowerCase()))
+          .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, group: '技能', icon: 'slash' as const, skill: s.name })),
+        a.query,
+      );
     return mentionOptions(a.query);
   });
+  const hi = signal(0);
+  effect(() => {
+    options();
+    hi.set(0);
+  });
   const pick = (o: Option) => {
-    const a = active()!;
+    const a = active();
+    if (!a) return;
     const end = a.start + 1 + a.query.length;
-    const token = o.skill ? '' : '@' + (o.ref?.label ?? o.label) + ' ';
+    const token = o.skill || o.run ? '' : '@' + (o.ref?.label ?? o.label) + ' ';
     text.set(text().slice(0, a.start) + token + text().slice(end));
     if (o.skill) skill.set(o.skill);
     if (o.ref) mention(o.ref);
+    o.run?.();
   };
+  // while the list is open, the arrows move the highlight, Enter or Tab takes it, Escape closes the list
+  effect(() => {
+    if (!options().length) return;
+    return keymap.bind(
+      {
+        up: () => hi.set((hi() - 1 + options().length) % options().length),
+        down: () => hi.set((hi() + 1) % options().length),
+        enter: () => pick(options()[hi()]),
+        tab: () => pick(options()[hi()]),
+        escape: () => {
+          const a = query();
+          if (a) dismissed.set(`${a.sign}${a.query}`);
+        },
+      },
+      { when: 'always', overFocused: true },
+    );
+  });
   const submit = async () => {
     const t = text().trim();
     if ((!t && !skill()) || busy()) return;
@@ -463,8 +598,26 @@ function Composer() {
     skill.set('');
     await send(t || `/${s}`, s || undefined);
   };
+  const hasChips = () => !!(focusRef() || skill() || draftQuotes().length || draftRefs().length);
+  // @ or / from the buttons: the sign goes in at the end (after a space), which opens its list as typing it would
+  const insert = (sign: string) => {
+    const t = text();
+    const next = t + (t && !/\s$/.test(t) ? ' ' : '') + sign;
+    text.set(next);
+    caret.set(next.length);
+  };
+  // a library row or mark dragged here and let go becomes a reference, the same one @ makes
+  const drop = () => {
+    const r = dragging();
+    if (!r) return;
+    mention(r);
+    dragging.set(null);
+  };
   return (
-    <View class="gap-(--space-3) p-(--space-4)">
+    <View class="gap-(--space-3) p-(--space-4)" onMouseUp={drop} testID="composer-area">
+      <If when={dragging()}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{`松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}</Text>
+      </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
           {options().map((o, i) => (
@@ -476,8 +629,10 @@ function Composer() {
               ) : null}
               <Press
                 onPress={() => pick(o)}
-                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent"
+                selected={i === hi()}
+                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
                 accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
+                testID={`option-${o.key}`}
               >
                 {o.file ? (
                   <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
@@ -506,44 +661,60 @@ function Composer() {
           ))}
         </Scroll>
       </If>
-      <View class="flex-row flex-wrap gap-(--space-2)" testID="draft-chips">
-        <If when={focusRef()}>
-          <Chip
-            label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
-            icon="app-window"
-            selected={withTab()}
-            onPress={() => withTab.set(!withTab())}
-            testID="tab-context"
-          />
-        </If>
-        {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
-        {draftQuotes().map((q) => (
-          <Chip
-            label={quoteLabel(q, examples(), timeline()?.notes)}
-            icon={q.kind === 'moment' ? 'scan' : 'quote'}
-            tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
-            onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
-          />
-        ))}
-        {draftRefs().map((r) => (
-          <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
-        ))}
-      </View>
-      <View class="flex-row items-end gap-(--space-3)">
-        <View class="flex-1">
-          <TextField
-            value={text()}
-            onChange={text.set}
-            onSelectionChange={caret.set}
-            multiline
-            label="给 agent 发消息"
-            placeholder="说说哪里好、哪里不好。@ 提到素材，/ 用技能"
-            testID="composer"
-          />
+      {/* one rounded box is the field: what goes along, the words, then a row of @, /, the model and send */}
+      <View class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() ? 'bg-primary-container' : 'bg-muted'}`} testID="composer-box">
+        <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
+          <If when={focusRef()}>
+            <Chip
+              label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
+              icon="app-window"
+              selected={withTab()}
+              onPress={() => withTab.set(!withTab())}
+              testID="tab-context"
+            />
+          </If>
+          {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
+          {draftQuotes().map((q) => (
+            <Chip
+              label={quoteLabel(q, examples(), timeline()?.notes)}
+              icon={q.kind === 'moment' ? 'scan' : 'quote'}
+              tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
+              onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
+            />
+          ))}
+          {draftRefs().map((r) => (
+            <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
+          ))}
         </View>
-        <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}>
-          <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
-        </If>
+        <TextField
+          value={text()}
+          onChange={text.set}
+          onSelectionChange={caret.set}
+          multiline
+          bare
+          label="给 agent 发消息"
+          placeholder="说说哪里好、哪里不好"
+          testID="composer"
+        />
+        <View class="flex-row items-center gap-(--space-1)">
+          <IconButton icon="at-sign" label="提到素材、组件、反馈" size="sm" onPress={() => insert('@')} testID="composer-at" />
+          <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
+          <View class="flex-1" />
+          <Picker
+            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok }))}
+            value={sendingTo()}
+            placeholder="选模型"
+            onChange={(v) => nextEngine.set(v as Engine['id'])}
+            label="回答的模型"
+            testID="engine-pick"
+          />
+          <If
+            when={busy()}
+            else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}
+          >
+            <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
+          </If>
+        </View>
       </View>
     </View>
   );

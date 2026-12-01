@@ -366,7 +366,7 @@ type Theme = 'light' | 'dark';
     const key = asset ? 'asset=' + encodeURIComponent(asset) : composition ? 'composition=' + encodeURIComponent(composition) : null;
     if (!key) return;
     const lang = q.get('lang');
-    const { doc, tokens } = (await fetch('/api/stage?' + key + (lang ? '&lang=' + encodeURIComponent(lang) : '')).then((r) => r.json())) as {
+    const { doc, tokens } = (await fetch('../api/stage?' + key + (lang ? '&lang=' + encodeURIComponent(lang) : '')).then((r) => r.json())) as {
       doc: Doc;
       tokens: TokenTree;
     };

@@ -1,0 +1,47 @@
+// A new composition with its size and frame rate, changing the format of the open one, and undoing that with the keys.
+import { expect, open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`composition format and undo (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
+    // change the open film to 60 fps; the frame count follows
+    await app.press('id:format-chip');
+    await app.waitFor('id:format-dialog');
+    await app.press('id:segment-60');
+    await app.screenshot(out(`format-edit-${colorScheme}`));
+    await app.press('id:format-save');
+    await app.waitFor('text:1920×1080 · 60 fps', { timeout: 5000 });
+    await app.press('id:clock-unit');
+    await app.type('id:clock', '120');
+    await app.submit('id:clock');
+    await app.waitUntil(() => app.value('id:clock') === '120', { timeout: 3000 });
+    await app.press('id:clock-unit');
+    await app.waitUntil(() => app.value('id:clock') === '0:02.00', { timeout: 3000 });
+    // undo takes it back to 30 fps, redo to 60 again
+    await app.keyboard.press('mod+z');
+    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('撤回：')), { timeout: 3000 });
+    await app.screenshot(out(`undo-${colorScheme}`));
+    await app.keyboard.press('mod+shift+z');
+    await app.waitFor('text:1920×1080 · 60 fps', { timeout: 5000 });
+    await app.keyboard.press('mod+z');
+    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
+
+    // a new vertical composition at 25 fps opens in its own tab
+    await app.press('id:open-tab');
+    await app.press('text:新建合成…');
+    await app.waitFor('id:format-name');
+    await app.type('id:format-name', `vert-${colorScheme}`);
+    await app.press('id:size-1080x1920');
+    await app.press('id:segment-25');
+    await app.screenshot(out(`format-new-${colorScheme}`));
+    await app.press('id:format-save');
+    await app.waitFor('text:1080×1920 · 25 fps', { timeout: 10000 });
+    expect(app.shows(`label:合成 vert-${colorScheme}`)).toBe(true);
+    await app.wait(800);
+    await app.screenshot(out(`format-vertical-${colorScheme}`));
+  }, 120000);

@@ -11,6 +11,8 @@ export type Context = {
   chats: Chats;
   outDir: string;
   surface?: Surface;
+  /** The conversation turn an agent works for (moga mcp --by <chat>:<message>), kept on the commits it makes. */
+  by?: { chat: string; message: string };
   onChange?: (e: { op: string; input: unknown }) => void;
 };
 
