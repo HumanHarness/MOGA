@@ -17,6 +17,7 @@ import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { UpdateRow } from './update';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -332,6 +333,9 @@ function Page(props: { id: Section }) {
               placeholder={DEFAULT_SERVER}
               testID="settings-server"
             />
+          </Row>
+          <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+            <UpdateRow />
           </Row>
         </>
       );
