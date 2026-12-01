@@ -9,6 +9,7 @@ import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
+import { listReferences, probeReference, referenceFrame } from './references.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
 import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
@@ -43,6 +44,7 @@ const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
+  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (list_references)' },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {
@@ -550,9 +552,26 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset } },
+    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
     positional: ['composition'],
     run: (ctx, i) => {
+      if (i.reference) {
+        // a reference is pixels: one track, the whole video, with the marks made on it
+        const r = probeReference(ctx.project.dir, i.reference);
+        return {
+          composition: null,
+          asset: null,
+          reference: r.path,
+          duration: r.duration,
+          fps: r.fps,
+          width: r.width,
+          height: r.height,
+          scenes: [{ id: r.name, start: 0, end: r.duration, transition: 'cut' }],
+          tracks: [{ track: r.name, asset: null, type: 'video', parts: [{ scene: r.name, layer: r.name, start: 0, end: r.duration }] }],
+          examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
+          notes: [],
+        };
+      }
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const raw: { scenes?: { id: string; layers?: Layer[] }[]; notes?: unknown[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
@@ -573,6 +592,7 @@ export const OPERATIONS: Operation[] = [
       return {
         composition: i.composition ?? null,
         asset: i.asset ?? null,
+        reference: null,
         duration: +MG.duration(c).toFixed(3),
         fps: c.meta.fps,
         width: c.meta.width,
@@ -588,16 +608,17 @@ export const OPERATIONS: Operation[] = [
     name: 'mark_example',
     fr: 'FR1',
     description:
-      'Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels), scene, track (an asset name, or a layer id for an inline layer), layer (scene + layer) or asset. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.',
+      'Record a judgement as an example: verdict good (an exemplar to reuse) or bad (a failure that must not come back, checked like a failing test). scope says what is judged: composition, range (from/to), frame (t, optionally a circled region in composition pixels), scene, track (an asset name, or a layer id for an inline layer), layer (scene + layer), asset, or reference (a video under media/: from/to or t in its seconds, optionally a region in its own pixels; a good one says which part is worth copying). @names in the note are kept as mentions. A snapshot of exactly what was judged is kept, and the frame is rendered next to it unless still=false.',
     mutates: true,
     input: {
       type: 'object',
       required: ['verdict', 'scope', 'note'],
       properties: {
         verdict: { enum: ['good', 'bad'] },
-        scope: { enum: ['composition', 'range', 'frame', 'scene', 'track', 'layer', 'asset'] },
+        scope: { enum: ['composition', 'range', 'frame', 'scene', 'track', 'layer', 'asset', 'reference'] },
         composition: S.composition,
         asset: S.asset,
+        reference: S.reference,
         scene: { type: 'string' },
         track: { type: 'string' },
         layer: { type: 'string' },
@@ -608,11 +629,12 @@ export const OPERATIONS: Operation[] = [
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
-          description: 'The circled part of the frame, in composition pixels',
+          description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
         },
         layers: { type: 'array', items: { type: 'string' }, description: 'Layers inside the region' },
         note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
         tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
+        mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
         author: { type: 'string', default: 'human' },
         still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
       },
@@ -620,9 +642,12 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const { still, ...rest } = i;
-      if (rest.region && rest.scope !== 'frame') throw new Error('a region belongs to a frame: use scope frame with t');
+      if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
-      if (still !== false) {
+      if (still !== false && e.scope === 'reference') {
+        const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
+        e.still = rel(ctx, referenceFrame(ctx.project.dir, e.reference!, t, lib.stillPath(e.id), { region: e.region }));
+      } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
         const sc = e.scene ? c.scenes.find((x) => x.id === e.scene) : undefined;
@@ -645,9 +670,81 @@ export const OPERATIONS: Operation[] = [
     description: 'Judged examples, oldest first, without their snapshots. open=true: bad ones no rule guards yet and good ones not reused yet.',
     input: {
       type: 'object',
-      properties: { verdict: { enum: ['good', 'bad'] }, composition: S.composition, asset: S.asset, open: { type: 'boolean' } },
+      properties: { verdict: { enum: ['good', 'bad'] }, composition: S.composition, asset: S.asset, reference: S.reference, open: { type: 'boolean' } },
     },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
+  },
+  {
+    name: 'list_references',
+    fr: 'FR1',
+    description:
+      'Reference videos under media/: path, duration, fps and size, with the ids of the marks made on them (good: worth copying; bad: avoid). A mark says which seconds and which part of the frame; read it with get_example, look with reference_frame.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const marks = new Library(ctx.project).examples().filter((e) => e.reference);
+      return listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
+        ...r,
+        good: marks.filter((e) => e.reference === r.path && e.verdict === 'good').map((e) => e.id),
+        bad: marks.filter((e) => e.reference === r.path && e.verdict === 'bad').map((e) => e.id),
+      }));
+    },
+  },
+  {
+    name: 'link_reference',
+    fr: 'FR1',
+    description:
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as list_references does.',
+    mutates: true,
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      if (!path.isAbsolute(i.path)) throw new Error('link a video by its absolute path; videos inside the project need no link');
+      const r = probeReference(ctx.project.dir, i.path);
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.references = cfg.references;
+      return r;
+    },
+  },
+  {
+    name: 'reference_frame',
+    fr: 'FR1',
+    description:
+      'One frame of a reference video as an image, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part.',
+    input: {
+      type: 'object',
+      properties: {
+        reference: S.reference,
+        example: { type: 'string', description: 'A mark on a reference: use its time and region' },
+        t: S.t,
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
+        },
+        crop: { type: 'boolean', default: false },
+      },
+    },
+    positional: ['reference', 't'],
+    image: true,
+    run: (ctx, i) => {
+      const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+      if (e && !e.reference) throw new Error(`example ${e.id} is not a mark on a reference`);
+      const ref = e?.reference ?? i.reference;
+      if (!ref) throw new Error('give reference (and t) or example');
+      const t = i.t ?? e?.t ?? (e?.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
+      const region = i.region ?? e?.region;
+      const out = path.join(
+        ctx.outDir,
+        'tmp',
+        'references',
+        `${path.basename(ref)}-${t.toFixed(3)}${region ? '-' + [region.x, region.y, region.w, region.h].map(Math.round).join('_') : ''}${i.crop ? '-crop' : ''}.png`,
+      );
+      referenceFrame(ctx.project.dir, ref, t, out, { region, crop: i.crop });
+      return { reference: ref, t: +t.toFixed(3), ...(region ? { region } : {}), file: rel(ctx, out) };
+    },
   },
   {
     name: 'get_example',
@@ -833,7 +930,7 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note'] },
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference'] },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },

@@ -26,7 +26,18 @@
       "fr": "Describe a video as editable data.",
       "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
       "level": 1,
-      "modules": ["core/core.ts", "core/types.ts", "core/i18n.ts", "ops/project.ts", "ops/taste.ts", "tokens/", "styles/", "vendor/m3e-kit/", "ops/library.ts"],
+      "modules": [
+        "core/core.ts",
+        "core/types.ts",
+        "core/i18n.ts",
+        "ops/project.ts",
+        "ops/taste.ts",
+        "tokens/",
+        "styles/",
+        "vendor/m3e-kit/",
+        "ops/library.ts",
+        "ops/references.ts"
+      ],
       "dependsOn": [],
       "children": [
         {

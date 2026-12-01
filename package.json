@@ -22,7 +22,7 @@
     "fmt:check": "oxfmt --check",
     "typecheck": "tsc -p tsconfig.json && tsc -p app/tsconfig.json",
     "test": "node --test test/design.test.ts test/ops.test.ts test/mcp.test.ts test/library.test.ts test/chat.test.ts",
-    "test:render": "node --test test/render.test.ts",
+    "test:render": "node --test test/render.test.ts test/references.test.ts",
     "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.ts",
     "scene-ci": "node cli/moga.ts ci --project examples/tobs",
     "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",

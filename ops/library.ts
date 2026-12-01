@@ -10,11 +10,12 @@ import path from 'node:path';
 import * as MG from '../core/core.ts';
 import type { Asset, Doc, Layer, Scene } from '../core/types.ts';
 import type { Project } from './project.ts';
+import { probeReference } from './references.ts';
 
 export type Verdict = 'good' | 'bad';
 /** What a judgement is about, from the whole video down to one element. */
-export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset';
-/** A circled part of the frame, in composition pixels (1920 × 1080 for 1080p). */
+export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
+/** A circled part of the frame, in composition pixels (1920 × 1080 for 1080p), or a reference video's own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
 export type Example = {
   id: string;
@@ -22,6 +23,8 @@ export type Example = {
   scope: Scope;
   composition?: string;
   asset?: string;
+  /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
+  reference?: string;
   scene?: string;
   /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
   track?: string;
@@ -33,6 +36,8 @@ export type Example = {
   /** Layers inside the region when it was drawn. */
   layers?: string[];
   note: string;
+  /** The @names in the note: people, agents or skills it is addressed to. */
+  mentions?: string[];
   tags: string[];
   author: string;
   createdAt: string;
@@ -116,7 +121,7 @@ export class Library {
     return path.join(this.dir('templates'), name + '.json');
   }
 
-  examples(f: { verdict?: Verdict; composition?: string; asset?: string; open?: boolean } = {}): Example[] {
+  examples(f: { verdict?: Verdict; composition?: string; asset?: string; reference?: string; open?: boolean } = {}): Example[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
     return fs
@@ -128,6 +133,7 @@ export class Library {
           (!f.verdict || e.verdict === f.verdict) &&
           (!f.composition || e.composition === f.composition) &&
           (!f.asset || e.asset === f.asset) &&
+          (!f.reference || e.reference === f.reference) &&
           (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -154,7 +160,27 @@ export class Library {
   make(i: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'tags' | 'author'> & { tags?: string[]; author?: string }): Example {
     const assets = this.project.assets();
     const id = 'x' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
-    const base = { ...i, id, tags: i.tags ?? [], author: i.author ?? 'human', createdAt: new Date().toISOString() };
+    const mentions = [...new Set([...(i.mentions ?? []), ...[...i.note.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((m) => m[1])])];
+    const base = {
+      ...i,
+      ...(mentions.length ? { mentions } : {}),
+      id,
+      tags: i.tags ?? [],
+      author: i.author ?? 'human',
+      createdAt: new Date().toISOString(),
+    };
+    if (i.scope === 'reference') {
+      if (!i.reference) throw new Error('scope reference needs reference (a video path in the project, e.g. media/ref.mov)');
+      const r = probeReference(this.project.dir, i.reference);
+      const from = i.from ?? i.t,
+        to = i.to ?? i.from ?? i.t;
+      if (from !== undefined && (from < 0 || from > r.duration + 1e-3)) throw new Error(`from ${from} is outside ${r.path} (0–${r.duration} s)`);
+      if (from !== undefined && to !== undefined && to < from) throw new Error('to must not be before from');
+      const g = i.region;
+      if (g && (g.x < 0 || g.y < 0 || g.x + g.w > r.width + 0.5 || g.y + g.h > r.height + 0.5))
+        throw new Error(`region is outside the ${r.width}×${r.height} frame of ${r.path}`);
+      return { ...base, reference: r.path, snapshot: r, hash: fingerprint({ path: r.path, bytes: r.bytes, duration: r.duration }) };
+    }
     if (i.scope === 'asset') {
       if (!i.asset) throw new Error('scope asset needs asset');
       const a = this.project.get('assets', i.asset);

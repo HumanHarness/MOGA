@@ -8,14 +8,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
-import { Library } from '../ops/library.ts';
+import { Library, type Example } from '../ops/library.ts';
+import { probeReference } from '../ops/references.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
+/** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
+const exampleAttrs = (e: Example) =>
+  [
+    `id="${e.id}" verdict="${e.verdict}" scope="${e.scope}"`,
+    e.composition && `composition="${e.composition}"`,
+    e.asset && `asset="${e.asset}"`,
+    e.reference && `reference="${e.reference.replace(/"/g, "'")}"`,
+    e.layer && `layer="${e.layer}"`,
+    e.t !== undefined && `t="${e.t}"`,
+    e.from !== undefined && `from="${e.from}"`,
+    e.to !== undefined && `to="${e.to}"`,
+    e.region &&
+      `region="x ${Math.round(e.region.x)}, y ${Math.round(e.region.y)}, w ${Math.round(e.region.w)}, h ${Math.round(e.region.h)} (${e.reference ? 'its own' : 'composition'} pixels)"`,
+    e.mentions?.length && `mentions="${e.mentions.join(', ')}"`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
   id: string;
   scene?: string;
   /** The composition a note belongs to. */
@@ -157,7 +175,10 @@ export class Chats {
             ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
             : `<note id="${q.id}" composition="${q.composition}"/>`,
         );
-      } else parts.push(`<example id="${q.id}"/>`);
+      } else {
+        const e = new Library(this.project).examples().find((x) => x.id === q.id);
+        parts.push(e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`);
+      }
     }
     for (const r of m.refs ?? []) parts.push(this.describeRef(r));
     parts.push(m.text);
@@ -184,9 +205,14 @@ export class Chats {
       }
       if (r.kind === 'example') {
         const e = lib.examples().find((x) => x.id === r.id);
-        return e
-          ? `<${tag} kind="example" id="${e.id}" verdict="${e.verdict}" scope="${e.scope}"${e.composition ? ` composition="${e.composition}"` : ''}>${e.note}</${tag}>`
-          : `<${tag} kind="example" id="${r.id}"/>`;
+        return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
+      }
+      if (r.kind === 'reference') {
+        const v = probeReference(this.project.dir, r.id);
+        const es = lib.examples({ reference: v.path });
+        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${es
+          .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
+          .join('')}\n</${tag}>`;
       }
       if (r.kind === 'note' && r.composition) {
         const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
@@ -200,7 +226,7 @@ export class Chats {
   }
 
   system(c: Chat): string {
-    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad.
+    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
 A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
