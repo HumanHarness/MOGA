@@ -6,11 +6,11 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
-const opened = async (colorScheme: 'light' | 'dark', settings = ZH) => {
+const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900) => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
     width: 1440,
-    height: 900,
+    height,
     colorScheme,
     network: 'live',
     storage: { 'moga.settings': settings, 'moga.launcher': 'off', 'moga.library-view': 'list' },
@@ -35,6 +35,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:reply-stats');
     await app.wait(1500);
     await app.screenshot(out(`chat-steps-${colorScheme}`));
+  }, 90000);
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`back to the end ${colorScheme}`, async () => {
+    // a window short enough that the conversation scrolls
+    const app = await opened(colorScheme, ZH, 600);
+    await app.waitFor('id:reply-stats');
+    await app.wait(1500);
     // scrolled back up, it stays there with a way back down; pressing it goes to the end again
     await app.scroll('id:messages', -2000);
     await app.waitFor('id:to-end', { timeout: 5000 });
