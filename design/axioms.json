@@ -48,7 +48,9 @@
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/exchange.ts",
-        "ops/review.ts"
+        "ops/review.ts",
+        "ops/search-text.ts",
+        "ops/search-index.ts"
       ],
       "dependsOn": [],
       "children": [

@@ -35,6 +35,11 @@ import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
+import { matching } from './search-index.ts';
+import { textScore } from './search-text.ts';
+
+/** What search finds. */
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -1398,18 +1403,21 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag); "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. Best matches first.',
+      'Find anything in the project by words: compositions, assets, reference videos, pictures, sounds and subtitles under media/, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
     input: {
       type: 'object',
       required: ['q'],
       properties: {
         q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
-        kind: { enum: ['composition', 'asset', 'reference', 'example', 'template', 'phrase'] },
+        kind: {
+          anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
+          description: 'One kind, or a list of kinds',
+        },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
     positional: ['q'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
@@ -1453,6 +1461,7 @@ export const OPERATIONS: Operation[] = [
           address: r.path,
           detail: `${r.duration} s · ${r.width}×${r.height}`,
         })),
+        ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
         ...lib.examples().map((e) => ({
           kind: 'example',
           id: e.id,
@@ -1474,20 +1483,30 @@ export const OPERATIONS: Operation[] = [
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
       ];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
+      // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
-        const fields = [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])].map((x) => x.toLowerCase());
         let s = 0;
-        for (const w of terms) {
-          const best = Math.max(...fields.map((f, k) => (f === w ? 4 : f.startsWith(w) ? 3 : f.includes(w) ? (k < 3 ? 2 : 1) : 0)));
-          if (!best) return 0;
-          s += best;
-        }
+        for (const w of terms)
+          s += Math.max(
+            ...fieldsOf(h).map((f, k) => {
+              const v = textScore(f, w);
+              return k >= 3 && v === 2 ? 1 : v;
+            }),
+          );
         return s || 1;
       };
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+      const found = await matching(
+        ctx.project.dir,
+        all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
+        terms,
+      );
       return all
-        .filter((h) => (!i.kind || h.kind === i.kind) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+        .filter((h) => found.has(keyOf(h)))
+        .filter((h) => (!kinds || kinds.has(h.kind)) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
         .map((h) => ({ ...h, score: score(h) }))
-        .filter((h) => h.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, i.limit ?? 20);
     },

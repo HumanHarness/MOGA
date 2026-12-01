@@ -44,6 +44,7 @@ import { FormatDialog } from './features/format';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
+import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
 import { t as tr } from 'nsh/i18n';
@@ -326,6 +327,8 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
+      <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
       <ChangelogDialog />

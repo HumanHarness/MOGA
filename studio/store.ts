@@ -94,6 +94,8 @@ export const error = signal('');
  * (撤回, 去看看). */
 export type Notice = { text: string; action?: { label: string; run: () => void } };
 export const notice = signal<Notice | null>(null);
+/** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
+export const paletteOpen = signal(false);
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 export function tell(text: string, action?: Notice['action']) {
   notice.set({ text, action });
