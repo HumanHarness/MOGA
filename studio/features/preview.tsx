@@ -323,18 +323,26 @@ function Outlines(props: { width: number }) {
 /** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
  * and the comment or judgement. */
 /** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
- * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles. Dragging a handle moves
- * that end and the preview with it, frame by frame, so it lands where the problem starts or stops; a press on the
- * track moves the nearer end there. */
+ * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
+ * over it. Dragging a handle moves that end and the preview with it, so it lands where the problem starts or stops:
+ * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
+ * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
+ * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
 function RangeBar() {
   const width = signal(0);
+  const fps = () => timeline()?.fps || 30;
   const d = () => timeline()?.duration || 1;
   const x = (t: number) => (t / d()) * width();
   const tOf = (px: number) => (px / Math.max(1, width())) * d();
   const dragging = signal<'from' | 'to' | null>(null);
+  const mode = signal<'frames' | 'seconds' | 'fine'>('frames');
   let x0 = 0;
   let t0 = 0;
   let which: 'from' | 'to' = 'from';
+  const snap = (t: number) => (mode() === 'seconds' ? Math.round(t) : Math.round(t * fps()) / fps());
+  /** An end's time as the timeline shows it: seconds to the hundredth and the frame. */
+  const stamp = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * fps())}`;
+  const done = () => dragging.set(null);
   const handle = (end: 'from' | 'to') => (
     <View
       class="absolute top-0 bottom-0 w-6 -ml-(--space-3) items-center justify-center"
@@ -344,46 +352,81 @@ function RangeBar() {
         x0 = e.pageX;
         t0 = span()[end];
         which = end;
+        mode.set(e.modifiers?.shift ? 'seconds' : e.modifiers?.alt ? 'fine' : 'frames');
         dragging.set(end);
       }}
       onResponderMove={(e) => {
-        const dt = tOf(e.pageX - x0);
+        const dt = tOf(e.pageX - x0) / (mode() === 'fine' ? 8 : 1);
         // from a moment both handles sit together: the drag's direction says which end it pulls out
         if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
-        setEnd(which, t0 + dt);
+        if (dragging() !== which) dragging.set(which);
+        setEnd(which, snap(t0 + dt));
       }}
-      onResponderRelease={() => dragging.set(null)}
-      onResponderTerminate={() => dragging.set(null)}
-      accessibilityLabel={`${end === 'from' ? '开始' : '结束'} ${span()[end].toFixed(2)} 秒，左右拖动`}
+      onResponderRelease={done}
+      onResponderTerminate={done}
+      accessibilityLabel={`${end === 'from' ? '开始' : '结束'} ${stamp(span()[end])}，左右拖动；按住 Shift 按秒，按住 Option 微调`}
       testID={`card-range-${end}`}
     >
-      <View class="h-7 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
+      <View class={`h-7 rounded-(--radius-full) ${dragging() === end ? 'bg-foreground' : 'bg-primary'}`} style={{ width: dragging() === end ? 2 : 4 }} />
     </View>
   );
+  // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
+  const label = (end: 'from' | 'to') => {
+    const W = 120;
+    const at = () => Math.max(0, Math.min(width() - W, x(span()[end]) - (end === 'from' ? W - 12 : 12)));
+    return (
+      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: at() }}>
+        <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
+          <Text
+            class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}
+            testID={`card-range-${end}-time`}
+          >
+            {stamp(span()[end])}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+  const both = () => span().from === span().to;
   return (
-    <View
-      class="h-8 justify-center"
-      onLayout={(e) => width.set(e.bounds.size.width)}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        const t = tOf(e.locationX);
-        const { from, to } = span();
-        setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
-      }}
-      accessibilityLabel="这条反馈的时间段"
-      testID="card-range"
-    >
-      {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
-      <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
-      <If when={life()}>
-        <View
-          class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
-          style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
-        />
-      </If>
-      <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
-      {handle('from')}
-      {handle('to')}
+    <View class="gap-(--space-1)">
+      <View class="h-6">
+        {label('from')}
+        <If when={!both()}>{label('to')}</If>
+      </View>
+      <View
+        class="h-8 justify-center"
+        onLayout={(e) => width.set(e.bounds.size.width)}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          const t = snap(tOf(e.locationX));
+          const { from, to } = span();
+          setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
+        }}
+        accessibilityLabel="这条反馈的时间段"
+        testID="card-range"
+      >
+        {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
+        <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
+        <If when={life()}>
+          <View
+            class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
+            style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
+          />
+        </If>
+        <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
+        {handle('from')}
+        {handle('to')}
+      </View>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
+        {dragging()
+          ? mode() === 'seconds'
+            ? '按整秒'
+            : mode() === 'fine'
+              ? '微调 · 按帧'
+              : '按帧'
+          : '拖动按帧 · 按住 Shift 按秒 · 按住 Option 微调 · ←→ 逐帧后按 I / O 定起止'}
+      </Text>
     </View>
   );
 }

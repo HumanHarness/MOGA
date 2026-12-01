@@ -25,6 +25,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     // then the start, to the left
     await app.drag('id:card-range-from', { x: -30 });
     await app.waitUntil(() => +(spanOf(span())?.[1] ?? 99) < +after[1]!, { timeout: 3000 });
+    // each end's time is over its handle, seconds and the frame, as it moves
+    const fromTime = () => app.texts().find((t) => /^\d+\.\d\d s · f\d+$/.test(t)) ?? '';
+    expect(fromTime()).toMatch(/ · f\d+$/);
     await app.wait(300);
     await app.screenshot(out(`card-range-${colorScheme}`));
   }, 60000);
