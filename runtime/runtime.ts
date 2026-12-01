@@ -183,6 +183,19 @@ type Theme = 'light' | 'dark';
       h = p.h || 0;
     e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
     e.style.opacity = String(clamp(p.opacity));
+    // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
+    // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
+    if (p.clipW && p.clipH) {
+      const s = p.scale || 1,
+        lx = p.x - w / 2,
+        ly = p.y - h / 2;
+      const at = (v: number, c: number) => c + (v - c) / s;
+      const top = at(p.clipY - p.clipH / 2, p.y) - ly,
+        left = at(p.clipX - p.clipW / 2, p.x) - lx,
+        right = lx + w - at(p.clipX + p.clipW / 2, p.x),
+        bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
+      e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
+    } else e.style.clipPath = '';
     e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
     // depth: z orders layers; blur is screen pixels, plus depth-of-field blur away from the camera's focus
     const z = Number(p.z) || 0;

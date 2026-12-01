@@ -56,6 +56,7 @@ export type Asset = {
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ * clipX, clipY, clipW, clipH, clipR (props): the layer shows only inside that rounded box (world px), e.g. a ripple inside its button.
  * typing: the text types itself out from `at` at `cps` characters a second, each character landing within a frame of
  * its beat and fading in over 3 frames, the caret solid while typing (use it instead of keying `typed`).
  * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
