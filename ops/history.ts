@@ -49,11 +49,20 @@ export function tracked(p: Project): string[] {
   return [
     ...one('moga.json'),
     ...one('TASTE.md'),
+    // the project's own tokens (moga.json "tokens"), when they are a file inside the project
+    ...ownTokens(p),
     ...inDir('compositions', '.json'),
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),
     ...inDir('locales', '.json'),
   ].sort();
+}
+
+/** The project's own tokens file (moga.json "tokens"), when it lies inside the project. */
+function ownTokens(p: Project): string[] {
+  if (!p.config.tokens) return [];
+  const rel = path.relative(p.dir, path.resolve(p.dir, p.config.tokens));
+  return rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(path.join(p.dir, rel)) ? [] : [rel.split(path.sep).join('/')];
 }
 
 const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
