@@ -1109,6 +1109,68 @@ function MediaStage(props: { path: string }) {
   );
 }
 
+/** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
+ * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
+ * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
+function PlayBar(props: { d: number }) {
+  const width = signal(0);
+  const end = () => Math.max(props.d - 1 / 30, 0.01);
+  const x = (t: number) => (Math.min(t, end()) / end()) * width();
+  const tOf = (px: number) => Math.max(0, Math.min(end(), (px / Math.max(1, width())) * end()));
+  const frame = (t: number) => Math.round(t * 30) / 30;
+  const held = signal(false);
+  let x0 = 0;
+  let at = 0;
+  let t0 = 0;
+  let moved = false;
+  const seg = (a: number, b: number, active: boolean) => {
+    const w = b - a;
+    if (w <= 0) return null;
+    const outerL = a <= 0,
+      outerR = b >= width();
+    return (
+      <View
+        class={`absolute h-4 ${outerL ? 'rounded-l-(--radius-sm)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-sm)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        style={{ left: a, width: w }}
+      />
+    );
+  };
+  return (
+    <View
+      class="h-11 flex-1 justify-center"
+      onLayout={(e) => width.set(e.bounds.size.width)}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        at = e.locationX;
+        t0 = playhead();
+        moved = false;
+        held.set(true);
+        playing.set(false);
+      }}
+      onResponderMove={(e) => {
+        const dx = e.pageX - x0;
+        if (!moved && Math.abs(dx) < 3) return;
+        moved = true;
+        playhead.set(frame(tOf(x(t0) + dx)));
+      }}
+      onResponderRelease={() => {
+        held.set(false);
+        if (!moved) playhead.set(frame(tOf(at)));
+      }}
+      onResponderTerminate={() => held.set(false)}
+      accessibilityLabel={tr('preview.time')}
+      testID="playbar"
+    >
+      {seg(0, x(playhead()) - GAP, true)}
+      {seg(x(playhead()) + GAP, width(), false)}
+      <View class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center" style={{ left: x(playhead()) }} testID="playbar-handle">
+        <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: held() ? 2 : 4 }} />
+      </View>
+    </View>
+  );
+}
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -1179,23 +1241,7 @@ export function PreviewPane() {
                     onPress={() => playing.set(!playing())}
                     testID="play"
                   />
-                  <View class="flex-1">
-                    <Slider
-                      value={playhead()}
-                      min={0}
-                      max={Math.max(d() - 1 / 30, 0.01)}
-                      step={1 / 30}
-                      onChange={({ value }) => {
-                        playing.set(false);
-                        playhead.set(value as number);
-                      }}
-                      accessibilityLabel={tr('preview.time')}
-                      class="h-8 justify-center"
-                      trackClass="h-1 rounded-(--radius-full) bg-muted"
-                      rangeClass="rounded-(--radius-full) bg-primary"
-                      thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-                    />
-                  </View>
+                  <PlayBar d={d()} />
                   <Clock jump={jump()} onJump={jump.set} />
                 </View>
               </View>
