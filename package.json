@@ -12,6 +12,7 @@
     "m3e:sync": "node scripts/sync-m3e.ts",
     "serve": "node cli/moga.ts serve --project examples/tobs",
     "studio": "cd studio && nsh run --port 8795",
+    "studio:native": "mkdir -p out/studio-native && cd studio && nsh test --target ${NSH_TARGET:-macos} --fps -v test/native.test.tsx; cd .. && node scripts/native-check.ts",
     "studio:shots": "cd studio && nsh test --target web test/shots.test.tsx",
     "dev": "vite --config app/vite.config.ts",
     "build": "vite build --config app/vite.config.ts",
