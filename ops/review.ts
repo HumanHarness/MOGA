@@ -15,6 +15,7 @@ import { MG, type Project } from './project.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
+export type Place = { start: number; end: number; in: number; at: number };
 export type Unit = {
   /** Stable within a from..to range: c:<composition>/<scene>/<layer>, c:<composition>/<scene>, c:<composition>, a:<asset>, f:<file>. */
   id: string;
@@ -27,6 +28,15 @@ export type Unit = {
   /** Added or removed by the change (a whole layer, scene, asset or file), or changed in place. */
   status: 'added' | 'removed' | 'changed';
   fields: FieldChange[];
+  /**
+   * What kind of change it is, which decides how to compare it: added (nothing before), removed (nothing after),
+   * restyled (the same moment looks different: lay one over the other), retimed (it moved in time: play each side
+   * from its own entrance), or both.
+   */
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
+  /** Where it is in each version: the scene's span, when it comes in, and a moment it has landed. */
+  before?: Place;
+  after?: Place;
   /** Where it is on the timeline (seconds), in the version that shows it (after, or before for a removal). */
   start?: number;
   end?: number;
@@ -77,7 +87,7 @@ export function stageDocAt(p: Project, version: Version, target: { composition?:
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Which element a field of a document belongs to. */
-function unitOf(file: string, field: string): Omit<Unit, 'status' | 'fields' | 'now'> | null {
+function unitOf(file: string, field: string): Omit<Unit, 'status' | 'fields' | 'now' | 'change'> | null {
   const comp = /^compositions\/(.+)\.json$/.exec(file)?.[1];
   if (comp !== undefined) {
     if (field.startsWith('/notes')) return null; // comments are not the change, they outlive versions
@@ -112,20 +122,47 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
 }
 
 /** Where a layer or scene is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit): Pick<Unit, 'start' | 'end' | 'at'> {
-  if (!u.composition || !u.scene) return {};
+function placeOf(p: Project, version: Version, u: Unit): Place | undefined {
+  if (!u.composition || !u.scene) return undefined;
   try {
     const c = MG.compile(stageDocAt(p, version, { composition: u.composition }), p.tokens());
     const s = c.scenes.find((x) => x.id === u.scene);
-    if (!s) return {};
+    if (!s) return undefined;
     const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
+    if (u.layer && !l) return undefined;
+    const steps = (l?.anim ?? []).map((a) => a.at);
+    // when it comes in: its first step (never before its scene)
+    const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
     // where its entrance has landed: the latest step that starts in the first part of the scene, plus a beat
-    const steps = (l?.anim ?? []).map((a) => a.at).filter((t) => t < (s.end - s.start) * 0.6);
-    const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (steps.length ? Math.max(...steps) : 0) + 0.8);
-    return { start: +s.start.toFixed(3), end: +s.end.toFixed(3), at: +Math.max(s.start, landed).toFixed(3) };
+    const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
+    const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
+    const r = (x: number) => +x.toFixed(3);
+    return { start: r(s.start), end: r(s.end), in: r(enter), at: r(Math.max(s.start, landed)) };
   } catch {
-    return {};
+    return undefined;
   }
+}
+/** A field that says when, not how it looks. */
+const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset|to)(\/|$)/;
+/** Every leaf that differs between two values, arrays by position (to tell a moved step from a changed one). */
+function leaves(a: unknown, b: unknown, at: string): string[] {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  const box = (x: unknown) => !!x && typeof x === 'object';
+  if (box(a) && box(b) && Array.isArray(a) === Array.isArray(b)) {
+    const o = a as Record<string, unknown>,
+      p = b as Record<string, unknown>;
+    return [...new Set([...Object.keys(o), ...Object.keys(p)])].flatMap((k) => leaves(o[k], p[k], `${at}/${k}`));
+  }
+  return [at];
+}
+function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
+  if (u.status !== 'changed') return u.status;
+  const paths = u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
+  const moved =
+    !!before && !!after && (Math.abs(before.in - after.in) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
+  const retimed = moved || paths.some((x) => TIMING.test(x));
+  const restyled = paths.some((x) => !TIMING.test(x));
+  return retimed && restyled ? 'both' : retimed ? 'retimed' : 'restyled';
 }
 
 /** What changed from one version to another, element by element, with what a person decided about each. */
@@ -142,6 +179,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
       units.set(base.id, {
         ...base,
         status: f.status as 'added' | 'removed',
+        change: f.status as 'added' | 'removed',
         fields: [{ path: '/', before: fileAt(p, fromId, f.path), after: fileAt(p, toId, f.path) }],
         now: 'after',
       });
@@ -150,7 +188,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
     for (const x of fields) {
       const base = unitOf(f.path, x.path);
       if (!base) continue;
-      const u = units.get(base.id) ?? { ...base, status: 'changed' as const, fields: [], now: 'after' as const };
+      const u = units.get(base.id) ?? { ...base, status: 'changed' as const, change: 'restyled' as const, fields: [], now: 'after' as const };
       u.fields.push(x);
       if (x.path === elementPath(u)) u.status = x.before === undefined ? 'added' : x.after === undefined ? 'removed' : 'changed';
       units.set(u.id, u);
@@ -172,10 +210,16 @@ export function changes(p: Project, from: string, to: Version = 'now') {
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u);
+        const shown = after ?? before;
         return {
           ...u,
           now,
-          ...placeOf(p, u.status === 'removed' ? fromId : toId, u),
+          change: kindOf(u, before, after),
+          ...(before ? { before } : {}),
+          ...(after ? { after } : {}),
+          ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
         } as Unit;
       })

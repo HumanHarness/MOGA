@@ -163,6 +163,8 @@ export type Commit = {
   snapshot?: string;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
+/** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
+export type Place = { start: number; end: number; in: number; at: number };
 /** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
 export type Unit = {
   id: string;
@@ -173,6 +175,10 @@ export type Unit = {
   scene?: string;
   layer?: string;
   status: 'added' | 'removed' | 'changed';
+  /** How to compare it: nothing before, nothing after, the same moment looks different, it moved in time, or both. */
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
+  before?: Place;
+  after?: Place;
   fields: FieldChange[];
   start?: number;
   end?: number;

@@ -34,6 +34,39 @@ effect(() => {
   if (scope() === 'alone' && !target()?.asset) scope.set('frame');
 });
 
+/** A change that moved in time is played from each side's own entrance (element), or at the same clock time. */
+const align = signal<'element' | 'clock'>('clock');
+const moved = (u: Unit | null) => !!u && (u.change === 'retimed' || u.change === 'both') && !!u.before && !!u.after;
+// each kind of change has its own way of being compared: the same moment looking different lies one over the other;
+// a move in time, something new or something gone sit side by side, a move played from each side's own entrance
+let applied = '';
+effect(() => {
+  const u = unit();
+  // once per element looked at: a reload of the changes keeps what the person chose since
+  if (!u || u.id === applied) return;
+  applied = u.id;
+  look.set(u.change === 'restyled' ? 'onion' : 'side');
+  split.set(0.5);
+  align.set(moved(u) ? 'element' : 'clock');
+});
+/** How much earlier or later the before side plays than the after side. */
+const delta = computed(() => {
+  const u = unit();
+  return align() === 'element' && moved(u) ? u!.before!.in - u!.after!.in : 0;
+});
+const clock = (t: number) => {
+  const m = Math.floor(t / 60);
+  return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
+};
+/** The words in a frame's corner: which side, at what time, or that it is not there. */
+const sideLabel = (side: 'before' | 'after') => {
+  const u = unit();
+  const name = side === 'before' ? '改动前' : '改动后';
+  if (u?.change === 'added' && side === 'before') return `${name} · 还没有 ${unitName(u)}`;
+  if (u?.change === 'removed' && side === 'after') return `${name} · ${unitName(u)} 已删掉`;
+  return `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
+};
+
 const html = signal('');
 effect(() => {
   fetch(`${base()}/runtime/stage.html`)
@@ -52,7 +85,8 @@ const soloLayers = computed(() => {
 });
 
 /** One version on its own stage page. */
-function Stage(props: { version: string; testID: string }) {
+function Stage(props: { version: string; testID: string; delta?: number }) {
+  const t = () => Math.max(0, playhead() + (props.delta ?? 0));
   let web: WebViewRef | null = null;
   const ready = signal(false);
   const missing = signal(false);
@@ -81,7 +115,7 @@ function Stage(props: { version: string; testID: string }) {
   });
   effect(() => post({ type: 'theme', theme: mode() }));
   effect(() => {
-    if (ready()) post({ type: 'frame', t: playhead() });
+    if (ready()) post({ type: 'frame', t: t() });
   });
   effect(() => {
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
@@ -97,7 +131,7 @@ function Stage(props: { version: string; testID: string }) {
     else if (m.type === 'loaded') {
       ready.set(true);
       missing.set(false);
-      post({ type: 'frame', t: playhead() });
+      post({ type: 'frame', t: t() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
     }
   };
@@ -147,12 +181,12 @@ function Frames(props: { width: number; height: number }) {
       else={
         <View class="flex-row gap-(--space-4)" testID="compare-side">
           <View style={{ width: w, height: h }}>
-            <Stage version={target()!.from} testID="stage-before" />
-            <Side label="改动前" />
+            <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+            <Side label={sideLabel('before')} />
           </View>
           <View style={{ width: w, height: h }}>
             <Stage version={target()!.to} testID="stage-after" />
-            <Side label="改动后" />
+            <Side label={sideLabel('after')} />
           </View>
         </View>
       }
@@ -163,13 +197,13 @@ function Frames(props: { width: number; height: number }) {
           when={look() === 'wipe'}
           else={
             <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-              <Stage version={target()!.from} testID="stage-before" />
+              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
             </View>
           }
         >
           <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w * split()), height: h, pointerEvents: 'none' }}>
             <View style={{ width: w, height: h }}>
-              <Stage version={target()!.from} testID="stage-before" />
+              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
             </View>
           </View>
           <View class="absolute top-0 w-0.5 bg-primary" style={{ left: Math.round(w * split()) - 1, height: h, pointerEvents: 'none' }} />
@@ -192,17 +226,14 @@ function Frames(props: { width: number; height: number }) {
             testID="wipe"
           />
         </If>
-        <Side label={look() === 'wipe' ? '改动前' : '改动前（叠在上面）'} />
-        <Side label="改动后" right />
+        <Side label={sideLabel('before')} />
+        <Side label={sideLabel('after')} right />
       </View>
     </If>
   );
 }
 
 const STRIP_ROW = 28;
-/** A change of when (a start, a delay, a beat), not of how it looks: shown with a clock, its times before and after. */
-const TIMING = /\/(start|end|at|dur|duration|delay|stagger|transition|by|offset)(\/|$)/;
-const isTiming = (u: Unit) => u.status === 'changed' && u.fields.every((f) => TIMING.test(f.path));
 const short = (v: unknown) => {
   if (v === undefined) return '无';
   const s = typeof v === 'string' ? v : JSON.stringify(v);
@@ -210,10 +241,13 @@ const short = (v: unknown) => {
 };
 /** The words on an element's chip: its name and, for one field, the value before and after. */
 function chipText(u: Unit) {
+  if (u.change === 'added') return `${unitName(u)} · 新增`;
+  if (u.change === 'removed') return `${unitName(u)} · 删除`;
+  if (moved(u) && Math.abs(u.before!.in - u.after!.in) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.in)} → ${clock(u.after!.in)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
   return f ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}` : `${unitName(u)} · ${unitWhat(u)}`;
 }
-const chipIcon = (u: Unit) => (u.status === 'added' ? 'plus' : u.status === 'removed' ? 'trash' : isTiming(u) ? 'clock' : 'sliders-horizontal');
+const chipIcon = (u: Unit) => (u.change === 'added' ? 'plus' : u.change === 'removed' ? 'trash' : u.change === 'restyled' ? 'sliders-horizontal' : 'clock');
 const CHIP_MIN = 200;
 
 /** The change on the timeline: a chip for each element it touched, where it is, saying what changed; the playhead
@@ -278,6 +312,15 @@ function Strip() {
                 </Text>
                 {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
               </Press>
+              {/* moved in time: where it came in before, faint, on the same row */}
+              {moved(u) && Math.abs(u.before!.in - u.after!.in) > 0.001 ? (
+                <View
+                  class="absolute top-0 bottom-0 justify-center rounded-(--radius-sm) bg-surface-container-highest px-(--space-2) opacity-70"
+                  style={{ left: Math.max(0, Math.min((u.before!.in / d()) * width(), width() - 72)), width: 72, pointerEvents: 'none' }}
+                >
+                  <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">原来</Text>
+                </View>
+              ) : null}
               <View class="absolute top-0 bottom-0 w-0.5 bg-foreground/60" style={{ left: (playhead() / d()) * width(), pointerEvents: 'none' }} />
             </View>
           );
@@ -309,6 +352,10 @@ function Controls() {
             thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
           />
         </View>
+      </If>
+      <If when={moved(unit())}>
+        <Chip label="按入场对齐" icon="clock" selected={align() === 'element'} onPress={() => align.set('element')} testID="align-element" />
+        <Chip label="同一时刻" icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
       </If>
       <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
       <If when={unit() && (unit()!.kind === 'layer' || unit()!.kind === 'asset')}>

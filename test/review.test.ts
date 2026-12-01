@@ -95,6 +95,9 @@ test('a layer the agent added goes away on rollback; one it removed comes back w
   const removed = c.units.find((u: { id: string }) => u.id === `c:teaser/endcard/${gone}`);
   assert.equal(added.status, 'added');
   assert.equal(removed.status, 'removed');
+  assert.equal(added.change, 'added');
+  assert.ok(!added.before && added.after, 'nothing before it');
+  assert.equal(removed.change, 'removed');
   await run('review_change', { from, units: [added.id, removed.id], decision: 'rollback' });
   assert.deepEqual(
     doc()
@@ -113,4 +116,21 @@ test('the stage can paint a version as it was', async () => {
   assert.notEqual(size(then), 300);
   assert.equal(size(now), 300);
   assert.ok(then.assets && Object.keys(then.assets).length, 'with the assets of that version');
+});
+
+test('each change says what kind it is: restyled, or retimed with where it comes in before and after', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  const scenes = doc().scenes!;
+  const k = scenes.findIndex((s) => s.layers?.some((l) => l.motion?.length));
+  const j = scenes[k]!.layers!.findIndex((l) => l.motion?.length);
+  const l = scenes[k]!.layers![j]!;
+  const at = (l.motion![0] as { at?: number }).at ?? 0;
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/scenes/${k}/layers/${j}/motion/0/at`, value: at + 0.5 }] }, agent);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 222 } }, agent);
+  const c = await run('changes', { from });
+  const moved = c.units.find((u: { id: string }) => u.id === `c:teaser/${scenes[k]!.id}/${l.id}`);
+  assert.equal(moved.change, 'retimed');
+  assert.ok(moved.before && moved.after, 'placed in both versions');
+  const logo = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo');
+  assert.equal(logo.change, 'restyled');
 });
