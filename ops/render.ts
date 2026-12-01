@@ -18,7 +18,7 @@ import type { Browser, Page } from 'playwright';
 import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
-import type { Compiled, CompiledScene, Range } from '../core/types.ts';
+import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
 
@@ -78,7 +78,67 @@ const sceneKey = (s: CompiledScene) => {
   return paint;
 };
 
-export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; scale: number; quality: number }): string[] {
+// A video layer's frames come from its clip, so a frame's key also names the clip's size and age (a clip replaced
+// under the same name renders again).
+const footageStamp = (dir: string | undefined, s: CompiledScene) =>
+  s.layers
+    .filter((l) => l.type === 'video')
+    .map((l) => {
+      const f = dir && path.resolve(dir, String(l.props.src ?? '').replace(/^\//, ''));
+      const st = f && fs.existsSync(f) ? fs.statSync(f) : null;
+      return st ? `${st.size}-${Math.round(st.mtimeMs)}` : '';
+    });
+
+// The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, as AAC.
+function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number) {
+  const inputs: string[] = [];
+  const chains: string[] = [];
+  sounds.forEach((s, i) => {
+    const f = path.resolve(dir, s.src.replace(/^\//, ''));
+    if (!fs.existsSync(f)) throw new Error(`sound ${s.src} not found`);
+    const at = (s.at ?? 0) - from;
+    const skip = (s.in ?? 0) + Math.max(0, -at);
+    const dur = Math.max(0, (s.dur ?? Infinity) - Math.max(0, -at));
+    if (!(dur > 0) || at >= len) return;
+    inputs.push('-i', f);
+    const k = inputs.length / 2 - 1;
+    const f2: string[] = [`atrim=start=${skip.toFixed(3)}${Number.isFinite(dur) ? ':duration=' + dur.toFixed(3) : ''}`, 'asetpts=PTS-STARTPTS'];
+    if (s.fadeIn) f2.push(`afade=t=in:d=${s.fadeIn}`);
+    if (s.fadeOut && Number.isFinite(dur)) f2.push(`afade=t=out:st=${Math.max(0, dur - s.fadeOut).toFixed(3)}:d=${s.fadeOut}`);
+    f2.push(`volume=${s.volume ?? 1}`, `adelay=${Math.round(Math.max(0, at) * 1000)}:all=1`);
+    chains.push(`[${k + 1}:a]${f2.join(',')}[a${i}]`);
+  });
+  if (!chains.length) return;
+  const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
+  const graph = [...chains, `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,atrim=duration=${len.toFixed(3)}[mix]`].join(';');
+  const tmp = video.replace(/\.mp4$/, '') + '.sound.mp4';
+  const p = spawnSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-i',
+    video,
+    ...inputs,
+    '-filter_complex',
+    graph,
+    '-map',
+    '0:v',
+    '-map',
+    '[mix]',
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '192k',
+    '-shortest',
+    tmp,
+  ]);
+  if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+  fs.renameSync(tmp, video);
+}
+
+export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; scale: number; quality: number; dir?: string }): string[] {
   const fps = c.meta.fps;
   const global = sha1({
     v: CACHE_VERSION,
@@ -89,7 +149,7 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     scale: o.scale,
     quality: o.quality,
   });
-  const sceneHashes = new Map(c.scenes.map((s) => [s.id, sha1(sceneKey(s))]));
+  const sceneHashes = new Map(c.scenes.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s)])]));
   return frames.map((n) =>
     sha1([
       global,
@@ -195,7 +255,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     return Effect.gen({ self: this }, function* () {
       const c = this.project.compiled(target);
       const frames = Array.from({ length: o.range.toFrame - o.range.fromFrame }, (_, k) => o.range.fromFrame + k);
-      const keys = frameKeys(c, frames, o);
+      const keys = frameKeys(c, frames, { ...o, dir: this.project.dir });
       const dir = this.cacheDir();
       fs.mkdirSync(dir, { recursive: true });
       const file = (k: string) => path.join(dir, k + '.jpg');
@@ -274,6 +334,10 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         }),
       );
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
+      if (c.meta.sounds?.length)
+        yield* attempt('sound', async () =>
+          mixSounds(this.project.dir, o.out, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps),
+        );
       return {
         out: o.out,
         fromFrame: range.fromFrame,

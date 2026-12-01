@@ -33,7 +33,8 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
-export type LayerType = 'text' | 'rect' | 'image' | 'component';
+/** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
@@ -158,7 +159,15 @@ export type Meta = {
   variant?: string;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
+  /** Sound under the picture (music, a voice-over, effects), mixed in when a video is rendered. */
+  sounds?: Sound[];
 };
+/**
+ * A sound clip on the video's timeline: src under media/ (or a linked absolute path), at = video seconds it starts,
+ * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
+ * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
+ */
+export type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;

@@ -63,9 +63,9 @@ type Theme = 'light' | 'dark';
         }
         e.classList.add('layer', l.type);
         e.dataset.layer = l.id;
-        if (l.type === 'image') {
+        if (l.type === 'image' || l.type === 'video') {
           const img = document.createElement('img');
-          img.src = String(l.props.src);
+          if (l.type === 'image') img.src = String(l.props.src);
           e.appendChild(img);
         }
         // a fixed layer listed before the world's layers sits behind them, one listed after sits in front
@@ -222,7 +222,8 @@ type Theme = 'light' | 'dark';
         e.style.width = w + 'px';
         e.classList.toggle('wrap', !!p.wrap);
       }
-    } else if (l.type === 'rect' || l.type === 'image') {
+    } else if (l.type === 'rect' || l.type === 'image' || l.type === 'video') {
+      if (l.type === 'video') paintFootage(e, p, lt);
       e.style.width = w + 'px';
       e.style.height = h + 'px';
       e.style.background = p.fill || 'transparent';
@@ -236,10 +237,27 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  // a video layer shows the still for its clip's frame (stage server /footage): clip time = in + (lt − start) × rate,
+  // held on the first frame before start and on the last past the clip's end. A new still is waited for, so a render
+  // never captures a frame whose footage has not arrived (renderFrame returns that wait).
+  let pending: Promise<void>[] = [];
+  function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
+    const img = e.firstElementChild as HTMLImageElement;
+    const fps = C.meta.fps;
+    const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+    const src = '/footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
+    img.style.objectFit = String(p.fit || 'cover');
+    if (img.getAttribute('src') !== src) {
+      img.src = src;
+      pending.push(img.decode().catch(() => {}));
+    }
+  }
+
   const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
-  function renderFrame(t: number) {
+  function renderFrame(t: number): Promise<void> | void {
     lastT = t;
+    pending = [];
     const live = scenesAt(C, t);
     const ids = new Set(live.map((x) => x.scene.id));
     for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
@@ -313,6 +331,7 @@ type Theme = 'light' | 'dark';
         (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
       for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
     });
+    if (pending.length) return Promise.all(pending).then(() => {});
   }
 
   async function load(doc: Doc, tokens: TokenTree) {
@@ -336,7 +355,7 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    renderFrame(lastT);
+    await renderFrame(lastT);
   }
   function setTheme(th: Theme) {
     theme = th;

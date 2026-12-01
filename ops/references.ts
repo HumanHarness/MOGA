@@ -131,3 +131,83 @@ export function referenceFrame(dir: string, ref: string, t: number, out: string,
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   return out;
 }
+
+// Footage: a video shown inside a composition (a "video" layer). The stage page paints it one frame at a time, so the
+// clip is decoded once into stills at the composition's frame rate (out/footage/<name>-<size>-<mtime>@<fps>/) and a
+// frame is a file. Renders stay frame-exact and need no video codec in the browser.
+const extracting = new Map<string, string[]>();
+/** The still for frame n (0-based, at fps) of a video under media/ or a linked one; past the end it holds the last frame. */
+export function footageFrame(dir: string, src: string, fps: number, n: number): string {
+  const f = referenceFile(dir, src);
+  const st = fs.statSync(f);
+  const key = `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
+  const out = path.join(dir, 'out', 'footage', key);
+  let frames = extracting.get(out);
+  if (!frames) {
+    if (!fs.existsSync(path.join(out, 'done'))) {
+      fs.rmSync(out, { recursive: true, force: true });
+      fs.mkdirSync(out, { recursive: true });
+      // stills no wider than 1920 px; the layer scales them to its box
+      const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f, '-vf', `fps=${fps},scale='min(1920,iw)':-2`, '-q:v', '3', path.join(out, '%06d.jpg')]);
+      if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+      fs.writeFileSync(path.join(out, 'done'), '');
+    }
+    frames = fs
+      .readdirSync(out)
+      .filter((x) => x.endsWith('.jpg'))
+      .sort();
+    if (!frames.length) throw new Error(`${src} has no frames`);
+    extracting.set(out, frames);
+  }
+  return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
+}
+
+export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };
+const SKIP = new Set(['node_modules', '.git', 'Library', '.Trash', 'out', '.cache']);
+/**
+ * Media files under a folder on this computer: newest first, filtered by kind and by words in the name or folder
+ * (every word must appear, any case). Videos and sounds carry their length, videos and images their size, read
+ * with ffprobe for the first `probe` results only.
+ */
+export function findMedia(root: string, o: { kind?: MediaKind; query?: string; limit?: number; depth?: number; probe?: number } = {}): FoundMedia[] {
+  if (!path.isAbsolute(root)) throw new Error('give the folder as an absolute path');
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`${root} is not a folder`);
+  const words = (o.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const found: FoundMedia[] = [];
+  let seen = 0;
+  const walk = (d: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || ++seen > 200_000) continue;
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) {
+        if (depth < (o.depth ?? 6) && !SKIP.has(e.name)) walk(f, depth + 1);
+        continue;
+      }
+      const kind = mediaKind(e.name);
+      if (!kind || (o.kind && kind !== o.kind)) continue;
+      const hay = path.relative(root, f).toLowerCase();
+      if (!words.every((w) => hay.includes(w))) continue;
+      const st = fs.statSync(f);
+      found.push({ path: f, name: e.name, kind, bytes: st.size, modified: st.mtime.toISOString() });
+    }
+  };
+  walk(root, 0);
+  found.sort((a, b) => b.modified.localeCompare(a.modified));
+  const out = found.slice(0, o.limit ?? 50);
+  for (const m of out.slice(0, o.probe ?? 20)) {
+    if (m.kind === 'subtitle') continue;
+    const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
+    if (p.status) continue;
+    const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
+    const s = j.streams?.find((x) => x.width);
+    if (m.kind !== 'image' && j.format?.duration && j.format.duration !== 'N/A') m.duration = +Number(j.format.duration).toFixed(2);
+    if (s) Object.assign(m, { width: s.width, height: s.height });
+  }
+  return out;
+}
