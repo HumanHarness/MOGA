@@ -159,7 +159,9 @@ function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
   if (u.status !== 'changed') return u.status;
   const paths = u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
   const moved =
-    !!before && !!after && (Math.abs(before.enter - after.enter) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
+    !!before &&
+    !!after &&
+    (Math.abs(before.enter - after.enter) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
   const retimed = moved || paths.some((x) => TIMING.test(x));
   const restyled = paths.some((x) => !TIMING.test(x));
   return retimed && restyled ? 'both' : retimed ? 'retimed' : 'restyled';
