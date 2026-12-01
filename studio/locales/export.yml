@@ -1,0 +1,132 @@
+# The Studio's words for export, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+export.add:
+  en: 'Add to queue'
+  zh: '加入队列'
+export.both:
+  en: 'Both'
+  zh: '都要'
+export.button:
+  en: 'Export'
+  zh: '导出'
+export.cancel:
+  en: 'Stop'
+  zh: '停止'
+export.clear:
+  en: 'Clear finished'
+  zh: '清除已结束'
+export.codec_draft:
+  en: 'MP4 · H.264, fast encode (CRF 26): for a quick check, not for sending'
+  zh: 'MP4 · H.264，快速编码（CRF 26）：自己看一眼用，不适合发出去'
+export.codec_final:
+  en: 'MP4 · H.264 (CRF 18) with sound, frame-exact, on this computer'
+  zh: 'MP4 · H.264（CRF 18），带声音，逐帧精确，在这台电脑上渲染'
+export.codec_web:
+  en: 'Encoded in this browser (WebCodecs): MP4 · H.264, WebM where the browser cannot; no sound yet. The desktop app is several times faster.'
+  zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，浏览器不支持时为 WebM；暂时没有声音。桌面版快好几倍。'
+export.dark:
+  en: 'Dark'
+  zh: '深色'
+export.done:
+  en: 'Exported %{file}'
+  zh: '已导出 %{file}'
+export.downloaded:
+  en: 'Exported %{file}: it is in your downloads'
+  zh: '已导出 %{file}，在浏览器的下载里'
+export.draft:
+  en: 'Draft'
+  zh: '草稿'
+export.empty_body:
+  en: 'Press Export in the preview. Videos you export show here, with their progress.'
+  zh: '在预览右上角点「导出」。导出的视频会排在这里，显示进度。'
+export.empty_title:
+  en: 'Nothing exported yet'
+  zh: '还没有导出'
+export.file:
+  en: 'File name'
+  zh: '文件名'
+export.final:
+  en: 'Final'
+  zh: '成片'
+export.langs:
+  en: 'Languages'
+  zh: '语言'
+export.light:
+  en: 'Light'
+  zh: '浅色'
+export.quality:
+  en: 'Quality'
+  zh: '画质'
+export.queue_busy:
+  en: 'Exporting'
+  zh: '正在导出'
+export.queue_busy_more:
+  en: 'Exporting, %{n} waiting'
+  zh: '正在导出，还有 %{n} 个在排队'
+export.queue_idle:
+  en: 'One video at a time; you can keep editing'
+  zh: '一次导出一个；导出时可以继续编辑'
+export.range:
+  en: 'Range'
+  zh: '范围'
+export.range_scene_of:
+  en: 'Scene %{id}'
+  zh: '场景 %{id}'
+export.range_selection:
+  en: 'Selected stretch'
+  zh: '选中的一段'
+export.range_whole:
+  en: 'Whole video'
+  zh: '整片'
+export.retry:
+  en: 'Export again'
+  zh: '重新导出'
+export.running:
+  en: 'Exporting %{pct}%'
+  zh: '导出中 %{pct}%'
+export.running_more:
+  en: 'Exporting %{pct}% · %{n} more'
+  zh: '导出中 %{pct}% · 还有 %{n} 个'
+export.saved_at:
+  en: 'Saved to %{path}'
+  zh: '已存到 %{path}'
+export.show:
+  en: 'Show in folder'
+  zh: '在文件夹中显示'
+export.size:
+  en: 'Size'
+  zh: '尺寸'
+export.snapshot_note:
+  en: 'Exports the composition as it is when you press Export; keep editing while it renders.'
+  zh: '按点下「导出」那一刻的版本出片，导出期间可以继续编辑。'
+export.source_lang:
+  en: 'source'
+  zh: '原文'
+export.start:
+  en: 'Export'
+  zh: '导出'
+export.status_cancelled:
+  en: 'Stopped'
+  zh: '已停止'
+export.status_done:
+  en: 'Done'
+  zh: '完成'
+export.status_failed:
+  en: 'Failed'
+  zh: '失败'
+export.summary:
+  en: '%{n} video(s) · %{secs} s · %{size} · %{fps} fps'
+  zh: '%{n} 个视频 · %{secs} 秒 · %{size} · %{fps} fps'
+export.theme:
+  en: 'Light or dark'
+  zh: '明暗'
+export.title:
+  en: 'Export'
+  zh: '导出'
+export.title_of:
+  en: 'Export %{name}'
+  zh: '导出 %{name}'
+export.waiting:
+  en: 'Waiting'
+  zh: '排队中'

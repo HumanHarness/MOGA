@@ -81,6 +81,33 @@ export class Project {
   get name(): string {
     return this.config.name || path.basename(this.dir);
   }
+  /** Compositions frozen as they were (`pin`): `<name>@<n>` serves that stage doc and those tokens, whatever is edited
+   * after, so an export renders what was there when it was asked for. Kept in memory until released. */
+  private pins = new Map<string, { doc: Doc; tokens: TokenTree }>();
+  private pinSeq = 0;
+  pin(composition: string, lang?: string): string {
+    const name = `${composition}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
+    this.pins.set(name, { doc: structuredClone(this.stageDoc(composition, lang)), tokens: structuredClone(this.tokens()) });
+    return name;
+  }
+  unpin(name: string): boolean {
+    return this.pins.delete(name);
+  }
+  isPinned(name: string | undefined): boolean {
+    return !!name && this.pins.has(name);
+  }
+  /** The composition a pin was taken of (teaser@3 → teaser); any other name as it is. */
+  static unpinned(name: string): string {
+    return name.replace(/@\d+(\.[A-Za-z0-9-]+)?$/, '');
+  }
+  /** The language a pin was taken in (teaser@3.en → en), if it was taken in one. */
+  static pinLang(name: string): string | undefined {
+    return name.match(/@\d+\.([A-Za-z0-9-]+)$/)?.[1];
+  }
+  /** The tokens the stage paints a composition with: a pin's own, or the project's now. */
+  tokensFor(composition?: string): TokenTree {
+    return (composition && this.pins.get(composition)?.tokens) || this.tokens();
+  }
   // read fresh every time: a person or an agent edits TASTE.md by hand
   taste(): Taste {
     return readTaste(this.dir);
@@ -191,6 +218,9 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
+    const pinned = this.pins.get(composition);
+    // a pin is already in its language
+    if (pinned) return structuredClone(pinned.doc);
     return this.stageDocOf(this.get('compositions', composition), this.assets(), lang);
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
@@ -220,7 +250,7 @@ export class Project {
   }
   compiled(target: Target): Compiled {
     const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
-    return MG.compile(doc, this.tokens());
+    return MG.compile(doc, this.tokensFor(target.composition));
   }
 }
 

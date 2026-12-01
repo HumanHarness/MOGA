@@ -1,5 +1,6 @@
-// ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium. Videos
-// are made by the exporter (export.ts) from the Studio, not as a background job, so the job operations say so.
+// ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
+// videos from the exporter (export.ts: WebCodecs, no ffmpeg, no sound). Where the desktop's programs are Effects, here a
+// program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
 import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,13 +8,28 @@ import { Buffer } from 'buffer';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, canvasPng, type Theme } from './stage.ts';
+import { exportVideo } from './export.ts';
 
 export type { Theme };
 export type Still = { frame: number; t: number; file: string };
 export type Progress = (done: number, total: number) => void;
 export type VideoResult = { out: string; fromFrame: number; toFrame: number; frames: number; rendered: number; cached: number; seconds: number };
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
-export type Job = { id: string; status: JobStatus };
+export type Job = {
+  id: string;
+  kind: string;
+  input: unknown;
+  status: JobStatus;
+  done: number;
+  total: number;
+  started: string;
+  finished?: string;
+  result?: unknown;
+  error?: string;
+};
+/** What a program is here: work that starts when it is given a signal to stop it by. */
+type Task<A> = (signal?: AbortSignal) => Promise<A>;
+type VideoItem = { target: Target; options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean } };
 export class RenderError extends Error {}
 
 const desktopOnly = (what: string) => new Error(`${what} runs in the MOGA desktop app; on the web, use Export in the Studio`);
@@ -44,29 +60,77 @@ export class Renderer extends EventEmitter {
       await p.close();
     }
   }
-  run(): Promise<never> {
-    return Promise.reject(desktopOnly('Rendering video'));
+  run<A>(task: Task<A>): Promise<A> {
+    return task();
   }
   previewE(): never {
     throw desktopOnly('A ranged preview video');
   }
-  videosE(): never {
-    throw desktopOnly('Rendering video');
+  /** Each item's video, one after another, written where the desktop would write it (.webm where the browser cannot
+   * encode H.264). Progress counts frames across all of them. */
+  videosE(items: VideoItem[], onFrame?: Progress): Task<VideoResult[]> {
+    return async (signal) => {
+      const total = items.reduce((n, it) => n + it.options.range.toFrame - it.options.range.fromFrame, 0);
+      let before = 0;
+      const out: VideoResult[] = [];
+      for (const it of items) {
+        const { range, theme, scale, fast } = it.options;
+        const r = await exportVideo(this.project, it.target, { theme, range, scale, draft: fast, signal, onProgress: (d) => onFrame?.(before + d, total) });
+        const file = r.ext === 'mp4' ? it.options.out : it.options.out.replace(/\.mp4$/, '') + '.' + r.ext;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, Buffer.from(await r.blob.arrayBuffer()));
+        out.push({ out: file, fromFrame: range.fromFrame, toFrame: range.toFrame, frames: r.frames, rendered: r.frames, cached: 0, seconds: r.seconds });
+        before += r.frames;
+      }
+      return out;
+    };
   }
-  start(): never {
-    throw desktopOnly('Rendering video');
+  private jobs = new Map<string, Job & { stop: AbortController; finishedP: Promise<void> }>();
+  private seq = 0;
+  start<A>(kind: string, input: unknown, make: (progress: Progress) => Task<A>): Job {
+    const id = `${kind}-${++this.seq}`;
+    const stop = new AbortController();
+    const job: Job = { id, kind, input, status: 'running', done: 0, total: 0, started: new Date().toISOString() };
+    const emit = () => this.emit('job', { ...job });
+    const task = make((done, total) => {
+      job.done = done;
+      job.total = total;
+      emit();
+    });
+    const finishedP = task(stop.signal)
+      .then(
+        (result) => void Object.assign(job, { status: 'done', result }),
+        (e: unknown) =>
+          void Object.assign(job, stop.signal.aborted ? { status: 'cancelled' } : { status: 'failed', error: (e as Error)?.message ?? String(e) }),
+      )
+      .then(() => {
+        job.finished = new Date().toISOString();
+        emit();
+      });
+    this.jobs.set(id, Object.assign(job, { stop, finishedP }));
+    emit();
+    return this.describe(id);
   }
   describe(id: string): Job {
-    throw new Error(`no job ${id}`);
+    const job = this.jobs.get(id);
+    if (!job) throw new Error(`job "${id}" not found`);
+    const { stop: _s, finishedP: _f, ...rest } = job;
+    return rest;
   }
   list(): Job[] {
-    return [];
+    return [...this.jobs.keys()].map((id) => this.describe(id));
   }
-  wait(id: string): Promise<Job> {
-    return Promise.reject(new Error(`no job ${id}`));
+  async wait(id: string): Promise<Job> {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error(`job "${id}" not found`);
+    await job.finishedP;
+    return this.describe(id);
   }
-  cancel(id: string): Promise<Job> {
-    return Promise.reject(new Error(`no job ${id}`));
+  async cancel(id: string): Promise<Job> {
+    const job = this.jobs.get(id);
+    if (!job) throw new Error(`job "${id}" not found`);
+    if (job.status === 'running') job.stop.abort();
+    return this.wait(id);
   }
   async close(): Promise<void> {}
   /** A website taken as a reference (add_site): a tab cannot open another site, so this site's Worker opens it on
