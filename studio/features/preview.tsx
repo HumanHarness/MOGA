@@ -423,7 +423,7 @@ function RangeBar() {
     const l = life();
     return (
       <View
-        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-sm)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-sm)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
         style={{ left: a, width: w }}
       >
         {!active && l ? (
@@ -451,7 +451,7 @@ function RangeBar() {
         testID="card-range"
       >
         {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
-            sits exactly on its time. Outer ends are round, the ends at a handle nearly square; the picked elements'
+            sits exactly on its time. Outer ends are half its height round, the ends at a handle extra-small (radius-full beside a small corner would scale the small one to nothing); the picked elements'
             time shows inside the inactive track */}
         {seg(0, x(span().from) - GAP, false)}
         <If when={!both()}>{seg(x(span().from) + GAP, x(span().to) - GAP, true)}</If>
