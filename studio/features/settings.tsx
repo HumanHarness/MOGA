@@ -2,7 +2,7 @@
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
 // the colour scheme, the language the preview shows, the agent new conversations start with, shortcuts, rating
 // dimensions, project folders and the server, and which panels exist (MOGA's own and the project's plugins).
-import { Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
@@ -152,12 +152,11 @@ const SEEDS: { id: string; title: string }[] = [
 const VARIANTS: { value: string; label: string }[] = [
   { value: 'tonal-spot', label: '柔和' },
   { value: 'vibrant', label: '鲜艳' },
-  { value: 'expressive', label: '表现' },
   { value: 'fidelity', label: '还原' },
 ];
 const SCHEMES = themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>;
 
-/** A seed colour to pick: its own primary, container and tertiary in the variant chosen, as M3's colour swatches. */
+/** A seed colour to pick: its primary over its container in the variant chosen, one hue told apart by lightness. */
 function Swatch(props: { seed: string; title: string }) {
   const variant = () => scheme().split('/')[1] ?? 'tonal-spot';
   const id = () => `${props.seed}/${variant()}`;
@@ -172,11 +171,8 @@ function Swatch(props: { seed: string; title: string }) {
       testID={`scheme-${props.seed}`}
     >
       <View class="h-14 w-14 overflow-hidden rounded-(--radius-full)" style={{ backgroundColor: c()['primary-container'] }}>
-        <View class="flex-1 flex-row">
-          <View class="flex-1" style={{ backgroundColor: c()['primary'] }} />
-          <View class="flex-1" style={{ backgroundColor: c()['tertiary-container'] }} />
-        </View>
-        <View class="flex-1" style={{ backgroundColor: c()['secondary-container'] }} />
+        <View class="flex-1" style={{ backgroundColor: c()['primary'] }} />
+        <View class="flex-1" style={{ backgroundColor: c()['primary-container'] }} />
       </View>
       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{props.title}</Text>
     </Press>
@@ -208,7 +204,7 @@ function Page(props: { id: Section }) {
               ))}
             </View>
           </Row>
-          <Row title="配色方式" body="同一个颜色的几种用法：柔和最安静，鲜艳和表现更跳，还原最贴近原色。">
+          <Row title="配色方式" body="同一个颜色的几种浓淡：柔和最安静，鲜艳更饱和，还原最贴近原色。">
             <Segmented
               value={scheme().split('/')[1] ?? 'tonal-spot'}
               onChange={(v) => saveSettings({ scheme: `${scheme().split('/')[0]}/${v}` })}
@@ -356,12 +352,17 @@ function Page(props: { id: Section }) {
 /** Settings over the panels: its sections down the left (an M3 navigation drawer), the chosen one's page on the right. */
 export function SettingsScreen() {
   const title = () => SECTIONS.find((x) => x.id === section())!.title;
+  // Esc leaves, as the rail's 关闭 and the page's back arrow do
+  effect(() => keymap.bind({ escape: () => settingsOpen.set(false) }, { when: 'always' }));
+  // a page of its own over everything right of the rail: one solid surface (nothing of the panels shows through), its
+  // sections down the left, the section's page on the right
   return (
-    <View class="absolute inset-0 flex-row gap-(--panel-gap) bg-surface-container-highest" testID="settings-screen">
-      <View class="w-60 gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low p-(--space-3)" testID="settings-nav">
-        <Text class="px-(--space-4) pb-(--space-3) pt-(--space-2) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
-          设置
-        </Text>
+    <View class="absolute inset-0 flex-row overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID="settings-screen">
+      <View class="w-64 gap-(--space-1) p-(--space-3)" testID="settings-nav">
+        <View class="flex-row items-center gap-(--space-1) pb-(--space-3) pt-(--space-1)">
+          <IconButton icon="chevron-left" label="返回工作区" onPress={() => settingsOpen.set(false)} testID="settings-close" />
+          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">设置</Text>
+        </View>
         {SECTIONS.map((x) => (
           <Press
             ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
@@ -378,10 +379,9 @@ export function SettingsScreen() {
           </Press>
         ))}
       </View>
-      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-low">
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest my-(--space-3) mr-(--space-3)">
         <View class="h-(--panel-header) shrink-0 flex-row items-center px-(--space-6)">
           <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">{title()}</Text>
-          <IconButton icon="x" label="关闭设置" onPress={() => settingsOpen.set(false)} testID="settings-close" />
         </View>
         <Scroll class="flex-1" contentClass="max-w-3xl gap-(--space-3) px-(--space-6) pb-(--space-6)" testID="settings">
           {section() ? <Page id={section()} /> : null}

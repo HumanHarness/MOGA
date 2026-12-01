@@ -58,7 +58,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // 4: an asset picked and cited
     await turn(app, 'asset');
     await app.press('id:rail-chat');
-    expect(app.shows('id:draft-chips >> text:botCard')).toBe(true);
+    expect(app.shows('id:composer >> label:引用 botCard')).toBe(true);
     await app.press('id:guide-next');
 
     // 5: a box on the frame, 👎, a sentence, saved

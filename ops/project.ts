@@ -122,7 +122,8 @@ export class Project {
     const v = readJSON(f);
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
-      writeJSON(f, doc);
+      // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
+      if (v.notes?.length) writeJSON(f, doc);
       return doc;
     }
     return v;

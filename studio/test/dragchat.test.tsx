@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       to = app.layout('id:composer')!;
     const by = { x: to.x + to.width / 2 - (from.x + from.width / 2), y: to.y + to.height / 2 - (from.y + from.height / 2) };
     await app.drag('id:item-asset-botCard', by);
-    await app.waitFor('id:draft-chips >> text:botCard', { timeout: 5000 });
+    await app.waitFor('id:composer >> label:引用 botCard', { timeout: 5000 });
     await app.screenshot(out(`drag-chat-${colorScheme}`));
     // put the library away again
     await app.press('id:handle-library');

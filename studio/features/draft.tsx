@@ -1,0 +1,182 @@
+// What a message takes along sits in its words, as Cursor's and Tobs' composers have it: each quote and reference is a
+// chip inside the text, where it was put, and Backspace deletes it as it deletes a character. The editor is NSH's rich
+// text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
+// of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
+// in the text, one deleted from the text leaves the draft.
+import { Text, View } from 'nsh';
+import { createRichEditor, defineExtension, history, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import type { Example, Note, Quote, Ref } from '../api';
+
+/** One thing that goes along with the message. */
+export type Draft = { quote: Quote } | { ref: Ref };
+/** What makes two drafts the same (the store's own test: a quote by its whole value, a reference by what it names). */
+export const keyOf = (d: Draft) => ('quote' in d ? 'q:' + JSON.stringify(d.quote) : `r:${d.ref.kind}:${d.ref.scene ?? ''}:${d.ref.id}`);
+
+/** The chip a reference shows as, with an icon for its kind. */
+export const REF_ICON: Record<Ref['kind'], IconName> = {
+  media: 'image',
+  composition: 'clapperboard',
+  asset: 'shapes',
+  scene: 'film',
+  track: 'layers',
+  layer: 'component',
+  example: 'quote',
+  note: 'message-square',
+  template: 'layout-template',
+  reference: 'video',
+  codebase: 'folder-code',
+  code: 'file-code',
+  site: 'globe',
+};
+
+/** m:ss, with a tenth when either end of the stretch is not on a whole second. */
+export const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${tenth ? s.toFixed(1).padStart(4, '0') : String(Math.round(s)).padStart(2, '0')}`;
+};
+/** A moment (0:04) or a stretch (0:04–0:06.5). */
+export const span = (from?: number, to?: number) => {
+  if (from === undefined) return undefined;
+  if (to === undefined || to === from) return clock(from);
+  const tenth = [from, to].some((t) => !Number.isInteger(+t.toFixed(1)));
+  return `${clock(from, tenth)}–${clock(to, tenth)}`;
+};
+const named = (name: string, time?: string) => (time ? `${name} · ${time}` : name);
+
+type ChipTone = 'neutral' | 'good' | 'bad';
+export type ChipLook = { label: string; icon: IconName; tone: ChipTone };
+
+/** A chip's words: what it is about (the element, else the asset or the composition) and when, if it is a part of it. */
+export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
+  if ('ref' in d) return { label: d.ref.label ?? d.ref.id, icon: REF_ICON[d.ref.kind], tone: 'neutral' };
+  const q = d.quote;
+  if (q.kind === 'moment') return { label: named(q.layers?.length === 1 ? q.layers[0]! : q.composition, span(q.t, q.to)), icon: 'scan', tone: 'neutral' };
+  if (q.kind === 'example') {
+    const e = examples.find((x) => x.id === q.id);
+    if (!e) return { label: `例子 ${q.id}`, icon: 'quote', tone: 'neutral' };
+    const what =
+      e.layer ??
+      e.track ??
+      (e.scope === 'scene' ? e.scene : undefined) ??
+      (e.reference ? (e.reference.split('/').pop() ?? e.reference) : (e.asset ?? e.composition ?? e.id));
+    return { label: named(what!, span(e.from ?? e.t, e.to)), icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down', tone: e.verdict ?? 'neutral' };
+  }
+  if (q.kind === 'note') {
+    const n = notes.find((x) => x.id === q.id);
+    if (!n) return { label: `批注 ${q.id}`, icon: 'message-square', tone: 'neutral' };
+    return { label: named(n.layer ?? q.composition, span(n.t, n.to)), icon: 'message-square', tone: n.verdict ?? 'neutral' };
+  }
+  const x = q.excerpt ?? '';
+  return { label: x ? `“${x.length > 16 ? x.slice(0, 16) + '…' : x}”` : '引用的消息', icon: 'quote', tone: 'neutral' };
+}
+
+const BOX: Record<ChipTone, string> = { neutral: 'bg-surface-container-lowest', good: 'bg-good', bad: 'bg-bad' };
+const INK: Record<ChipTone, string> = { neutral: 'text-foreground', good: 'text-good-foreground', bad: 'text-bad-foreground' };
+const ICON_TONE: Record<ChipTone, Tone> = { neutral: 'muted-foreground', good: 'good-foreground', bad: 'bad-foreground' };
+
+/** The chip node: an inline atom, its text `@label` when the message is read as words. */
+const ChipNode = defineExtension({
+  name: 'chip',
+  node: {
+    group: 'inline',
+    inline: true,
+    atom: true,
+    selectable: true,
+    attrs: { key: { default: '' }, label: { default: '' }, icon: { default: 'quote' }, tone: { default: 'neutral' } },
+    renderText: '@{label}',
+  },
+  addNodeView: () => (p) => {
+    const a = p.node.attrs as { key: string } & ChipLook;
+    return (
+      <View
+        class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) ${p.selected ? 'bg-primary-container' : BOX[a.tone]}`}
+        style={{ height: 22 }}
+        accessibilityLabel={`引用 ${a.label}`}
+        testID="draft-chip"
+      >
+        <Icon name={a.icon} size={16} tone={p.selected ? 'on-primary-container' : ICON_TONE[a.tone]} />
+        <Text
+          class={`text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${p.selected ? 'text-on-primary-container' : INK[a.tone]}`}
+        >
+          {a.label}
+        </Text>
+      </View>
+    );
+  },
+});
+
+const KEYS = ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'];
+
+/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers. */
+export function draftEditor(): RichEditorSession {
+  return createRichEditor({
+    extensions: [
+      defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),
+      defineExtension({ name: 'paragraph', node: { group: 'block', content: 'inline*' } }),
+      defineExtension({ name: 'text', node: { group: 'inline' } }),
+      ChipNode,
+    ],
+    // a path is part of an @ query (@teaser/endcard)
+    plugins: [
+      history(),
+      // while the list shows, the arrows, Enter and Tab are the list's (the composer reads them from the suggestion's state)
+      suggestion({ key: 'at', char: '@', captureKeys: KEYS }),
+      suggestion({ key: 'slash', char: '/', captureKeys: KEYS }),
+    ],
+  });
+}
+
+/** The chip node for a draft. */
+export const chipOf = (d: Draft, look: ChipLook): RichNodeJSON => ({ type: 'chip', attrs: { key: keyOf(d), ...look } });
+
+/** Each chip in a document with its position, and the document's end (where text typed last goes). */
+export function chipsIn(doc: RichNodeJSON): { chips: { key: string; pos: number }[]; end: number; words: boolean } {
+  const chips: { key: string; pos: number }[] = [];
+  let pos = 0;
+  let words = false;
+  for (const block of doc.content ?? []) {
+    let at = pos + 1;
+    for (const n of block.content ?? []) {
+      if (n.type === 'text') {
+        const t = n.text ?? '';
+        if (t.trim()) words = true;
+        at += t.length;
+      } else {
+        if (n.type === 'chip') chips.push({ key: String(n.attrs?.key ?? ''), pos: at });
+        at += 1;
+      }
+    }
+    pos = at + 1;
+  }
+  return { chips, end: Math.max(1, pos - 1), words };
+}
+
+/** The words of a message without its chips (they go along as its quotes and references, shown as chips above it). */
+export const wordsOf = (doc: RichNodeJSON) =>
+  (doc.content ?? [])
+    .map((b) =>
+      (b.content ?? [])
+        .map((n) => (n.type === 'text' ? (n.text ?? '') : ' '))
+        .join('')
+        .replace(/[ \t]+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\n');
+
+/** Makes the chips in the text the drafts: drops the ones no longer in the draft, adds the new ones (at the caret while
+ * the person is typing, else at the end). */
+export function syncChips(ed: RichEditorSession, drafts: Draft[], look: (d: Draft) => ChipLook) {
+  const want = new Map(drafts.map((d) => [keyOf(d), d]));
+  const { chips } = chipsIn(ed.getJSON());
+  // from the last, so the positions before stay where they are
+  for (const c of [...chips].reverse())
+    if (!want.has(c.key)) ed.run({ command: 'chain', commands: [{ command: 'setNodeSelection', pos: c.pos }, { command: 'deleteSelection' }] });
+  const have = new Set(chips.map((c) => c.key));
+  const missing = [...want.entries()].filter(([k]) => !have.has(k));
+  if (!missing.length) return;
+  if (!ed.isFocused) ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
+  for (const [, d] of missing) ed.insertContent([chipOf(d, look(d)), { type: 'text', text: ' ' }]);
+}

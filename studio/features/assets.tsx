@@ -215,16 +215,26 @@ function base64(bytes: Uint8Array) {
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
+/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
+export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'skill'; name: string; path: string };
+/** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
+export const refOfImport = (x: Imported): Ref =>
+  x.kind === 'asset'
+    ? { kind: 'asset', id: x.name, label: x.name }
+    : x.kind === 'video'
+      ? { kind: 'reference', id: x.path, label: x.name }
+      : { kind: 'media', id: x.path, label: x.name };
 /** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
-export async function importFiles(files: { name: string; file: File | null }[]) {
+export async function importFiles(files: { name: string; file: File | null }[]): Promise<Imported[]> {
   const done: string[] = [];
+  const got: Imported[] = [];
   for (const f of files) {
     if (!f.file) {
       tell(`${f.name} 太大，没有导入`);
       continue;
     }
     try {
-      await op('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+      got.push(await op<Imported>('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) }));
       done.push(f.name);
     } catch (e) {
       tell(`${f.name}：${(e as Error).message}`);
@@ -233,18 +243,20 @@ export async function importFiles(files: { name: string; file: File | null }[]) 
   if (done.length) tell(`导入了 ${done.join('、')}`);
   await refresh();
   await browse();
+  return got;
 }
 /** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
 export const importBytes = (name: string, bytes: Uint8Array) =>
   importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
-async function importPaths(uris: string[]) {
+export async function importPaths(uris: string[]): Promise<Imported[]> {
   const done: string[] = [];
+  const got: Imported[] = [];
   for (const u of uris) {
     const p = decodeURIComponent(u.replace(/^file:\/\//, ''));
     const name = p.split('/').pop() ?? p;
     try {
-      await op('import_file', { path: p });
+      got.push(await op<Imported>('import_file', { path: p }));
       done.push(name);
     } catch (e) {
       tell(`${name}：${(e as Error).message}`);
@@ -253,6 +265,7 @@ async function importPaths(uris: string[]) {
   if (done.length) tell(`导入了 ${done.join('、')}`);
   await refresh();
   await browse();
+  return got;
 }
 async function importPicked() {
   const files = await Files.pickFiles({
