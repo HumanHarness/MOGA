@@ -28,6 +28,8 @@ const USE_PROJECT = {
 
 export function createMcpServer(start: Context | null, by?: Context['by']) {
   let ctx = start;
+  // this connection: its commits form one batch to review, named after the program that connected
+  const session = 's' + Math.random().toString(36).slice(2, 10);
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
     const next: Context = { ...createContext(dir), ...(by ? { by } : {}) };
@@ -59,7 +61,12 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
       }
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
       // the project operations read no project of their own
-      const result = await registry.run(name, args || {}, { ...(ctx ?? ({} as Context)), surface: 'mcp' });
+      const result = await registry.run(name, args || {}, {
+        ...(ctx ?? ({} as Context)),
+        surface: 'mcp',
+        session,
+        ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
+      });
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
       if (OPS[name] && OPS[name].image && ctx) {

@@ -10,7 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 
-export type Author = { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+/** Who made a commit: a person or an agent, through which surface; an agent in a MOGA conversation names its turn (by),
+ * one outside it the program it runs in (client, e.g. claude-code) and its connection (session), so its run of commits
+ * can be reviewed as one batch. */
+export type Author = { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string }; client?: string; session?: string };
 export type Change = { path: string; before: string | null; after: string | null };
 export type Commit = {
   id: string;
