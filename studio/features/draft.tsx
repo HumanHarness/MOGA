@@ -7,6 +7,7 @@ import { Text, View } from 'nsh';
 import { createRichEditor, defineExtension, history, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note, Quote, Ref } from '../api';
+import { t as tr } from 'nsh/i18n';
 
 /** One thing that goes along with the message. */
 export type Draft = { quote: Quote } | { ref: Ref };
@@ -59,7 +60,7 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   if (q.kind === 'moment') return { label: named(q.layers?.length === 1 ? q.layers[0]! : q.composition, span(q.t, q.to)), icon: 'scan', tone: 'neutral' };
   if (q.kind === 'example') {
     const e = examples.find((x) => x.id === q.id);
-    if (!e) return { label: `例子 ${q.id}`, icon: 'quote', tone: 'neutral' };
+    if (!e) return { label: tr('quote.example', { id: q.id }), icon: 'quote', tone: 'neutral' };
     const what =
       e.layer ??
       e.track ??
@@ -69,11 +70,11 @@ export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
   }
   if (q.kind === 'note') {
     const n = notes.find((x) => x.id === q.id);
-    if (!n) return { label: `批注 ${q.id}`, icon: 'message-square', tone: 'neutral' };
+    if (!n) return { label: tr('quote.note', { id: q.id }), icon: 'message-square', tone: 'neutral' };
     return { label: named(n.layer ?? q.composition, span(n.t, n.to)), icon: 'message-square', tone: n.verdict ?? 'neutral' };
   }
   const x = q.excerpt ?? '';
-  return { label: x ? `“${x.length > 16 ? x.slice(0, 16) + '…' : x}”` : '引用的消息', icon: 'quote', tone: 'neutral' };
+  return { label: x ? tr('quote.excerpt', { text: x.length > 16 ? x.slice(0, 16) + '…' : x }) : tr('quote.message'), icon: 'quote', tone: 'neutral' };
 }
 
 const BOX: Record<ChipTone, string> = { neutral: 'bg-surface-container-lowest', good: 'bg-good', bad: 'bg-bad' };
@@ -97,7 +98,7 @@ const ChipNode = defineExtension({
       <View
         class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) ${p.selected ? 'bg-primary-container' : BOX[a.tone]}`}
         style={{ height: 22 }}
-        accessibilityLabel={`引用 ${a.label}`}
+        accessibilityLabel={tr('draft.quote', { label: a.label })}
         testID="draft-chip"
       >
         <Icon name={a.icon} size={16} tone={p.selected ? 'on-primary-container' : ICON_TONE[a.tone]} />

@@ -1,13 +1,16 @@
 // Pictures of the free layout mid-drag (where the panel would land, drawn as the room it would take) and after.
 // The web target cannot hold a drag: dock-shot.tsx's keys hold one; the drops after are real.
 import { expect, open, test } from 'nsh/test';
+
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
 import { dragTo, libraryBesideChat } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`free layout pictures (${colorScheme})`, async () => {
-    const app = await open('./dock-shot.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('./dock-shot.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('id:panel-chat');
     // over the conversation's header: a tab there, a bar where it goes in
@@ -31,7 +34,14 @@ for (const colorScheme of ['light', 'dark'] as const)
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`free layout after the drops (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     // the library from the rail: a tab beside the conversation's, in front
     await app.press('id:rail-library');

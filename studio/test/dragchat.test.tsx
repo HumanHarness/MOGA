@@ -1,6 +1,9 @@
 // Panels side by side, and dragging from the library into the conversation: the library in a column beside the
 // conversation, drag a row onto the composer, and it is referenced there as @ would.
 import { expect, open, test } from 'nsh/test';
+
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
 import { libraryBesideChat } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -8,11 +11,12 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const)
   test(`drag into chat ${colorScheme}`, async () => {
     const app = await open('../App.tsx', {
+      locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await libraryBesideChat(app);

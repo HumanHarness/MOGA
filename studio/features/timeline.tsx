@@ -53,6 +53,7 @@ import {
   toggleSolo,
   writing,
 } from './feedback';
+import { t as tr } from 'nsh/i18n';
 
 // row heights, shared by the header column and the lanes so they stay in line
 const ROW = { ruler: 'h-12', lane: 'h-7', track: 'h-10' } as const;
@@ -104,13 +105,13 @@ export const focused = signal<string | null>(null);
 function Bar() {
   return (
     <View>
-      <PanelHeader icon="panel-bottom" title="时间线" handle="timeline">
+      <PanelHeader icon="panel-bottom" title={tr('panel.timeline')} handle="timeline">
         <View class="flex-1" />
         {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
         <If when={composition() && !selection() && !writing()}>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
+          <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
           <Button
-            label="批注"
+            label={tr('common.comment')}
             icon="message-square-plus"
             variant="text"
             size="sm"
@@ -122,8 +123,8 @@ function Bar() {
           />
         </If>
         <View class="w-2" />
-        <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
-        <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
+        <IconButton icon="zoom-out" label={tr('timeline.zoom_out')} size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
+        <IconButton icon="zoom-in" label={tr('timeline.zoom_in')} size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </PanelHeader>
     </View>
   );
@@ -137,7 +138,7 @@ const LANE = 28 + 4; // h-7 and the gap under it
 const areaH = signal(10000);
 const showResolved = signal(false);
 const cardH = signal(0);
-const STATE: Record<string, string> = { waiting: ' · 等你确认', accepted: ' · 你认可了', rejected: ' · 还没改好' };
+const STATE = (s: string) => (s === 'waiting' || s === 'accepted' || s === 'rejected' ? tr(`timeline.state.${s}`) : undefined);
 function NoteCard() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
@@ -171,17 +172,19 @@ function NoteCard() {
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
           <Text class={`tabular-nums flex-1 truncate ${small}`}>
-            {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE[note()!.review ?? ''] ?? (note()!.status === 'resolved' ? ' · 已解决' : '')}`}
+            {`${judge() ? tr('common.ai_review') : note()!.author === 'human' ? tr('history.me') : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE(note()!.review ?? '') ?? (note()!.status === 'resolved' ? tr('timeline.state.resolved') : '')}`}
           </Text>
-          <IconButton icon="quote" label="引用" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
-          <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
+          <IconButton icon="quote" label={tr('common.quote')} size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
+          <IconButton icon="x" label={tr('rail.close')} size="sm" onPress={() => focused.set(null)} />
         </View>
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
         <If when={note()!.changed}>
-          <Text class={small} testID="note-changed">{`说完之后这里又改过 ${note()!.changed} 处，这条可能已经过时`}</Text>
+          <Text class={small} testID="note-changed">
+            {tr('timeline.note_changed', { n: note()!.changed })}
+          </Text>
         </If>
         <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
-          <Text class={small}>{`处理：${note()!.resolution}`}</Text>
+          <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution })}</Text>
         </If>
         {/* the thread: each fix with the change it made, each follow-up */}
         <If when={note()!.thread?.length}>
@@ -195,12 +198,12 @@ function NoteCard() {
               <View class="gap-(--space-1)">
                 <View class="flex-row items-center gap-(--space-2)">
                   <Icon name={r.author === 'agent' ? 'bot' : 'user'} size={16} tone="muted-foreground" />
-                  <Text class={`flex-1 ${small}`}>{r.author === 'agent' ? 'Agent' : '我'}</Text>
+                  <Text class={`flex-1 ${small}`}>{r.author === 'agent' ? 'Agent' : tr('history.me')}</Text>
                 </View>
                 <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
                 {r.commit ? (
                   <Chip
-                    label={`看改动：${versions().find((c) => c.id === r.commit)?.message ?? '这次修改'}`}
+                    label={tr('timeline.see_change', { what: versions().find((c) => c.id === r.commit)?.message ?? tr('timeline.this_change') })}
                     icon="git-compare"
                     onPress={() => showVersion(r.commit!)}
                     testID={`note-change-${r.commit}`}
@@ -213,14 +216,21 @@ function NoteCard() {
         {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
         <If when={!judge() && note()!.review === 'waiting' && !following()}>
           <View class="flex-row items-center gap-(--space-2)">
-            <Text class={`flex-1 ${small}`}>Agent 说改好了，你看呢？</Text>
-            <Button label="好了" icon="check" variant="tonal" size="sm" onPress={() => reviewNote(note()!.id, 'accepted')} testID="review-accept" />
-            <Button label="还不行" icon="x" variant="tonal" size="sm" onPress={() => following.set(true)} testID="review-reject" />
+            <Text class={`flex-1 ${small}`}>{tr('timeline.agent_says_fixed')}</Text>
+            <Button
+              label={tr('timeline.fixed')}
+              icon="check"
+              variant="tonal"
+              size="sm"
+              onPress={() => reviewNote(note()!.id, 'accepted')}
+              testID="review-accept"
+            />
+            <Button label={tr('timeline.not_yet')} icon="x" variant="tonal" size="sm" onPress={() => following.set(true)} testID="review-reject" />
           </View>
         </If>
         <If when={note()!.review === 'accepted'}>
           <Text class={`tabular-nums ${small}`} testID="review-accepted">
-            {`你认可了这次修改${note()!.keep?.length ? `，记下了这 ${note()!.keep!.length} 处改动，Agent 之后改的时候会参考` : ''}`}
+            {note()!.keep?.length ? tr('timeline.accepted_kept', { n: note()!.keep!.length }) : tr('timeline.accepted')}
           </Text>
         </If>
         <If when={!judge() && (following() || note()!.status === 'open')}>
@@ -230,21 +240,21 @@ function NoteCard() {
                 value={followUp()}
                 onChange={followUp.set}
                 onSubmit={() => void follow(note())}
-                label={following() ? '哪里还不行' : '追加评论'}
-                placeholder={following() ? '哪里不好？比如：还是小，再大一点' : '接着说'}
+                label={following() ? tr('timeline.still_wrong') : tr('timeline.follow_up')}
+                placeholder={following() ? tr('timeline.still_wrong_placeholder') : tr('timeline.follow_up_placeholder')}
                 testID="note-follow"
               />
             </View>
-            <IconButton icon="send" label="发送" size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
+            <IconButton icon="send" label={tr('common.send')} size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
           </View>
           {/* not sure how to say it: words said before, or ask the agent for a few ways to try */}
           <If when={following()}>
             <View class="flex-row flex-wrap items-center gap-(--space-2)">
               {badWords().map((w) => (
-                <Chip label={w} onPress={() => followUp.set(followUp() ? `${followUp()}，${w}` : w)} testID={`follow-word-${w}`} />
+                <Chip label={w} onPress={() => followUp.set(followUp() ? tr('common.and_more', { a: followUp(), b: w }) : w)} testID={`follow-word-${w}`} />
               ))}
               <Button
-                label="说不清？让 Agent 出几个方案"
+                label={tr('timeline.ask_options')}
                 icon="sparkles"
                 variant="text"
                 size="sm"
@@ -257,9 +267,7 @@ function NoteCard() {
         <If when={note()!.answer}>
           <Text class={small} testID="finding-answer">
             {`${
-              note()!.answer === 'agreed'
-                ? `同意：记成了${note()!.verdict === 'good' ? '正例' : '反例'}${note()!.verdict === 'good' ? '' : '，等着修'}`
-                : '不同意：下次评审不会再这样说'
+              note()!.answer === 'agreed' ? (note()!.verdict === 'good' ? tr('timeline.agreed_good') : tr('timeline.agreed_bad')) : tr('timeline.disagreed')
             }${note()!.why ? ` · ${note()!.why}` : ''}`}
           </Text>
         </If>
@@ -273,26 +281,26 @@ function NoteCard() {
                   onChange={why.set}
                   onSubmit={() => answer(note())}
                   autoFocus
-                  label={answering() === 'agree' ? '同意，因为' : '不同意，因为'}
-                  placeholder="可以不写"
+                  label={answering() === 'agree' ? tr('timeline.agree_because') : tr('timeline.disagree_because')}
+                  placeholder={tr('timeline.optional')}
                   testID="finding-why"
                 />
               </View>
-              <Button label="确定" icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
-              <IconButton icon="x" label="取消" size="sm" onPress={() => answering.set(null)} />
+              <Button label={tr('common.ok')} icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
+              <IconButton icon="x" label={tr('common.cancel')} size="sm" onPress={() => answering.set(null)} />
             </View>
           </If>
           <If when={!answering()}>
             <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 ${small}`}>{`AI 觉得这里${note()!.verdict === 'good' ? '好' : '不好'}，你同意吗？`}</Text>
-              <Button label="同意" icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
-              <Button label="不同意" icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
+              <Text class={`flex-1 ${small}`}>{note()!.verdict === 'good' ? tr('timeline.ai_thinks_good') : tr('timeline.ai_thinks_bad')}</Text>
+              <Button label={tr('timeline.agree')} icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
+              <Button label={tr('timeline.disagree')} icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
             </View>
           </If>
         </If>
         <If when={!judge() && note()!.status === 'open'}>
           <View class="flex-row justify-end">
-            <Button label="解决" icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+            <Button label={tr('timeline.resolve')} icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
           </View>
         </If>
       </View>
@@ -320,14 +328,12 @@ const badWords = computed(() =>
 async function askOptions(n: Note | null) {
   if (!n) return;
   const said = followUp().trim();
-  await reviewNote(n.id, 'not_fixed', said || '还不行，但说不清该怎么调');
+  await reviewNote(n.id, 'not_fixed', said || tr('timeline.not_fixed_unsure'));
   following.set(false);
   followUp.set('');
   quote({ kind: 'note', composition: composition(), id: n.id });
   openSide('chat');
-  await send(
-    `这条批注还没改好${said ? `：${said}` : ''}。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。`,
-  );
+  await send(said ? tr('timeline.options_prompt_said', { said }) : tr('timeline.options_prompt'));
 }
 async function follow(n: Note | null) {
   if (!n || !followUp().trim()) return;
@@ -441,14 +447,20 @@ function brushMove(e: { pageX: number; pageY: number }) {
     const p = b.part;
     const f = Math.max(from, p.start),
       g = Math.min(to, p.end);
-    selection.set({ scope: 'layer', scene: p.scene, layer: p.layer, track: p.track, from: f, to: Math.max(f, g), label: `组件 ${p.layer}` });
+    selection.set({ scope: 'layer', scene: p.scene, layer: p.layer, track: p.track, from: f, to: Math.max(f, g), label: tr('pick.layer', { name: p.layer }) });
   } else if (to > from) {
     // a stretch of the film, and the layers in it on the tracks the drag covers
     const lo = Math.min(b.track ?? -1, r1 ?? -1),
       hi = Math.max(b.track ?? -1, r1 ?? -1);
     const layers =
       lo < 0 ? [] : [...new Set(tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => p.layer)))];
-    selection.set({ scope: 'range', from, to, ...(layers.length ? { layers } : {}), label: layers.length ? `一段 · ${layers.join(' ')}` : '一段' });
+    selection.set({
+      scope: 'range',
+      from,
+      to,
+      ...(layers.length ? { layers } : {}),
+      label: layers.length ? `${tr('pick.range')} · ${layers.join(' ')}` : tr('pick.range'),
+    });
   }
   seek(t);
 }
@@ -528,7 +540,7 @@ function Ruler(props: { pps: number; d: number; tl: Timeline }) {
   const r = computed(() => ticks(props.d, props.pps));
   const at = (x: number) => seek(Math.min(props.d - 1 / 30, x / props.pps));
   return (
-    <Lane row={ROW.ruler} scrub={at} label="时间尺" testID="ruler">
+    <Lane row={ROW.ruler} scrub={at} label={tr('timeline.ruler')} testID="ruler">
       {r().out.map((k) => (
         <>
           <View
@@ -575,7 +587,7 @@ function Handle(props: { end: 'from' | 'to' }) {
         t0 = span()[props.end];
       }}
       onResponderMove={(e) => setEnd(props.end, t0 + (e.pageX - x0) / pps())}
-      accessibilityLabel={props.end === 'from' ? '开始' : '结束'}
+      accessibilityLabel={props.end === 'from' ? tr('timeline.from') : tr('timeline.to')}
       testID={`range-${props.end}`}
     >
       <View class={`h-full w-1.5 bg-primary ${props.end === 'from' ? 'rounded-l-(--radius-sm)' : 'rounded-r-(--radius-sm)'}`} />
@@ -603,7 +615,7 @@ function Chapters(props: { tl: Timeline; pps: number }) {
           selected={same(selection(), { scope: 'scene', scene: s.id })}
           class="absolute top-(--space-1) h-5 flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
           style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
-          accessibilityLabel={`场景 ${s.id}`}
+          accessibilityLabel={tr('pick.scene', { name: s.id })}
           testID={`scene-${s.id}`}
         >
           <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
@@ -676,8 +688,8 @@ function Cluster(props: { items: FeedItem[]; from: number; to: number; class: st
       onPress={props.onPress ?? (() => frameStretch(props.from, Math.max(props.to, props.from + 0.4)))}
       class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) bg-secondary-container px-(--space-2) hover:opacity-90 ${props.class}`}
       style={props.style}
-      accessibilityLabel={`${props.items.length} 条反馈，放大看`}
-      tooltip={<Hint>{`${props.items.length} 条反馈，点一下放大`}</Hint>}
+      accessibilityLabel={tr('timeline.cluster', { n: props.items.length })}
+      tooltip={<Hint>{tr('timeline.cluster_hint', { n: props.items.length })}</Hint>}
       testID={props.testID}
     >
       {counts(props.items).map((c) => (
@@ -703,7 +715,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         selected={focused() === n.id}
         class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${tint(n)} selected:opacity-100 ${props.class}`}
         style={props.style}
-        accessibilityLabel={`${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}`}
+        accessibilityLabel={tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })}
         testID={`note-${n.id}`}
       >
         <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
@@ -718,7 +730,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
       onPress={() => seek(props.it.t)}
       class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
       style={props.style}
-      accessibilityLabel={`${good ? '正例' : '反例'}：${e.note}`}
+      accessibilityLabel={tr('timeline.note_label', { who: good ? tr('common.good_example') : tr('common.bad_example'), text: e.note })}
       testID={`verdict-${e.id}`}
     >
       <Icon name={good ? 'thumbs-up' : 'thumbs-down'} size={16} tone={good ? 'good-foreground' : 'bad-foreground'} />
@@ -740,7 +752,7 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
     return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top: 4, height: FEED - 12 }} />;
   };
   return (
-    <Lane row={ROW.lane} testID="comments-lane" label="反馈">
+    <Lane row={ROW.lane} testID="comments-lane" label={tr('panel.comments')}>
       {groups().map((g, i) => {
         if (g.items.length === 1) return chip(g.items[0], i);
         const from = g.t;
@@ -786,7 +798,11 @@ function Chooser() {
             <Press
               onPress={() => pick(it)}
               class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
-              accessibilityLabel={n ? `${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}` : `${k === 'good' ? '正例' : '反例'}：${it.example!.note}`}
+              accessibilityLabel={
+                n
+                  ? tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })
+                  : tr('timeline.note_label', { who: k === 'good' ? tr('common.good_example') : tr('common.bad_example'), text: it.example!.note })
+              }
               testID={`choose-${it.key}`}
             >
               <Icon
@@ -804,7 +820,7 @@ function Chooser() {
         <View class="flex-row justify-end gap-(--space-2) pt-(--space-1)">
           <If when={c()!.parts}>
             <Button
-              label="放大看"
+              label={tr('timeline.zoom_to')}
               icon="zoom-in"
               variant="text"
               size="sm"
@@ -816,7 +832,7 @@ function Chooser() {
               testID="chooser-zoom"
             />
           </If>
-          <Button label="关闭" variant="text" size="sm" onPress={() => chooser.set(null)} testID="chooser-close" />
+          <Button label={tr('rail.close')} variant="text" size="sm" onPress={() => chooser.set(null)} testID="chooser-close" />
         </View>
       </View>
     </If>
@@ -915,7 +931,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onResponderTerminate={brushEnd}
             class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)} ${unseen() ? 'opacity-40' : ''}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
-            accessibilityLabel={`片段 ${p.layer}`}
+            accessibilityLabel={tr('timeline.clip', { name: p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
           >
             {/* the part of its time that is selected */}
@@ -966,10 +982,30 @@ function HeaderCell(props: { title: string; icon?: IconName; row: string; onPres
 /** A track's name, and how the preview shows it: hidden, or alone (with the other soloed tracks). */
 // a scene draws its layers in order, the last on top; a track moves among them in every scene it is in
 const LAYER_MOVES = [
-  { to: 'front', title: '移到最上层' },
-  { to: 'forward', title: '上移一层' },
-  { to: 'backward', title: '下移一层' },
-  { to: 'back', title: '移到最下层' },
+  {
+    to: 'front',
+    get title() {
+      return tr('timeline.order.front');
+    },
+  },
+  {
+    to: 'forward',
+    get title() {
+      return tr('timeline.order.forward');
+    },
+  },
+  {
+    to: 'backward',
+    get title() {
+      return tr('timeline.order.backward');
+    },
+  },
+  {
+    to: 'back',
+    get title() {
+      return tr('timeline.order.back');
+    },
+  },
 ];
 async function moveTrack(track: string, to: string) {
   const c = composition();
@@ -999,7 +1035,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
       </Press>
       <IconButton
         icon={off() ? 'eye-off' : 'eye'}
-        label={off() ? `显示 ${props.track}` : `在预览里藏起 ${props.track}`}
+        label={off() ? tr('timeline.show', { name: props.track }) : tr('timeline.hide', { name: props.track })}
         size="sm"
         variant={off() ? 'tonal' : 'standard'}
         onPress={() => toggleHidden(props.track)}
@@ -1007,7 +1043,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
       />
       <IconButton
         icon="focus"
-        label={alone() ? `不再只看 ${props.track}` : `只看 ${props.track}`}
+        label={alone() ? tr('timeline.unsolo', { name: props.track }) : tr('timeline.solo', { name: props.track })}
         size="sm"
         variant={alone() ? 'tonal' : 'standard'}
         onPress={() => toggleSolo(props.track)}
@@ -1015,7 +1051,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
       />
       <Picker
         icon="layers"
-        label={`${props.track} 的层级`}
+        label={tr('timeline.order_of', { name: props.track })}
         value={null}
         items={LAYER_MOVES.map((m) => ({ value: m.to, title: m.title }))}
         onChange={(to) => void moveTrack(props.track, to)}
@@ -1087,14 +1123,14 @@ export function TimelinePanel() {
                 }}
                 selected={same(selection(), { scope: 'composition' })}
                 class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
-                accessibilityLabel="选中整段"
+                accessibilityLabel={tr('timeline.select_all')}
                 testID="select-composition"
               >
                 <Icon name="film" size={16} tone="muted-foreground" />
-                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
+                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${tr('pick.composition_word')} · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell
-                title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
+                title={`${tr('panel.comments')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
                 icon="message-square"
                 row={ROW.lane}
                 onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
@@ -1129,7 +1165,7 @@ export function TimelinePanel() {
                 max={Math.max(maxLeft(), 0.01)}
                 step={1 / 30}
                 onChange={({ value }) => left.set(value as number)}
-                accessibilityLabel="时间线位置"
+                accessibilityLabel={tr('timeline.position')}
                 class="h-5 flex-1 justify-center"
                 trackClass="h-1 rounded-(--radius-full) bg-muted"
                 rangeClass="rounded-(--radius-full) bg-transparent"

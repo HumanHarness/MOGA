@@ -28,6 +28,7 @@ import {
 } from './api';
 import { streamTurn } from './chat-stream';
 import { openSide } from './panels';
+import { setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 /** A time as a timestamp: m:ss.cc (0:04.97). */
@@ -103,7 +104,11 @@ export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
 export const lang = signal<string | null>(null);
+/** An engine's name; the server names a model service not set up yet in Chinese, so that one follows the Studio's language. */
+export const engineLabel = (e: { label: string }) => (e.label === '自己的模型' ? tr('settings.api_engine') : e.label);
 export const defaultEngine = signal<Engine['id'] | null>(null);
+/** The language Studio itself shows (a BCP 47 tag), or null to follow the device's. */
+export const uiLang = signal<string | null>(null);
 /** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
@@ -116,8 +121,10 @@ export type Appearance = 'light' | 'dark' | 'system';
 export const appearance = signal<Appearance>('system');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
+  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
   lang.set(s.lang ?? null);
+  uiLang.set(s.ui ?? null);
+  if (s.ui) setLocale(s.ui);
   if (s.appearance) {
     appearance.set(s.appearance);
     setColorScheme(s.appearance);
@@ -129,8 +136,12 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
+export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
   if (s.lang !== undefined) lang.set(s.lang);
+  if (s.ui !== undefined) {
+    uiLang.set(s.ui);
+    setLocale(s.ui);
+  }
   if (s.appearance !== undefined) {
     appearance.set(s.appearance);
     setColorScheme(s.appearance);
@@ -140,7 +151,7 @@ export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | 
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
 }
 
 /** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
@@ -395,7 +406,7 @@ export async function followUp(text: string, how: AfterSaying = afterSaying()) {
     if (ready) await newChat(ready.id);
   }
   openSide('chat');
-  await send(text || '按这条反馈改');
+  await send(text || tr('feedback.fix_this'));
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
 export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
@@ -529,7 +540,7 @@ export async function send(text: string, skill?: string) {
   const to = sendingTo();
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
-    if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
+    if (!ready) throw new Error(tr('chat.no_agent'));
     await newChat(ready.id);
     c = chat()!;
   }

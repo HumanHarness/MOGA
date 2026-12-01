@@ -1,0 +1,27 @@
+# The Studio's words for web, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+web.no_key:
+  en: 'No key? Open the sample project first.'
+  zh: '没有 key？先打开样例工程看看。'
+web.no_key_sample:
+  en: 'No key? Look around the sample project on the right first; its assets and timeline all open.'
+  zh: '没有 key？先看看右边的样例工程，素材和时间线都能打开。'
+web.open_sample:
+  en: 'Open the sample'
+  zh: '打开样例'
+web.play_sample:
+  en: 'Play the sample'
+  zh: '播放样例'
+web.step1:
+  en: 'Step 1: connect a model'
+  zh: '第一步：接上一个模型'
+web.step1_body:
+  en: 'Pick a model service and paste your API key. The key stays in this browser, and requests go straight from your browser to that service.'
+  zh: '选一家模型服务，粘贴你的 API key。key 只存在这个浏览器里，请求从你的浏览器直接发给那家服务。'
+web.step2:
+  en: 'Step 2: pick a web page'
+  zh: '第二步：挑一个网页'
+web.step2_body:
+  en: 'Try one, or paste your own URL in the box below.'
+  zh: '点一个试试，或者在下面的输入框里贴上你自己的网址。'

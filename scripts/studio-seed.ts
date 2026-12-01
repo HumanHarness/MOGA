@@ -1,7 +1,8 @@
 // A demo project for the Studio's pictures and usability runs: the Tobs example plus judged examples, a template,
 // review notes, a reference video with a mark, and a conversation with messages (written, not generated, so no model
 // is needed). Prints the project's folder.
-//   node scripts/studio-seed.ts [--reference <video>]   then   node cli/moga.ts serve --project <dir> --port 8790
+// `--lang en` writes everything a person or the agent says in English (the Studio's English pictures), else Chinese.
+//   node scripts/studio-seed.ts [--reference <video>] [--lang en]   then   node cli/moga.ts serve --project <dir> --port 8790
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +13,9 @@ import * as history from '../ops/history.ts';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const flag = process.argv.indexOf('--reference');
+const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.argv.includes('--lang');
+/** The words in the seed's language: Chinese, or English with `--lang en`. */
+const L = (zh: string, english: string) => (en ? english : zh);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
 // the demo is the plain Studio: the example's plugin panel (a sample of the plugin API) stays out of it
 fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}plugins`) });
@@ -19,15 +23,15 @@ const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 // the library's dimensions, and feedback said before (reused by typing a few letters)
-for (const id of ['可读性', '节奏', '品牌感']) await run('set_dimension', { id });
+for (const id of [L('可读性', 'Readability'), L('节奏', 'Pacing'), L('品牌感', 'On-brand')]) await run('set_dimension', { id });
 const good = await run('mark_example', {
   composition: 'teaser',
   scope: 'scene',
   scene: 'team',
   verdict: 'good',
-  note: '三张卡片依次弹出，节奏刚好',
-  phrases: ['节奏刚好'],
-  scores: { 节奏: 5 },
+  note: L('三张卡片依次弹出，节奏刚好', 'The three cards pop in one after another, nicely paced'),
+  phrases: [L('节奏刚好', 'nicely paced')],
+  scores: { [L('节奏', 'Pacing')]: 5 },
   tags: ['cards'],
 });
 await run('mark_example', {
@@ -35,15 +39,22 @@ await run('mark_example', {
   scope: 'frame',
   t: 2.2,
   verdict: 'bad',
-  note: '标题停太久，最后半秒画面是死的',
-  phrases: ['画面太简陋', '停太久'],
-  scores: { 节奏: 2, 可读性: 4 },
+  note: L('标题停太久，最后半秒画面是死的', 'The title holds too long; the last half second is dead'),
+  phrases: [L('画面太简陋', 'looks too plain'), L('停太久', 'holds too long')],
+  scores: { [L('节奏', 'Pacing')]: 2, [L('可读性', 'Readability')]: 4 },
   tags: ['title'],
 });
 // a complaint that speaks to a dimension: picking it scores that dimension low
-const [late] = await run('list_phrases', { q: '停太久' });
-await run('set_phrase', { id: late.id, dimension: '节奏' });
-await run('mark_example', { composition: 'teaser', scope: 'layer', scene: 'endcard', layer: 'logo', verdict: 'good', note: '收尾 logo 放大落定很干净' });
+const [late] = await run('list_phrases', { q: L('停太久', 'holds too long') });
+await run('set_phrase', { id: late.id, dimension: L('节奏', 'Pacing') });
+await run('mark_example', {
+  composition: 'teaser',
+  scope: 'layer',
+  scene: 'endcard',
+  layer: 'logo',
+  verdict: 'good',
+  note: L('收尾 logo 放大落定很干净', 'The end logo scales up and settles cleanly'),
+});
 const bad = await run('mark_example', {
   composition: 'teaser',
   scope: 'frame',
@@ -51,14 +62,35 @@ const bad = await run('mark_example', {
   region: { x: 760, y: 560, w: 400, h: 160 },
   layers: ['cta'],
   verdict: 'bad',
-  note: '按钮按下的时候形状来回变形，看着很晃。',
+  note: L('按钮按下的时候形状来回变形，看着很晃。', 'When the button is pressed its shape wobbles back and forth; it looks shaky.'),
 });
 await run('promote_example', { id: good.id, name: 'cardTrio' });
-await run('add_note', { composition: 'teaser', t: 0, to: 2.67, text: '标题出现太慢' });
-await run('add_note', { composition: 'teaser', t: 2.2, text: '标题停太久，最后半秒画面是死的，提前接下一个动作', author: 'judge' });
+await run('add_note', { composition: 'teaser', t: 0, to: 2.67, text: L('标题出现太慢', 'The title comes in too slowly') });
+await run('add_note', {
+  composition: 'teaser',
+  t: 2.2,
+  text: L('标题停太久，最后半秒画面是死的，提前接下一个动作', 'The title holds too long and the last half second is dead; start the next move earlier'),
+  author: 'judge',
+});
 // model findings to agree or disagree with: the model says what it sees, good as well as bad
-await run('add_note', { composition: 'teaser', t: 3.4, scene: 'team', layer: 'card2', text: '三张卡片依次出场，节奏清楚', verdict: 'good', author: 'judge' });
-await run('add_note', { composition: 'teaser', t: 9, scene: 'endcard', layer: 'logo', text: '结尾 logo 太小，看不清', verdict: 'bad', author: 'judge' });
+await run('add_note', {
+  composition: 'teaser',
+  t: 3.4,
+  scene: 'team',
+  layer: 'card2',
+  text: L('三张卡片依次出场，节奏清楚', 'The three cards come in one by one with a clear rhythm'),
+  verdict: 'good',
+  author: 'judge',
+});
+await run('add_note', {
+  composition: 'teaser',
+  t: 9,
+  scene: 'endcard',
+  layer: 'logo',
+  text: L('结尾 logo 太小，看不清', 'The end logo is too small to read'),
+  verdict: 'bad',
+  author: 'judge',
+});
 
 // a reference: the one given, or a generated clip
 fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -75,33 +107,55 @@ await run('mark_example', {
   to: 3,
   region: { x: Math.round(r.width * 0.1), y: Math.round(r.height * 0.2), w: Math.round(r.width * 0.4), h: Math.round(r.height * 0.4) },
   verdict: 'good',
-  note: '@agent 这里卡片进场的节奏可以照着做',
+  note: L('@agent 这里卡片进场的节奏可以照着做', '@agent follow the rhythm of these cards coming in'),
 });
 
 // a named version, then the agent's changes in answer to the conversation below, kept in the history
-await run('snapshot', { name: '给客户的第一版' });
+await run('snapshot', { name: L('给客户的第一版', 'First cut for the client') });
 const checkpoint = history.checkpoint(ctx.project);
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'cdemo0001', message: 'mdemo02' } };
 // two comments the agent worked on: one fix the person accepted (kept from then on), one waiting for their look
-const press = await run('add_note', { composition: 'teaser', t: 6.2, scene: 'action', layer: 'cta', text: '按钮按下的时候形状来回变形' });
-const small = await run('add_note', { composition: 'teaser', t: 9.2, scene: 'endcard', layer: 'logo', text: 'logo 再大一点，手机上看不清' });
+const press = await run('add_note', {
+  composition: 'teaser',
+  t: 6.2,
+  scene: 'action',
+  layer: 'cta',
+  text: L('按钮按下的时候形状来回变形', 'When the button is pressed its shape wobbles'),
+});
+const small = await run('add_note', {
+  composition: 'teaser',
+  t: 9.2,
+  scene: 'endcard',
+  layer: 'logo',
+  text: L('logo 再大一点，手机上看不清', 'Make the logo a bit bigger; it is hard to read on a phone'),
+});
 await registry.run(
   'patch_composition',
   {
     name: 'teaser',
     patch: [{ op: 'replace', path: '/scenes/2/layers/1/motion/1', value: { use: 'press', at: 1.4, scale: 0.96 } }],
-    message: '按下只缩放 0.96，圆角不变',
+    message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
   },
   agent,
 );
-await registry.run('resolve_note', { composition: 'teaser', id: press.id, resolution: '按下只缩放 0.96，圆角不变' }, agent);
+await registry.run(
+  'resolve_note',
+  { composition: 'teaser', id: press.id, resolution: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay') },
+  agent,
+);
 await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 await registry.run(
   'set_props',
-  { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 }, message: '结尾 logo 放大到 200，看得清' },
+  {
+    composition: 'teaser',
+    scene: 'endcard',
+    layer: 'logo',
+    props: { fontSize: 200 },
+    message: L('结尾 logo 放大到 200，看得清', 'End logo up to 200, readable now'),
+  },
   agent,
 );
-await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: '放大到 200' }, agent);
+await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: L('放大到 200', 'Scaled up to 200') }, agent);
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();
@@ -111,21 +165,24 @@ fs.writeFileSync(
   JSON.stringify(
     {
       id: 'cdemo0001',
-      title: '这里按钮按下的时候形状来回变形，看着很晃',
+      title: L('这里按钮按下的时候形状来回变形，看着很晃', 'The button wobbles when it is pressed here; it looks shaky'),
       engine: 'deepseek',
       createdAt: at(30),
       messages: [
         {
           id: 'mdemo01',
           role: 'user',
-          text: '这里按钮按下的时候形状来回变形，看着很晃',
+          text: L('这里按钮按下的时候形状来回变形，看着很晃', 'The button wobbles when it is pressed here; it looks shaky'),
           at: at(30),
           quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 560, w: 400, h: 160 }, layers: ['cta'] }],
         },
         {
           id: 'mdemo02',
           role: 'agent',
-          text: `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。我把按下改成只缩放 0.96，圆角不变，lint 也过了。`,
+          text: L(
+            `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。我把按下改成只缩放 0.96，圆角不变，lint 也过了。`,
+            `Kept it as a bad example (${bad.id}). On press the corners spring from full to medium and back, three shape changes in 0.3 s. I made the press only scale to 0.96 with the corners unchanged, and lint passes.`,
+          ),
           at: at(29),
           status: 'done',
           checkpoint,

@@ -8,6 +8,7 @@ import { IconButton } from './button';
 import { Enter, SPRING } from './motion';
 import { canTab, dragAt, draggingPanel, dropAt, hide, open, panels, place, placeOf, shownPlaces, type Drop, type Edge, type Target } from '../panels';
 import { Icon, type IconName } from './icon';
+import { t as tr } from 'nsh/i18n';
 
 export function Panel(props: { children?: JSX.Element; testID?: string }) {
   return (
@@ -73,7 +74,7 @@ export function PanelHeader(props: {
         label
       )}
       {props.children}
-      {props.onClose ? <IconButton icon="x" label={`关闭 ${props.title ?? ''}`.trim()} size="sm" onPress={props.onClose} /> : null}
+      {props.onClose ? <IconButton icon="x" label={tr('layout.close_panel', { name: props.title ?? '' }).trim()} size="sm" onPress={props.onClose} /> : null}
     </View>
   );
 }
@@ -90,7 +91,7 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
       {props.title}
     </Text>
   );
-  const hint = () => (props.front ? '拖动换位置，点一下收起' : '点一下切到这里，拖动换位置或换顺序');
+  const hint = () => (props.front ? tr('layout.handle_front') : tr('layout.handle_back'));
   return (
     <DragSource id={props.id}>
       <Press
@@ -102,11 +103,11 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
             ? `gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.front ? 'bg-secondary-container' : 'hover:bg-accent'}`
             : 'gap-(--space-3) rounded-(--radius-sm) px-(--space-2) hover:bg-accent'
         } ${draggingPanel() === props.id ? 'bg-secondary-container' : ''}`}
-        accessibilityLabel={`${props.title ?? ''}：${hint()}`}
+        accessibilityLabel={tr('common.label_hint', { label: props.title ?? '', hint: hint() })}
         tooltip={
           <Tooltip class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={600}>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">
-              {props.compact ? `${props.title ?? ''}：${hint()}` : hint()}
+              {props.compact ? tr('common.label_hint', { label: props.title ?? '', hint: hint() }) : hint()}
             </Text>
           </Tooltip>
         }
@@ -141,27 +142,27 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
   );
 }
 
-const SIDE: Record<Edge, string> = { left: '左边', right: '右边', top: '上方', bottom: '下方' };
-const WINDOW: Record<Edge, string> = { left: '窗口最左边一列', right: '窗口最右边一列', top: '窗口最上方一行', bottom: '窗口最下方一行' };
+const SIDE = (e: Edge) => tr(`layout.side.${e}`);
+const WINDOW = (e: Edge) => tr(`layout.window.${e}`);
 /** The moves a right click offers: into another place as a tab, beside a place, to the window's edge, or away. */
 export function placeMenu(id: string): MenuItem[] {
   const others = shownPlaces().filter((p) => !p.place.tabs.includes(id) || p.place.tabs.length > 1);
   const near = (p: (typeof others)[number]) => p.place.tabs.find((x) => x !== id)!;
-  const none = [{ label: '没有别的面板开着', disabled: true }];
+  const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
     {
-      label: '放进这个面板当标签',
+      label: tr('layout.menu_tab'),
       submenu: tabs.length ? tabs.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
     },
     ...(['left', 'right', 'top', 'bottom'] as Edge[]).map((e) => ({
-      label: `放在这个面板${SIDE[e]}`,
+      label: tr('layout.menu_beside', { side: SIDE(e) }),
       submenu: others.length ? others.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: e }) })) : none,
     })),
     { type: 'separator' },
-    ...(['left', 'right', 'bottom'] as Edge[]).map((e) => ({ label: `移到${WINDOW[e]}`, onSelect: () => place(id, { edge: e }) })),
+    ...(['left', 'right', 'bottom'] as Edge[]).map((e) => ({ label: tr('layout.menu_edge', { edge: WINDOW(e) }), onSelect: () => place(id, { edge: e }) })),
     { type: 'separator' },
-    { label: '收起', onSelect: () => hide(id) },
+    { label: tr('layout.hide'), onSelect: () => hide(id) },
   ] as MenuItem[];
 }
 
@@ -218,7 +219,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
       return {
         to: { near: others[0]!, where: 'tab', index },
         ...h,
-        label: s === own ? `松开，${me}换到这个位置` : `松开，${me}放进${host}当标签`,
+        label: s === own ? tr('layout.drop_move', { me }) : tr('layout.drop_tab', { me, host }),
         bar: { x: at - 2, y: h.y + 8, w: 4, h: h.h - 16 },
         header: h.id,
       };
@@ -230,7 +231,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
     return {
       to: { split: g.split, index: g.index },
       ...g.line,
-      label: `松开，${me}在这里插入${g.row ? '一列' : '一行'}`,
+      label: g.row ? tr('layout.drop_column', { me }) : tr('layout.drop_row', { me }),
       bar: g.line,
     };
   // the layout's edge: a column or row of its own
@@ -247,7 +248,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
             : e === 'top'
               ? { x: a.x, y: a.y, w: a.w, h: hh }
               : { x: a.x, y: a.y + a.h - hh, w: a.w, h: hh };
-      return { to: { edge: e }, ...r, label: `松开，${me}占${WINDOW[e]}` };
+      return { to: { edge: e }, ...r, label: tr('layout.drop_edge', { me, edge: WINDOW(e) }) };
     }
   }
   // a place's body: the side it is nearest, or its middle as a tab
@@ -261,7 +262,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
     fy = (p.y - b.y) / b.h;
   const d = { left: fx, right: 1 - fx, top: fy, bottom: 1 - fy };
   const e = (Object.keys(d) as Edge[]).reduce((m, k) => (d[k] < d[m] ? k : m), 'left');
-  if (d[e] > 0.25 && s !== own && canTab(id, near)) return { to: { near, where: 'tab' }, ...b, label: `松开，${me}放进${host}当标签` };
+  if (d[e] > 0.25 && s !== own && canTab(id, near)) return { to: { near, where: 'tab' }, ...b, label: tr('layout.drop_tab', { me, host }) };
   const half =
     e === 'left'
       ? { x: b.x, y: b.y, w: b.w / 2, h: b.h }
@@ -270,7 +271,7 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
         : e === 'top'
           ? { x: b.x, y: b.y, w: b.w, h: b.h / 2 }
           : { x: b.x, y: b.y + b.h / 2, w: b.w, h: b.h / 2 };
-  return { to: { near, where: e }, ...half, label: `松开，${me}放在${host}${SIDE[e]}` };
+  return { to: { near, where: e }, ...half, label: tr('layout.drop_beside', { me, host, side: SIDE(e) }) };
 }
 
 /** Holds a drag of `id` at `at` (a picture of the drop indicator, where a drag cannot be held). */

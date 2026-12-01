@@ -1,0 +1,15 @@
+# The Studio's words for rail, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+rail.close:
+  en: 'Close'
+  zh: '关闭'
+rail.close_settings:
+  en: 'Close settings'
+  zh: '关闭设置'
+rail.close_settings_hint:
+  en: 'Close settings and go back to work (Esc)'
+  zh: '关闭设置，回到工作区（Esc）'
+rail.settings:
+  en: 'Settings'
+  zh: '设置'

@@ -1,0 +1,66 @@
+# The Studio's words for format, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+format.changed:
+  en: '%{name} is now %{size} · %{fps} fps'
+  zh: '%{name} 现在是 %{size} · %{fps} fps'
+format.create:
+  en: 'Create'
+  zh: '新建'
+format.created:
+  en: 'Created composition %{name}, %{size} · %{fps} fps'
+  zh: '新建了合成 %{name}，%{size} · %{fps} fps'
+format.custom:
+  en: 'Custom'
+  zh: '自定义'
+format.fps:
+  en: 'Frame rate'
+  zh: '帧率'
+format.fps_body:
+  en: "The preview steps through frames at this rate, and exports use it too. Times are in seconds, so changing the frame rate doesn't change how long scenes are."
+  zh: '预览按这个帧率一帧一帧走，导出也是这个帧率。时间按秒记，改帧率不会改变场景的长短。'
+format.height:
+  en: 'Height'
+  zh: '高'
+format.height_label:
+  en: 'Height (pixels)'
+  zh: '高（像素）'
+format.landscape:
+  en: 'Landscape 1920×1080'
+  zh: '横屏 1920×1080'
+format.name:
+  en: 'Name'
+  zh: '名字'
+format.name_label:
+  en: 'Composition name'
+  zh: '合成的名字'
+format.name_placeholder:
+  en: 'e.g. launch-vertical'
+  zh: '例如 launch-vertical'
+format.new:
+  en: 'New composition'
+  zh: '新建合成'
+format.portrait:
+  en: 'Portrait 1080×1920'
+  zh: '竖屏 1080×1920'
+format.save:
+  en: 'Save'
+  zh: '保存'
+format.size:
+  en: 'Size'
+  zh: '画幅'
+format.square:
+  en: 'Square 1080×1080'
+  zh: '方形 1080×1080'
+format.title:
+  en: 'Size and frame rate'
+  zh: '画幅和帧率'
+format.title_of:
+  en: 'Size and frame rate of %{name}'
+  zh: '%{name} 的画幅和帧率'
+format.width:
+  en: 'Width'
+  zh: '宽'
+format.width_label:
+  en: 'Width (pixels)'
+  zh: '宽（像素）'

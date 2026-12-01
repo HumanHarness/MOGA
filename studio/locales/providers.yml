@@ -1,0 +1,36 @@
+# The Studio's words for providers, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+providers.checking:
+  en: 'Checking…'
+  zh: '检查中…'
+providers.get_key:
+  en: 'Get a key'
+  zh: '去拿 key'
+providers.has_key:
+  en: '%{name} (key added)'
+  zh: '%{name}（已填 key）'
+providers.key_kept:
+  en: 'Already added; leave empty to keep it'
+  zh: '已经填过，留空就用原来的'
+providers.key_paste:
+  en: 'Paste your API key'
+  zh: '粘贴你的 API key'
+providers.model:
+  en: 'Model'
+  zh: '模型'
+providers.need_key:
+  en: 'Still needs a key'
+  zh: '还差一个 key'
+providers.ready:
+  en: 'Ready: %{name}'
+  zh: '可以用了：%{name}'
+providers.save:
+  en: 'Save and check'
+  zh: '保存并检查'
+providers.url:
+  en: 'API address'
+  zh: '接口地址'
+providers.url_hint:
+  en: 'https://example.com/v1 (OpenAI compatible)'
+  zh: 'https://example.com/v1（OpenAI 兼容）'

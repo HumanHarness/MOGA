@@ -2,15 +2,19 @@
 // nsh test --target web test/browser.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('file a composition in a folder, browse into it, search every folder (light)', async () => {
   const app = await open('../App.tsx', {
+    locale: 'zh-CN',
     width: 1440,
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);
@@ -43,11 +47,12 @@ test('file a composition in a folder, browse into it, search every folder (light
 
 test('kind chips narrow the browser (dark)', async () => {
   const app = await open('../App.tsx', {
+    locale: 'zh-CN',
     width: 1440,
     height: 900,
     colorScheme: 'dark',
     network: 'live',
-    storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);
