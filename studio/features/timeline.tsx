@@ -75,7 +75,7 @@ const TYPE_INK: Record<string, string> = {
 };
 
 // ---- the bar above the lanes: its title, a word about the current frame, and zoom
-const focused = signal<string | null>(null);
+export const focused = signal<string | null>(null);
 
 function Bar() {
   return (
@@ -575,7 +575,7 @@ function Scenes(props: { tl: Timeline; pps: number }) {
 }
 
 /** A model finding waiting for an answer says which way it leans (good or bad); answered and resolved ones go quiet. */
-const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
+export const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
 const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : n.author !== 'judge' ? 'bg-primary-container' : n.verdict === 'good' ? 'bg-good' : 'bg-bad');
 const ink = (n: Note): Tone =>
   !waiting(n) ? 'muted-foreground' : n.author !== 'judge' ? 'on-primary-container' : n.verdict === 'good' ? 'good-foreground' : 'bad-foreground';
