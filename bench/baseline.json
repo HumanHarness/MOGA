@@ -1,0 +1,30 @@
+{
+  "linux-x64-Intel(R) Xeon(R) Processor @ 2.10GHz-4c": {
+    "at": "2026-12-01T10:56:57.823Z",
+    "commit": "91feea5",
+    "metrics": {
+      "render.teaser.cold.seconds": 15.73,
+      "render.teaser.cold.fps": 20.3,
+      "render.teaser.cold.peakMB": 1145,
+      "render.teaser.cold.cpu%": 284,
+      "render.teaser.warm.seconds": 4.46,
+      "accuracy.teaser.worstDiff%": 0.07,
+      "render.teaser-slash.cold.seconds": 18.68,
+      "render.teaser-slash.cold.fps": 20.3,
+      "render.teaser-slash.cold.peakMB": 1451,
+      "render.teaser-slash.cold.cpu%": 273,
+      "render.teaser-slash.warm.seconds": 5.3,
+      "accuracy.teaser-slash.worstDiff%": 0.39,
+      "scrub.teaser.p50ms": 16.7,
+      "scrub.teaser.p95ms": 17.4,
+      "scrub.teaser.maxms": 22.8,
+      "scrub.teaser.heapMB": 8.1,
+      "scrub.teaser.busy%": 9,
+      "scrub.teaser-slash.p50ms": 16.7,
+      "scrub.teaser-slash.p95ms": 17.3,
+      "scrub.teaser-slash.maxms": 24.1,
+      "scrub.teaser-slash.heapMB": 11,
+      "scrub.teaser-slash.busy%": 13
+    }
+  }
+}

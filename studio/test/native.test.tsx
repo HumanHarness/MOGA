@@ -50,3 +50,19 @@ test('every side panel opens and draws', async () => {
     await app.screenshot(out(`panel-${id}`));
   }
 }, 90000);
+
+// dragging the playhead, as a person scrubs: the frame rate and frame costs logged meanwhile (--fps) are what
+// scripts/native-check.ts holds against this machine's baseline
+test('dragging the playhead keeps the preview smooth', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  await app.wait(1200);
+  console.log('perf drag begin');
+  for (let i = 0; i < 3; i++) {
+    await app.drag('label:时间', { x: 420 });
+    await app.drag('label:时间', { x: -420 });
+  }
+  // the readout comes once a second: let the last second of the drag in
+  await app.wait(1100);
+  console.log('perf drag end');
+}, 90000);
