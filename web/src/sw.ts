@@ -1,60 +1,59 @@
-// Service worker (DP9): the stage asks for /media/<file> exactly as it does from the desktop stage server; here the
-// answer comes from the project's copy in the origin private file system. Range requests are honoured for video.
+// Service worker (DP9): the Studio and the stage ask this origin for MOGA's HTTP surface (/api/ops, /api/events,
+// /media, …) exactly as they ask `moga serve` on the desktop. The answer comes from MOGA running in the page (serve.ts):
+// each request goes to the page over a MessageChannel and its response streams back. The stage page itself is the
+// tab's build of runtime/stage.html.
 const sw = globalThis as unknown as ServiceWorkerGlobalScope;
 
 sw.addEventListener('install', () => void sw.skipWaiting());
 sw.addEventListener('activate', (e: ExtendableEvent) => e.waitUntil(sw.clients.claim()));
 
-const TYPES: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-  svg: 'image/svg+xml',
-  webm: 'video/webm',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  wav: 'audio/wav',
-  ogg: 'audio/ogg',
-};
+const FORWARD = ['/api/', '/media/', '/files/', '/library/', '/plugins/', '/reference', '/footage', '/p/'];
 
-async function projectFile(rel: string): Promise<File | null> {
-  try {
-    let d = await (await navigator.storage.getDirectory()).getDirectoryHandle('project');
-    const parts = rel.split('/').filter(Boolean);
-    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p);
-    return await (await d.getFileHandle(parts.at(-1)!)).getFile();
-  } catch {
-    return null;
-  }
+// Every top-level page of this site runs MOGA (boot.ts); a request from the stage's frame goes to the page around it.
+// Messages wait in the page until MOGA there has started and listens (navigator.serviceWorker.startMessages).
+async function backend(from: string): Promise<Client | null> {
+  const all = (await sw.clients.matchAll({ type: 'window' })) as WindowClient[];
+  const top = all.filter((c) => c.frameType === 'top-level');
+  return top.find((c) => c.id === from) ?? top.find((c) => c.focused) ?? top[0] ?? null;
+}
+
+async function forward(e: FetchEvent, u: URL): Promise<Response> {
+  const page = await backend(e.clientId || e.resultingClientId);
+  if (!page) return new Response('MOGA is not running in a page yet', { status: 503 });
+  const req = e.request;
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
+  const headers: Record<string, string> = {};
+  req.headers.forEach((v, k) => (headers[k] = v));
+  const { port1, port2 } = new MessageChannel();
+  return new Promise<Response>((resolve) => {
+    let ctl: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (c) => void (ctl = c),
+      cancel: () => port1.postMessage('close'),
+    });
+    req.signal?.addEventListener('abort', () => port1.postMessage('close'));
+    port1.onmessage = (m: MessageEvent) => {
+      const d = m.data as { head?: [number, Record<string, string>]; chunk?: Uint8Array; end?: true };
+      if (d.head) {
+        const [status, h] = d.head;
+        resolve(new Response(status === 204 || status === 304 ? null : stream, { status, headers: h }));
+      } else if (d.chunk) ctl.enqueue(d.chunk);
+      else if (d.end) {
+        try {
+          ctl.close();
+        } catch {
+          /* already cancelled */
+        }
+        port1.close();
+      }
+    };
+    page.postMessage({ moga: 'request', method: req.method, url: u.pathname + u.search, headers, body }, [port2, ...(body ? [body] : [])]);
+  });
 }
 
 sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
-  if (u.origin !== sw.location.origin || !u.pathname.startsWith('/media/')) return;
-  e.respondWith(
-    (async () => {
-      const rel = decodeURIComponent(u.pathname.slice(1));
-      if (rel.includes('..')) return new Response('bad path', { status: 400 });
-      const f = await projectFile(rel);
-      if (!f) return new Response('not found', { status: 404 });
-      const type = TYPES[rel.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream';
-      const range = /bytes=(\d*)-(\d*)/.exec(e.request.headers.get('range') ?? '');
-      if (!range) return new Response(f, { headers: { 'content-type': type, 'content-length': String(f.size), 'accept-ranges': 'bytes' } });
-      const start = range[1] ? +range[1] : 0;
-      const end = range[2] ? Math.min(+range[2], f.size - 1) : f.size - 1;
-      return new Response(f.slice(start, end + 1), {
-        status: 206,
-        headers: {
-          'content-type': type,
-          'content-length': String(end - start + 1),
-          'content-range': `bytes ${start}-${end}/${f.size}`,
-          'accept-ranges': 'bytes',
-        },
-      });
-    })(),
-  );
+  if (u.origin !== sw.location.origin) return;
+  if (u.pathname === '/runtime/stage.html') return e.respondWith(fetch('/stage.html'));
+  if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });

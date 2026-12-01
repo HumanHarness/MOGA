@@ -2,8 +2,11 @@
 // relays the model providers that do not let a browser call them (no CORS). It is stateless: it keeps nothing, logs
 // nothing, and forwards only to the providers listed here, only for pages on its own origin. The person's key passes
 // through in the request and is never stored.
+// the ones agent/providers.ts marks browser: false
 const RELAYS: Record<string, string> = {
   'opencode-go': 'https://opencode.ai/inference/go/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
 };
 const FORWARD = ['authorization', 'content-type', 'accept', 'x-opencode-session'];
 

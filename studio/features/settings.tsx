@@ -14,6 +14,7 @@ import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { ProviderSettings } from './providers';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -151,6 +152,12 @@ export function SettingsPane() {
           outlined
           testID="settings-lang"
         />
+      </Row>
+      <Row
+        title="模型服务"
+        body="用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。"
+      >
+        <ProviderSettings />
       </Row>
       <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
         <Picker

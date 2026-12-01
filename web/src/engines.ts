@@ -1,11 +1,13 @@
 // agent/engines.ts in the browser (DP9). The desktop engines start Claude Code, Codex or an MCP server as processes; a
-// tab can do none of that. Here the one engine is the person's own model (providers.ts), run with the AI SDK, and its
-// tools are MOGA's operations called in the tab: the same names, descriptions and schemas the MCP server gives.
-import { jsonSchema, stepCountIs, streamText, tool, type ToolSet } from 'ai';
+// tab can do none of that. Here the one engine is `api`, the model service the person set up in Settings
+// (agent/providers.ts), run by the same loop as on the desktop (agent/api-chat.ts); its tools are MOGA's operations
+// called in the tab, with the names, descriptions and schemas the MCP server gives. Services a page cannot call
+// directly go through this site's relay (worker.ts).
 import type { Context } from '../../ops/context.ts';
-import { languageModel, loadSettings, modelOf, providerOf, ready, visionOf } from './providers.ts';
+import { apiTurn, type Tools } from '../../agent/api-chat.ts';
+import { active, route } from '../../agent/providers.ts';
 
-export type EngineId = 'claude' | 'codex' | 'deepseek';
+export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
 export type TurnEvent = { kind: 'text'; text: string } | { kind: 'tool'; call: ToolCall };
 export type TurnInput = {
@@ -27,14 +29,16 @@ export type Engine = {
 };
 
 type Registry = {
-  operations: { name: string; description: string; input: object; image?: boolean }[];
+  operations: { name: string; description: string; input: object }[];
   run(name: string, input: unknown, ctx: Context): Promise<unknown>;
 };
-let bound: { registry: Registry; ctx: () => Context; readFile: (rel: string) => Uint8Array } | null = null;
-/** The Studio hands the engine its registry and context once they exist (the registry imports this module). */
+let bound: { registry: Registry; ctx: () => Context } | null = null;
+/** MOGA in the tab hands the engine its registry and context once they exist (the registry imports this module). */
 export function bindEngine(b: typeof bound) {
   bound = b;
 }
+
+route.via = (p) => (p.browser ? null : `${location.origin}/relay/${p.id}`);
 
 /** Operations a tab cannot run, or that are about the person's machine rather than this project. */
 export const DESKTOP_ONLY = new Set([
@@ -69,7 +73,28 @@ export const DESKTOP_ONLY = new Set([
   'list_chats',
   'get_chat',
   'list_engines',
+  // keys are the person's to give, in Settings
+  'list_providers',
+  'set_provider',
 ]);
+
+function registryTools(): Tools {
+  if (!bound) throw new Error('MOGA has not started in this tab yet');
+  const { registry, ctx } = bound;
+  return {
+    list: async () =>
+      registry.operations.filter((o) => !DESKTOP_ONLY.has(o.name)).map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })),
+    async call(name, input) {
+      if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
+      try {
+        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(), surface: 'mcp' })) };
+      } catch (e) {
+        return { ok: false, text: (e as Error).message };
+      }
+    },
+    close() {},
+  };
+}
 
 const desktop = (label: string, id: EngineId): Engine => ({
   id,
@@ -78,81 +103,20 @@ const desktop = (label: string, id: EngineId): Engine => ({
   turn: () => Promise.reject(new Error(`${label} 需要 MOGA 桌面版`)),
 });
 
-const own: Engine = {
-  id: 'deepseek',
+const api: Engine = {
+  id: 'api',
   get label() {
-    const s = loadSettings();
-    return `${providerOf(s).label} · ${modelOf(s)}`;
+    const a = active();
+    return 'missing' in a ? '自己的模型' : `${a.provider.label} · ${a.model}`;
   },
-  available() {
-    const s = loadSettings();
-    return ready(s) ? { ok: true, detail: providerOf(s).label } : { ok: false, detail: '先选一个模型服务并填入 API key' };
+  available: () => {
+    const a = active();
+    return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
   },
   async turn(i, on) {
-    if (!bound) throw new Error('the Studio has not started the engine yet');
-    const { registry, ctx, readFile } = bound;
-    const s = loadSettings();
-    const vision = visionOf(s);
-    const calls: ToolCall[] = [];
-    const tools: ToolSet = {};
-    for (const o of registry.operations) {
-      if (DESKTOP_ONLY.has(o.name)) continue;
-      tools[o.name] = tool({
-        description: o.description,
-        inputSchema: jsonSchema(o.input as Parameters<typeof jsonSchema>[0]),
-        execute: async (input) => {
-          const call: ToolCall = { name: o.name, input };
-          calls.push(call);
-          on({ kind: 'tool', call });
-          try {
-            const result = await registry.run(o.name, input, { ...ctx(), surface: 'mcp' });
-            call.ok = true;
-            return result;
-          } catch (e) {
-            call.ok = false;
-            return { error: (e as Error).message };
-          }
-        },
-        // a model that can see gets the frames a still returns, like the MCP server sends them
-        ...(o.image && vision
-          ? {
-              toModelOutput: (output: unknown) => {
-                const files = (Array.isArray(output) ? output : [output]).map((r) => (r as { file?: string })?.file).filter((f): f is string => !!f);
-                return {
-                  type: 'content' as const,
-                  value: [
-                    { type: 'text' as const, text: JSON.stringify(output) },
-                    ...files.slice(0, 4).map((f) => ({ type: 'media' as const, mediaType: 'image/png', data: base64(readFile(f)) })),
-                  ],
-                };
-              },
-            }
-          : {}),
-      });
-    }
-    const result = streamText({
-      model: languageModel(s, i.conversation),
-      system: i.system + WEB_NOTE,
-      prompt: i.prompt,
-      tools,
-      stopWhen: stepCountIs(24),
-      abortSignal: i.signal,
-    });
-    let text = '';
-    let part = '';
-    const flush = () => {
-      if (!part.trim()) return (part = '');
-      text += (text ? '\n\n' : '') + part.trim();
-      on({ kind: 'text', text: part.trim() });
-      part = '';
-    };
-    for await (const e of result.fullStream) {
-      if (e.type === 'text-delta') part += e.text;
-      else if (e.type === 'text-end' || e.type === 'finish-step') flush();
-      else if (e.type === 'error') throw e.error instanceof Error ? e.error : new Error(String((e.error as { message?: string })?.message ?? e.error));
-    }
-    flush();
-    return { text, tools: calls, model: modelOf(s) };
+    const a = active();
+    if ('missing' in a) throw new Error(a.missing);
+    return apiTurn({ url: a.url, key: a.key, model: a.model, headers: a.headers }, registryTools(), { ...i, system: i.system + WEB_NOTE }, on);
   },
 };
 
@@ -160,14 +124,9 @@ const own: Engine = {
 const WEB_NOTE = `
 This is MOGA's web version: everything runs in the person's browser. Rendering video (render, preview, sheet), references and the judge are not available here; look at frames with still and check with lint, motion and layers_at. The person exports the video themselves with the Export button. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, start from new_composition, look at list_components, list_motion and taste, then build scenes with put_composition or patch_composition.`;
 
-function base64(b: Uint8Array): string {
-  let s = '';
-  for (let k = 0; k < b.length; k += 0x8000) s += String.fromCharCode(...b.subarray(k, k + 0x8000));
-  return btoa(s);
-}
-
 export const ENGINES: Record<EngineId, Engine> = {
-  deepseek: own,
+  api,
   claude: desktop('Claude Code', 'claude'),
   codex: desktop('Codex', 'codex'),
+  deepseek: desktop('DeepSeek（OPENCODE_GO_API_KEY）', 'deepseek'),
 };

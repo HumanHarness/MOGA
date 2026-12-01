@@ -1,9 +1,16 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { computed, signal, Storage } from 'nsh';
 
-export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
+// On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
+// of it) and answers on the page's own origin.
+type Page = { mogaInPage?: boolean; location?: { origin: string }; top?: Page | null };
+const page = ((globalThis as Page).top ?? globalThis) as Page;
+export const WEB = !!page.mogaInPage;
+export const DEFAULT_SERVER = WEB ? page.location!.origin : 'http://127.0.0.1:8790';
+// the app's frame is not one the page's service worker answers for, so its requests go out through the page
+if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
 export const server = signal(DEFAULT_SERVER);
-Storage.getItem('moga.server').then((v) => v && server.set(v));
+if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
 export const projectId = signal('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
@@ -171,7 +178,7 @@ export type ChatSummary = {
   status: 'running' | 'done' | 'error' | 'empty';
   preview: string;
 };
-export type EngineId = 'claude' | 'codex' | 'deepseek';
+export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 export type Skill = { name: string; description: string };
 

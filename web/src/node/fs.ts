@@ -7,7 +7,13 @@ const fs = createFsFromVolume(vol) as unknown as typeof import('node:fs');
 
 /** Paths written or removed since the last flush. */
 export const touched = new Set<string>();
-const note = (p: unknown) => typeof p === 'string' && touched.add(p);
+/** Told of each path written or removed, as it happens (the Studio's live updates, /api/events). */
+export const written = new Set<(p: string) => void>();
+const note = (p: unknown) => {
+  if (typeof p !== 'string') return;
+  touched.add(p);
+  written.forEach((f) => f(p));
+};
 const wrap = <K extends keyof typeof fs>(name: K, paths: (args: unknown[]) => unknown[]) => {
   const f = (fs as any)[name].bind(fs);
   (fs as any)[name] = (...args: unknown[]) => {

@@ -7,7 +7,8 @@ export const spawn = no('running a program');
 export const spawnSync = no('running a program');
 export const execFileSync = no('running a program');
 export const createServer = no('a server');
-export const homedir = () => '/home';
+// the tab's home folder is kept with the project in browser storage (store.ts mirrors /moga), so the MOGA home is too
+export const homedir = () => '/moga/home';
 export const tmpdir = () => '/tmp';
 export const platform = () => 'browser';
 export const createInterface = no('reading a process');

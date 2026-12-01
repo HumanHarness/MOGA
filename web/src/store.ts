@@ -5,8 +5,11 @@ import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
 import { REPO } from '../../ops/project.ts';
 
-export const PROJECT = '/project';
-const OPFS_DIR = 'project';
+/** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
+export const ROOT = '/moga';
+export const PROJECT = `${ROOT}/project`;
+export const HOME = `${ROOT}/home`;
+const OPFS_DIR = 'moga';
 
 // What the operations read from the MOGA repo: the kit's tokens and schemas, MOGA's video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
@@ -81,8 +84,8 @@ export async function boot(): Promise<{ fresh: boolean }> {
   const root = await opfs();
   let any = false;
   for await (const [rel, file] of walk(root)) {
-    any = true;
-    put(`${PROJECT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
+    if (rel.startsWith('project/')) any = true;
+    put(`${ROOT}/${rel}`, new Uint8Array(await file.arrayBuffer()));
   }
   if (!any) await seed(root);
   touched.clear();
@@ -97,7 +100,7 @@ async function seed(root: FileSystemDirectoryHandle) {
     put(`${PROJECT}/${relOf(k)}`, bytes);
   }
   // everything goes to OPFS before the stage asks the service worker for media
-  for (const f of listFiles(PROJECT)) await writeOpfs(root, f.slice(PROJECT.length + 1), fs.readFileSync(f) as Uint8Array);
+  for (const f of listFiles(PROJECT)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
 }
 
 function listFiles(dir: string): string[] {
@@ -110,14 +113,14 @@ function listFiles(dir: string): string[] {
 
 /** Mirrors what the last operations wrote or removed to OPFS. */
 export async function flush(): Promise<void> {
-  const paths = [...touched].filter((p) => p.startsWith(PROJECT + '/'));
+  const paths = [...touched].filter((p) => p.startsWith(ROOT + '/'));
   touched.clear();
   if (!paths.length) return;
   const root = await opfs();
   for (const p of paths) {
-    const rel = p.slice(PROJECT.length + 1);
+    const rel = p.slice(ROOT.length + 1);
     if (!fs.existsSync(p)) await removeOpfs(root, rel);
-    else if (fs.statSync(p).isDirectory()) for (const f of listFiles(p)) await writeOpfs(root, f.slice(PROJECT.length + 1), fs.readFileSync(f) as Uint8Array);
+    else if (fs.statSync(p).isDirectory()) for (const f of listFiles(p)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);
     else await writeOpfs(root, rel, fs.readFileSync(p) as Uint8Array);
   }
 }

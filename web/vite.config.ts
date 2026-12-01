@@ -2,8 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
-import react from '@vitejs/plugin-react';
-import stylex from '@stylexjs/unplugin';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
@@ -44,6 +42,41 @@ function tabModules(): Plugin {
       if (!importer || !source.startsWith('.')) return null;
       const abs = path.resolve(path.dirname(importer), source);
       return swap[abs] ?? null;
+    },
+  };
+}
+
+// The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
+// with boot.ts started first so MOGA answers before the Studio asks.
+const STUDIO = path.join(web, '.studio');
+function studioPage(): Plugin {
+  let boot = '';
+  let out = '';
+  return {
+    name: 'moga-studio-page',
+    apply: 'build',
+    configResolved(c) {
+      out = path.resolve(c.root, c.build.outDir);
+    },
+    generateBundle(_o, bundle) {
+      boot = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot')!.fileName;
+    },
+    writeBundle() {
+      const app = fs.existsSync(STUDIO) && fs.readdirSync(STUDIO).find((d) => fs.existsSync(path.join(STUDIO, d, 'index.html')));
+      if (!app) throw new Error('no packaged Studio in web/.studio: run `pnpm web:studio` (needs nsh and its web component)');
+      // Cloudflare compresses on its own: the packager's .br and .gz copies are left out
+      fs.cpSync(path.join(STUDIO, app), out, { recursive: true, filter: (f) => !/\.(br|gz)$/.test(f) });
+      const page = path.join(out, 'index.html');
+      const html = fs.readFileSync(page, 'utf8');
+      const start = /<script type="module" src="(nsh-start\.[0-9a-f]+\.js)"><\/script>/.exec(html);
+      if (!start) throw new Error("the packaged Studio's page has no nsh-start script");
+      fs.writeFileSync(
+        page,
+        html
+          .replace('<html lang="en">', '<html lang="zh-CN">')
+          .replace(/<title>[^<]*<\/title>/, '<title>MOGA · 在浏览器里试用</title>')
+          .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
+      );
     },
   };
 }
@@ -94,17 +127,18 @@ export default defineConfig({
     relayDev(),
     tabModules(),
     nodePolyfills({ include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'], globals: { Buffer: true, process: true, global: true } }),
-    stylex.vite({ useCSSLayers: true, dev: process.env.NODE_ENV === 'development', runtimeInjection: false }),
-    react(),
+    studioPage(),
   ],
   server: { fs: { allow: [repo] } },
+  // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
+  preview: { cors: { origin: '*' }, headers: { 'access-control-allow-origin': '*' } },
   worker: { format: 'es' },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     target: 'es2022',
     rollupOptions: {
-      input: { index: path.join(web, 'index.html'), stage: path.join(web, 'stage.html'), sw: path.join(web, 'src/sw.ts') },
+      input: { boot: path.join(web, 'src/boot.ts'), stage: path.join(web, 'stage.html'), sw: path.join(web, 'src/sw.ts') },
       output: { entryFileNames: (c) => (c.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
     },
   },

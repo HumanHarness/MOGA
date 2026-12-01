@@ -7,3 +7,4 @@ examples/*/history/
 web/dist/
 web/stage.html
 .wrangler/
+web/.studio/

@@ -8,7 +8,7 @@ import { registry } from '../../ops/registry.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
-import { boot, flush, PROJECT, readProjectFile } from './store.ts';
+import { boot, flush, HOME, PROJECT } from './store.ts';
 
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
@@ -18,7 +18,11 @@ export async function start(): Promise<{ fresh: boolean }> {
     await navigator.serviceWorker.register(import.meta.env.DEV ? '/src/sw.ts' : '/sw.js', { type: 'module', scope: '/' });
     await navigator.serviceWorker.ready;
   }
+  // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
+  process.env.MOGA_HOME = HOME;
   const r = await boot();
+  // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
+  setInterval(() => void flush(), 1000);
   const project = new Project(PROJECT);
   ctx = {
     project,
@@ -28,7 +32,7 @@ export async function start(): Promise<{ fresh: boolean }> {
     surface: 'http',
     onChange: () => changed(),
   };
-  bindEngine({ registry, ctx: () => ctx!, readFile: readProjectFile });
+  bindEngine({ registry, ctx: () => ctx! });
   return r;
 }
 
