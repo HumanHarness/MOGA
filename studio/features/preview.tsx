@@ -2,7 +2,7 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, View, WebView, type WebViewRef } from 'nsh';
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
@@ -412,43 +412,83 @@ function Tabs() {
       : t.kind === 'reference'
         ? (references().find((r) => r.path === t.name)?.name ?? t.name)
         : t.name;
+  // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
+  // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
+  let strip: ScrollRef | undefined;
+  const edges: { x: number; width: number }[] = [];
+  const x = signal(0);
+  const view = signal(0);
+  const content = signal(0);
+  const max = computed(() => Math.max(0, content() - view()));
+  const to = (nx: number) => {
+    const v = Math.max(0, Math.min(max(), nx));
+    strip?.scrollTo({ x: v, animated: false });
+    x.set(v);
+  };
+  effect(() => {
+    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view
+    const box = edges[active()];
+    const w = view();
+    content();
+    if (!box || !w) return;
+    const now = untracked(x);
+    if (box.x < now) to(box.x);
+    else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
+  });
   return (
-    <Scroll horizontal class="flex-1">
-      <View class="flex-row items-center gap-(--space-2)">
-        {tabs().map((t, i) => (
-          <View
-            class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
-            testID={`tab-${t.kind}-${t.name}`}
-          >
-            <Press
-              onPress={() => switchTab(i)}
-              selected={i === active()}
-              class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-              accessibilityLabel={`${KIND_NAME[t.kind]} ${title(t)}`}
+    <View class="flex-1 flex-row items-center gap-(--space-1)">
+      <If when={x() > 1}>
+        <IconButton icon="chevron-left" label="前面的标签" size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
+      </If>
+      <Scroll
+        horizontal
+        class="flex-1"
+        testID="tab-strip"
+        ref={(r) => (strip = r)}
+        scrollEventThrottle={50}
+        onScroll={(e) => x.set(e.offset.x)}
+        onLayout={(e) => view.set(e.bounds.size.width)}
+      >
+        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
+          {tabs().map((t, i) => (
+            <View
+              class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+              testID={`tab-${t.kind}-${t.name}`}
+              onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
             >
-              <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-              <Text
-                class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+              <Press
+                onPress={() => switchTab(i)}
+                selected={i === active()}
+                class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                accessibilityLabel={`${KIND_NAME[t.kind]} ${title(t)}`}
               >
-                {title(t)}
-              </Text>
-            </Press>
-            <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
-          </View>
-        ))}
-        <Picker
-          items={items()}
-          value={null}
-          icon="plus"
-          onChange={(v) => {
-            const [kind, ...rest] = v.split(':');
-            openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
-          }}
-          label="打开合成、素材或参考"
-          testID="open-tab"
-        />
-      </View>
-    </Scroll>
+                <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                <Text
+                  class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                >
+                  {title(t)}
+                </Text>
+              </Press>
+              <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
+            </View>
+          ))}
+        </View>
+      </Scroll>
+      <If when={max() - x() > 1}>
+        <IconButton icon="chevron-right" label="后面的标签" size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
+      </If>
+      <Picker
+        items={items()}
+        value={null}
+        icon="plus"
+        onChange={(v) => {
+          const [kind, ...rest] = v.split(':');
+          openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
+        }}
+        label="打开合成、素材或参考"
+        testID="open-tab"
+      />
+    </View>
   );
 }
 
@@ -463,7 +503,6 @@ function Toolbar() {
   return (
     <PanelHeader>
       <Tabs />
-      <View class="flex-1" />
       {/* a reference is pixels: nothing to check */}
       <If when={!reference()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />

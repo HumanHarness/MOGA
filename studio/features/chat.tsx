@@ -1,13 +1,13 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, Image, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import type { Message, Quote, Ref } from '../api';
+import { server, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -281,7 +281,39 @@ function Bubble(props: { m: Message }) {
 
 // What @ can point at, in the order a person reaches for it: the tabs they have open, the feedback already given
 // (comments, good and bad examples), every asset in the project, then the parts of what is on screen and templates.
-type Option = { key: string; label: string; detail: string; group: string; icon: IconName; ref?: Ref; skill?: string; search?: string };
+type Option = {
+  key: string;
+  label: string;
+  detail: string;
+  group: string;
+  icon: IconName;
+  ref?: Ref;
+  skill?: string;
+  search?: string;
+  /** Feedback rows: the file it is about and when, as one chip (teaser · 0:06–0:10), and the frame saved with it. */
+  file?: { name: string; icon: IconName; time?: string };
+  verdict?: 'good' | 'bad';
+  thumb?: string;
+};
+/** m:ss, with a tenth when either end of the stretch is not on a whole second. */
+const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${tenth ? s.toFixed(1).padStart(4, '0') : String(Math.round(s)).padStart(2, '0')}`;
+};
+const span = (from?: number, to?: number) => {
+  if (from === undefined) return undefined;
+  if (to === undefined || to === from) return clock(from);
+  const tenth = [from, to].some((t) => !Number.isInteger(+t.toFixed(1)));
+  return `${clock(from, tenth)}–${clock(to, tenth)}`;
+};
+/** The file a mark is about: a reference's file name, an asset, or a composition. */
+function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
+  const time = span(e.from ?? e.t, e.to);
+  if (e.reference) return { name: e.reference.split('/').pop() ?? e.reference, icon: 'video', time };
+  if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
+  return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
+}
 const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
 function mentionOptions(query: string): Option[] {
   const tl = timeline();
@@ -298,8 +330,10 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
     out.push({
       key: 'note:' + n.id,
-      label: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s${n.to !== undefined ? `-${+n.to.toFixed(2)}s` : ''}${n.layer ? `/${n.layer}` : ''}`,
-      detail: `批注 · ${n.text}`,
+      label: n.layer ?? '批注',
+      detail: n.text,
+      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
+      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
       group: '反馈',
       icon: 'message-square',
       ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
@@ -308,14 +342,19 @@ function mentionOptions(query: string): Option[] {
   for (const e of examples().slice().reverse())
     out.push({
       key: 'example:' + e.id,
-      label: e.address ?? e.id,
-      detail: `${e.verdict === 'good' ? '好' : '不好'} · ${e.note}`,
+      label: e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : ''),
+      detail: e.note,
+      file: fileOf(e),
+      verdict: e.verdict,
+      thumb: e.still ? `${server()}/${e.still}` : undefined,
       group: '反馈',
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
         e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
         ...e.tags,
         ...(e.mentions ?? []).map((m) => '@' + m),
+        e.address,
+        e.reference,
         e.layer,
         e.track,
         e.asset,
@@ -328,8 +367,9 @@ function mentionOptions(query: string): Option[] {
   for (const r of references())
     out.push({
       key: 'reference:' + r.path,
-      label: r.path,
-      detail: `参考 · ${r.duration.toFixed(1)} s${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      label: r.name,
+      detail: `参考 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      search: r.path,
       group: '参考',
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
@@ -426,7 +466,7 @@ function Composer() {
   return (
     <View class="gap-(--space-3) p-(--space-4)">
       <If when={options().length}>
-        <View class="gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2)" testID="suggestions">
+        <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
           {options().map((o, i) => (
             <>
               {o.group !== options()[i - 1]?.group ? (
@@ -436,18 +476,35 @@ function Composer() {
               ) : null}
               <Press
                 onPress={() => pick(o)}
-                class="flex-row items-center gap-(--space-4) rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent"
-                accessibilityLabel={`@${o.label}`}
+                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent"
+                accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
               >
-                <Icon name={o.icon} size={16} tone="muted-foreground" />
-                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
-                <Text class="flex-1 truncate text-right text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {o.detail}
-                </Text>
+                {o.file ? (
+                  <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+                    {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
+                  </View>
+                ) : (
+                  <View class="w-8 items-center">
+                    <Icon name={o.icon} size={16} tone="muted-foreground" />
+                  </View>
+                )}
+                <View class="flex-1 gap-(--space-1)">
+                  {o.file ? (
+                    <View class="flex-row items-center gap-(--space-2)">
+                      <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
+                      {o.label ? (
+                        <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                  )}
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
+                </View>
               </Press>
             </>
           ))}
-        </View>
+        </Scroll>
       </If>
       <View class="flex-row flex-wrap gap-(--space-2)" testID="draft-chips">
         <If when={focusRef()}>

@@ -54,6 +54,7 @@ export const ICONS = [
   'puzzle',
   'panel-bottom',
   'video',
+  'chevron-right',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

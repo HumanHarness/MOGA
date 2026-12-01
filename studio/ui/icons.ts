@@ -48,6 +48,7 @@ import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
+import chevronRight from '../icons/chevron-right.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -99,5 +100,6 @@ export const ICONS = {
   puzzle: puzzle,
   'panel-bottom': panelBottom,
   video: video,
+  'chevron-right': chevronRight,
 };
 export type IconName = keyof typeof ICONS;
