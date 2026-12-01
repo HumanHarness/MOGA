@@ -25,6 +25,7 @@ import { compareSeries, imageFrames, measure, videoFrames, type Region } from '.
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
+import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
@@ -122,6 +123,16 @@ const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
 const rel = (ctx: Context, f: string) => path.relative(ctx.project.dir, f);
+/** A stretch of the history: from..to, or one commit (from its parent to it). */
+const stretch = (ctx: Context, i: In): { from: string; to: string } => {
+  if (i.commit && !i.from) {
+    const c = history.get(ctx.project, i.commit);
+    if (!c.parent) throw new Error(`commit ${c.id} is where the history starts: nothing before it to compare`);
+    return { from: c.parent, to: c.id };
+  }
+  if (!i.from) throw new Error('give from (and to), or commit');
+  return { from: i.from, to: i.to ?? 'now' };
+};
 const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { scene: i.scene, from: i.from, to: i.to });
 const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
@@ -2799,6 +2810,79 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['from'], properties: { from: { type: 'string' }, to: { type: 'string' }, path: { type: 'string' } } },
     positional: ['from', 'to'],
     run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
+  },
+  {
+    name: 'changes',
+    fr: 'FR1',
+    description:
+      'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per layer, scene, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit.',
+    input: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, commit: { type: 'string' } } },
+    positional: ['from', 'to'],
+    run: (ctx, i) => {
+      const r = stretch(ctx, i);
+      return review.changes(ctx.project, r.from, r.to);
+    },
+  },
+  {
+    name: 'review_change',
+    fr: 'FR1',
+    description:
+      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back. feedback (with rollback): why, as a bad note on each element, made before it is taken back so the note is about what the agent did; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+    mutates: true,
+    keepsHistory: true,
+    input: {
+      type: 'object',
+      required: ['decision'],
+      properties: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        commit: { type: 'string' },
+        units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
+        decision: { enum: ['accept', 'rollback'] },
+        feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
+      },
+    },
+    run: async (ctx, i) => {
+      const r = stretch(ctx, i);
+      const all = review.changes(ctx.project, r.from, r.to);
+      const ids: string[] = i.units ?? all.units.map((u) => u.id);
+      const units = ids.map((id) => {
+        const u = all.units.find((x) => x.id === id);
+        if (!u) throw new Error(`no change to "${id}" in ${all.from}..${all.to} (changes lists them)`);
+        return u;
+      });
+      if (i.decision === 'accept') {
+        review.record(ctx.project, all.from, all.to, ids, 'accepted');
+        return { decision: 'accepted', units: ids };
+      }
+      if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
+      const who = commitOf(ctx, 'review_change', i);
+      const names = units.map(review.label).join('、');
+      const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
+      return history.around(ctx.project, { ...who, message }, async () => {
+        // the note first, while the element is still what the agent made: it is a case of what the person did not want
+        const notes: Record<string, string> = {};
+        if (i.feedback)
+          for (const u of units) {
+            if (!u.composition) continue;
+            const note = (await OPS.add_note!.run(ctx, {
+              composition: u.composition,
+              t: u.start ?? u.at ?? 0,
+              ...(u.end !== undefined && u.start !== undefined && u.end > u.start ? { to: u.end } : {}),
+              ...(u.scene ? { scene: u.scene } : {}),
+              ...(u.layer ? { layer: u.layer } : {}),
+              text: i.feedback,
+              author: 'human',
+              verdict: 'bad',
+              tags: ['rollback'],
+            })) as Note | undefined;
+            if (note) notes[u.id] = note.id;
+          }
+        const done = review.rollback(ctx.project, all.from, all.to, ids);
+        review.record(ctx.project, all.from, all.to, ids, 'rolled_back', notes);
+        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes };
+      });
+    },
   },
   {
     name: 'show',

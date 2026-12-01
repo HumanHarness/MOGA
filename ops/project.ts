@@ -183,15 +183,17 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
-    const doc = this.get('compositions', composition);
-    return this.localize(this.withTaste({ ...doc, assets: { ...this.assets(), ...doc.assets } }), lang);
+    return this.stageDocOf(this.get('compositions', composition), this.assets(), lang);
+  }
+  /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
+  stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string): Doc {
+    return this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang);
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
-  assetDoc(name: string, lang?: string): Doc {
-    return this.localize(this.assetDocSource(name), lang);
+  assetDoc(name: string, lang?: string, a?: Asset): Doc {
+    return this.localize(this.assetDocSource(name, a), lang);
   }
-  assetDocSource(name: string): Doc {
-    const a = this.get('assets', name);
+  assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());
     const c = MG.compile(this.withTaste({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
