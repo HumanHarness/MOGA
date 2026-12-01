@@ -28,14 +28,17 @@ export function Combo(props: {
   const chosen = () => props.items.find((i) => i.value === props.value);
   const branded = () => props.items.some((i) => i.brand);
   // the rows the list shows: titles holding what is typed, as the combobox filters them
+  // while one types, an item's id is searched too (a pasted "deepseek/deepseek-v4.1-flash"); at rest the field and the
+  // screen reader say its title alone
+  const searched = (i: ComboItem) => (query() && i.detail && i.detail !== i.title ? `${i.title} ${i.detail}` : i.title);
   const shown = () => {
-    const q = query().trim().toLowerCase();
-    return q ? props.items.filter((i) => i.title.toLowerCase().includes(q)).length : props.items.length;
+    const q = query().toLowerCase();
+    return q ? props.items.filter((i) => searched(i).toLowerCase().includes(q)).length : props.items.length;
   };
   return (
     <View ref={at}>
       <Combobox
-        items={props.items.map((i) => ({ value: i.value, title: i.title }))}
+        items={props.items.map((i) => ({ value: i.value, title: searched(i) }))}
         value={props.value ? [props.value] : []}
         onChange={({ value }) => {
           const v = value[0];
@@ -60,18 +63,18 @@ export function Combo(props: {
         }
         popupClass="rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
         listClass="max-h-80"
-        itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container selected:bg-secondary disabled:opacity-40"
+        itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container disabled:opacity-40"
         renderItem={(e) => {
           const item = props.items[e.index];
           return (
             <View class="flex-row items-center gap-(--space-3)">
               {branded() ? <BrandIcon brand={item?.brand} size={18} /> : null}
               <View class="min-w-0 flex-1">
-                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
+                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:font-semibold group-selected:text-primary">
                   {item?.title ?? e.title}
                 </Text>
                 {item?.detail && item.detail !== item.title ? (
-                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground group-selected:text-secondary-foreground">
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground group-selected:text-primary">
                     {item.detail}
                   </Text>
                 ) : null}
