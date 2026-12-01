@@ -12,5 +12,31 @@ The person @-mentioned a website (`<mention kind="site">`) and wants its promo: 
    - Overlap moves. The next move starts before the last one settles (about a third of the way into its settle); text arrives while the camera is still easing in, not after it stops. Nothing holds still for more than about a second and a half: keep a slow drift (`idle`, or a camera creep) under every hold.
    - Words over pictures, not instead of them. Big type (the site's own heading, split by character or word with `chars-in` / `chars-rise`) appears over or beside the real screenshot it belongs to, in the site's colours (`{site.<name>.*}` tokens); at most one line of words on screen at a time.
    - End on the site's call to action (its main button's words, drawn with its colours and corner radius) and its address.
+     The shape of it, so there is nothing to probe (one scene; the camera's x, y are the world point at the frame's centre):
+   ```json
+   {
+     "id": "world",
+     "start": 0,
+     "end": 20,
+     "camera": {
+       "props": { "x": 960, "y": 450, "zoom": 1.1 },
+       "anim": [
+         { "prop": "y", "to": 1400, "at": 2.2, "ease": "{video.motion.spring.glide}" },
+         { "prop": "zoom", "to": 1.4, "at": 2.6, "ease": "{video.motion.spring.soft}" }
+       ]
+     },
+     "layers": [
+       { "id": "hero", "type": "image", "bleed": true, "props": { "src": "/sites/<name>/light.png", "x": 960, "y": 450, "w": 1440, "h": 900 } },
+       { "id": "part2", "type": "image", "bleed": true, "props": { "src": "/sites/<name>/section-2.png", "x": 960, "y": 1400, "w": 1440, "h": 700 } },
+       {
+         "id": "line2",
+         "type": "text",
+         "props": { "text": "<its heading>", "x": 960, "y": 1180, "fontSize": 72, "split": "char", "color": "{site.<name>.ink}" },
+         "motion": [{ "use": "chars-in", "at": 2.4 }]
+       }
+     ]
+   }
+   ```
+   A layer's x, y is its centre; put a part at y = its page y + h / 2 (plus where the hero ends if you stack them yourself). Words that must stay put while the camera moves take `"fixed": true`.
 3. Build it: one composition, 15 to 30 s, 1920x1080 at 30 fps unless asked. Lay out first, then motion; every move a preset (`list_motion`) or a camera key with a token ease. Run `lint` until it has no errors, then `sheet` and `preview` and look at them: if two neighbouring frames look like separate slides, join them with a camera move or a carried layer.
 4. Reply with the plan from step 1 (promise, parts, words), the composition name and what the camera does in each part.
