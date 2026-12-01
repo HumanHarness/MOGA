@@ -21,7 +21,8 @@ import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
 import { windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
-import { tell } from '../store';
+import { op } from '../api';
+import { info, switchProject, tell, timeline } from '../store';
 import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
 
 type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
@@ -90,7 +91,26 @@ export function endGuide() {
 export async function firstRun() {
   if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
   void Storage.setItem(DONE_KEY, 'offered');
-  tell('第一次用 MOGA？跟着指针做 7 个小任务', { label: '开始', run: () => startGuide() });
+  tell('第一次用 MOGA？打开样例工程，跟着指针做 7 个小任务', { label: '开始', run: () => startGuide() });
+}
+
+export const SAMPLE_NAME = 'MOGA 样例工程';
+const opening = signal(false);
+/** Opens (a copy of) the sample project in this window, then the tasks start there: it has a film, pictures, footage
+ * and music to try things on, and nothing of the person's own is touched. */
+async function withSample() {
+  opening.set(true);
+  try {
+    const p = await op<{ id: string }>('new_project', { name: SAMPLE_NAME, sample: true });
+    await switchProject(p.id);
+    for (let k = 0; k < 100 && !(info()?.id === p.id && timeline()); k++) await wait(100);
+    remember();
+  } catch (e) {
+    tell(`样例工程没打开：${(e as Error).message}`);
+  } finally {
+    opening.set(false);
+  }
+  void playTask();
 }
 
 // ---- the pointer
@@ -525,7 +545,7 @@ function Card(props: { last: boolean }) {
           <Text class={`${body} tabular-nums text-muted-foreground`}>
             {props.last
               ? `${g().done.filter(Boolean).length} 个任务完成。想再看哪一步，在「设置」里点「新手引导」。`
-              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、选素材、给反馈、和 AI 对话、导入素材。每个任务先看指针在真的界面上做一遍，再你自己来。`}
+              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、选素材、给反馈、和 AI 对话、导入素材。每个任务先看指针在真的界面上做一遍，再你自己来。建议在样例工程里做：里面有一支短片、图片、视频和音乐，随便改，你自己的工程不会动。`}
           </Text>
           <View class="flex-row justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (
@@ -533,7 +553,15 @@ function Card(props: { last: boolean }) {
             ) : (
               <>
                 <Button label="以后再说" variant="text" onPress={endGuide} testID="guide-later" />
-                <Button label="开始" onPress={() => void playTask()} testID="guide-start" />
+                <If when={info()?.name !== SAMPLE_NAME}>
+                  <Button label="在这个工程里" variant="tonal" disabled={opening()} onPress={() => void playTask()} testID="guide-start-here" />
+                </If>
+                <Button
+                  label={info()?.name === SAMPLE_NAME ? '开始' : '打开样例工程'}
+                  disabled={opening()}
+                  onPress={() => void (info()?.name === SAMPLE_NAME ? playTask() : withSample())}
+                  testID="guide-start"
+                />
               </>
             )}
           </View>

@@ -78,6 +78,11 @@ const track = (n: number) => {
   const k = t?.[Math.min(n, t.length - 1)]?.track;
   return k ? `track-${k}` : null;
 };
+/** What to ask: in the sample, its postcard picture gets an entrance; elsewhere, the title. */
+const ask = () =>
+  info()?.compositions.some((c) => c.name === 'promo')
+    ? '把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正'
+    : '标题出现得再慢一点，带一点弹性';
 const ready = () => engines().find((e) => e.ok);
 const answered = () => chat()?.messages.filter((m) => m.role === 'agent' && m.status !== 'running' && m.text).length ?? 0;
 /** While the agent works: what it is doing, so the wait reads as progress. */
@@ -185,7 +190,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       blocked: () => (ready() ? null : '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'),
       demo: [
         { do: 'press', target: 'rail-chat', say: '打开「对话」。' },
-        { do: 'type', target: 'composer', text: '标题出现得再慢一点，带一点弹性', say: '一句话说想怎么改。', open: 'chat' },
+        { do: 'type', target: 'composer', text: ask, say: '一句话说想怎么改。', open: 'chat' },
         { do: 'press', target: 'send', say: '发出去。' },
         { do: 'wait', target: 'messages', until: () => !chat()?.messages.some((m) => m.status === 'running'), timeout: 300000, say: working },
       ],

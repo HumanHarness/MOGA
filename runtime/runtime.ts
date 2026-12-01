@@ -65,7 +65,7 @@ type Theme = 'light' | 'dark';
         e.dataset.layer = l.id;
         if (l.type === 'image') {
           const img = document.createElement('img');
-          img.src = String(l.props.src);
+          img.src = local(String(l.props.src));
           e.appendChild(img);
         }
         // a fixed layer listed before the world's layers sits behind them, one listed after sits in front
@@ -75,6 +75,12 @@ type Theme = 'light' | 'dark';
         nodes.set(s.id + '/' + l.id, e);
       }
     }
+  }
+
+  // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
+  // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
+  function local(src: string) {
+    return src.startsWith('/') ? '..' + src : src;
   }
 
   // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,

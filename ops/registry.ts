@@ -2503,10 +2503,19 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'new_project',
     fr: 'FR1',
-    description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
+    description:
+      "Make a project: empty (moga.json, compositions/, assets/, media/), or with sample: a copy of MOGA's sample project (a short film with footage, pictures and music to try things on; the copy is the person's own). In dir, or a folder named after it in the MOGA home; a sample already copied there is opened again. Returns its id.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80 },
+        dir: { type: 'string' },
+        sample: { type: 'boolean', description: "Start from MOGA's sample project." },
+      },
+    },
     positional: ['name'],
-    run: (_ctx, i) => projects.newProject(i.name, i.dir),
+    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample),
   },
   {
     name: 'import_item',
