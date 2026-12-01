@@ -383,11 +383,16 @@ type Theme = 'light' | 'dark';
       await new Promise((r) => setTimeout(r, 30));
     }
     if (gen !== playGen) return;
+    // with sound, the sound card's clock is the clock (what is heard is never ahead of or behind the picture);
+    // without, or where the page may not play sound, the page's
+    const heard = await startSounds(n0 / fps);
+    if (gen !== playGen) return stopSounds();
     const t0 = performance.now();
+    const elapsed = heard ?? (() => (performance.now() - t0) / 1000);
     let last = -1;
     const step = () => {
       if (gen !== playGen) return;
-      const n = n0 + Math.floor(((performance.now() - t0) * fps) / 1000);
+      const n = n0 + Math.max(0, Math.floor(elapsed() * fps));
       if (n >= C.frames) {
         pause();
         onFrame?.(null);
@@ -405,10 +410,70 @@ type Theme = 'light' | 'dark';
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
     playGen++;
+    stopSounds();
     if (!playing) return lastT;
     playing = false;
     renderFrame(lastT);
     return lastT;
+  }
+
+  // The composition's sounds while it plays, mixed as a render mixes them (ops/render.ts mixSounds) for the stretch
+  // from the playhead on: each starts at its `at`, from `in` seconds into its file, for `dur`, at `volume`, with
+  // linear fades. Returns the time heard since the playhead (the sound card's clock, less its output latency), or
+  // null when there is nothing to hear or the page may not play sound yet.
+  let audio: AudioContext | null = null;
+  const sounds = new Map<string, Promise<AudioBuffer | null>>();
+  let voices: AudioBufferSourceNode[] = [];
+  async function startSounds(from: number): Promise<(() => number) | null> {
+    const list = C.meta.sounds ?? [];
+    if (!list.length || typeof AudioContext === 'undefined') return null;
+    audio ??= new AudioContext();
+    const ctx = audio;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
+    if (ctx.state !== 'running') return null;
+    const bufs = await Promise.all(
+      list.map((x) => {
+        if (!sounds.has(x.src))
+          sounds.set(
+            x.src,
+            fetch(local(x.src))
+              .then((r) => r.arrayBuffer())
+              .then((b) => ctx.decodeAudioData(b))
+              .catch(() => null),
+          );
+        return sounds.get(x.src)!;
+      }),
+    );
+    // scheduled a little ahead, so every sound starts on the same sample
+    const t0 = ctx.currentTime + 0.05;
+    list.forEach((x, i) => {
+      const buf = bufs[i];
+      const at = (x.at ?? 0) - from;
+      const skip = (x.in ?? 0) + Math.max(0, -at);
+      const dur = Math.max(0, (x.dur ?? Infinity) - Math.max(0, -at));
+      if (!buf || !(dur > 0) || skip >= buf.duration) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const vol = x.volume ?? 1;
+      const start = t0 + Math.max(0, at);
+      const len = Math.min(dur, buf.duration - skip);
+      gain.gain.setValueAtTime(x.fadeIn ? 0 : vol, start);
+      if (x.fadeIn) gain.gain.linearRampToValueAtTime(vol, start + x.fadeIn);
+      if (x.fadeOut && Number.isFinite(dur)) {
+        gain.gain.setValueAtTime(vol, start + Math.max(0, dur - x.fadeOut));
+        gain.gain.linearRampToValueAtTime(0, start + dur);
+      }
+      src.connect(gain).connect(ctx.destination);
+      src.start(start, skip, len);
+      voices.push(src);
+    });
+    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+    return () => ctx.currentTime - t0 - late;
+  }
+  function stopSounds() {
+    for (const v of voices) v.stop();
+    voices = [];
   }
 
   const clips = new Map<string, Promise<string>>();

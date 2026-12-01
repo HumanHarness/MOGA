@@ -52,7 +52,8 @@ fs.writeFileSync(
 );
 const code = (left: number, right: number) => Math.round((left - 16) / 16) + 14 * Math.round((right - 16) / 16);
 const server = await listen(createStageHandler(ctx.project), 0);
-const browser = await chromium.launch();
+// sound plays without a click first, as in the Studio (the press of Play is the app's, not the page's)
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 after(async () => {
   await browser.close();
   server.close();
@@ -96,5 +97,44 @@ test('playing shows, at every frame, the frame its still shows', async () => {
   }
   // paused, the layer is back on its still
   await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
+  await page.close();
+});
+
+test('playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact', async () => {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', path.join(dir, 'media', 'tone.wav')]);
+  const doc = JSON.parse(fs.readFileSync(path.join(dir, 'compositions', 'coded.json'), 'utf8'));
+  doc.meta.sounds = [
+    { src: '/media/tone.wav', at: 0.5, in: 1, volume: 0.5, fadeIn: 0.2 },
+    { src: '/media/tone.wav', at: 0, dur: 0.6 },
+  ];
+  fs.writeFileSync(path.join(dir, 'compositions', 'coded-sound.json'), JSON.stringify(doc));
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  // every sound the page starts: when (on the sound card's clock), from where in the file, for how long
+  await page.addInitScript(() => {
+    const started: number[][] = ((window as any).__started = []);
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
+      started.push([when - this.context.currentTime, offset, duration ?? -1]);
+      return start.call(this, when, offset, duration);
+    };
+  });
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded-sound' }), '*'));
+  await page.waitForFunction(() => typeof window.TOTAL === 'number');
+  // from 0.3 s: the first sound starts 0.2 s later, 1 s into its file; the second is 0.3 s in, with 0.3 s left
+  const r = await page.evaluate(async () => {
+    const seen: number[] = [];
+    await new Promise<void>((done) => window.MOGA.play(0.3, (t) => (t === null ? done() : seen.push(t))));
+    return { seen, started: (window as any).__started as number[][] };
+  });
+  assert.equal(r.started.length, 2);
+  const [a, b] = r.started;
+  assert.ok(Math.abs(a[0] - b[0] - 0.2) < 0.01, 'the first sound waits for its at');
+  assert.ok(Math.abs(a[1] - 1) < 1e-6 && Math.abs(b[1] - 0.3) < 1e-6, 'each starts at its place in the file');
+  assert.ok(Math.abs(b[2] - 0.3) < 1e-6, 'the second plays out the rest of its dur');
+  // the clock still counts whole frames from the playhead, every one of them reached
+  const frames = r.seen.map((t) => Math.round(t * 30));
+  assert.equal(frames[0], 9);
+  assert.equal(frames.at(-1), 59);
   await page.close();
 });
