@@ -34,5 +34,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:stage-before', { timeout: 10000 });
     await app.wait(2500);
     await app.screenshot(out(`inbox-history-${colorScheme}`));
+    // in the step, each element it changed: pressing one compares that element alone
+    await app.press('id:version-unit-c:teaser/intro/sub');
+    await app.wait(2500);
+    await app.screenshot(out(`inbox-history-element-${colorScheme}`));
   }, 90000);
 }

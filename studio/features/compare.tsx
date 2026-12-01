@@ -6,13 +6,12 @@
 // looked at, what it did field by field and the buttons to keep it or take it back.
 import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { Slider } from 'nsh/base';
-import { Button as Press } from 'nsh/base';
 import { base, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { changes, focused, leaf, momentOf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
+import { changes, focused, leaf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -239,7 +238,6 @@ function Frames(props: { width: number; height: number }) {
   );
 }
 
-const STRIP_ROW = 28;
 /** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
 const short = (v: unknown): string => {
   if (v === undefined) return '无';
@@ -251,7 +249,8 @@ const short = (v: unknown): string => {
   return s.length > 14 ? s.slice(0, 13) + '…' : s;
 };
 /** The words on an element's chip: its name and, for one field, the value before and after. */
-function chipText(u: Unit) {
+/** What a change did to an element, in a line: logo · fontSize 160 → 200, sub · 入场 0:00.6 → 0:01.2. */
+export function chipText(u: Unit) {
   if (u.change === 'added') return `${unitName(u)} · 新增`;
   if (u.change === 'removed') return `${unitName(u)} · 删除`;
   if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
@@ -261,88 +260,6 @@ function chipText(u: Unit) {
   return f && short(f.before) !== short(f.after)
     ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
     : `${unitName(u)} · ${u.change === 'restyled' ? '改了样子' : u.change === 'both' ? '改了样子和时间' : unitWhat(u)}`;
-}
-const chipIcon = (u: Unit) => (u.change === 'added' ? 'plus' : u.change === 'removed' ? 'trash' : u.change === 'restyled' ? 'sliders-horizontal' : 'clock');
-const CHIP_MIN = 200;
-
-/** The change on the timeline: a chip for each element it touched, where it is, saying what changed; the playhead
- * runs across them. A change of how it looks and a change of when read differently (sliders, clock). */
-function Strip() {
-  const width = signal(0);
-  const d = computed(() => timeline()?.duration || 1);
-  const placed = computed(() => units().filter((u) => u.start !== undefined && u.end !== undefined && u.composition === target()?.composition));
-  const tint = (u: Unit) =>
-    u.id === focused()
-      ? 'bg-primary'
-      : unitState(u)
-        ? 'bg-surface-container-highest'
-        : u.status === 'added'
-          ? 'bg-good'
-          : u.status === 'removed'
-            ? 'bg-bad'
-            : 'bg-primary-container';
-  const ink = (u: Unit) =>
-    u.id === focused()
-      ? 'text-primary-foreground'
-      : unitState(u)
-        ? 'text-muted-foreground'
-        : u.status === 'added'
-          ? 'text-good-foreground'
-          : u.status === 'removed'
-            ? 'text-bad-foreground'
-            : 'text-on-primary-container';
-  const tone = (u: Unit) =>
-    u.id === focused()
-      ? 'primary-foreground'
-      : unitState(u)
-        ? 'muted-foreground'
-        : u.status === 'added'
-          ? 'good-foreground'
-          : u.status === 'removed'
-            ? 'bad-foreground'
-            : 'on-primary-container';
-  return (
-    <If when={placed().length}>
-      <View class="gap-(--space-1) self-stretch" onLayout={(e) => width.set(e.bounds.size.width)} testID="compare-strip">
-        {placed().map((u) => {
-          const w = Math.max(CHIP_MIN, ((u.end! - u.start!) / d()) * width());
-          const left = Math.max(0, Math.min((u.start! / d()) * width(), width() - w));
-          // the old entrance's mark: on its chip it takes the chip's ink, beside it (another scene) the page's
-          const mark = moved(u) ? Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)) : 0;
-          const onChip = mark >= left && mark + 24 <= left + Math.min(w, width());
-          return (
-            <View style={{ height: STRIP_ROW }}>
-              <Press
-                onPress={() => {
-                  focused.set(u.id);
-                  rejecting.set(false);
-                  playing.set(false);
-                  playhead.set(momentOf(u));
-                }}
-                accessibilityLabel={`看 ${chipText(u)}`}
-                class={`absolute top-0 bottom-0 flex-row items-center gap-(--space-1) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(u)}`}
-                style={{ left, width: Math.min(w, width()) }}
-                testID={`bar-${u.id}`}
-              >
-                <Icon name={chipIcon(u)} size={16} tone={tone(u) as never} />
-                <Text class={`flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${ink(u)}`}>
-                  {chipText(u)}
-                </Text>
-                {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
-              </Press>
-              {/* moved in time: a thin mark under the chip where it came in before */}
-              {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
-                <View
-                  class={`absolute bottom-0 h-1 rounded-(--radius-sm) ${u.id === focused() && onChip ? 'bg-primary-foreground' : 'bg-foreground'}`}
-                  style={{ left: mark, width: 24, pointerEvents: 'none' }}
-                />
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </If>
-  );
 }
 
 /** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
@@ -418,8 +335,8 @@ export function CompareStage(props: { room: { width: number; height: number } })
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    const rows = units().filter((u) => u.start !== undefined && u.composition === target()?.composition).length;
-    const h = Math.max(80, props.room.height - rows * (STRIP_ROW + 4) - 48 - 24);
+    // only the row of controls under the frames: the frames take the rest
+    const h = Math.max(80, props.room.height - 48 - 24);
     const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
     const k = Math.max(0, Math.min(w / aw, h / ah));
     return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
@@ -430,7 +347,6 @@ export function CompareStage(props: { room: { width: number; height: number } })
         <View class="flex-1 items-center justify-center">
           <Frames width={frame().width} height={frame().height} />
         </View>
-        <Strip />
         <Controls />
         <If when={rejecting() && unit() && target()}>
           {/* not agreeing: the reason floats over the preview from the buttons, taking no room from the frames */}

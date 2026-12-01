@@ -1,17 +1,18 @@
 // History: every change to what the video is made of, newest first, by the person or an agent (with the conversation
 // turn that made it). A row opens what changed field by field; any version can be restored, or undone back to just
 // before it. Restoring is a change of its own, so it can be undone too. A snapshot names the version as it is now.
-import { computed, effect, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Commit, type Diff, type FieldChange } from '../api';
-import { asset, composition, loadVersions, restoreTo, versions } from '../store';
+import { op, type Commit } from '../api';
+import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import { batches, openCompare, sourceOf } from './review';
+import { batches, changes, focused, KIND_ICON, loadChanges, openCompare, sourceOf, unitName, unitState } from './review';
+import { chipText } from './compare';
 
 export const OP: Record<string, string> = {
   start: '开始记录',
@@ -68,11 +69,6 @@ export function fieldName(path: string) {
   const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview'].includes(x));
   return i < 0 ? parts.join(' › ') : [...parts.slice(0, i), parts.slice(i).join('.')].join(' › ');
 }
-const short = (v: unknown) => {
-  if (v === undefined) return '无';
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
-  return s.length > 48 ? s.slice(0, 47) + '…' : s;
-};
 
 const onlyHere = signal(true);
 const open = signal<string | null>(null);
@@ -82,7 +78,6 @@ export function showVersion(id: string) {
   open.set(id);
   openSide('history');
 }
-const diffs = signal<Record<string, Diff>>({});
 const naming = signal(false);
 const snapName = signal('');
 const here = computed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
@@ -90,51 +85,35 @@ const shown = computed(() => {
   const h = here();
   return onlyHere() && h ? versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === h)) : versions();
 });
-effect(() => {
-  const id = open();
-  const c = id && versions().find((x) => x.id === id);
-  if (!c || !c.parent || diffs()[c.id]) return;
-  void op<Diff>('diff', { from: c.parent, to: c.id }).then((d) => diffs.set({ ...diffs(), [c.id]: d }));
-});
-
-function Change(props: { f: FieldChange }) {
-  const f = props.f;
-  return (
-    <View class="gap-(--space-1) rounded-(--radius-sm) bg-surface-container px-(--space-3) py-(--space-2)">
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{fieldName(f.path)}</Text>
-      <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-through">{short(f.before)}</Text>
-        <Icon name="chevron-right" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{short(f.after)}</Text>
-      </View>
-    </View>
-  );
-}
 
 function Detail(props: { c: Commit }) {
   const c = props.c;
-  const d = computed(() => diffs()[c.id]);
+  // what the step did, element by element: each opens before and after in the preview, on that element alone
+  const key = c.parent ? `${c.parent}..${c.id}` : '';
+  if (c.parent && !changes()[key]) void loadChanges(c.parent, c.id);
+  const units = computed(() => changes()[key]?.units ?? []);
+  const title = commitTitle(c);
   return (
     <View class="gap-(--space-3) px-(--space-3) pt-(--space-2) pb-(--space-4)" testID={`version-detail-${c.id}`}>
-      {(d()?.files ?? []).map((f) => (
-        <View class="gap-(--space-2)">
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name={FILE_ICON(f.path)} size={16} tone="primary" />
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-              {fileName(f.path)}
-              {f.status === 'added' ? ' · 新建' : f.status === 'removed' ? ' · 删除' : ` · 改了 ${f.changes.length} 处`}
-            </Text>
-          </View>
-          {f.changes.slice(0, 12).map((x) => (
-            <Change f={x} />
-          ))}
-          <If when={f.changes.length > 12}>
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              还有 {String(f.changes.length - 12)} 处
-            </Text>
-          </If>
-        </View>
-      ))}
+      <View class="gap-(--space-1)">
+        {units().map((u) => {
+          const state = () => unitState(u);
+          const on = () => focused() === u.id && activeTab()?.compare?.to === c.id;
+          return (
+            <Press
+              onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
+              selected={on()}
+              class="flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent selected:bg-secondary-container"
+              accessibilityLabel={`对比 ${unitName(u)} 改动前后`}
+              testID={`version-unit-${u.id}`}
+            >
+              <Icon name={KIND_ICON[u.kind]} size={16} tone={u.status === 'added' ? 'good-foreground' : u.status === 'removed' ? 'destructive' : 'primary'} />
+              <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
+              {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+            </Press>
+          );
+        })}
+      </View>
       <View class="flex-row flex-wrap gap-(--space-2)">
         <If when={c.parent}>
           <Button
