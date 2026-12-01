@@ -109,7 +109,8 @@ function Detail(props: { c: Commit }) {
             <Press
               onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
               selected={on()}
-              class="flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent selected:bg-secondary-container"
+              // the element being compared keeps its highlight while the pointer still rests on it
+              class={`flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
               accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
               testID={`version-unit-${u.id}`}
             >
