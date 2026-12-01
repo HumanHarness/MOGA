@@ -54,3 +54,15 @@ test('send key: Enter starts a line under Ctrl/⌘+Enter', async () => {
   expect(app.shows('id:reply-streaming')).toBe(false);
   await app.screenshot(out('send-key-newline'));
 }, 90000);
+
+test('send key: Shift+Enter starts a line under Enter', async () => {
+  const app = await opened('light');
+  await app.type('id:composer', '第一行');
+  await app.keyboard.press('shift+enter');
+  await app.type('id:composer', '第二行');
+  await app.wait(300);
+  expect(app.shows('id:reply-streaming')).toBe(false);
+  // two paragraphs, not one
+  expect(app.texts().includes('第一行')).toBe(true);
+  expect(app.texts().includes('第二行')).toBe(true);
+}, 90000);

@@ -60,7 +60,7 @@ import {
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
-import { chipOf, chipsIn, clock, draftEditor, enterOf, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
@@ -688,7 +688,11 @@ function rank(options: Option[], query: string): Option[] {
 }
 
 function Composer() {
-  const ed = draftEditor();
+  // Enter sends or starts a new line, by the setting (Settings › Agent)
+  const ed = draftEditor((key) => {
+    if (sends(key, sendKey())) void submit();
+    else ed.run(command('splitBlock'));
+  });
   cleanup(() => ed.dispose());
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
@@ -848,13 +852,6 @@ function Composer() {
     if (st.lastKey === 'ArrowUp') move(-1);
     else if (st.lastKey === 'ArrowDown') move(1);
     else if (st.lastKey === 'Enter' || st.lastKey === 'Tab') pick(options()[hi()]!);
-  });
-  // Enter sends or starts a new line, by the setting (Settings › Agent)
-  ed.on('transaction', (t) => {
-    const key = enterOf(t);
-    if (!key) return;
-    if (sends(key, sendKey())) void submit();
-    else ed.run(command('splitBlock'));
   });
   const sendable = () => words() || !!skill() || drafts().length > 0;
   const submit = async () => {
