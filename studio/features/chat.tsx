@@ -30,6 +30,7 @@ import {
   defaultEngine,
   draftRefs,
   draftSkill,
+  prefill,
   engines,
   examples,
   references,
@@ -543,6 +544,18 @@ function Composer() {
   effect(() => {
     const ds = drafts();
     untracked(() => syncChips(ed, ds, look));
+  });
+  // words handed over from elsewhere (store.ts prefill) go in at the end, with the caret after them
+  effect(() => {
+    const t = prefill();
+    if (t === null) return;
+    untracked(() => {
+      prefill.set(null);
+      ed.focus();
+      ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
+      ed.insertContent(t);
+      changed();
+    });
   });
   // the chips at the last change: one gone from the text since was deleted there, and leaves the draft
   let shown = new Set<string>();

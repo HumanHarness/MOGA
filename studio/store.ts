@@ -368,6 +368,9 @@ export const chats = signal<ChatSummary[]>([]);
 export const chat = signal<Chat | null>(null);
 export const draftQuotes = signal<Quote[]>([]);
 export const draftRefs = signal<Ref[]>([]);
+/** Words to put in the composer from elsewhere (a starter card): it takes them, at the end of what is there, and clears
+ * this. With a trailing @ or /, its list opens as typing it would. */
+export const prefill = signal<string | null>(null);
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
