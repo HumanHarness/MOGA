@@ -356,6 +356,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
             selection.set(null);
             writing.set(null);
           }}
+          testID="card-close"
         />
       </View>
       <View class="flex-row items-center gap-(--space-2)">
@@ -390,7 +391,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
         <View class="flex-1" />
         {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
         <If when={composition()}>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
+          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
           <Button
             label="批注"
             icon="message-square-plus"
