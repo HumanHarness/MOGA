@@ -72,6 +72,8 @@ import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
+import chartColumnStacked from '../icons/chart-column-stacked.svg';
+import refreshCw from '../icons/refresh-cw.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
@@ -151,6 +153,8 @@ export const ICONS = {
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,
+  'chart-column-stacked': chartColumnStacked,
+  'refresh-cw': refreshCw,
   star: star,
   server: server,
   'sliders-horizontal': slidersHorizontal,
