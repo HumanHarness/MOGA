@@ -19,6 +19,25 @@ import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
 
 export { listen };
 
+/**
+ * Several projects from one server: /p/<id>/… is that project's own handler (its operations, stage, files), made the
+ * first time it is asked for; everything else is the project the server was started with.
+ */
+export function withProjects(main: RequestListener, of: (id: string) => RequestListener): RequestListener {
+  return (req, res) => {
+    const m = /^\/p\/(p[0-9a-f]{10})(\/.*)?$/.exec((req.url || '/').split('?')[0]);
+    if (!m) return main(req, res);
+    let h: RequestListener;
+    try {
+      h = of(m[1]);
+    } catch (e) {
+      return json(res, 404, { ok: false, error: (e as Error).message });
+    }
+    req.url = (m[2] || '/') + (req.url!.includes('?') ? req.url!.slice(req.url!.indexOf('?')) : '');
+    return h(req, res);
+  };
+}
+
 export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
   const appDir = path.join(REPO, 'app/dist');
   return async (req, res) => {

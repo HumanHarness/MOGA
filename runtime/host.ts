@@ -72,7 +72,7 @@ async function loadReference(ref: string) {
   await new Promise<void>((ok, fail) => {
     video!.onloadedmetadata = () => ok();
     video!.onerror = () => fail(new Error('cannot play ' + ref));
-    video!.src = '/reference?path=' + encodeURIComponent(ref);
+    video!.src = '../reference?path=' + encodeURIComponent(ref);
   });
   video.currentTime = Math.min(t, video.duration);
   reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
@@ -116,7 +116,7 @@ async function handle(m: Msg) {
   if (m.type === 'load') {
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
-    const { doc, tokens } = await fetch('/api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
+    const { doc, tokens } = await fetch('../api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     await window.MOGA.load(doc, tokens);

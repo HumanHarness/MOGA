@@ -3,7 +3,9 @@
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
 import { clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { createHandler, listen } from '../server/http.ts';
+import { createHandler, listen, withProjects } from '../server/http.ts';
+import { openProject, projectById } from '../ops/projects.ts';
+import type { RequestListener } from 'node:http';
 import type { CheckResult } from '../ops/verify.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
@@ -68,9 +70,22 @@ function printLint(r: CheckResult) {
   }
   const ctx = { ...createContext(project), surface: 'cli' as const };
   if (cmd === 'serve') {
-    const srv = await listen(createHandler(ctx.project, { registry, ctx }), +(flags.port || 8790));
+    // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer
+    const open = new Map<string, RequestListener>();
+    let base = '';
+    const of = (id: string) => {
+      if (!open.has(id)) {
+        const c = { ...createContext(projectById(id).dir), surface: 'cli' as const };
+        c.renderer.baseUrl = `${base}/p/${id}`;
+        open.set(id, createHandler(c.project, { registry, ctx: c }));
+      }
+      return open.get(id)!;
+    };
+    const srv = await listen(withProjects(createHandler(ctx.project, { registry, ctx }), of), +(flags.port || 8790));
     const port = (srv.address() as { port: number }).port;
-    ctx.renderer.baseUrl = `http://127.0.0.1:${port}`;
+    base = `http://127.0.0.1:${port}`;
+    ctx.renderer.baseUrl = base;
+    openProject(ctx.project.dir);
     console.log(`MOGA Studio → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }

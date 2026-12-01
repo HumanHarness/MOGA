@@ -29,3 +29,28 @@ test('open and make projects; the last opened comes first; a moved folder is mar
   assert.equal(all.find((p: any) => p.id === b.id).missing, true);
   await assert.rejects(run('open_project', { dir: os.tmpdir() }), /not a MOGA project/);
 });
+
+test('one server serves every project at /p/<id>/, each with its own operations and stage', async () => {
+  const { createHandler, withProjects, listen } = await import('../server/http.ts');
+  const other = createContext(tmpProject());
+  fs.writeFileSync(path.join(other.project.dir, 'moga.json'), JSON.stringify({ name: '另一个工程' }));
+  const e = await run('open_project', { dir: other.project.dir });
+  const srv = await listen(
+    withProjects(createHandler(ctx.project, { registry, ctx }), (id) => {
+      assert.equal(id, e.id);
+      return createHandler(other.project, { registry, ctx: createContext(other.project.dir) });
+    }),
+  );
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  try {
+    const main = await fetch(`${base}/api/ops/info`, { method: 'POST' }).then((r) => r.json());
+    const p = await fetch(`${base}/p/${e.id}/api/ops/info`, { method: 'POST' }).then((r) => r.json());
+    assert.notEqual(main.result.name, '另一个工程');
+    assert.equal(p.result.name, '另一个工程');
+    const stage = await fetch(`${base}/p/${e.id}/api/stage?composition=teaser`).then((r) => r.json());
+    assert.ok(stage.doc.scenes.length);
+    assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);
+  } finally {
+    srv.close();
+  }
+});
