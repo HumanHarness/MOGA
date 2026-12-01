@@ -102,6 +102,8 @@ export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with
 export const lang = signal<string | null>(null);
+/** An engine's name; the server names a model service not set up yet in Chinese, so that one follows the Studio's language. */
+export const engineLabel = (e: { label: string }) => (e.label === '自己的模型' ? tr('settings.api_engine') : e.label);
 export const defaultEngine = signal<Engine['id'] | null>(null);
 /** The language Studio itself shows (a BCP 47 tag), or null to follow the device's. */
 export const uiLang = signal<string | null>(null);
@@ -112,12 +114,19 @@ const applyScheme = (id: string) => {
   const s = (themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>)[id];
   setTheme(id === DEFAULT_SCHEME || !s ? null : { cssVars: { theme: base.cssVars.theme, light: s.light, dark: s.dark } });
 };
+/** Light, dark, or whatever the system shows (and changes to): kept on this device. */
+export type Appearance = 'light' | 'dark' | 'system';
+export const appearance = signal<Appearance>('system');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string };
+  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
   lang.set(s.lang ?? null);
   uiLang.set(s.ui ?? null);
   if (s.ui) setLocale(s.ui);
+  if (s.appearance) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
+  }
   defaultEngine.set(s.engine ?? null);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
@@ -125,23 +134,27 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
+export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.ui !== undefined) {
     uiLang.set(s.ui);
     setLocale(s.ui);
+  }
+  if (s.appearance !== undefined) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
   }
   if (s.engine !== undefined) defaultEngine.set(s.engine);
   if (s.scheme !== undefined) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
 }
 
-export function setMode(m: 'light' | 'dark') {
-  mode.set(m);
-  setColorScheme(m);
+/** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
+export function setMode(m: Appearance) {
+  saveSettings({ appearance: m });
 }
 
 export async function loadProject() {
@@ -485,7 +498,12 @@ export function unmention(r: Ref) {
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
 export const nextEngine = signal<Engine['id'] | null>(null);
 /** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
-export const sendingTo = computed<Engine['id'] | null>(() => nextEngine() ?? chat()?.engine ?? defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null);
+// one that can answer: a conversation begun before any agent was set up (a model service added on the web's first
+// screen) goes to the one that now can
+export const sendingTo = computed<Engine['id'] | null>(() => {
+  const ok = (id?: Engine['id'] | null) => !!id && engines().some((e) => e.id === id && e.ok);
+  return [nextEngine(), chat()?.engine, defaultEngine()].find(ok) ?? engines().find((e) => e.ok)?.id ?? null;
+});
 
 export async function send(text: string, skill?: string) {
   let c = chat();
@@ -548,3 +566,11 @@ export async function stop() {
   const c = chat();
   if (c) await op('stop_chat', { id: c.id });
 }
+
+/** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
+ * as the tests do). It shows on every launch, and again from the projects panel. */
+export const launching = signal<boolean | null>(null);
+void Storage.getItem('moga.launcher')
+  .catch(() => null)
+  .then((v) => launching.set(v !== 'off'));
+export const showLauncher = () => launching.set(true);

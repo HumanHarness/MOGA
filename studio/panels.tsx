@@ -9,7 +9,9 @@
 // there, at the spot dropped; on a place's left, right, top or bottom part it takes that side of it; at the window's
 // edge it takes a whole column or row there. Hidden, a panel remembers where it was and comes back there.
 import { computed, signal, Storage, type JSX } from 'nsh';
+import { WEB } from './api';
 import type { IconName } from './ui/icon';
+import { t as tr } from 'nsh/i18n';
 
 export type PanelDef = {
   id: string;
@@ -53,12 +55,57 @@ let seq = 0;
 const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
 const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
 /** The conversation on the left; the preview over the timeline on the right. */
-const DEFAULT = (): Node => ({
+const FULL = (): Node => ({
   t: 'split',
   id: 'root',
   axis: 'row',
   kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
 });
+/** The conversation and the preview only: the timeline is a switch on the rail away. */
+const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
+/** The web version starts simple. */
+const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
+
+/** Ways to lay the window out to start from: what most people need, more for those who manage many files, and the
+ * least (talk and watch, as on the web). Each is a place to start; panels can still be moved and opened after. */
+export type Preset = 'default' | 'pro' | 'simple';
+export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
+  {
+    id: 'default',
+    get title() {
+      return tr('preset.default');
+    },
+    get body() {
+      return tr('preset.default_body');
+    },
+    make: FULL,
+  },
+  {
+    id: 'pro',
+    get title() {
+      return tr('preset.pro');
+    },
+    get body() {
+      return tr('preset.pro_body');
+    },
+    make: () => ({
+      t: 'split',
+      id: 'root',
+      axis: 'row',
+      kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }, stack('library')],
+    }),
+  },
+  {
+    id: 'simple',
+    get title() {
+      return tr('preset.simple');
+    },
+    get body() {
+      return tr('preset.simple_body');
+    },
+    make: SIMPLE,
+  },
+];
 
 export const layout = signal<Node | null>(DEFAULT());
 /** The tab showing in each place: place id → panel id. */
@@ -82,6 +129,23 @@ void Storage.getItem(KEY).then((v) => {
   }
 });
 const save = () => void Storage.setItem(KEY, JSON.stringify({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes() }));
+/** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
+export const preset = signal<Preset>(WEB ? 'simple' : 'default');
+void Storage.getItem('moga.preset').then((v) => {
+  if (v === 'default' || v === 'pro' || v === 'simple') preset.set(v);
+});
+/** Lays the window out as a preset: its panels in their places, at their first sizes. */
+export function applyPreset(id: Preset) {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) return;
+  preset.set(id);
+  void Storage.setItem('moga.preset', id);
+  fronts.set({});
+  sizes.set({});
+  homes.set({});
+  layout.set(p.make());
+  save();
+}
 export function setSizes(split: string, s: number[]) {
   sizes.set({ ...sizes(), [split]: s });
   save();

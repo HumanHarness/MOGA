@@ -9,7 +9,14 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`composer (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('id:composer-box');
     expect(app.shows('id:engine-pick')).toBe(true);

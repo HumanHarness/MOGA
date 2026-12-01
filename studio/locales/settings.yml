@@ -1,6 +1,9 @@
 # The Studio's words for settings, in English and Chinese. Keys name what a text is for; edit both languages together.
 _version: 2
 
+settings.api_engine:
+  en: 'Your own model'
+  zh: '自己的模型'
 settings.back:
   en: 'Back to workspace'
   zh: '返回工作区'
@@ -40,6 +43,12 @@ settings.guide_body:
 settings.hidden:
   en: 'Hidden'
   zh: '隐藏'
+settings.how.api_missing:
+  en: 'API key · pick a model service above and add its key'
+  zh: 'API key · 在上面选一家模型服务，填上 key'
+settings.how.api_ok:
+  en: 'API key · your own model service'
+  zh: 'API key · 你自己的模型服务'
 settings.how.claude_missing:
   en: 'Subscription · install Claude Code and run claude once to sign in'
   zh: '订阅 · 装好 Claude Code，运行一次 claude 登录'
@@ -76,12 +85,21 @@ settings.lang_body:
 settings.lang_source:
   en: 'Source language'
   zh: '源语言'
+settings.layout:
+  en: 'Layout'
+  zh: '布局'
+settings.layout_body:
+  en: 'Start from a layout: panels go back to their place and size. You can still drag them anywhere after.'
+  zh: '从一种布局开始：面板回到它的位置和大小。之后还能随意拖动。'
 settings.light:
   en: 'Light'
   zh: '浅色'
 settings.mode:
   en: 'Light or dark'
   zh: '明暗'
+settings.mode_body:
+  en: 'With System, MOGA follows when the system switches between light and dark.'
+  zh: '跟随系统时，系统切换深浅色，MOGA 跟着变。'
 settings.new_dimension:
   en: 'New dimension'
   zh: '新维度'
@@ -94,6 +112,12 @@ settings.panels_body:
 settings.plugin:
   en: 'Plugin'
   zh: '插件'
+settings.providers:
+  en: 'Model services'
+  zh: '模型服务'
+settings.providers_body:
+  en: "Connect a model service with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any OpenAI-compatible address) and the agent can edit the film. The key stays in MOGA's settings on this computer."
+  zh: '用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。'
 settings.rating_body:
   en: 'Scoring dimensions shared by the whole library. Every good or bad mark can be scored 1 to 5 on them, and the library can filter by score.'
   zh: '整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。'
@@ -160,6 +184,9 @@ settings.shown:
 settings.start:
   en: 'Start'
   zh: '开始'
+settings.system:
+  en: 'System'
+  zh: '跟随系统'
 settings.title:
   en: 'Settings'
   zh: '设置'

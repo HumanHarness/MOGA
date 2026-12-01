@@ -1,4 +1,4 @@
-// The onboarding: from Settings, six tasks. In each a pointer does the task on the real Studio (a new composition
+// The onboarding: from the start screen's sample project, six tasks. In each a pointer does the task on the real Studio (a new composition
 // really opens, the timeline really holds a stretch, the feedback is really saved, the file is really imported), then
 // it is the person's turn and the guide waits until they did it too.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
@@ -25,23 +25,18 @@ async function turn(app: App, id: string, timeout = 30000) {
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`onboarding: watch each task, then do one yourself (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', {
-      locale: 'zh-CN',
-      width: 1440,
-      height: 900,
-      colorScheme,
-      network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
-    });
-    await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.press('id:rail-settings');
-    await app.press('id:settings-nav-general');
-    await app.press('id:settings-guide');
-    await app.waitFor('id:guide-intro');
-    await app.screenshot(out(`onboarding-intro-${colorScheme}`));
+    // a first launch: the start screen, where the sample project is the way in
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:launcher', { timeout: 20000 });
+    await app.wait(2500); // the launch's zoom
+    await app.screenshot(out(`onboarding-launcher-${colorScheme}`));
     // the tasks run in a copy of the sample project, opened in this window
-    await app.press('id:guide-start');
+    await app.press('id:launch-sample');
     await app.waitFor('id:tab-composition-promo', { timeout: 20000 });
+    await app.waitFor('id:guide-intro');
+    expect(app.shows('id:launcher')).toBe(false);
+    await app.screenshot(out(`onboarding-intro-${colorScheme}`));
+    await app.press('id:guide-start');
 
     // 1: the pointer makes a composition; it opens as a tab
     await app.waitFor('id:guide-action', { timeout: 10000 });

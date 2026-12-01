@@ -31,6 +31,7 @@ import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
+import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -102,8 +103,9 @@ const S = {
   },
 };
 const ENGINE = {
-  enum: ['claude', 'codex', 'deepseek'],
-  description: 'claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+  enum: ['api', 'claude', 'codex', 'deepseek'],
+  description:
+    'api: the model service set up with set_provider, on your own key; claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -2178,9 +2180,60 @@ export const OPERATIONS: Operation[] = [
     name: 'list_engines',
     fr: 'FR8',
     description:
-      'Agents a conversation can run on, and whether each is ready here: claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
+      'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
     input: { type: 'object', properties: {} },
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
+  },
+  {
+    name: 'list_providers',
+    fr: 'FR8',
+    description:
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, any OpenAI-compatible URL): each with whether a key is set (never the key), its model, its suggested models and where to get a key; and the active one.',
+    input: { type: 'object', properties: {} },
+    run: () => {
+      const s = readProviders();
+      return {
+        active: s.active ?? null,
+        providers: PROVIDERS.map((p) => ({
+          id: p.id,
+          label: p.label,
+          keyUrl: p.keyUrl ?? null,
+          hasKey: !!(s.keys[p.id] ?? (p.id === 'opencode-go' && process.env.OPENCODE_GO_API_KEY)),
+          model: s.models[p.id] ?? p.models[0] ?? null,
+          models: p.models,
+          ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
+        })),
+      };
+    },
+  },
+  {
+    name: 'set_provider',
+    fr: 'FR8',
+    description:
+      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
+    input: {
+      type: 'object',
+      required: ['provider'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        key: { type: 'string', description: 'The API key; leave out to keep the one saved' },
+        model: { type: 'string' },
+        url: { type: 'string', description: 'For custom: the base URL, …/v1' },
+      },
+    },
+    run: async (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      if (i.url !== undefined && p.id === 'custom') s.url = i.url;
+      const key = i.key?.trim() || s.keys[p.id] || (p.id === 'opencode-go' ? process.env.OPENCODE_GO_API_KEY : undefined);
+      const models = key ? await listModels(p, key, s) : p.models;
+      if (i.key?.trim()) s.keys[p.id] = i.key.trim();
+      if (i.model) s.models[p.id] = i.model;
+      else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
+      s.active = p.id;
+      writeProviders(s);
+      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+    },
   },
   {
     name: 'list_skills',
@@ -2211,7 +2264,7 @@ export const OPERATIONS: Operation[] = [
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
     input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) => ctx.chats.create(i.engine || 'deepseek', i.composition, i.title),
+    run: (ctx, i) => ctx.chats.create(i.engine || (ENGINES.api.available().ok ? 'api' : 'deepseek'), i.composition, i.title),
   },
   {
     name: 'chat_send',

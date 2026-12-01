@@ -42,7 +42,8 @@ import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { followProject } from './features/live';
-import { firstRun, Guide } from './features/guide';
+import { Guide } from './features/guide';
+import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
 import { t as tr } from 'nsh/i18n';
 
@@ -298,8 +299,7 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
-    .finally(splashReady)
-    .then(firstRun);
+    .finally(splashReady);
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -323,6 +323,8 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
+      <Launcher />
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />

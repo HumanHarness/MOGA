@@ -51,7 +51,11 @@ export type ChipLook = { label: string; icon: IconName; tone: ChipTone };
 
 /** A chip's words: what it is about (the element, else the asset or the composition) and when, if it is a part of it. */
 export function lookOf(d: Draft, examples: Example[], notes: Note[]): ChipLook {
-  if ('ref' in d) return { label: d.ref.label ?? d.ref.id, icon: REF_ICON[d.ref.kind], tone: 'neutral' };
+  if ('ref' in d) {
+    // a sound in media/ shows as one
+    const sound = d.ref.kind === 'media' && /\.(mp3|wav|m4a|aac|ogg|flac)$/i.test(d.ref.id);
+    return { label: d.ref.label ?? d.ref.id, icon: sound ? 'mic' : REF_ICON[d.ref.kind], tone: 'neutral' };
+  }
   const q = d.quote;
   if (q.kind === 'moment') return { label: named(q.layers?.length === 1 ? q.layers[0]! : q.composition, span(q.t, q.to)), icon: 'scan', tone: 'neutral' };
   if (q.kind === 'example') {

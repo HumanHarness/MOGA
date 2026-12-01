@@ -7,7 +7,13 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 test('pick several library rows', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:item-composition-teaser', { timeout: 5000 });

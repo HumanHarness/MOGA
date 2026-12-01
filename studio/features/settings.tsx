@@ -13,12 +13,14 @@ import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode, uiLang } from '../store';
+import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, uiLang } from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { AppearancePick, PresetPick } from './setup';
+import { ProviderSettings } from './providers';
 import { t as tr } from 'nsh/i18n';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
@@ -77,6 +79,14 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
 
 /** How each agent is reached: a subscription one signs in to, or an API key (and whose, when it is not the agent's maker). */
 const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
+  api: {
+    get ok() {
+      return tr('settings.how.api_ok');
+    },
+    get missing() {
+      return tr('settings.how.api_missing');
+    },
+  },
   claude: {
     get ok() {
       return tr('settings.how.claude_ok');
@@ -229,15 +239,8 @@ function Page(props: { id: Section }) {
     case 'appearance':
       return (
         <>
-          <Row title={tr('settings.mode')}>
-            <Segmented
-              value={mode()}
-              onChange={(m) => setMode(m)}
-              items={[
-                { value: 'light', label: tr('settings.light') },
-                { value: 'dark', label: tr('settings.dark') },
-              ]}
-            />
+          <Row title={tr('settings.mode')} body={tr('settings.mode_body')}>
+            <AppearancePick />
           </Row>
           <Row title={tr('settings.seed')} body={tr('settings.seed_body')}>
             <View class="flex-row flex-wrap gap-(--space-2)">
@@ -303,11 +306,14 @@ function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
+          <Row title={tr('settings.providers')} body={tr('settings.providers_body')}>
+            <ProviderSettings />
+          </Row>
           <Row title={tr('settings.engine')} body={tr('settings.engine_body')}>
             <Picker
               items={engines().map((e) => ({
                 value: e.id,
-                title: e.ok ? e.label : tr('settings.unavailable', { name: e.label }),
+                title: e.ok ? engineLabel(e) : tr('settings.unavailable', { name: engineLabel(e) }),
                 disabled: !e.ok,
                 brand: engineBrand(e),
               }))}
@@ -326,7 +332,7 @@ function Page(props: { id: Section }) {
                 <View class="flex-row items-center gap-(--space-3)" testID={`connect-${e.id}`}>
                   <BrandIcon brand={engineBrand(e)} size={24} />
                   <View class="flex-1">
-                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e.label}</Text>
+                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{engineLabel(e)}</Text>
                     <View class="flex-row items-center gap-(--space-1)">
                       {how?.via ? <BrandIcon brand={how.via} size={16} tone="muted-foreground" /> : null}
                       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -416,20 +422,25 @@ function Page(props: { id: Section }) {
       );
     case 'panels':
       return (
-        <Row title={tr('settings.section.panels')} body={tr('settings.panels_body')}>
-          <View class="gap-(--space-2)">
-            {panels().map((p) => (
-              <View class="h-10 flex-row items-center gap-(--space-3)">
-                <Icon name={p.icon} size={18} tone="muted-foreground" />
-                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-                <Chip label={p.source === 'plugin' ? tr('settings.plugin') : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
-                {p.place === 'sub' ? (
-                  <Chip label={subs()[p.id] ? tr('settings.shown') : tr('settings.hidden')} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} />
-                ) : null}
-              </View>
-            ))}
-          </View>
-        </Row>
+        <>
+          <Row title={tr('settings.layout')} body={tr('settings.layout_body')}>
+            <PresetPick />
+          </Row>
+          <Row title={tr('settings.section.panels')} body={tr('settings.panels_body')}>
+            <View class="gap-(--space-2)">
+              {panels().map((p) => (
+                <View class="h-10 flex-row items-center gap-(--space-3)">
+                  <Icon name={p.icon} size={18} tone="muted-foreground" />
+                  <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
+                  <Chip label={p.source === 'plugin' ? tr('settings.plugin') : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
+                  {p.place === 'sub' ? (
+                    <Chip label={subs()[p.id] ? tr('settings.shown') : tr('settings.hidden')} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} />
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          </Row>
+        </>
       );
   }
 }

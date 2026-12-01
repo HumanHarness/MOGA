@@ -10,7 +10,14 @@ const AFTER = true;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`codebase (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
     await app.waitFor('id:composer', { timeout: 20000 });
     await app.wait(1500);
     // @ a file: the composer list

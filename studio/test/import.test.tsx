@@ -8,7 +8,13 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const enc = (s: string) => new TextEncoder().encode(s);
 
 test('import a picture and a skill from the library', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:browser');

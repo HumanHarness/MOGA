@@ -194,6 +194,8 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   },
 ];
 const media = signal<Media[]>([]);
+/** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
+const iconOf = (r: Row): IconName => (r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind]);
 /** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
 const KIND_NAME = (k: Kind) => tr(`library.kind.${k}`);
 const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
@@ -573,7 +575,7 @@ function ItemRow(props: { r: Row }) {
         accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
         testID={`item-${r.kind}-${r.name}`}
       >
-        <Icon name={KIND_ICON[r.kind]} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+        <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
         <View class="flex-1 gap-(--space-1)">
           <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
           <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -695,7 +697,12 @@ export function AssetsPane() {
         <View class="flex-1">
           <TextField value={query()} onChange={query.set} label={tr('library.search')} placeholder={tr('library.search_placeholder')} testID="browse-search" />
         </View>
-        <IconButton icon="plus" label={tr('library.import_hint')} onPress={() => void importPicked()} testID="import" />
+        <IconButton
+          icon="plus"
+          label={tr('library.import_hint')}
+          onPress={() => void importPicked().catch((e: Error) => tell(tr('library.import_error', { why: e.message })))}
+          testID="import"
+        />
         <IconButton icon="folder-code" label={tr('library.add_code_hint')} onPress={() => linking.set(!linking())} testID="link-codebase" />
         <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
       </View>

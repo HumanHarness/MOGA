@@ -52,6 +52,7 @@ import {
   restoreTo,
   versions,
   listedAsNote,
+  engineLabel,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
@@ -65,6 +66,8 @@ import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
+/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
+const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? engineLabel(e).split(' · ').pop()! : engineLabel(e));
 const TOOLS = new Set([
   'mark_example',
   'guard_example',
@@ -555,7 +558,7 @@ function mentionOptions(query: string): Option[] {
       detail: tr(`chat.media.${m.kind}`),
       search: m.path,
       group: tr('chat.g.assets'),
-      icon: 'image',
+      icon: ({ image: 'image', audio: 'mic', subtitle: 'type' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])
@@ -972,14 +975,17 @@ function Composer() {
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <ApprovalPicker />
-          <Picker
-            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
-            value={sendingTo()}
-            placeholder={tr('chat.pick_model')}
-            onChange={(v) => nextEngine.set(v as Engine['id'])}
-            label={tr('chat.model')}
-            testID="engine-pick"
-          />
+          {/* a long model name gives way (truncated) before the send button does */}
+          <View class="min-w-0 shrink">
+            <Picker
+              items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              value={sendingTo()}
+              placeholder={tr('chat.pick_model')}
+              onChange={(v) => nextEngine.set(v as Engine['id'])}
+              label={tr('chat.model')}
+              testID="engine-pick"
+            />
+          </View>
           <If when={busy()} else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
             <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />
           </If>

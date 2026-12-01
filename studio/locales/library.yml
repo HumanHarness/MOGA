@@ -106,6 +106,9 @@ library.guarded:
 library.import:
   en: 'Import'
   zh: '导入'
+library.import_error:
+  en: 'Import did not work: %{why}'
+  zh: '导入没有成功：%{why}'
 library.import_failed:
   en: '%{name}: %{why}'
   zh: '%{name}：%{why}'

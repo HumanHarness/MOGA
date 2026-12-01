@@ -8,7 +8,14 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('mark a part of a reference video', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    colorScheme: 'light',
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:rail-library');
   await app.press('label:打开素材 reference');

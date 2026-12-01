@@ -11,7 +11,14 @@ const chips = 'id:composer >> id:draft-chip';
 const MARK = new URL('../art/moga-mark.svg', import.meta.url).href.replace(/^asset:/, 'file://');
 
 test('a file dropped on the composer is imported and referenced', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, network: 'live', platform: 'macos' });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    platform: 'macos',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:composer', { timeout: 20000 });
   await app.dropFiles('id:composer-area', [MARK]);
   await app.waitUntil(() => app.count(chips) === 1, { timeout: 10000 });

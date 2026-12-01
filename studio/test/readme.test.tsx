@@ -46,6 +46,7 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     storage: {
       'moga.server': L.server,
       'moga.onboarded': '1',
+      'moga.launcher': 'off',
       'moga.settings': JSON.stringify({ ui: L.ui, lang: L.preview }),
       ...storage,
     },

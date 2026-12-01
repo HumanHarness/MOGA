@@ -88,13 +88,6 @@ export function endGuide() {
   void Storage.setItem(DONE_KEY, '1');
 }
 
-/** On a first launch, the onboarding is offered once, in the snack bar (it never covers the window uninvited). */
-export async function firstRun() {
-  if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
-  void Storage.setItem(DONE_KEY, 'offered');
-  tell(tr('guide.offer'), { label: tr('settings.start'), run: () => startGuide() });
-}
-
 /** The sample project's name, in the language Studio shows; either name is the sample. */
 export const sampleName = () => tr('guide.sample_name');
 const SAMPLE_NAMES = new Set(['MOGA sample project', 'MOGA 样例工程']);

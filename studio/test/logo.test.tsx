@@ -6,7 +6,14 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the logo heads the rail (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
     await app.waitFor('id:rail-logo', { timeout: 20000 });
     const logo = app.layout('id:rail-logo')!,
       rail = app.layout('id:rail')!;

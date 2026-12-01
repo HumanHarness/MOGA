@@ -7,7 +7,7 @@ import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { op, type ProjectEntry } from '../api';
-import { info, switchProject, tell } from '../store';
+import { info, showLauncher, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 
@@ -101,6 +101,7 @@ export function ProjectsPane() {
     <View class="flex-1 gap-(--space-2)">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
         <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('projects.intro')}</Text>
+        <IconButton icon="layout-template" label={tr('projects.launcher')} size="sm" onPress={showLauncher} testID="project-launcher" />
         <IconButton icon="folder-input" label={tr('projects.open_folder')} size="sm" onPress={() => opening.set(!opening())} testID="project-open" />
         <IconButton icon="arrow-up" label={tr('projects.export')} size="sm" onPress={() => void exportHere()} testID="project-export" />
         <IconButton icon="folder-plus" label={tr('projects.new')} size="sm" onPress={() => making.set(!making())} testID="project-new" />

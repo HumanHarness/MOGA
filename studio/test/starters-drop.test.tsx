@@ -16,7 +16,7 @@ test('a file dropped for a starter is imported and referenced', async () => {
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1' },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
   if (!app.shows('id:new-chat')) await app.press('id:rail-chat');

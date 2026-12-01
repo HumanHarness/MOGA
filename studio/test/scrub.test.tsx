@@ -6,7 +6,13 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 test('dragging the playhead follows the pointer while a stretch is selected', async () => {
-  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // pick the action scene: its stretch (5.33–8.00 s) gets its two ends on the ruler
   await app.press('label:场景 action');

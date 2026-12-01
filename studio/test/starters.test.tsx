@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     if (!app.shows('id:new-chat')) await app.press('id:rail-chat');
@@ -44,7 +44,7 @@ test('starter cards scroll in a short window', async () => {
     height: 560,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   if (!app.shows('id:new-chat')) await app.press('id:rail-chat');
