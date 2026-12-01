@@ -69,3 +69,7 @@ golden/                   CI 的基准帧
 | 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                              |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。

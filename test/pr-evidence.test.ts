@@ -1,0 +1,64 @@
+// PR evidence: the uploader's keys and checks, and the CI check that a Studio change shows light and dark Before/After
+// pictures. Fast: no network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { evidenceObject, publishEvidence, sha256 } from '../scripts/pr-evidence.ts';
+import { field, problems, uiPaths } from '../scripts/check-pr-visual-evidence.ts';
+
+const SHA = 'a'.repeat(40);
+const png = (b: string) => `https://media.botharness.ai/pr/${SHA.slice(0, 12)}/${b.repeat(64)}.png`;
+
+test('evidence is keyed by source commit and content, and refused without a review', () => {
+  const bytes = new TextEncoder().encode('picture');
+  const r = evidenceObject({ filename: 'after-light.png', bytes, sourceSha: SHA, reviewed: true });
+  assert.equal(r.key, `pr/aaaaaaaaaaaa/${sha256(bytes)}.png`);
+  assert.equal(r.contentType, 'image/png');
+  assert.ok(r.url.length <= 150);
+  assert.throws(() => evidenceObject({ filename: 'a.png', bytes, sourceSha: SHA }), /--reviewed/);
+  assert.throws(() => evidenceObject({ filename: 'a.png', bytes, sourceSha: 'abc', reviewed: true }), /source-sha/);
+  assert.throws(() => evidenceObject({ filename: 'a.svg', bytes, sourceSha: SHA, reviewed: true }), /Unsupported/);
+});
+
+test('publishing writes a receipt only after the readback, and removes the local copy when asked', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-ev-')), 'shot.png');
+  fs.writeFileSync(file, 'picture');
+  let verified = false;
+  const r = await publishEvidence(
+    { filename: file, sourceSha: SHA, reviewed: true, removeLocal: true },
+    { upload: async () => {}, verify: async () => void (verified = true) },
+  );
+  assert.ok(verified);
+  assert.equal(r.localRemoved, true);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(JSON.parse(fs.readFileSync(`${file}.r2.json`, 'utf8')).sha256, r.sha256);
+});
+
+test('only Studio source outside tests needs pictures', () => {
+  assert.deepEqual(uiPaths(['studio/features/update.tsx', 'studio/test/update.test.tsx', 'ops/render.ts', 'app/src/App.tsx', 'studio/theme.json']), [
+    'studio/features/update.tsx',
+    'app/src/App.tsx',
+    'studio/theme.json',
+  ]);
+});
+
+test('a Studio PR needs light and dark Before/After pictures and a design review', () => {
+  const paths = ['studio/features/settings.tsx'];
+  assert.equal(problems({ paths, body: '' }).length, 2);
+  assert.deepEqual(problems({ paths, labels: ['no-visual-change'] }), []);
+  assert.deepEqual(problems({ paths: ['ops/render.ts'] }), []);
+  const body = [
+    '## Special things to note',
+    '- Design review: 设置里多了一行版本；浅色和深色、中文都看过。',
+    '## Change outline',
+    '| | Light | Dark |',
+    '| --- | --- | --- |',
+    `| Before | <img alt="before" src="${png('1')}"> | <img alt="before" src="${png('2')}"> |`,
+    `| After | <img alt="after" src="${png('3')}"> | <img alt="after" src="${png('4')}"> |`,
+  ].join('\n');
+  assert.deepEqual(problems({ paths, body }), []);
+  assert.match(problems({ paths, body: body.replace('| | Light | Dark |', '| | Light | Light |') }).join(), /dark-theme/);
+  assert.equal(field(body, 'Design review'), '设置里多了一行版本；浅色和深色、中文都看过。');
+});
