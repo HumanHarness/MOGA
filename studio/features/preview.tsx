@@ -174,6 +174,14 @@ function pickAt(x: number, y: number) {
   });
 }
 
+/** Which component is under the pointer, asked at most every 50 ms. */
+let hoverAt = 0;
+function hover(at: { x: number; y: number }, k: number) {
+  if (playing() || Date.now() - hoverAt < 50) return;
+  hoverAt = Date.now();
+  post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
+}
+
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath); a drag draws a marquee and picks every component it touches, with the region. Shift (or Command) adds to
@@ -184,7 +192,6 @@ function Canvas(props: { width: number; height: number }) {
   const from = signal<{ x: number; y: number } | null>(null);
   const to = signal<{ x: number; y: number } | null>(null);
   let adding = false;
-  let last = 0;
   const box = computed(() => {
     const a = from(),
       b = to();
@@ -218,11 +225,7 @@ function Canvas(props: { width: number; height: number }) {
   return (
     <View
       class="absolute inset-0"
-      onMouseMove={(e) => {
-        if (playing() || from() || Date.now() - last < 50) return;
-        last = Date.now();
-        post({ type: 'pick', x: e.position.x / k(), y: e.position.y / k(), hover: true });
-      }}
+      onMouseMove={(e) => !from() && hover(e.position, k())}
       onMouseLeave={() => hovered.set(null)}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
