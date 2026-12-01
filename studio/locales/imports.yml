@@ -1,0 +1,49 @@
+# The Studio's words for files coming into the project (the imports card and the library's placeholders), in English
+# and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+imports.title_active:
+  en: 'Importing %{n} of %{of}'
+  zh: '正在导入 %{n} / %{of} 个文件'
+imports.title_done:
+  en: 'Imported %{n}'
+  zh: '已导入 %{n} 个文件'
+imports.title_failed:
+  en: '%{n} of %{of} did not import'
+  zh: '%{n} / %{of} 个文件没有导入'
+imports.total:
+  en: '%{sent} of %{size}'
+  zh: '%{sent} / %{size}'
+imports.waiting:
+  en: 'Waiting'
+  zh: '等待中'
+imports.waiting_size:
+  en: 'Waiting · %{size}'
+  zh: '等待中 · %{size}'
+imports.sending:
+  en: '%{sent} of %{size} · %{pct}%'
+  zh: '%{sent} / %{size} · %{pct}%'
+imports.saving:
+  en: 'Saving to the project…'
+  zh: '正在存入工程…'
+imports.done:
+  en: 'Imported'
+  zh: '已导入'
+imports.too_big:
+  en: 'Too big to import'
+  zh: '文件太大，没有导入'
+imports.retry:
+  en: 'Try %{name} again'
+  zh: '重新导入 %{name}'
+imports.dismiss:
+  en: 'Remove %{name} from the list'
+  zh: '从列表移除 %{name}'
+imports.collapse:
+  en: 'Show less'
+  zh: '收起'
+imports.expand:
+  en: 'Show each file'
+  zh: '展开每个文件'
+imports.close:
+  en: 'Close'
+  zh: '关闭'

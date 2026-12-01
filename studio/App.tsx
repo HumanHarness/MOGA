@@ -11,7 +11,8 @@ import { Icon } from './ui/icon';
 import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
-import { AssetsPane } from './features/assets';
+import { AssetsPane, reread } from './features/assets';
+import { ImportsCard } from './features/imports';
 import { CommentsPane } from './features/comments';
 import { HistoryPane } from './features/history';
 import { ProjectsPane } from './features/projects';
@@ -332,6 +333,8 @@ function App() {
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* files coming in, each with how far it has got, until the last one is in */}
+      <ImportsCard onDone={reread} />
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <Splash />
     </View>

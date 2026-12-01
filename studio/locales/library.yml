@@ -112,15 +112,9 @@ library.import:
 library.import_error:
   en: 'Import did not work: %{why}'
   zh: '导入没有成功：%{why}'
-library.import_failed:
-  en: '%{name}: %{why}'
-  zh: '%{name}：%{why}'
 library.import_hint:
   en: 'Import: video, images, audio, subtitles, motion (.json), skills (.md)'
   zh: '导入：视频、图片、音频、字幕、动效（.json）、技能（.md）'
-library.imported:
-  en: 'Imported %{names}'
-  zh: '导入了 %{names}'
 library.importing:
   en: 'Importing…'
   zh: '导入中…'
@@ -277,9 +271,6 @@ library.skill_used:
 library.stop_clip:
   en: 'Stop the clip'
   zh: '停止播放片段'
-library.too_big:
-  en: "%{name} is too big and wasn't imported"
-  zh: '%{name} 太大，没有导入'
 library.top:
   en: "the project's top level"
   zh: '项目顶层'

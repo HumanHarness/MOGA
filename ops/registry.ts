@@ -60,6 +60,10 @@ function allCases(ctx: Context): Case[] {
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
 }
 
+/** Files sent in parts (upload_part), until import_file takes them. */
+const uploads = new Map<string, { parts: Buffer[]; bytes: number; at: number }>();
+const UPLOAD_TTL = 10 * 60 * 1000;
+
 /** Video encoders want even sides. */
 function evenSides(i: { width?: number; height?: number }) {
   for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
@@ -1552,31 +1556,63 @@ export const OPERATIONS: Operation[] = [
     run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
   },
   {
+    name: 'upload_part',
+    fr: 'FR1',
+    description:
+      'Send a large file in parts before import_file takes it, so the sender can show how far it has got: each part is the next bytes in base64 at offset (the bytes sent so far), under an id the sender picks; then import_file with upload=<id> brings the whole file in. Parts are kept in memory until then (an upload left for 10 minutes is dropped). Returns { upload, bytes } (bytes received so far).',
+    input: {
+      type: 'object',
+      required: ['upload', 'data', 'offset'],
+      properties: {
+        upload: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'An id for this file, the same on every part' },
+        data: { type: 'string', description: 'The next bytes, base64' },
+        offset: { type: 'integer', minimum: 0, description: 'Where these bytes start in the file: the bytes sent before them' },
+      },
+    },
+    run: (_ctx, i) => {
+      const now = Date.now();
+      for (const [id, u] of uploads) if (now - u.at > UPLOAD_TTL) uploads.delete(id);
+      const u = uploads.get(i.upload) ?? { parts: [], bytes: 0, at: now };
+      if (i.offset !== u.bytes) throw new Error(`upload ${i.upload} has ${u.bytes} bytes; this part starts at ${i.offset}`);
+      const part = Buffer.from(i.data, 'base64');
+      u.parts.push(part);
+      u.bytes += part.length;
+      u.at = now;
+      uploads.set(i.upload, u);
+      return { upload: i.upload, bytes: u.bytes };
+    },
+  },
+  {
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, upload the id of a file sent in parts with upload_part, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
         data: { type: 'string', description: 'The bytes, base64' },
+        upload: { type: 'string', description: 'Or the id of a file sent in parts with upload_part' },
         path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
         replace: { type: 'boolean', default: false },
       },
     },
     run: async (ctx, i) => {
-      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      if (!i.data && !i.upload && !i.path) throw new Error('give the bytes (data or upload) or where the file is (path)');
+      const sent = i.upload ? uploads.get(i.upload) : undefined;
+      if (i.upload && !sent) throw new Error(`no upload ${i.upload}: send it with upload_part first`);
+      if (i.upload && !i.name) throw new Error('name the file sent in parts (name)');
       if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
       // a folder dropped on the library is a codebase: linked where it is, never copied
-      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
+      if (i.path && !i.data && !sent && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
         const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
         return { kind: 'codebase', name: c.name, path: c.path };
       }
       const base = path.basename(i.name ?? i.path);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      const bytes = sent ? Buffer.concat(sent.parts) : i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      if (sent) uploads.delete(i.upload);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
       const write = (f: string) => {

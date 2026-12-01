@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
+import { copy, fail, fraction, iconOf as jobIcon, pending, queue, send as sendFile, status, Bar, type ImportJob, type Imported } from './imports';
 import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
@@ -293,14 +294,7 @@ effect(() => {
   templates();
   void browse();
 });
-/** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
-function base64(bytes: Uint8Array) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'skill'; name: string; path: string };
+export type { Imported };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
 export const refOfImport = (x: Imported): Ref =>
   x.kind === 'asset'
@@ -308,47 +302,45 @@ export const refOfImport = (x: Imported): Ref =>
     : x.kind === 'video'
       ? { kind: 'reference', id: x.path, label: x.name }
       : { kind: 'media', id: x.path, label: x.name };
-/** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
+/** The library and what lists media read themselves again once a file came in. */
+export const reread = async () => {
+  await refresh();
+  await browse();
+};
+/** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. All of
+ * them go on the imports card at once, then come in one after another, each showing how far it has got. */
 export async function importFiles(files: { name: string; file: File | null }[]): Promise<Imported[]> {
-  const done: string[] = [];
+  const ids = queue(files.map((f) => ({ name: f.name, bytes: f.file?.size ?? 0 })));
   const got: Imported[] = [];
-  for (const f of files) {
+  for (const [n, f] of files.entries()) {
     if (!f.file) {
-      tell(tr('library.too_big', { name: f.name }));
+      fail(ids[n], tr('imports.too_big'));
       continue;
     }
     try {
-      got.push(await op<Imported>('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) }));
-      done.push(f.name);
-    } catch (e) {
-      tell(tr('library.import_failed', { name: f.name, why: (e as Error).message }));
+      got.push(await sendFile(ids[n], f.name, f.file));
+      // each one shows in the library as soon as it is in, not when the last one is
+      await reread();
+    } catch {
+      // the card says why, with a retry
     }
   }
-  if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
-  await refresh();
-  await browse();
   return got;
 }
-/** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
+/** A file the guide lets go over the library, or one pasted: brought in by its bytes, as a dropped file on the web is. */
 export const importBytes = (name: string, bytes: Uint8Array) =>
-  importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
+  importFiles([{ name, file: { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
 export async function importPaths(uris: string[]): Promise<Imported[]> {
-  const done: string[] = [];
+  const paths = uris.map((u) => decodeURIComponent(u.replace(/^file:\/\//, '')));
+  const ids = queue(paths.map((p) => ({ name: p.split('/').pop() ?? p, bytes: 0 })));
   const got: Imported[] = [];
-  for (const u of uris) {
-    const p = decodeURIComponent(u.replace(/^file:\/\//, ''));
-    const name = p.split('/').pop() ?? p;
+  for (const [n, p] of paths.entries()) {
     try {
-      got.push(await op<Imported>('import_file', { path: p }));
-      done.push(name);
-    } catch (e) {
-      tell(tr('library.import_failed', { name, why: (e as Error).message }));
-    }
+      got.push(await copy(ids[n], p));
+      await reread();
+    } catch {}
   }
-  if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
-  await refresh();
-  await browse();
   return got;
 }
 /** Files picked from the computer come into the project; what each became. */
@@ -807,8 +799,47 @@ function ItemCard(props: { r: Row; width: number }) {
   );
 }
 
-/** The cards in as many columns as fit, each the same width. */
-function Grid(props: { rows: Row[] }) {
+/** The bar on a placeholder's picture: short enough to sit inside the narrowest card. */
+const PLACEHOLDER_BAR = 96;
+/** A file still coming in, where it will show: its kind's icon on the picture, its name, how far it has got. */
+function ImportingCard(props: { j: ImportJob; width: number }) {
+  const j = () => props.j;
+  return (
+    <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-3)" style={{ width: props.width }} testID={`importing-${j().name}`}>
+      <View class="items-center justify-center gap-(--space-3) bg-surface-container-lowest" style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}>
+        <Icon name="upload" size={24} tone="primary" />
+        <View style={{ width: PLACEHOLDER_BAR }}>
+          <Bar value={fraction(j())} />
+        </View>
+      </View>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name={jobIcon(j())} size={16} tone="muted-foreground" />
+        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
+      </View>
+      <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{status(j())}</Text>
+    </View>
+  );
+}
+/** The same as a row, for the list view. */
+function ImportingRow(props: { j: ImportJob }) {
+  const j = () => props.j;
+  return (
+    <View
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
+      testID={`importing-${j().name}`}
+    >
+      <Icon name={jobIcon(j())} size={20} tone="muted-foreground" />
+      <View class="flex-1 gap-(--space-1)">
+        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
+        <Bar value={fraction(j())} />
+      </View>
+      <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{status(j())}</Text>
+    </View>
+  );
+}
+
+/** The cards in as many columns as fit, each the same width; files still coming in first. */
+function Grid(props: { rows: Row[]; coming?: ImportJob[] }) {
   const width = signal(0);
   const GAP = 8;
   const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
@@ -816,6 +847,7 @@ function Grid(props: { rows: Row[] }) {
   const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => width.set(e.bounds.size.width)} testID="library-grid">
+      {width() ? (props.coming ?? []).map((j) => <ImportingCard j={j} width={w()} />) : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );
@@ -857,6 +889,8 @@ function Picked() {
 
 export function AssetsPane() {
   const counts = computed(() => listing()?.counts);
+  // files on their way in show where they will land: in this project's library, not while looking at others'
+  const coming = () => (scope() === 'here' ? pending() : []);
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   return (
@@ -1002,13 +1036,24 @@ export function AssetsPane() {
                   {marks.map((e) => (
                     <ExampleCard e={e} />
                   ))}
-                  {view() === 'grid' ? <Grid rows={rest} /> : rest.map((r) => <ItemRow r={r} />)}
+                  {view() === 'grid' ? (
+                    <Grid rows={rest} coming={coming()} />
+                  ) : (
+                    <>
+                      {coming().map((j) => (
+                        <ImportingRow j={j} />
+                      ))}
+                      {rest.map((r) => (
+                        <ItemRow r={r} />
+                      ))}
+                    </>
+                  )}
                 </>
               );
             })()}
           </Enter>
         </If>
-        <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
+        <If when={listing() && !listing()!.folders.length && !listing()!.items.length && !coming().length}>
           <Empty
             icon="folder"
             title={

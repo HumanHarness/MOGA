@@ -82,6 +82,8 @@ export const ICONS = [
   'server',
   'sliders-horizontal',
   'panels-top-left',
+  'upload',
+  'rotate-ccw',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

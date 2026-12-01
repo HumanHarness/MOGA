@@ -76,6 +76,8 @@ import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
 import panelsTopLeft from '../icons/panels-top-left.svg';
+import upload from '../icons/upload.svg';
+import rotateCcw from '../icons/rotate-ccw.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -155,5 +157,7 @@ export const ICONS = {
   server: server,
   'sliders-horizontal': slidersHorizontal,
   'panels-top-left': panelsTopLeft,
+  upload: upload,
+  'rotate-ccw': rotateCcw,
 };
 export type IconName = keyof typeof ICONS;
