@@ -5,7 +5,13 @@ import { open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('file a composition in a folder, browse into it, search every folder (light)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live', storage: { 'moga.launcher': 'off' } });
+  const app = await open('../App.tsx', {
+    width: 1440,
+    height: 900,
+    colorScheme: 'light',
+    network: 'live',
+    storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+  });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);
   await app.press('label:素材');
@@ -36,7 +42,13 @@ test('file a composition in a folder, browse into it, search every folder (light
 }, 60000);
 
 test('kind chips narrow the browser (dark)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live', storage: { 'moga.launcher': 'off' } });
+  const app = await open('../App.tsx', {
+    width: 1440,
+    height: 900,
+    colorScheme: 'dark',
+    network: 'live',
+    storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+  });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);
   await app.press('label:素材');

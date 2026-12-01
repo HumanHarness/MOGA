@@ -5,7 +5,13 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`composition format and undo (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
+    const app = await open('../App.tsx', {
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
     // change the open film to 60 fps; the frame count follows

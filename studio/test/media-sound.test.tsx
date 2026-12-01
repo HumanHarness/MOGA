@@ -2,7 +2,7 @@
 import { open, test } from 'nsh/test';
 
 test('a sound row plays its file', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' } });
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:play-media-media/music.mp3', { timeout: 10000 });

@@ -4,7 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 
 test('pick several library rows', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off', 'moga.library-view': 'list' } });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.press('id:rail-library');
   await app.waitFor('id:item-composition-teaser', { timeout: 5000 });

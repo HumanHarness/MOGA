@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Picker as Files, Scroll, signal, Text, Video, View } from 'nsh';
+import { computed, effect, Image, Picker as Files, Scroll, signal, Storage, Text, Video, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -15,6 +15,8 @@ import { draftSkill, dragging, examples, info, mention, openTab, playhead, playi
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
+import { concentric } from '../ui/shape';
+import { Segmented } from '../ui/tabs';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -120,6 +122,8 @@ type Row = {
   bad?: number;
   verdict?: 'good' | 'bad';
   media?: Media;
+  /** A composition's or a video's length (s). */
+  duration?: number;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
   /** A copy taken from another project. */
@@ -595,6 +599,138 @@ function ItemRow(props: { r: Row }) {
   );
 }
 
+// ---- the library as a grid of cards (the default) or as rows: a card is a 16:9 picture of the thing (a picture's own
+// file, a frame of a composition, an asset or a video) or its kind's icon, with its title and what it is under it
+type View_ = 'grid' | 'list';
+const view = signal<View_>('grid');
+void Storage.getItem('moga.library-view').then((v) => (v === 'grid' || v === 'list') && view.set(v));
+const setView = (v: View_) => {
+  view.set(v);
+  void Storage.setItem('moga.library-view', v);
+};
+/** Frames asked for once per row and kept: its URL, '' when it has none. */
+const frames = signal<Record<string, string>>({});
+const asked = new Set<string>();
+function frameOf(r: Row): string {
+  if (r.kind === 'media' && r.media === 'image') return `${base()}/${r.name}`;
+  const k = keyOf(r);
+  const got = frames()[k];
+  if (got !== undefined || r.project || asked.has(k)) return got ?? '';
+  if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
+  asked.add(k);
+  // rendered frames live under out/, which the server hands out as /files/
+  const keep = (file?: string) => frames.set({ ...frames(), [k]: file ? `${base()}/files/${file.replace(/^out\//, '')}` : '' });
+  // a frame part way in, where something is usually on screen
+  const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
+  (r.kind === 'reference'
+    ? op<{ file: string }>('reference_frame', { reference: r.name, t })
+    : op<{ file: string }[]>('still', { [r.kind]: r.name, t: [t] }).then((x) => x[0])
+  )
+    .then((f) => keep(f?.file))
+    .catch(() => keep());
+  return '';
+}
+/** The card's inset and the picture's corner, concentric with the card's. */
+const CARD_PAD = 'space-3';
+const PICTURE_RADIUS = concentric('radius-lg', CARD_PAD);
+/** The narrowest a card gets before the grid drops a column. */
+const CARD_MIN = 168;
+
+function ItemCard(props: { r: Row; width: number }) {
+  const r = props.r;
+  const here = () => picked().includes(keyOf(r));
+  const sound = r.kind === 'media' && r.media === 'audio';
+  const plays = sound || r.kind === 'reference';
+  const on = () => sound && sounding() === r.name;
+  return (
+    <View
+      class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+      style={{ width: props.width }}
+      {...dragProps(() => refOf(r))}
+      testID={`card-${r.kind}-${r.name}`}
+    >
+      <View
+        role="button"
+        onPress={(e) => {
+          const k = keyOf(r);
+          // Shift or ⌘ adds it to what is picked; a plain press picks it and opens it to look at or play
+          if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+          picked.set([k]);
+          if (sound) return toggleSound(r.name);
+          open(r);
+          if (r.kind === 'reference') playing.set(true);
+        }}
+        accessibilityLabel={`${plays ? (on() ? '暂停' : '播放') : '打开'} ${r.title}`}
+        class="items-center justify-center overflow-hidden bg-surface-container-lowest"
+        style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
+        testID={`card-open-${r.kind}-${r.name}`}
+      >
+        {frameOf(r) ? (
+          <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
+        )}
+        {plays ? (
+          <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
+            <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
+          </View>
+        ) : null}
+      </View>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
+        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+        {r.project ? null : (
+          <IconButton
+            icon="at-sign"
+            label={`在对话里引用${KIND_NAME[r.kind]} ${r.title}`}
+            size="sm"
+            onPress={() => cite(r)}
+            testID={`cite-${r.kind}-${r.name}`}
+          />
+        )}
+      </View>
+      <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+        {r.detail.replace(/^(合成|素材|技能|模板) · /, '')}
+      </Text>
+      <If when={r.good || r.bad || r.project}>
+        <View class="flex-row flex-wrap gap-(--space-2)">
+          <If when={r.good}>
+            <Chip label={`好 ${r.good}`} icon="thumbs-up" tone="good" />
+          </If>
+          <If when={r.bad}>
+            <Chip label={`不好 ${r.bad}`} icon="thumbs-down" tone="bad" />
+          </If>
+          <If when={r.project}>
+            <Button
+              label={importing() === keyOf(r) ? '导入中…' : '导入'}
+              icon="folder-input"
+              variant="tonal"
+              size="sm"
+              disabled={!!importing()}
+              onPress={() => void importRow(r)}
+              testID={`import-${r.kind}-${r.name}`}
+            />
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The cards in as many columns as fit, each the same width. */
+function Grid(props: { rows: Row[] }) {
+  const width = signal(0);
+  const GAP = 8;
+  const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
+  // a pixel spare, so rounding never pushes the last card of a row onto the next
+  const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
+  return (
+    <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => width.set(e.bounds.size.width)} testID="library-grid">
+      {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
+    </View>
+  );
+}
+
 function citeAll(rows: Row[]) {
   rows.forEach((r) => cite(r, true));
   said(
@@ -680,6 +816,15 @@ export function AssetsPane() {
             testID={`kind-${k}`}
           />
         ))}
+        <View class="flex-1" />
+        <Segmented
+          value={view()}
+          onChange={setView}
+          items={[
+            { value: 'grid', label: '网格' },
+            { value: 'list', label: '列表' },
+          ]}
+        />
       </View>
       {/* 素材 by what it is: code that moves, or media brought in */}
       <If when={kinds().includes('asset')}>
@@ -750,12 +895,22 @@ export function AssetsPane() {
             they have loaded, not in a cut */}
         <If when={!!listing()}>
           <Enter class="gap-(--space-1)">
-            {(listing()?.items ?? [])
-              .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
-              .map((r) => {
-                const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
-                return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
-              })}
+            {(() => {
+              const rows = (listing()?.items ?? []).filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
+              const marks = rows
+                .filter((r) => r.kind === 'example')
+                .map((r) => examples().find((x) => x.id === r.name))
+                .filter((e): e is Example => !!e);
+              const rest = rows.filter((r) => r.kind !== 'example');
+              return (
+                <>
+                  {marks.map((e) => (
+                    <ExampleCard e={e} />
+                  ))}
+                  {view() === 'grid' ? <Grid rows={rest} /> : rest.map((r) => <ItemRow r={r} />)}
+                </>
+              );
+            })()}
           </Enter>
         </If>
         <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
