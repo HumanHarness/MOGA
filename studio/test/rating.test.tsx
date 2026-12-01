@@ -1,4 +1,4 @@
-// Scoring a mark on the library's dimensions, and saying it with feedback said before (picked, not retyped).
+// Scoring a mark on the library's dimensions by dragging their chips, and saying it with feedback said before (picked, not retyped).
 // nsh test --target web test/rating.test.tsx (against the demo project: node scripts/studio-seed.ts)
 import { open, test } from 'nsh/test';
 
@@ -15,8 +15,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:feedback-draft', '简陋');
     await app.waitFor('id:phrase-画面太简陋', { timeout: 5000 });
     await app.press('id:phrase-画面太简陋');
-    await app.press('id:score-可读性-2');
-    await app.press('id:score-节奏-3');
+    // dimensions start unscored; pressed and dragged sideways, each 20 points is one step from the middle (3)
+    await app.waitFor('label:可读性 未评分，按住左右拖动打分', { timeout: 5000 });
+    await app.drag('id:rate-可读性', { x: -24 });
+    await app.drag('id:rate-节奏', { x: 44 });
+    await app.waitFor('label:可读性 2，按住左右拖动打分', { timeout: 5000 });
+    await app.waitFor('label:节奏 5，按住左右拖动打分', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`rating-${colorScheme}`));
     await app.press('id:feedback-submit');

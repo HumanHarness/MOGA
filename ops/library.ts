@@ -34,6 +34,8 @@ export type Example = {
   from?: number;
   to?: number;
   region?: Region;
+  /** A layer judged over part of its time: from/to on the element's own clock (0 is where it starts). */
+  local?: { from: number; to: number };
   /** Layers inside the region when it was drawn. */
   layers?: string[];
   note: string;
@@ -116,7 +118,7 @@ export function addressOf(
     case 'scene':
       return `${c}/${e.scene}`;
     case 'layer':
-      return `${c}/${e.scene}/${e.layer}`;
+      return `${c}/${e.scene}/${e.layer}${when}`;
     case 'track':
       return `${c}/@${e.track}`;
     case 'frame':
@@ -290,8 +292,21 @@ export class Library {
         const s = sceneById(i.scene);
         const l = (s.layers || []).find((x) => x.id === i.layer);
         if (!l) throw new Error(`layer "${i.layer}" not found in scene "${s.id}"`);
+        // part of the element's time: keep it on the film's clock and on the element's own
+        let local: { from: number; to: number } | undefined;
+        if (i.from !== undefined) {
+          const k = c.scenes.find((x) => x.id === s.id)!;
+          const kl = k.layers.find((x) => x.id === l.id);
+          const first = kl?.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
+          const start = k.start + Math.min(first, 0);
+          const to = i.to ?? i.from;
+          if (i.from < start - 1e-3 || to > k.end + 1e-3 || to < i.from)
+            throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+k.end.toFixed(3)} s)`);
+          local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
+        }
         return {
           ...base,
+          ...(local ? { local } : {}),
           track: trackOf(l),
           snapshot: { meta: doc.meta, scene: s.id, layer: l, context: timed(s), assets: used(s.layers || []) },
           hash: fingerprint(layerLook(l, assets)),

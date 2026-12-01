@@ -410,8 +410,8 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           </View>
           <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
         </View>
-        {/* reusable feedback: what was picked, and what was said before that fits what is being typed */}
-        <If when={writing() !== 'note' && (picked().length || offered().length)}>
+        {/* reusable feedback in one wrapping row: phrases picked, the dimensions to score, and what was said before that fits */}
+        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length)}>
           <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
             {picked().map((id) => (
               <Chip
@@ -421,32 +421,83 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
                 onRemove={() => picked.set(picked().filter((x) => x !== id))}
               />
             ))}
+            {dimensions().map((d) => (
+              <DimensionChip id={d.id} name={d.name} />
+            ))}
             {offered().map((p) => (
               <Chip label={`${p.text} · ${p.uses}`} icon="plus" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
             ))}
           </View>
         </If>
-        {/* a score from 1 to 5 on each dimension the library judges along; press again to clear */}
-        <If when={writing() !== 'note' && dimensions().length}>
-          <View class="gap-(--space-1)" testID="scores">
-            {dimensions().map((d) => (
-              <View class="flex-row items-center gap-(--space-2)">
-                <Text class="w-20 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{d.name}</Text>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <Chip
-                    label={String(n)}
-                    selected={scores()[d.id] === n}
-                    onPress={() => {
-                      const { [d.id]: cur, ...rest } = scores();
-                      scores.set(cur === n ? rest : { ...rest, [d.id]: n });
-                    }}
-                    testID={`score-${d.id}-${n}`}
-                  />
-                ))}
-              </View>
-            ))}
-          </View>
-        </If>
+      </If>
+    </View>
+  );
+}
+
+/**
+ * A dimension as a chip. Press and drag sideways to score it: every STEP pixels is one point, the score shows while the
+ * finger moves, and it holds on release. Unscored it starts from the middle; a tap on a scored chip clears it.
+ */
+const STEP = 20;
+function DimensionChip(props: { id: string; name: string }) {
+  const live = signal<number | null>(null);
+  let x0 = 0;
+  let from = 3;
+  let moved = false;
+  const score = () => live() ?? scores()[props.id];
+  const set = (n: number | undefined) => {
+    const { [props.id]: _cur, ...rest } = scores();
+    scores.set(n === undefined ? rest : { ...rest, [props.id]: n });
+  };
+  const end = () => {
+    if (live() !== null) set(live()!);
+    else if (!moved && scores()[props.id] !== undefined) set(undefined);
+    live.set(null);
+  };
+  return (
+    <View
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        from = scores()[props.id] ?? 3;
+        moved = false;
+      }}
+      onResponderMove={(e) => {
+        const dx = e.pageX - x0;
+        if (!moved && Math.abs(dx) < 4) return;
+        moved = true;
+        live.set(Math.max(1, Math.min(5, from + Math.round(dx / STEP))));
+      }}
+      onResponderRelease={end}
+      onResponderTerminate={end}
+      accessibilityLabel={`${props.name} ${score() ?? '未评分'}，按住左右拖动打分`}
+      testID={`rate-${props.id}`}
+      class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
+        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-high'
+      }`}
+    >
+      <Text
+        class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${
+          live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
+        }`}
+      >
+        {props.name}
+      </Text>
+      {/* its number, nothing until it has one; while dragging, the five steps so the next one is in sight */}
+      <If when={live() !== null}>
+        <View class="flex-row items-center gap-(--space-1)">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <View class={`h-3 w-1 rounded-(--radius-full) bg-primary-foreground ${n <= (live() ?? 0) ? '' : 'opacity-30'}`} />
+          ))}
+        </View>
+      </If>
+      <If when={score() !== undefined}>
+        <Text
+          class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
+          testID={`rate-${props.id}-score`}
+        >
+          {String(score())}
+        </Text>
       </If>
     </View>
   );

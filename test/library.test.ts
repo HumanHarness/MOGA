@@ -236,3 +236,37 @@ test('marks are scored on the library dimensions, and feedback phrases are linke
     ],
   );
 });
+
+test('part of an element is judged on both clocks: the film and the element itself', async () => {
+  const t = await run('timeline', { composition: 'teaser' });
+  const p = t.tracks.flatMap((x: any) => x.parts).find((x: any) => x.scene === 'team');
+  const from = +(p.start + 0.5).toFixed(3),
+    to = +(p.start + 1).toFixed(3);
+  const e = await run('mark_example', {
+    verdict: 'bad',
+    scope: 'layer',
+    composition: 'teaser',
+    scene: 'team',
+    layer: p.layer,
+    from,
+    to,
+    note: '这半秒抖',
+    still: false,
+  });
+  assert.deepEqual(e.local, { from: 0.5, to: 1 });
+  assert.match((await run('list_examples', {})).find((x: any) => x.id === e.id).address, new RegExp(`/team/${p.layer}@`));
+  await assert.rejects(
+    run('mark_example', {
+      verdict: 'bad',
+      scope: 'layer',
+      composition: 'teaser',
+      scene: 'team',
+      layer: p.layer,
+      from: p.end + 1,
+      to: p.end + 2,
+      note: 'x',
+      still: false,
+    }),
+    /must lie inside/,
+  );
+});

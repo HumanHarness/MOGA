@@ -214,6 +214,16 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
   // in an asset's tab, the whole thing is the asset itself
   const target = composition() ? { composition: composition() } : { asset: asset() };
   const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
+  // the whole of an element needs no stretch; part of it keeps from/to, which the library turns into its own seconds
+  if (scope === 'layer' && where.from !== undefined) {
+    const p = timeline()
+      ?.tracks.flatMap((x) => x.parts)
+      .find((x) => x.scene === where.scene && x.layer === where.layer);
+    if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
+      delete where.from;
+      delete where.to;
+    }
+  }
   const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
   await refresh();
   return e;

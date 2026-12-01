@@ -1,7 +1,11 @@
-// The timeline under the preview, laid out as WeftCut lays its own: a sticky header column, a ruler that is the one
-// scrub surface, reserved lanes for scenes, comments and judgements, then one row per track with a block per layer,
-// and the playhead across all of them. A person points here (a scene, a track, a layer, a stretch) and comments on it
-// or judges it; nothing here moves time: editing is the agent's job.
+// The timeline under the preview, laid out as WeftCut lays its own: a sticky header column, a ruler, reserved lanes for
+// scenes, comments and judgements, then one row per track with a block per layer, and the playhead across all of them.
+// It is in comment mode: a person points here and says something, nothing here moves time (editing is the agent's).
+//   ruler            press and drag to scrub
+//   lanes, tracks    press and drag to brush a stretch, across as many tracks as the drag covers; the preview follows
+//                    the pointer, so the ends land on the frames where the problem starts and stops
+//   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
+// Times snap to frames.
 import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
@@ -137,19 +141,100 @@ export function frameAll() {
   left.set(0);
 }
 
-function Lane(props: { row: string; children?: JSX.Element | JSX.Element[] | null; testID?: string; scrub?: (x: number) => void; label?: string }) {
+// ---- comment mode: press and drag to brush a stretch (WeftCut's marquee, on time only); the preview follows the pointer
+const GAP = 4; // mb-(--space-1) under every lane
+const rows: { y: number; h: number }[] = [];
+type Part = Timeline['tracks'][number]['parts'][number] & { track: string };
+let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean } | null = null;
+const fps = () => timeline()?.fps ?? 30;
+/** Frame-exact: a mark names the frame a person saw. */
+const snap = (t: number) => {
+  const d = timeline()?.duration ?? 0;
+  return +(Math.round(Math.max(0, Math.min(d, t)) * fps()) / fps()).toFixed(4);
+};
+const rowAt = (y: number) => {
+  if (!rows.length) return undefined;
+  const i = rows.findIndex((r) => y < r.y + r.h);
+  return i < 0 ? rows.length - 1 : Math.max(0, i);
+};
+function brushStart(e: { pageX: number; pageY: number; locationY: number }, t: number, track?: number, part?: Part) {
+  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false };
+}
+function brushMove(e: { pageX: number; pageY: number }) {
+  const b = brush;
+  const tl = timeline();
+  if (!b || !tl) return;
+  const dx = e.pageX - b.x0,
+    dy = e.pageY - b.y0;
+  if (!b.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+  b.moved = true;
+  const t = snap(b.t0 + dx / pps());
+  const from = Math.min(b.t0, t),
+    to = Math.max(b.t0, t);
+  const r1 = b.track !== undefined && rows[b.track] ? (rowAt(rows[b.track].y + b.dy0 + dy) ?? b.track) : undefined;
+  if (b.part && r1 === b.track) {
+    // inside one element: part of its time
+    const p = b.part;
+    const f = Math.max(from, p.start),
+      g = Math.min(to, p.end);
+    selection.set({ scope: 'layer', scene: p.scene, layer: p.layer, track: p.track, from: f, to: Math.max(f, g), label: `组件 ${p.layer}` });
+  } else if (to > from) {
+    // a stretch of the film, and the layers in it on the tracks the drag covers
+    const lo = Math.min(b.track ?? -1, r1 ?? -1),
+      hi = Math.max(b.track ?? -1, r1 ?? -1);
+    const layers =
+      lo < 0 ? [] : [...new Set(tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => p.layer)))];
+    selection.set({ scope: 'range', from, to, ...(layers.length ? { layers } : {}), label: layers.length ? `一段 · ${layers.join(' ')}` : '一段' });
+  }
+  seek(t);
+}
+function brushEnd() {
+  const b = brush;
+  brush = null;
+  if (!b || b.moved) return;
+  // a tap: on an element, pick it; anywhere else, let the selection go; either way, see that frame
+  if (b.part) pickLayer(b.part.scene, b.part.layer);
+  else selection.set(null);
+  seek(b.t0);
+}
+
+/** A track row the brushed stretch takes layers from: its band is stronger than on the rows it only passes. */
+const brushed = (track?: number) => {
+  const s = selection();
+  const t = track === undefined ? undefined : timeline()?.tracks[track];
+  return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+};
+
+function Lane(props: {
+  row: string;
+  children?: JSX.Element | JSX.Element[] | null;
+  testID?: string;
+  scrub?: (x: number) => void;
+  label?: string;
+  /** A track's row, counted from the first track: a brush started here takes the layers of the rows it covers. */
+  track?: number;
+}) {
   return (
-    <View class={`${props.row} relative mb-(--space-1) overflow-hidden bg-surface-container-lowest`} testID={props.testID}>
+    <View
+      class={`${props.row} relative mb-(--space-1) overflow-hidden bg-surface-container-lowest`}
+      testID={props.testID}
+      onLayout={props.track !== undefined ? (e) => (rows[props.track!] = { y: e.bounds.origin.y, h: e.bounds.size.height + GAP }) : undefined}
+    >
       <View
         class="absolute inset-y-0"
         style={{ left: -left() * pps(), width: extent() }}
-        onStartShouldSetResponder={props.scrub ? () => true : undefined}
-        onResponderGrant={props.scrub ? (e) => props.scrub!(e.locationX) : undefined}
-        onResponderMove={props.scrub ? (e) => props.scrub!(e.locationX) : undefined}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => (props.scrub ? props.scrub(e.locationX) : brushStart(e, e.locationX / pps(), props.track))}
+        onResponderMove={(e) => (props.scrub ? props.scrub(e.locationX) : brushMove(e))}
+        onResponderRelease={props.scrub ? undefined : brushEnd}
+        onResponderTerminate={props.scrub ? undefined : brushEnd}
         accessibilityLabel={props.label}
       >
         <If when={span().to > span().from}>
-          <View class="absolute top-0 bottom-0 bg-primary/10" style={{ left: span().from * pps(), width: (span().to - span().from) * pps() }} />
+          <View
+            class={`absolute top-0 bottom-0 ${brushed(props.track) ? 'bg-primary/25' : 'bg-primary/10'}`}
+            style={{ left: span().from * pps(), width: (span().to - span().from) * pps() }}
+          />
         </If>
         {props.children}
         <View class="absolute top-0 bottom-0 w-px bg-destructive" style={{ left: playhead() * pps() }} />
@@ -311,26 +396,45 @@ function Verdicts(props: { tl: Timeline; pps: number }) {
   );
 }
 
-function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number }) {
+/** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
+const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
+  const s = selection();
+  return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
+};
+const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
+  const s = selection();
+  if (p.start === undefined || p.end === undefined || !s || s.scope !== 'layer' || s.scene !== p.scene || s.layer !== p.layer || s.from === undefined)
+    return false;
+  return s.from > p.start + 1e-3 || (s.to ?? s.from) < p.end - 1e-3;
+};
+
+function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number }) {
   const t = props.t;
   const judged = (scene: string, layer: string) =>
     props.tl.examples.filter((e) => e.track === t.track || (e.scope === 'layer' && e.scene === scene && e.layer === layer));
   return (
-    <Lane row={ROW.track} testID={`track-${t.track}`}>
+    <Lane row={ROW.track} testID={`track-${t.track}`} track={props.index}>
       {t.parts.map((p) => {
         const marks = judged(p.scene, p.layer);
         return (
-          <Press
-            onPress={() => {
-              seek(p.start);
-              pickLayer(p.scene, p.layer);
-            }}
-            selected={same(selection(), { scope: 'layer', scene: p.scene, layer: p.layer })}
-            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) ${TYPE_TINT[t.type] ?? TYPE_TINT.rect} hover:opacity-90 selected:bg-primary`}
+          <View
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={(e) => brushStart(e, p.start + e.locationX / props.pps, props.index, { ...p, track: t.track })}
+            onResponderMove={brushMove}
+            onResponderRelease={brushEnd}
+            onResponderTerminate={brushEnd}
+            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={`片段 ${p.layer}`}
             testID={`part-${p.scene}-${p.layer}`}
           >
+            {/* the part of its time that is selected */}
+            <If when={partial(p)}>
+              <View
+                class="absolute inset-y-0 rounded-(--radius-sm) bg-primary/40"
+                style={{ left: (span().from - p.start) * props.pps, width: Math.max(2, (span().to - span().from) * props.pps) }}
+              />
+            </If>
             <View class="flex-row items-center gap-(--space-2)">
               <Icon name={TYPE_ICON[t.type] ?? 'box'} size={16} tone="muted-foreground" />
               <Text
@@ -342,7 +446,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
                 <View class={`h-2 w-2 rounded-(--radius-full) ${e.verdict === 'good' ? 'bg-good-strong' : 'bg-destructive'}`} />
               ))}
             </View>
-          </Press>
+          </View>
         );
       })}
     </Lane>
@@ -422,8 +526,8 @@ export function TimelinePanel() {
               ))}
             </View>
             <View class="flex-1">
-              {tl()!.tracks.map((t) => (
-                <Track tl={tl()!} t={t} pps={pps()} />
+              {tl()!.tracks.map((t, i) => (
+                <Track tl={tl()!} t={t} pps={pps()} index={i} />
               ))}
             </View>
           </View>

@@ -1,0 +1,25 @@
+// Comment mode on the timeline: press and drag to brush a stretch while the preview follows. Inside one element's clip
+// it selects part of that element (its own seconds and the film's); across tracks it selects a range over those layers.
+// nsh test --target web test/brush.test.tsx (against the demo project: node scripts/studio-seed.ts)
+import { open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`brush the timeline (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:part-action-ask', { timeout: 15000 });
+    // part of one element: the drag stays inside ask's clip, which starts at 5.33 s on the film
+    await app.drag('id:part-action-ask', { x: 60 });
+    await app.waitFor('id:feedback-card', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`brush-part-${colorScheme}`));
+    await app.press('label:取消选中');
+    // across tracks: from kicker down over the rows below it
+    await app.drag('id:part-intro-kicker', { x: 120, y: 110 });
+    await app.wait(600);
+    await app.press('id:card-bad');
+    await app.wait(400);
+    await app.screenshot(out(`brush-tracks-${colorScheme}`));
+    await app.press('label:取消选中');
+  }, 60000);

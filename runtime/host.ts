@@ -78,13 +78,38 @@ async function loadReference(ref: string) {
   reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
 }
 
+// Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
+// draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
+let drawing = false;
+function draw() {
+  drawing = false;
+  window.renderFrame(t);
+  applySolo();
+}
+function drawSoon() {
+  if (drawing) return;
+  drawing = true;
+  requestAnimationFrame(() => drawing && draw());
+}
+function seekVideo() {
+  const v = video;
+  if (!v) return;
+  if (v.seeking) return v.addEventListener('seeked', seekVideo, { once: true });
+  const to = Math.min(t, v.duration || t);
+  if (Math.abs(v.currentTime - to) < 1e-3) return;
+  v.addEventListener('seeked', seekVideo, { once: true });
+  v.currentTime = to;
+}
+
 async function handle(m: Msg) {
   if (m.type === 'load' && m.reference) return loadReference(m.reference);
   if (video && m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
-    video.currentTime = Math.min(t, video.duration || t);
+    seekVideo();
     return;
   }
+  // what is under a point or a region is read off the latest frame
+  if (drawing && (m.type === 'pick' || m.type === 'hit')) draw();
   if (video && (m.type === 'pick' || m.type === 'hit'))
     return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
   if (video && m.type !== 'load') return;
@@ -101,8 +126,7 @@ async function handle(m: Msg) {
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
-    window.renderFrame(t);
-    applySolo();
+    drawSoon();
   } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
   else if (m.type === 'solo') {
     solo = m.layer ?? null;
