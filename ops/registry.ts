@@ -11,6 +11,7 @@ import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts'
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { listReferences, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
+import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
@@ -128,7 +129,11 @@ function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'de
     .examples()
     .filter(on)
     .map((e) => e.id);
-  if (what === 'delete') for (const id of ids) lib.remove(id);
+  if (what === 'delete')
+    for (const id of ids) {
+      lib.remove(id);
+      forget(ctx.project, { kind: 'example', name: id });
+    }
   return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
 }
 
@@ -1154,6 +1159,7 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       ctx.project.get('compositions', i.name); // throws when there is none
       ctx.project.remove('compositions', i.name);
+      forget(ctx.project, { kind: 'composition', name: i.name });
       return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.composition === i.name, i.examples) };
     },
   },
@@ -1172,6 +1178,7 @@ export const OPERATIONS: Operation[] = [
         .filter((c) => (ctx.project.get('compositions', c).scenes || []).some((s) => (s.layers || []).some((l) => l.use === i.name)));
       if (users.length) throw new Error(`asset "${i.name}" is still shown in ${users.join(', ')}: remove those layers first`);
       ctx.project.remove('assets', i.name);
+      forget(ctx.project, { kind: 'asset', name: i.name });
       return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.asset === i.name && !e.composition, i.examples) };
     },
   },
@@ -1198,9 +1205,173 @@ export const OPERATIONS: Operation[] = [
         fs.rmSync(abs);
         how = 'deleted';
       } else throw new Error(`"${i.path}" is neither a linked reference nor a video under media/`);
+      forget(ctx.project, { kind: 'reference', name: i.path });
       const same = (r?: string) => !!r && path.resolve(ctx.project.dir, r) === abs;
       return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
     },
+  },
+  {
+    name: 'browse',
+    fr: 'FR1',
+    description:
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, templates and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+    input: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', default: '' },
+        kind: { type: 'array', items: { enum: [...KINDS] } },
+        q: { type: 'string' },
+        tag: { type: 'string' },
+        deep: { type: 'boolean', default: false },
+      },
+    },
+    run: async (ctx, i) => {
+      const at = folderPath(i.folder ?? '');
+      const where = filed(ctx.project);
+      const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
+      type Row = {
+        kind: (typeof KINDS)[number];
+        name: string;
+        title: string;
+        detail: string;
+        folder: string;
+        tags: string[];
+        good?: number;
+        bad?: number;
+        verdict?: 'good' | 'bad';
+        still?: string;
+        clip?: string;
+        gone?: boolean;
+      };
+      const rows: Row[] = [];
+      const lib = new Library(ctx.project);
+      const ex = lib.examples();
+      const count = (on: (e: Example) => boolean) => ({
+        good: ex.filter((e) => on(e) && e.verdict === 'good').length,
+        bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
+      });
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; scenes: number }[])
+        rows.push({
+          kind: 'composition',
+          name: c.name,
+          title: c.title || c.name,
+          detail: `合成 · ${c.duration.toFixed(1)} s · ${c.scenes} 个场景`,
+          folder: folderOf('composition', c.name),
+          tags: [],
+          ...count((e) => e.composition === c.name),
+        });
+      for (const a of (await registry.run('list_assets', {}, ctx)) as { name: string; type: string; description: string; good: string[]; bad: string[] }[])
+        rows.push({
+          kind: 'asset',
+          name: a.name,
+          title: a.name,
+          detail: `素材 · ${a.type}${a.description ? ' · ' + a.description : ''}`,
+          folder: folderOf('asset', a.name),
+          tags: [],
+          good: a.good.length,
+          bad: a.bad.length,
+        });
+      for (const r of (await registry.run('list_references', {}, ctx)) as { path: string; name: string; duration: number; good: string[]; bad: string[] }[])
+        rows.push({
+          kind: 'reference',
+          name: r.path,
+          title: r.name,
+          detail: `参考 · ${r.duration.toFixed(1)} s`,
+          folder: folderOf('reference', r.path),
+          tags: [],
+          good: r.good.length,
+          bad: r.bad.length,
+        });
+      for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
+        rows.push({
+          kind: 'template',
+          name: t.name,
+          title: t.name,
+          detail: `模板 · ${t.duration.toFixed(1)} s · ${t.description}`,
+          folder: folderOf('template', t.name),
+          tags: [],
+        });
+      for (const e of ex)
+        rows.push({
+          kind: 'example',
+          name: e.id,
+          title: e.note,
+          detail: e.address ?? '',
+          folder: folderOf('example', e.id),
+          tags: e.tags,
+          verdict: e.verdict,
+          ...(e.still ? { still: e.still } : {}),
+          ...(e.clip ? { clip: e.clip } : {}),
+          ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
+        });
+      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const searching = words.length > 0 || !!i.tag || i.deep;
+      const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
+      const items = rows.filter(
+        (r) =>
+          under(r.folder) &&
+          (!i.kind?.length || i.kind.includes(r.kind)) &&
+          (!i.tag || r.tags.includes(i.tag)) &&
+          words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w)),
+      );
+      // the folders right inside this one, each with everything filed below it
+      const all = folders(ctx.project);
+      const sub = all.filter((f) => (at ? f.startsWith(at + '/') && !f.slice(at.length + 1).includes('/') : !f.includes('/')));
+      return {
+        folder: at,
+        folders: searching
+          ? []
+          : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
+        items,
+        counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
+      };
+    },
+  },
+  {
+    name: 'make_folder',
+    fr: 'FR1',
+    description: 'Make a folder (a path: "片头/卡片" makes both levels).',
+    mutates: true,
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
+  },
+  {
+    name: 'move_to_folder',
+    fr: 'FR1',
+    description:
+      'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['items', 'folder'],
+      properties: {
+        folder: { type: 'string' },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['kind', 'name'], properties: { kind: { enum: [...KINDS] }, name: { type: 'string' } } },
+        },
+      },
+    },
+    run: (ctx, i) => moveTo(ctx.project, i.items as Item[], i.folder),
+  },
+  {
+    name: 'rename_folder',
+    fr: 'FR1',
+    description: 'Rename or move a folder, with everything filed under it ("片头" to "开场", or "卡片" to "片头/卡片").',
+    mutates: true,
+    input: { type: 'object', required: ['folder', 'to'], properties: { folder: { type: 'string' }, to: { type: 'string' } } },
+    run: (ctx, i) => ({ folder: renameFolder(ctx.project, i.folder, i.to) }),
+  },
+  {
+    name: 'remove_folder',
+    fr: 'FR1',
+    description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
+    mutates: true,
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => removeFolder(ctx.project, i.folder),
   },
   {
     name: 'clean',
@@ -1282,6 +1453,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
+      forget(ctx.project, { kind: 'example', name: i.id });
       return { removed: i.id };
     },
   },

@@ -1,15 +1,16 @@
-// Assets: the library of judged examples (good ones to reuse, bad ones checked like failing tests) and the templates
-// good examples became. Pointing and judging happen on the timeline under the preview.
+// Assets: one browser over the library (compositions, assets, references, templates and judged marks) with folders,
+// kind chips and a search across every folder. Pointing and judging happen on the timeline under the preview.
 import { computed, effect, Image, Scroll, signal, Text, Video, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty, SectionTitle } from '../ui/surface';
-import { Segmented } from '../ui/tabs';
-import { Icon } from '../ui/icon';
+import { Empty } from '../ui/surface';
+import { Icon, type IconName } from '../ui/icon';
+import { IconButton } from '../ui/button';
+import { Picker } from '../ui/select';
 import { op, server, type Example } from '../api';
-import { composition, examples, info, openTab, references, playhead, playing, quote, refresh, send, templates } from '../store';
+import { composition, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -104,166 +105,288 @@ function ExampleCard(props: { e: Example }) {
   );
 }
 
-function Library() {
-  const filter = signal<'all' | 'good' | 'bad'>('all');
-  const list = computed(() =>
-    examples()
-      .filter((e) => filter() === 'all' || e.verdict === filter())
-      .slice()
-      .reverse(),
+// ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
+// kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
+type Kind = 'composition' | 'asset' | 'reference' | 'template' | 'example';
+type Row = {
+  kind: Kind;
+  name: string;
+  title: string;
+  detail: string;
+  folder: string;
+  tags: string[];
+  good?: number;
+  bad?: number;
+  verdict?: 'good' | 'bad';
+};
+type Listing = {
+  folder: string;
+  folders: { path: string; name: string; items: number }[];
+  items: Row[];
+  counts: Record<Kind, number>;
+};
+
+const KIND_NAME: Record<Kind, string> = {
+  composition: '合成',
+  asset: '素材',
+  reference: '参考',
+  template: '模板',
+  example: '案例',
+};
+const KIND_ICON: Record<Kind, IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  reference: 'video',
+  template: 'layout-template',
+  example: 'quote',
+};
+
+const folder = signal('');
+const kinds = signal<Kind[]>([]);
+const query = signal('');
+const listing = signal<Listing | null>(null);
+const picked = signal<string | null>(null);
+const making = signal(false);
+const newName = signal('');
+export async function browse() {
+  listing.set(
+    await op<Listing>('browse', {
+      folder: folder(),
+      ...(kinds().length ? { kind: kinds() } : {}),
+      ...(query().trim() ? { q: query().trim() } : {}),
+    }),
   );
+}
+effect(() => {
+  folder();
+  kinds();
+  query();
+  examples(); // re-read when anything is judged or changed
+  templates();
+  void browse();
+});
+let lastPress = 0;
+const keyOf = (r: Row) => `${r.kind}:${r.name}`;
+const enter = (f: string) => {
+  folder.set(f);
+  picked.set(null);
+};
+
+/** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
+function open(r: Row) {
+  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') openTab({ kind: r.kind, name: r.name });
+  else if (r.kind === 'example') {
+    const e = examples().find((x) => x.id === r.name);
+    if (e?.reference) openTab({ kind: 'reference', name: e.reference });
+    else if (e?.composition) openTab({ kind: 'composition', name: e.composition });
+    else if (e?.asset) openTab({ kind: 'asset', name: e.asset });
+    if (e && (e.t !== undefined || e.from !== undefined)) seek(e.t ?? e.from ?? 0);
+  }
+}
+async function moveRow(r: Row, to: string) {
+  await op('move_to_folder', {
+    folder: to,
+    items: [{ kind: r.kind, name: r.name }],
+  });
+  await browse();
+}
+async function makeFolder() {
+  const n = newName().trim();
+  if (!n) return;
+  await op('make_folder', { folder: folder() ? `${folder()}/${n}` : n });
+  making.set(false);
+  newName.set('');
+  await browse();
+}
+
+/** Every folder, for "移动到…". */
+const allFolders = signal<string[]>([]);
+effect(() => {
+  listing();
+  void op<{ folders: { path: string }[] }>('browse', {
+    folder: '',
+    deep: false,
+  }).then(async (top) => {
+    const out: string[] = [];
+    const walk = async (fs: { path: string }[]) => {
+      for (const f of fs) {
+        out.push(f.path);
+        await walk((await op<Listing>('browse', { folder: f.path })).folders);
+      }
+    };
+    await walk(top.folders);
+    allFolders.set(out);
+  });
+});
+
+function Crumbs() {
+  const parts = computed(() => (folder() ? folder().split('/') : []));
   return (
-    <View class="flex-1">
-      <View class="flex-row items-center justify-between px-(--space-4) py-(--space-3)">
-        <Segmented
-          value={filter()}
-          onChange={filter.set}
-          items={[
-            { value: 'all', label: `全部 ${examples().length}` },
-            { value: 'good', label: `正例 ${examples().filter((e) => e.verdict === 'good').length}` },
-            { value: 'bad', label: `反例 ${examples().filter((e) => e.verdict === 'bad').length}` },
-          ]}
-        />
-      </View>
-      <If when={list().length} else={<Empty icon="thumbs-up" title="还没有存档的例子" body="在时间线或画面上选中一处，点“好”或“不好”。" />}>
-        <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="library">
-          {list().map((e) => (
-            <ExampleCard e={e} />
-          ))}
-        </Scroll>
-      </If>
+    <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-4) pb-(--space-2)" testID="crumbs">
+      <Press onPress={() => enter('')} class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent" accessibilityLabel="回到项目顶层">
+        <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${folder() ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>
+          {info()?.name ?? '项目'}
+        </Text>
+      </Press>
+      {parts().map((p, k) => (
+        <>
+          <Icon name="chevron-right" size={16} tone="muted-foreground" />
+          <Press
+            onPress={() =>
+              enter(
+                parts()
+                  .slice(0, k + 1)
+                  .join('/'),
+              )
+            }
+            class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+            accessibilityLabel={`打开文件夹 ${p}`}
+          >
+            <Text
+              class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${k === parts().length - 1 ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+            >
+              {p}
+            </Text>
+          </Press>
+        </>
+      ))}
     </View>
   );
 }
 
-function Templates() {
-  const KIND = { clip: '片段', track: '轨道', composition: '整段' } as const;
+function ItemRow(props: { r: Row }) {
+  const r = props.r;
+  const here = () => picked() === keyOf(r);
   return (
-    <If
-      when={templates().length}
-      else={<Empty icon="layout-template" title="还没有模板" body="把一个正例“存成可复用”：图层变成素材，场景、片段和轨道变成模板。" />}
-    >
-      <Scroll class="flex-1" contentClass="gap-(--space-3) p-(--space-4)">
-        {templates().map((t) => (
-          <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-4)">
-            <Icon name="layout-template" tone="primary" />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{t.name}</Text>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {KIND[t.kind]} · {t.duration.toFixed(1)} s · {t.description}
-              </Text>
-            </View>
-            <Button
-              label="插到这里"
-              icon="plus"
-              variant="tonal"
-              size="sm"
-              onPress={async () => {
-                await op('use_template', { template: t.name, composition: composition(), at: +playhead().toFixed(3) });
-                await refresh();
-              }}
-            />
-          </View>
-        ))}
-      </Scroll>
-    </If>
-  );
-}
-
-type AssetRow = { name: string; type: string; description: string; usedBy: string[]; good: string[]; bad: string[] };
-
-// The project's assets, each with how it has been judged; open one in a tab to look at it alone.
-function AssetList() {
-  const rows = signal<AssetRow[]>([]);
-  effect(() => {
-    examples(); // re-read when a verdict lands
-    void op<AssetRow[]>('list_assets', {}).then(rows.set);
-  });
-  return (
-    <If when={rows().length} else={<Empty icon="shapes" title="还没有素材" body="合成里用到的组件会出现在这里。" />}>
-      <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pb-(--space-4)" testID="asset-list">
-        {rows().map((a) => (
-          <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)">
-            <Icon name="shapes" tone="primary" />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{a.name}</Text>
-              <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{a.description}</Text>
-            </View>
-            <If when={a.good.length}>
-              <Chip label={`好 ${a.good.length}`} icon="thumbs-up" tone="good" />
-            </If>
-            <If when={a.bad.length}>
-              <Chip label={`不好 ${a.bad.length}`} icon="thumbs-down" tone="bad" />
-            </If>
-            <Button
-              label="打开"
-              accessibilityLabel={`打开素材 ${a.name}`}
-              icon="app-window"
-              variant="tonal"
-              size="sm"
-              onPress={() => openTab({ kind: 'asset', name: a.name })}
-              testID={`open-asset-${a.name}`}
-            />
-          </View>
-        ))}
-        {references().map((r) => (
-          <View class="flex-row items-center gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)">
-            <Icon name="video" tone="primary" />
-            <View class="flex-1 gap-(--space-1)">
-              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.name}</Text>
-              <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                参考 · {r.path} · {r.duration.toFixed(1)} s
-              </Text>
-            </View>
-            <If when={r.good.length}>
-              <Chip label={`好 ${r.good.length}`} icon="thumbs-up" tone="good" />
-            </If>
-            <If when={r.bad.length}>
-              <Chip label={`不好 ${r.bad.length}`} icon="thumbs-down" tone="bad" />
-            </If>
-            <Button
-              label="打开"
-              accessibilityLabel={`打开参考 ${r.name}`}
-              icon="app-window"
-              variant="tonal"
-              size="sm"
-              onPress={() => openTab({ kind: 'reference', name: r.path })}
-              testID={`open-reference-${r.name}`}
-            />
-          </View>
-        ))}
-      </Scroll>
-    </If>
+    <View class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}>
+      <Press
+        onPress={() => {
+          // a second press on the same row soon after the first is a double click: open it
+          const now = Date.now();
+          if (picked() === keyOf(r) && now - lastPress < 400) open(r);
+          lastPress = now;
+          picked.set(keyOf(r));
+        }}
+        selected={here()}
+        class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
+        accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
+        testID={`item-${r.kind}-${r.name}`}
+      >
+        <Icon name={KIND_ICON[r.kind]} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+        <View class="flex-1 gap-(--space-1)">
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${r.detail}` : r.detail}
+          </Text>
+        </View>
+      </Press>
+      <If when={r.good}>
+        <Chip label={`好 ${r.good}`} icon="thumbs-up" tone="good" />
+      </If>
+      <If when={r.bad}>
+        <Chip label={`不好 ${r.bad}`} icon="thumbs-down" tone="bad" />
+      </If>
+      <If when={here()}>
+        <Picker
+          icon="folder-input"
+          label={`把 ${r.title} 移动到文件夹`}
+          value={null}
+          items={[{ value: '', title: '项目顶层' }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+          onChange={(to) => void moveRow(r, to)}
+          testID={`move-${r.kind}-${r.name}`}
+        />
+      </If>
+      {r.kind === 'template' ? (
+        <IconButton
+          icon="plus"
+          label={`把模板 ${r.name} 插到播放头`}
+          size="sm"
+          onPress={async () => {
+            await op('use_template', {
+              template: r.name,
+              composition: composition(),
+              at: +playhead().toFixed(3),
+            });
+            await refresh();
+          }}
+        />
+      ) : (
+        <IconButton icon="app-window" label={`打开${KIND_NAME[r.kind]} ${r.title}`} size="sm" onPress={() => open(r)} testID={`open-${r.kind}-${r.name}`} />
+      )}
+    </View>
   );
 }
 
 export function AssetsPane() {
-  const view = signal<'assets' | 'library' | 'templates'>('assets');
+  const counts = computed(() => listing()?.counts);
+  const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   return (
     <View class="flex-1">
-      <SectionTitle
-        title={view() === 'assets' ? '打开一个素材，单独看它、给它打分' : view() === 'library' ? '正例可复用，反例会一直被检查' : '从正例存下来的模板'}
-      />
-      <View class="px-(--space-4) pb-(--space-3)">
-        <Segmented
-          value={view()}
-          onChange={view.set}
-          items={[
-            { value: 'assets', label: `素材 ${info()?.assets.length ?? 0}` },
-            { value: 'library', label: `案例库 ${examples().length}` },
-            { value: 'templates', label: `模板 ${templates().length}` },
-          ]}
-        />
+      <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
+        <View class="flex-1">
+          <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
+        </View>
+        <IconButton icon="folder-plus" label="新建文件夹" onPress={() => making.set(!making())} testID="new-folder" />
       </View>
-      <If when={view() === 'assets'}>
-        <AssetList />
+      {/* kinds as filter chips: none picked shows every kind */}
+      <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
+        {(['composition', 'asset', 'reference', 'template', 'example'] as Kind[]).map((k) => (
+          <Chip
+            label={`${KIND_NAME[k]} ${counts()?.[k] ?? ''}`}
+            icon={KIND_ICON[k]}
+            selected={kinds().includes(k)}
+            onPress={() => toggle(k)}
+            testID={`kind-${k}`}
+          />
+        ))}
+      </View>
+      <Crumbs />
+      <If when={making()}>
+        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
+          <View class="flex-1">
+            <TextField value={newName()} onChange={newName.set} onSubmit={makeFolder} autoFocus label="文件夹名" placeholder="比如 片头" testID="folder-name" />
+          </View>
+          <Button label="建好" icon="check" size="sm" onPress={makeFolder} testID="folder-create" />
+        </View>
       </If>
-      <If when={view() === 'library'}>
-        <Library />
-      </If>
-      <If when={view() === 'templates'}>
-        <Templates />
-      </If>
+      <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
+        <If when={folder() && !query() && !kinds().length}>
+          <Press
+            onPress={() => enter(folder().includes('/') ? folder().slice(0, folder().lastIndexOf('/')) : '')}
+            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
+            accessibilityLabel="上一层"
+          >
+            <Icon name="arrow-up" size={20} tone="muted-foreground" />
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">上一层</Text>
+          </Press>
+        </If>
+        {(listing()?.folders ?? []).map((f) => (
+          <Press
+            onPress={() => enter(f.path)}
+            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
+            accessibilityLabel={`打开文件夹 ${f.name}`}
+            testID={`folder-${f.path}`}
+          >
+            <Icon name="folder" size={20} tone="primary" />
+            <View class="flex-1">
+              <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+            </View>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
+          </Press>
+        ))}
+        {/* marks keep their richer card (the clip plays in place); everything else is a row */}
+        {(listing()?.items ?? []).map((r) => {
+          const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
+          return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
+        })}
+        <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
+          <Empty
+            icon="folder"
+            title={query() ? '没有找到' : '这个文件夹是空的'}
+            body={query() ? '换个词，或者少选几种类型。' : '选中一项，用“移动到”放进来。'}
+          />
+        </If>
+      </Scroll>
     </View>
   );
 }

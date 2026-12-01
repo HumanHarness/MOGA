@@ -7,6 +7,10 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 export const ICONS = [
   'message-square',
   'hash',
+  'folder',
+  'folder-plus',
+  'folder-input',
+  'arrow-up',
   'message-square-plus',
   'sticky-note',
   'zoom-in',

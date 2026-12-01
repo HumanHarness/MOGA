@@ -37,7 +37,8 @@
         "vendor/m3e-kit/",
         "ops/library.ts",
         "ops/references.ts",
-        "ops/ratings.ts"
+        "ops/ratings.ts",
+        "ops/organize.ts"
       ],
       "dependsOn": [],
       "children": [

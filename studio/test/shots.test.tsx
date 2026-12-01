@@ -74,16 +74,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
 
     await app.press('label:素材');
-    await app.waitFor('id:asset-list', { timeout: 10000 });
+    await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`assets-${colorScheme}`));
-    await app.press('id:segment-library');
-    await app.waitFor('id:library', { timeout: 10000 });
+    await app.press('id:kind-example');
+    await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(1200);
     await app.screenshot(out(`library-${colorScheme}`));
 
     // a reference video as a tab, a part of its frame circled
-    await app.press('id:segment-assets');
+    await app.press('id:kind-example');
     await app.press('label:打开参考 reference');
     await app.waitFor('label:参考 reference', { timeout: 10000 });
     await app.type('id:clock', '12');

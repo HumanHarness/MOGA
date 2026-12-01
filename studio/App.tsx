@@ -48,11 +48,10 @@ function App() {
         handleClass="w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
         handleAccessibilityLabel="调整侧边栏宽度"
       >
-        {shown() ? (
-          <ResizablePanel size={420} minSize={320} maxSize={640} class="flex">
-            <Framed p={shown()!} onClose={() => toggleSide(shown()!.id)} />
-          </ResizablePanel>
-        ) : null}
+        {/* always one side panel, hidden when none is open: swapping the panel itself moves the group's handle off its edge */}
+        <ResizablePanel size={420} minSize={320} maxSize={640} fixed visible={!!shown()} class="flex">
+          {shown() ? <Framed p={shown()!} onClose={() => toggleSide(shown()!.id)} /> : null}
+        </ResizablePanel>
         <ResizablePanel>
           <ResizablePanelGroup
             axis="vertical"

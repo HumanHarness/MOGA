@@ -341,3 +341,43 @@ test('deleting a resource takes what was made from it; marks on it stay watchabl
   assert.ok(!fs.existsSync(path.join(lib, 'xstale.mp4')));
   assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out', 'cache')));
 });
+
+test('everything can be filed in folders, like a project panel; browse shows a folder or searches below it', async () => {
+  await run('make_folder', { folder: '片头/卡片' });
+  await run('move_to_folder', { folder: '片头', items: [{ kind: 'composition', name: 'teaser' }] });
+  await run('move_to_folder', {
+    folder: '片头/卡片',
+    items: [
+      { kind: 'asset', name: 'botCard' },
+      { kind: 'asset', name: 'cardLabel' },
+    ],
+  });
+
+  const top = await run('browse', {});
+  assert.deepEqual(top.folders, [{ path: '片头', name: '片头', items: 3 }]);
+  assert.ok(!top.items.some((r: any) => r.name === 'teaser'));
+  assert.ok(top.items.some((r: any) => r.kind === 'composition' && r.name === 'teaser-slash'));
+
+  const inside = await run('browse', { folder: '片头' });
+  assert.deepEqual(inside.folders, [{ path: '片头/卡片', name: '卡片', items: 2 }]);
+  assert.deepEqual(
+    inside.items.map((r: any) => r.name),
+    ['teaser'],
+  );
+
+  // a search looks in every folder below; kind narrows it
+  const found = await run('browse', { q: 'card', kind: ['asset'], folder: '片头' });
+  assert.deepEqual(found.items.map((r: any) => [r.name, r.folder]).sort(), [
+    ['botCard', '片头/卡片'],
+    ['cardLabel', '片头/卡片'],
+  ]);
+
+  // renaming carries what is inside; removing a folder files its items one level up and deletes nothing
+  await run('rename_folder', { folder: '片头', to: '开场' });
+  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '开场/卡片');
+  await run('remove_folder', { folder: '开场/卡片' });
+  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '开场');
+  await assert.rejects(run('make_folder', { folder: '../x' }), /invalid folder name/);
+  await run('remove_folder', { folder: '开场' });
+  assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '');
+});

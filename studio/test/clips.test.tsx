@@ -9,7 +9,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.press('label:素材');
-    await app.press('id:segment-library');
+    await app.press('id:kind-example');
     await app.waitFor('label:播放当时的片段', { timeout: 10000 });
     await app.press('label:播放当时的片段 >> nth=0');
     await app.waitFor('label:停止播放片段', { timeout: 5000 });
