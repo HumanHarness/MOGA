@@ -147,8 +147,8 @@ export function footageFrame(dir: string, src: string, fps: number, n: number): 
     if (!fs.existsSync(path.join(out, 'done'))) {
       fs.rmSync(out, { recursive: true, force: true });
       fs.mkdirSync(out, { recursive: true });
-      // stills no wider than 1920 px; the layer scales them to its box
-      const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f, '-vf', `fps=${fps},scale='min(1920,iw)':-2`, '-q:v', '3', path.join(out, '%06d.jpg')]);
+      // stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+      const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f, '-vf', `fps=${fps},scale='min(3840,iw)':-2`, '-q:v', '3', path.join(out, '%06d.jpg')]);
       if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
       fs.writeFileSync(path.join(out, 'done'), '');
     }
