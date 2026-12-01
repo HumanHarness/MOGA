@@ -201,6 +201,10 @@ test("an agent outside MOGA's conversations: its run of commits is one batch to 
     (await run('pending_changes', {})).map((x: { client?: string }) => x.client),
     ['claude-code'],
   );
+  // kept from the history, one step at a time: it counts in the batch too
+  const [left] = await run('pending_changes', {});
+  await run('review_change', { commit: left.commits[0], decision: 'accept' });
+  assert.deepEqual(await run('pending_changes', {}), []);
   outside.renderer.close();
   other.renderer.close();
 });

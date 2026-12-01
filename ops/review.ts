@@ -112,9 +112,14 @@ function decisions(p: Project, from: string, to: string): Map<string, Decision> 
   const f = reviewsFile(p);
   const out = new Map<string, Decision>();
   if (!fs.existsSync(f)) return out;
+  // a decision counts on any stretch that shares a commit with the one it was made on: kept in one step of the history,
+  // it is kept in the agent's whole batch too, and the other way round (the latest decision wins)
+  const at = new Map(history.commits(p).map((c, k) => [c.id, k] as const));
+  const ix = (v: string) => (v === 'now' ? Infinity : (at.get(v) ?? -1));
+  const [a, b] = [ix(from), ix(to)];
   for (const l of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
     const d = JSON.parse(l) as Decision;
-    if (d.from === from && d.to === to) out.set(d.unit, d);
+    if ((d.from === from && d.to === to) || (ix(d.from) < b && ix(d.to) > a)) out.set(d.unit, d);
   }
   return out;
 }
@@ -352,7 +357,9 @@ export function rollback(p: Project, from: string, to: Version, ids: string[]) {
 
 /** Records what a person decided about elements of a change. */
 export function record(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], notes: Record<string, string> = {}) {
-  for (const unit of ids) decide(p, { from, to, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
+  // "now" is the version at the time of deciding: a later change is not covered by it
+  const end = to === 'now' ? (history.head(p)?.id ?? to) : to;
+  for (const unit of ids) decide(p, { from, to: end, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
 }
 
 /** Words for an element, for messages and the Studio. */
@@ -374,7 +381,8 @@ export type Batch = {
   by: { chat: string; message: string } | null;
   client?: string;
   surface?: string;
-  /** What the commits said they did, newest last. */
+  /** Its commits and what each said it did, oldest first. */
+  commits: string[];
   messages: string[];
   units: number;
   /** Units no one has decided on yet and still as the agent left them. */
@@ -411,6 +419,7 @@ export function batches(p: Project, o: { limit?: number; pending?: boolean } = {
       by: last.author.by ?? null,
       ...(last.author.client ? { client: last.author.client } : {}),
       ...(last.author.surface ? { surface: last.author.surface } : {}),
+      commits: run.map((x) => x.id),
       messages: run.map((x) => x.message),
       units: c.units.length,
       pending,

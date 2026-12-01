@@ -11,7 +11,8 @@ import { base, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, focused, leaf, momentOf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
+import { IconButton } from '../ui/button';
+import { changes, focused, leaf, momentOf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -399,6 +400,13 @@ function Controls() {
         {/* the element can go between two reads while the tab switches to another change: never read it as there */}
         {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
         {unit() && target() ? <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled /> : null}
+      </If>
+      {/* what else waits for a look, from any agent: count it, and go on without deciding this one */}
+      <If when={target() && queue().length}>
+        <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="compare-waiting">
+          {`共 ${queue().length} 处待看`}
+        </Text>
+        <IconButton icon="skip-forward" label="下一个待看的" size="sm" onPress={() => skip(target()!.from, target()!.to, focused())} testID="compare-next" />
       </If>
     </View>
   );

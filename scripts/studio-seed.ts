@@ -139,6 +139,15 @@ fs.writeFileSync(
     2,
   ),
 );
+// an agent outside MOGA (Claude Code over MCP, no conversation here) changed two things on its own: they wait for a
+// look in the stack over the preview
+const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', session: 'sdemo01' };
+await registry.run(
+  'set_props',
+  { composition: 'teaser', scene: 'intro', layer: 'headline', props: { y: 470 }, message: '标题往上挪一点，给副标题留气口' },
+  outsider,
+);
+await registry.run('set_props', { composition: 'teaser', scene: 'intro', layer: 'sub', props: { y: 640 }, message: '副标题往下挪' }, outsider);
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);

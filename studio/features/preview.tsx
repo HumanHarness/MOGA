@@ -71,6 +71,7 @@ import {
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
 import { CompareStage, comparing } from './compare';
+import { Inbox } from './inbox';
 
 let web: WebViewRef | null = null;
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -859,6 +860,10 @@ export function PreviewPane() {
               </If>
             </View>
           </If>
+        </If>
+        {/* what agents changed that waits for a look: over the preview, not in the compare tab it opens */}
+        <If when={!comparing()}>
+          <Inbox />
         </If>
       </View>
       <If when={showing()}>

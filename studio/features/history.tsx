@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit, type Diff, type FieldChange } from '../api';
 import { asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import { openCompare } from './review';
+import { batches, openCompare, sourceOf } from './review';
 
 export const OP: Record<string, string> = {
   start: '开始记录',
@@ -45,7 +45,14 @@ export function commitTitle(c: Commit) {
   if (c.message === c.op || c.message.startsWith(c.op + ' ')) return (OP[c.op] ?? c.op) + c.message.slice(c.op.length);
   return c.message;
 }
-const who = (c: Commit) => (c.op === 'outside' ? '外部' : c.author.kind === 'agent' ? (c.author.by ? 'Agent · 对话' : 'Agent') : '我');
+const who = (c: Commit) =>
+  c.op === 'outside'
+    ? '外部'
+    : c.author.kind === 'agent'
+      ? c.author.by
+        ? 'Agent · 对话'
+        : sourceOf({ by: null, client: c.author.client, surface: c.author.surface })
+      : '我';
 const icon = (c: Commit): IconName => (c.snapshot ? 'bookmark' : c.op === 'restore' ? 'undo-2' : c.author.kind === 'agent' ? 'bot' : 'user');
 export function when(at: string) {
   const d = new Date(at);
@@ -151,10 +158,17 @@ function Detail(props: { c: Commit }) {
 function Row(props: { c: Commit; latest: boolean }) {
   const c = props.c;
   const opened = () => open() === c.id;
+  // an agent's step in a batch no one has looked at yet
+  const waiting = () => batches().some((b) => b.pending.length && b.commits.includes(c.id));
   return (
     <View class={`rounded-(--radius-lg) ${opened() ? 'bg-surface-container-high' : ''}`}>
       <Press
-        onPress={() => open.set(opened() ? null : c.id)}
+        onPress={() => {
+          open.set(opened() ? null : c.id);
+          // a step opens before and after in the preview, to look at and keep or take back there
+          if (!opened() || !c.parent || c.op === 'start') return;
+          openCompare({ from: c.parent, to: c.id, title: commitTitle(c) });
+        }}
         selected={opened()}
         class="flex-row items-start gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
         accessibilityLabel={`${commitTitle(c)}，${who(c)}，${when(c.at)}`}
@@ -167,9 +181,12 @@ function Row(props: { c: Commit; latest: boolean }) {
         </View>
         <View class="flex-1 gap-(--space-1)">
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{commitTitle(c)}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {[who(c), when(c.at), props.latest ? '现在' : ''].filter(Boolean).join(' · ')}
-          </Text>
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {[who(c), when(c.at), props.latest ? '现在' : ''].filter(Boolean).join(' · ')}
+            </Text>
+            {waiting() ? <Chip label="待看" icon="eye" tone="primary" size="sm" /> : null}
+          </View>
           <If when={c.changes.length && c.op !== 'start'}>
             <View class="flex-row flex-wrap gap-(--space-1)">
               {c.changes.slice(0, 4).map((x) => (

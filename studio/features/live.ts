@@ -6,6 +6,7 @@ import { base } from '../api';
 import { asset, composition, openTab, refresh, revision, timeline } from '../store';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
+import { loadPending } from './review';
 
 type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
@@ -17,7 +18,8 @@ function changed(file: string) {
   if ((composition() && f === `compositions/${composition()}.json`) || (asset() && f.startsWith('assets/')) || f.startsWith('tokens'))
     revision.update((n) => n + 1);
   clearTimeout(wait);
-  wait = setTimeout(() => void refresh(), 150);
+  // and what agents changed waits for a look in the stack over the preview
+  wait = setTimeout(() => void Promise.all([refresh(), loadPending()]), 150);
 }
 async function show(s: Show) {
   // the stream may tell one show twice (the file is written once, watched twice)

@@ -11,7 +11,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Changes, type Message, type Unit } from '../api';
+import { op, type Batch, type Changes, type Message, type Unit } from '../api';
 import { composition as current, error, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
 
 // ---- what a change did, loaded once per from..to and again after every decision
@@ -108,13 +108,73 @@ const why = (e: string) => {
   }
 };
 
+// ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
+// the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
+export const batches = signal<Batch[]>([]);
+export async function loadPending() {
+  const b = await op<Batch[]>('pending_changes', {}).catch(() => null);
+  if (b) batches.set(b);
+}
+const CLIENTS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  'claude-ai': 'Claude',
+  cursor: 'Cursor',
+  'cursor-vscode': 'Cursor',
+  codex: 'Codex',
+  'codex-mcp-client': 'Codex',
+  windsurf: 'Windsurf',
+  zed: 'Zed',
+  moga: 'MOGA',
+  'moga-studio': 'MOGA',
+};
+/** Who made a batch, in words: an agent in a conversation here, one on the command line, or a program over MCP. */
+export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
+  if (b.by) return '对话里的 Agent';
+  if (b.surface === 'cli') return '命令行里的 Agent';
+  return b.client ? `${CLIENTS[b.client] ?? b.client} · MCP` : '外部 Agent · MCP';
+}
+/** A changed stretch made by an agent outside MOGA's conversations: its feedback is a note it reads, not a message. */
+const outside = (from: string, to: string) => batches().some((b) => b.from === from && b.to === to && !b.by);
+/** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
+export const queue = computed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
+/** After a verdict in the compare tab: on to the next element waiting, in this change first, then the next batch. */
+export async function advance(from: string, to: string) {
+  await loadPending();
+  const here = (changes()[keyOf(from, to)]?.units ?? []).filter(pending);
+  if (here.length) {
+    const u = here[0]!;
+    focused.set(u.id);
+    rejecting.set(false);
+    playing.set(false);
+    playhead.set(momentOf(u));
+    return;
+  }
+  const next = queue()[0];
+  if (!next) return tell('改动都看完了');
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
+}
+/** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
+export function skip(from: string, to: string, id: string | null) {
+  const q = queue();
+  const k = q.findIndex((x) => x.b.from === from && x.b.to === to && x.u.id === id);
+  const next = q[(k + 1) % q.length];
+  if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
+}
+// agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
+// when it finishes, in its own card)
+effect(() => {
+  if (!autoApprove()) return;
+  for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
+});
+
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
-  await Promise.all([loadChanges(from, to), refresh(), loadVersions()]);
+  await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
   await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await loadChanges(from, to);
+  await Promise.all([loadChanges(from, to), loadPending()]);
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
   const r = await op<{ notes: Record<string, string> }>('review_change', {
@@ -127,6 +187,8 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
   await after(from, to);
   const names = units.map(unitName).join('、');
   if (!feedback) return tell(`回滚了 ${names}`);
+  // an agent outside reads the project's notes (list_notes): its feedback waits there, no conversation here to send to
+  if (outside(from, to)) return tell(`退回了 ${names}，原因记成了批注，外部 Agent 读批注时会看到`);
   // the reason goes to the agent with the notes it became, so it tries again from them
   for (const u of units) {
     const id = r.notes[u.id];
@@ -171,7 +233,8 @@ export const rejecting = signal(false);
 export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
   // the same element has buttons in the reply's card and in the compare tab: each place its own ids
   const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
-  const agree = () => void accept(props.from, props.to, [props.u]);
+  // in the compare tab a verdict moves on to the next element waiting
+  const agree = () => void accept(props.from, props.to, [props.u]).then(() => (props.where === 'focus' ? advance(props.from, props.to) : undefined));
   const disagree = () => {
     if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
     rejecting.set(true);
@@ -216,6 +279,7 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
     const t = text().trim();
     done();
     await rollback(props.from, props.to, [props.u], t || undefined);
+    await advance(props.from, props.to);
   };
   return (
     <View class="w-96 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg" testID="reject-card">
@@ -226,12 +290,20 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
         onSubmit={() => void back()}
         autoFocus
         label="为什么不同意"
-        placeholder="说说哪里不对（可不写）。写了会发给 Agent 照着重改"
+        placeholder={
+          outside(props.from, props.to) ? '说说哪里不对（可不写）。写了会记成批注，Agent 读到后照着重改' : '说说哪里不对（可不写）。写了会发给 Agent 照着重改'
+        }
         testID="reject-reason"
       />
       <View class="flex-row items-center justify-end gap-(--space-2)">
         <Button label="取消" variant="text" size="sm" onPress={done} testID="reject-cancel" />
-        <Button label={text().trim() ? '回滚并发给 Agent' : '只回滚'} icon="undo-2" size="sm" onPress={() => void back()} testID="reject-send" />
+        <Button
+          label={text().trim() ? (outside(props.from, props.to) ? '回滚并记下原因' : '回滚并发给 Agent') : '只回滚'}
+          icon="undo-2"
+          size="sm"
+          onPress={() => void back()}
+          testID="reject-send"
+        />
       </View>
     </View>
   );
