@@ -24,7 +24,6 @@ import {
   quote,
   refresh,
   replyNote,
-  resolveNote,
   settleNote,
   reviewNote,
   selection,
