@@ -142,3 +142,30 @@ test('examples live in the project as files', () => {
   assert.ok(fs.readdirSync(path.join(ctx.project.dir, 'library/examples')).length > 0);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'library/templates/cardTrio.json')));
 });
+
+test('every judgement has an address, and search finds things by words, path and verdict', async () => {
+  const bad = await run('mark_example', {
+    composition: 'teaser',
+    scope: 'frame',
+    t: 6.2,
+    region: { x: 760, y: 560, w: 400, h: 160 },
+    layers: ['cta'],
+    verdict: 'bad',
+    note: '按钮按下时形状来回变形 @agent',
+    tags: ['press'],
+    still: false,
+  });
+  await run('mark_example', { composition: 'teaser', scope: 'layer', scene: 'endcard', layer: 'logo', verdict: 'good', note: 'logo 落定干净', still: false });
+  const listed = await run('list_examples', {});
+  assert.ok(listed.some((e: any) => e.address === 'teaser@6.2s#760,560,400,160'));
+  assert.ok(listed.some((e: any) => e.address === 'teaser/endcard/logo'));
+  const hits = await run('search', { q: 'cta 不好' });
+  assert.equal(hits[0].id, bad.id);
+  assert.ok(hits.every((h: any) => h.verdict === 'bad'));
+  assert.equal((await run('search', { q: '@agent press' }))[0].id, bad.id);
+  assert.deepEqual(
+    (await run('search', { q: 'teaser/endcard', kind: 'example' })).map((h: any) => h.address),
+    ['teaser/endcard/logo'],
+  );
+  assert.ok((await run('search', { q: 'button', kind: 'asset' })).some((h: any) => h.id === 'ctaButton'));
+});

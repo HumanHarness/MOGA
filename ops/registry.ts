@@ -671,12 +671,83 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_examples',
     fr: 'FR1',
-    description: 'Judged examples, oldest first, without their snapshots. open=true: bad ones no rule guards yet and good ones not reused yet.',
+    description:
+      'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet.',
     input: {
       type: 'object',
       properties: { verdict: { enum: ['good', 'bad'] }, composition: S.composition, asset: S.asset, reference: S.reference, open: { type: 'boolean' } },
     },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
+  },
+  {
+    name: 'search',
+    fr: 'FR1',
+    description:
+      'Find anything in the project by words: compositions, assets, reference videos, judged examples (good and bad, by address, note, tags and @mentions) and templates. Every word must match somewhere (name, path, description, note, tag); "good" / "bad" (or 好 / 不好) narrow examples by verdict. Best matches first.',
+    input: {
+      type: 'object',
+      required: ['q'],
+      properties: {
+        q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
+        kind: { enum: ['composition', 'asset', 'reference', 'example', 'template'] },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+      },
+    },
+    positional: ['q'],
+    run: (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
+      const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
+      const verdict = words.map((w) => verdictWords[w]).find(Boolean);
+      const terms = words.filter((w) => !verdictWords[w]);
+      type Hit = { kind: string; id: string; title: string; address: string; detail?: string; verdict?: string; tags?: string[] };
+      const all: Hit[] = [
+        ...ctx.project.list('compositions').map((n) => {
+          const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
+          return { kind: 'composition', id: n, title: d.meta?.title ?? n, address: n };
+        }),
+        ...Object.entries(ctx.project.assets()).map(([n, a]) => ({
+          kind: 'asset',
+          id: n,
+          title: n,
+          address: `asset:${n}`,
+          detail: `${a.type} · ${a.description ?? ''}`,
+        })),
+        ...listReferences(ctx.project.dir, ctx.project.config.references).map((r) => ({
+          kind: 'reference',
+          id: r.path,
+          title: r.name,
+          address: r.path,
+          detail: `${r.duration} s · ${r.width}×${r.height}`,
+        })),
+        ...lib.examples().map((e) => ({
+          kind: 'example',
+          id: e.id,
+          title: e.note,
+          address: e.address!,
+          verdict: e.verdict,
+          tags: [...e.tags, ...(e.mentions ?? []).map((m) => '@' + m)],
+          detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
+        })),
+        ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+      ];
+      const score = (h: Hit) => {
+        const fields = [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])].map((x) => x.toLowerCase());
+        let s = 0;
+        for (const w of terms) {
+          const best = Math.max(...fields.map((f, k) => (f === w ? 4 : f.startsWith(w) ? 3 : f.includes(w) ? (k < 3 ? 2 : 1) : 0)));
+          if (!best) return 0;
+          s += best;
+        }
+        return s || 1;
+      };
+      return all
+        .filter((h) => (!i.kind || h.kind === i.kind) && (!verdict || h.verdict === verdict))
+        .map((h) => ({ ...h, score: score(h) }))
+        .filter((h) => h.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, i.limit ?? 20);
+    },
   },
   {
     name: 'list_references',

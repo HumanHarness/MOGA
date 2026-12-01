@@ -29,7 +29,12 @@ export type Example = {
   to?: number;
   region?: Region;
   layers?: string[];
+  /** A reference video's path, for a mark on one. */
+  reference?: string;
   note: string;
+  mentions?: string[];
+  /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
+  address?: string;
   tags: string[];
   still?: string;
   guard?: { rule: string; how?: string };
@@ -62,6 +67,7 @@ export type Timeline = {
   notes: Note[];
 };
 export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
+export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
 export type Lint = {
   errors: number;
@@ -70,7 +76,7 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
   id: string;
   scene?: string;
   composition?: string;

@@ -24,6 +24,7 @@ const bad = await run('mark_example', {
   scope: 'frame',
   t: 6.2,
   region: { x: 760, y: 560, w: 400, h: 160 },
+  layers: ['cta'],
   verdict: 'bad',
   note: '按钮按下的时候形状来回变形，看着很晃。',
 });

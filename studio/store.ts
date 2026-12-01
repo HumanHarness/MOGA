@@ -5,6 +5,7 @@ import {
   type Chat,
   type ChatSummary,
   type Engine,
+  type Reference,
   type Example,
   type Info,
   type Lint,
@@ -35,6 +36,7 @@ export const asset = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
 export const templates = signal<Template[]>([]);
+export const references = signal<Reference[]>([]);
 export const lint = signal<Lint | null>(null);
 export const error = signal('');
 export const mode = signal<'light' | 'dark'>('light');
@@ -75,11 +77,17 @@ export async function loadProject() {
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : null;
   if (!target) return;
-  const [tl, ex, tp] = await Promise.all([op<Timeline>('timeline', target), op<Example[]>('list_examples', {}), op<Template[]>('list_templates')]);
+  const [tl, ex, tp, rf] = await Promise.all([
+    op<Timeline>('timeline', target),
+    op<Example[]>('list_examples', {}),
+    op<Template[]>('list_templates'),
+    op<Reference[]>('list_references').catch(() => [] as Reference[]),
+  ]);
   batch(() => {
     timeline.set(tl);
     examples.set(ex);
     templates.set(tp);
+    references.set(rf);
   });
   op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
 }

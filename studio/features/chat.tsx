@@ -29,6 +29,7 @@ import {
   draftRefs,
   engines,
   examples,
+  references,
   mention,
   newChat,
   openChat,
@@ -280,7 +281,7 @@ function Bubble(props: { m: Message }) {
 
 // What @ can point at, in the order a person reaches for it: the tabs they have open, the feedback already given
 // (comments, good and bad examples), every asset in the project, then the parts of what is on screen and templates.
-type Option = { key: string; label: string; detail: string; group: string; icon: IconName; ref?: Ref; skill?: string };
+type Option = { key: string; label: string; detail: string; group: string; icon: IconName; ref?: Ref; skill?: string; search?: string };
 const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
 function mentionOptions(query: string): Option[] {
   const tl = timeline();
@@ -297,20 +298,41 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
     out.push({
       key: 'note:' + n.id,
-      label: n.text.slice(0, 18),
-      detail: `批注 · ${n.t.toFixed(1)} s`,
+      label: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s${n.to !== undefined ? `-${+n.to.toFixed(2)}s` : ''}${n.layer ? `/${n.layer}` : ''}`,
+      detail: `批注 · ${n.text}`,
       group: '反馈',
       icon: 'message-square',
       ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
     });
-  for (const e of examples())
+  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
+  for (const e of examples().slice().reverse())
     out.push({
       key: 'example:' + e.id,
-      label: e.note.slice(0, 18),
-      detail: e.verdict === 'good' ? '正例' : '反例',
+      label: e.address ?? e.id,
+      detail: `${e.verdict === 'good' ? '好' : '不好'} · ${e.note}`,
       group: '反馈',
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
-      ref: { kind: 'example', id: e.id, label: e.note.slice(0, 18) },
+      search: [
+        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
+        ...e.tags,
+        ...(e.mentions ?? []).map((m) => '@' + m),
+        e.layer,
+        e.track,
+        e.asset,
+        ...(e.layers ?? []),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
+    });
+  for (const r of references())
+    out.push({
+      key: 'reference:' + r.path,
+      label: r.path,
+      detail: `参考 · ${r.duration.toFixed(1)} s${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      group: '参考',
+      icon: 'video',
+      ref: { kind: 'reference', id: r.path, label: r.name },
     });
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
@@ -343,8 +365,12 @@ function mentionOptions(query: string): Option[] {
       icon: 'layout-template',
       ref: { kind: 'template', id: t.name, label: t.name },
     });
-  const q = query.toLowerCase();
-  return out.filter((o) => o.label.toLowerCase().includes(q) || o.detail.includes(q)).slice(0, 10);
+  // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
+  const words = query
+    .toLowerCase()
+    .split(/[\s+]+/)
+    .filter(Boolean);
+  return out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w))).slice(0, 12);
 }
 
 /** The chip a mention shows as, with an icon for its kind. */
@@ -357,6 +383,7 @@ const REF_ICON: Record<Ref['kind'], IconName> = {
   example: 'quote',
   note: 'message-square',
   template: 'layout-template',
+  reference: 'video',
 };
 
 function Composer() {
@@ -367,7 +394,8 @@ function Composer() {
   // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
   const active = computed(() => {
     const before = text().slice(0, caret() || text().length);
-    const m = /(^|\s)([@/])([^\s@/]{0,32})$/.exec(before);
+    // a path is part of an @ query (@teaser/endcard); + joins words (@cta+不好)
+    const m = /(^|\s)([@/])([^\s@]{0,48})$/.exec(before);
     return m ? { sign: m[2], query: m[3], start: before.length - m[3].length - 1 } : null;
   });
   const options = computed<Option[]>(() => {

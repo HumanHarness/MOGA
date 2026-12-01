@@ -51,6 +51,8 @@ export type Example = {
   hash?: string;
   /** Bad: the rule that now catches it, and the reason it does. */
   guard?: { rule: string; how?: string };
+  /** Where it sits as one path (addressOf), added when listed. */
+  address?: string;
   /** Good: what it became. */
   promoted?: { asset?: string; template?: string };
 };
@@ -85,6 +87,41 @@ const stable = (v: unknown): string =>
           .map((k) => JSON.stringify(k) + ':' + stable((v as Record<string, unknown>)[k]))
           .join(',')}}`
       : JSON.stringify(v);
+const sec = (n: number) => `${+n.toFixed(2)}s`;
+/**
+ * Where a judgement sits, as one path a person or an agent can type, search and sort by, like a file path:
+ *   teaser · teaser/team · teaser/endcard/logo · teaser/@ctaButton · teaser@6.2s · teaser@5s-10s
+ *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
+ * A region adds #x,y,w,h.
+ */
+export function addressOf(
+  e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'scene' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>,
+): string {
+  const when =
+    e.t !== undefined && e.from === undefined
+      ? `@${sec(e.t)}`
+      : e.from !== undefined
+        ? `@${sec(e.from)}${e.to !== undefined && e.to > e.from ? `-${sec(e.to)}` : ''}`
+        : '';
+  const where = e.region ? `#${[e.region.x, e.region.y, e.region.w, e.region.h].map(Math.round).join(',')}` : '';
+  if (e.reference) return `${e.reference}${when}${where}`;
+  if (e.scope === 'asset') return `asset:${e.asset}`;
+  const c = e.composition ?? '';
+  switch (e.scope) {
+    case 'scene':
+      return `${c}/${e.scene}`;
+    case 'layer':
+      return `${c}/${e.scene}/${e.layer}`;
+    case 'track':
+      return `${c}/@${e.track}`;
+    case 'frame':
+    case 'range':
+      return `${c}${when}${where}`;
+    default:
+      return c;
+  }
+}
+
 export const fingerprint = (v: unknown) => crypto.createHash('sha256').update(stable(v)).digest('hex').slice(0, 16);
 
 /** A layer as it looks on screen, without its name: the asset it uses folded in. */
@@ -138,7 +175,8 @@ export class Library {
           (!f.reference || e.reference === f.reference) &&
           (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
       )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((e) => ({ ...e, address: addressOf(e) }));
   }
   example(id: string): Example {
     const f = this.exampleFile(id);
