@@ -6,6 +6,8 @@ import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type 
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
+import { spot, type Point } from '../ui/spot';
+import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op } from '../api';
@@ -68,9 +70,13 @@ import {
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
+import { CompareStage, comparing } from './compare';
 
 let web: WebViewRef | null = null;
-const post = (m: object) => web?.postMessage(JSON.stringify(m));
+// a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
+const post = (m: object) => {
+  if (!comparing()) web?.postMessage(JSON.stringify(m));
+};
 const ready = signal(false);
 const stageHtml = signal('');
 let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
@@ -223,6 +229,21 @@ function Canvas(props: { width: number; height: number }) {
       label: `圈选 ${regionText(region)}${layers.length ? ' · ' + layers.join('、') : ''}`,
     });
   };
+  const grant = (e: Point) => {
+    playing.set(false);
+    adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+    from.set({ x: e.locationX, y: e.locationY });
+    to.set({ x: e.locationX, y: e.locationY });
+  };
+  const move = (e: Point) => to.set({ x: e.locationX, y: e.locationY });
+  const release = () => {
+    const b = box(),
+      a = from();
+    from.set(null);
+    to.set(null);
+    if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
+    else if (a) void click(a.x, a.y);
+  };
   return (
     <View
       class="absolute inset-0"
@@ -236,22 +257,12 @@ function Canvas(props: { width: number; height: number }) {
         playing.set(false);
         playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
       }}
+      // the guide's pointer drags a box (or clicks) here through these same handlers
+      ref={spot('inspector', undefined, { drag: { grant, move, release } })}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        playing.set(false);
-        adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
-        from.set({ x: e.locationX, y: e.locationY });
-        to.set({ x: e.locationX, y: e.locationY });
-      }}
-      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
-      onResponderRelease={() => {
-        const b = box(),
-          a = from();
-        from.set(null);
-        to.set(null);
-        if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
-        else if (a) void click(a.x, a.y);
-      }}
+      onResponderGrant={grant}
+      onResponderMove={move}
+      onResponderRelease={release}
       onResponderTerminate={() => {
         from.set(null);
         to.set(null);
@@ -338,143 +349,141 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
   });
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View
-      class="absolute gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
-      style={{ left: pos().left, top: pos().top, width: W }}
-      onLayout={(e) => measured.set(e.bounds.size.height)}
-      testID="feedback-card"
-    >
-      <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
-        {levels().map((l, i) => (
-          <>
-            {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
-            <Press
-              onPress={l.go}
-              selected={l.active}
-              class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
-              accessibilityLabel={`${l.detail} ${l.label}`}
-              testID={`level-${l.key}`}
-            >
-              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
-            </Press>
-          </>
-        ))}
-      </View>
-      <View class="absolute right-(--space-2) top-(--space-2)">
-        <IconButton
-          icon="x"
-          label={selection() ? '取消选中' : '关闭'}
-          size="sm"
-          onPress={() => {
-            selection.set(null);
-            writing.set(null);
-          }}
-          testID="card-close"
-        />
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="film" size={16} tone="muted-foreground" />
-        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
-          {spanText()}
-        </Text>
-        <View class="flex-1" />
-        <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
-        <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <If when={selection()?.layer}>
-          <Button
-            label={isSolo() ? '看全部' : '只看这个'}
-            icon="scan"
-            variant={isSolo() ? 'filled' : 'tonal'}
+    <View class="absolute" style={{ left: pos().left, top: pos().top, width: W }} onLayout={(e) => measured.set(e.bounds.size.height)} testID="feedback-card">
+      {/* it grows into place on a spring, its own view only */}
+      <Enter from="grow" class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg">
+        <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
+          {levels().map((l, i) => (
+            <>
+              {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
+              <Press
+                onPress={l.go}
+                selected={l.active}
+                class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                accessibilityLabel={`${l.detail} ${l.label}`}
+                testID={`level-${l.key}`}
+              >
+                <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
+              </Press>
+            </>
+          ))}
+        </View>
+        <View class="absolute right-(--space-2) top-(--space-2)">
+          <IconButton
+            icon="x"
+            label={selection() ? '取消选中' : '关闭'}
             size="sm"
             onPress={() => {
-              if (isSolo()) {
-                solo.set(null);
-                frameAll();
-              } else {
-                solo.set(selection()!.layer!);
-                frameStretch(span().from, span().to);
-                seek(span().from);
-              }
+              selection.set(null);
+              writing.set(null);
             }}
-            testID="solo"
+            testID="card-close"
           />
-        </If>
-        <View class="flex-1" />
-        {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
-        <If when={composition()}>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
-          <Button
-            label="批注"
-            icon="message-square-plus"
-            variant={writing() === 'note' ? 'filled' : 'text'}
-            size="sm"
-            onPress={() => writing.set('note')}
-            testID="card-comment"
-          />
-        </If>
-        <IconButton
-          icon="thumbs-up"
-          label="好"
-          variant={writing() === 'good' ? 'filled' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('good')}
-          testID="card-good"
-        />
-        <IconButton
-          icon="thumbs-down"
-          label="不好"
-          variant={writing() === 'bad' ? 'filled' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('bad')}
-          testID="card-bad"
-        />
-      </View>
-      <If when={writing()}>
-        <View class="flex-row items-center gap-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={draft()}
-              onChange={draft.set}
-              onSubmit={submit}
-              autoFocus
-              label={writing() === 'note' ? '写批注' : '写原因'}
-              placeholder={
-                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
-              }
-              testID="feedback-draft"
-            />
-          </View>
-          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
         </View>
-        {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
-          <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
-            {picked().map((id) => (
-              <Chip
-                label={phrases().find((p) => p.id === id)?.text ?? id}
-                icon="quote"
-                tone={writing() === 'good' ? 'good' : 'bad'}
-                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name="film" size={16} tone="muted-foreground" />
+          <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+            {spanText()}
+          </Text>
+          <View class="flex-1" />
+          <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
+          <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
+        </View>
+        <View class="flex-row items-center gap-(--space-2)">
+          <If when={selection()?.layer}>
+            <Button
+              label={isSolo() ? '看全部' : '只看这个'}
+              icon="scan"
+              variant={isSolo() ? 'filled' : 'tonal'}
+              size="sm"
+              onPress={() => {
+                if (isSolo()) {
+                  solo.set(null);
+                  frameAll();
+                } else {
+                  solo.set(selection()!.layer!);
+                  frameStretch(span().from, span().to);
+                  seek(span().from);
+                }
+              }}
+              testID="solo"
+            />
+          </If>
+          <View class="flex-1" />
+          {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
+          <If when={composition()}>
+            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
+            <Button
+              label="批注"
+              icon="message-square-plus"
+              variant={writing() === 'note' ? 'filled' : 'text'}
+              size="sm"
+              onPress={() => writing.set('note')}
+              testID="card-comment"
+            />
+          </If>
+          <IconButton
+            icon="thumbs-up"
+            label="好"
+            variant={writing() === 'good' ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => writing.set('good')}
+            testID="card-good"
+          />
+          <IconButton
+            icon="thumbs-down"
+            label="不好"
+            variant={writing() === 'bad' ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => writing.set('bad')}
+            testID="card-bad"
+          />
+        </View>
+        <If when={writing()}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="flex-1">
+              <TextField
+                value={draft()}
+                onChange={draft.set}
+                onSubmit={submit}
+                autoFocus
+                label={writing() === 'note' ? '写批注' : '写原因'}
+                placeholder={
+                  writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
+                }
+                testID="feedback-draft"
               />
-            ))}
-            {tagged().map((t) => (
-              <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-            ))}
-            {dimensions().map((d) => (
-              <DimensionChip id={d.id} name={d.name} />
-            ))}
-            {offeredTags().map((o) => (
-              <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
-            ))}
-            {offered().map((p) => (
-              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-            ))}
+            </View>
+            <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
           </View>
+          {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
+          <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+            <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+              {picked().map((id) => (
+                <Chip
+                  label={phrases().find((p) => p.id === id)?.text ?? id}
+                  icon="quote"
+                  tone={writing() === 'good' ? 'good' : 'bad'}
+                  onRemove={() => picked.set(picked().filter((x) => x !== id))}
+                />
+              ))}
+              {tagged().map((t) => (
+                <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+              ))}
+              {dimensions().map((d) => (
+                <DimensionChip id={d.id} name={d.name} />
+              ))}
+              {offeredTags().map((o) => (
+                <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
+              ))}
+              {offered().map((p) => (
+                <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+              ))}
+            </View>
+          </If>
         </If>
-      </If>
+      </Enter>
     </View>
   );
 }
@@ -548,8 +557,8 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频' };
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video' };
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频', compare: '改动对比' };
+const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare' };
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
@@ -564,7 +573,9 @@ function Tabs() {
       ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
       : t.kind === 'reference'
         ? (references().find((r) => r.path === t.name)?.name ?? t.name)
-        : t.name;
+        : t.kind === 'compare'
+          ? (t.compare?.title ?? '改动对比')
+          : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -704,7 +715,7 @@ function Toolbar() {
     return { label: '检查通过', tone: 'good' as const };
   });
   return (
-    <PanelHeader icon="video" title="预览" handle={PREVIEW} movable={false}>
+    <PanelHeader icon="video" title="预览" handle={PREVIEW}>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
       <If when={composition()}>
@@ -802,41 +813,43 @@ export function PreviewPane() {
         onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
       >
         <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
-          <View style={{ width: size().width, height: size().height }}>
-            <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-              <If when={stageHtml()}>
-                <WebView
-                  ref={(r) => (web = r)}
-                  html={stageHtml()}
-                  baseUrl={`${base()}/runtime/stage.html`}
-                  scrollable={false}
-                  onMessage={(e) => onMessage(e.data)}
-                  class="absolute inset-0"
-                  testID="stage"
-                />
-              </If>
-              {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+          <If when={!comparing()} else={<CompareStage room={room()} />}>
+            <View style={{ width: size().width, height: size().height }}>
+              <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                <If when={stageHtml()}>
+                  <WebView
+                    ref={(r) => (web = r)}
+                    html={stageHtml()}
+                    baseUrl={`${base()}/runtime/stage.html`}
+                    scrollable={false}
+                    onMessage={(e) => onMessage(e.data)}
+                    class="absolute inset-0"
+                    testID="stage"
+                  />
+                </If>
+                {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-              <If
-                when={ready()}
-                else={
-                  <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                    <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                      {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
-                    </Text>
-                  </View>
-                }
-              >
-                <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                <If
+                  when={ready()}
+                  else={
+                    <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                        {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                      </Text>
+                    </View>
+                  }
+                >
+                  <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                </If>
+                <PickedRegion width={size().width} />
+              </View>
+              <Canvas width={size().width} height={size().height} />
+              <Outlines width={size().width} />
+              <If when={selection() || writing()}>
+                <FeedbackCard width={size().width} height={size().height} room={room()} />
               </If>
-              <PickedRegion width={size().width} />
             </View>
-            <Canvas width={size().width} height={size().height} />
-            <Outlines width={size().width} />
-            <If when={selection() || writing()}>
-              <FeedbackCard width={size().width} height={size().height} room={room()} />
-            </If>
-          </View>
+          </If>
         </If>
       </View>
       <If when={showing()}>

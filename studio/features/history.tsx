@@ -11,6 +11,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit, type Diff, type FieldChange } from '../api';
 import { asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
+import { openCompare } from './review';
 
 export const OP: Record<string, string> = {
   start: '开始记录',
@@ -128,6 +129,16 @@ function Detail(props: { c: Commit }) {
         </View>
       ))}
       <View class="flex-row flex-wrap gap-(--space-2)">
+        <If when={c.parent}>
+          <Button
+            label="对比前后"
+            icon="git-compare"
+            variant="tonal"
+            size="sm"
+            onPress={() => openCompare({ from: c.parent!, to: c.id, title: commitTitle(c) })}
+            testID="version-compare"
+          />
+        </If>
         <Button label="恢复到这个版本" icon="rotate-ccw-clock" variant="tonal" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
         <If when={c.parent}>
           <Button label="回到这次之前" icon="undo-2" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />

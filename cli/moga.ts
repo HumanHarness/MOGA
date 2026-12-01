@@ -90,7 +90,7 @@ function printLint(r: CheckResult) {
     base = `http://127.0.0.1:${port}`;
     ctx.renderer.baseUrl = base;
     openProject(ctx.project.dir);
-    console.log(`MOGA Studio → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
+    console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
   const op = OPS[cmd];

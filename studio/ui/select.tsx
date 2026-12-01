@@ -1,9 +1,12 @@
 // An M3 menu button: the chosen item's title and a chevron (or just an icon); the list opens as a menu under it.
 import { Text, View } from 'nsh';
 import { Select } from 'nsh/base';
+import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
+import { spot } from './spot';
 
-export type PickerItem = { value: string; title: string; disabled?: boolean };
+/** A choice; a model or a provider carries its maker's mark (`brand`), shown before its title in the list and on the button. */
+export type PickerItem = { value: string; title: string; disabled?: boolean; brand?: Brand };
 
 export function Picker(props: {
   items: PickerItem[];
@@ -17,7 +20,11 @@ export function Picker(props: {
   icon?: IconName;
   testID?: string;
 }) {
-  const title = () => props.items.find((i) => i.value === props.value)?.title ?? props.placeholder ?? '';
+  // the guide opens nothing: it points at the button and picks the item, as the menu would
+  const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
+  const chosen = () => props.items.find((i) => i.value === props.value);
+  const title = () => chosen()?.title ?? props.placeholder ?? '';
+  const branded = () => props.items.some((i) => i.brand);
   return (
     <Select
       items={props.items}
@@ -27,16 +34,30 @@ export function Picker(props: {
       accessibilityLabel={props.label}
       testID={props.testID}
       popupClass="min-w-48 rounded-(--radius) bg-surface-container p-(--space-2) shadow-lg"
-      itemClass="rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
+      renderItem={
+        branded()
+          ? (e) => (
+              <View class="flex-row items-center gap-(--space-3)">
+                <BrandIcon brand={props.items[e.index]?.brand} size={18} />
+                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
+                  {e.title}
+                </Text>
+              </View>
+            )
+          : undefined
+      }
+      itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         props.icon ? (
-          <View class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
+          <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
             <Icon name={props.icon} size={20} tone="muted-foreground" />
           </View>
         ) : (
           <View
+            ref={at}
             class={`h-9 flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
+            {branded() && chosen() ? <BrandIcon brand={chosen()!.brand} size={18} /> : null}
             <Text
               class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}
             >

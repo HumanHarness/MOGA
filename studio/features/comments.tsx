@@ -2,6 +2,7 @@
 // marks on the open composition, newest first. A search and a few chips narrow it when there is a lot; a row takes the
 // timeline to where it was said and opens it there; a person's open comment can be settled from its row.
 import { computed, Scroll, signal, Text, View } from 'nsh';
+import { Enter } from '../ui/motion';
 import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -9,8 +10,9 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
-import { fmt, resolveNote, timeline } from '../store';
-import { ExampleCard } from './assets';
+import { dimensions, fmt, listedAsNote, quote, resolveNote, send, tell, timeline } from '../store';
+import { ExampleMedia } from './assets';
+import { SCOPE, where } from './describe';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 
@@ -22,6 +24,13 @@ const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = [
   { kind: 'good', label: '好', icon: 'thumbs-up', tone: 'good-strong' },
   { kind: 'bad', label: '不好', icon: 'thumbs-down', tone: 'destructive' },
 ];
+/** The round badge each row leads with, as History's rows lead with who made them: a person's note, the AI's, a good or a bad. */
+const BADGE: Record<Kind, { box: string; ink: Tone }> = {
+  comment: { box: 'bg-secondary-container', ink: 'on-secondary-container' },
+  judge: { box: 'bg-primary-container', ink: 'on-primary-container' },
+  good: { box: 'bg-good', ink: 'good-foreground' },
+  bad: { box: 'bg-bad', ink: 'bad-foreground' },
+};
 const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (typeof KINDS)[number]>;
 
 const query = signal('');
@@ -35,7 +44,7 @@ function items(): Item[] {
   const tl = timeline();
   if (!tl) return [];
   const notes: Item[] = tl.notes
-    .filter((n) => !n.lost)
+    .filter((n) => !n.lost && listedAsNote(n))
     .map((n) => ({
       key: `note-${n.id}`,
       kind: n.author === 'judge' ? 'judge' : 'comment',
@@ -46,18 +55,22 @@ function items(): Item[] {
       open: waiting(n) || n.review === 'waiting',
       at: n.thread?.[n.thread.length - 1]?.at ?? n.id,
       note: n,
+      ...(n.mark ? { example: tl.examples.find((e) => e.id === n.id) } : {}),
     }));
-  const marks: Item[] = tl.examples.map((e) => ({
-    key: `example-${e.id}`,
-    kind: e.verdict === 'good' ? 'good' : 'bad',
-    t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
-    to: e.to,
-    text: e.note,
-    where: e.scope === 'composition' ? '整段' : whereOf(e),
-    open: !e.gone,
-    at: e.createdAt,
-    example: e,
-  }));
+  const said = new Set(notes.map((n) => n.note!.id));
+  const marks: Item[] = tl.examples
+    .filter((e) => !said.has(e.id))
+    .map((e) => ({
+      key: `example-${e.id}`,
+      kind: e.verdict === 'good' ? 'good' : 'bad',
+      t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
+      to: e.to,
+      text: e.note,
+      where: e.scope === 'composition' ? '整段' : whereOf(e),
+      open: !e.gone,
+      at: e.createdAt,
+      example: e,
+    }));
   return [...notes, ...marks];
 }
 
@@ -89,7 +102,14 @@ export function CommentsPane() {
         ))}
       </View>
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="comments">
-        {shown().map((it) => (it.example ? <ExampleCard e={it.example} /> : <Row it={it} fps={timeline()?.fps ?? 30} />))}
+        {/* the list comes in once there is something in it, not in a cut */}
+        <If when={shown().length > 0}>
+          <Enter class="gap-(--space-1)">
+            {shown().map((it) => (
+              <Row it={it} fps={timeline()?.fps ?? 30} />
+            ))}
+          </Enter>
+        </If>
         <If when={!shown().length}>
           <Empty
             icon="sticky-note"
@@ -102,36 +122,85 @@ export function CommentsPane() {
   );
 }
 
+/** One piece of feedback, whatever made it (a comment, a finding, a good or bad mark): where and when on the first
+ * line, what was said under it (when anything was), then its tags in a line that wraps (the verdict, the scores,
+ * whether it is settled), nothing cut short. Pressed, the timeline goes there. */
 function Row(props: { it: Item; fps: number }) {
   const it = props.it;
   const k = ICON[it.kind];
+  const e = it.example;
   const go = () => {
     seek(it.t);
     if (it.note) focused.set(it.note.id);
   };
+  // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
+  const v = e?.verdict ?? it.note?.verdict;
+  const verdict = v === it.kind ? undefined : v;
+  const when = e ? [SCOPE[e.scope], where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
+  const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
     <Press
       onPress={go}
       selected={!!it.note && focused() === it.note.id}
-      class="flex-row gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+      class="flex-row items-start gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
       accessibilityLabel={`${k.label}：${it.text}`}
       testID={`comment-row-${it.key}`}
     >
-      <View class="pt-(--space-1)">
-        <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />
+      <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${it.open ? BADGE[it.kind].box : 'bg-surface-container-highest'}`}>
+        <Icon name={k.icon} size={16} tone={it.open ? BADGE[it.kind].ink : 'muted-foreground'} />
       </View>
       <View class="flex-1 gap-(--space-1)">
-        <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
-          {it.text}
-        </Text>
-        <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {[`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where, it.open ? '' : '已处理']
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
+        <View class="flex-row items-center gap-(--space-2)">
+          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+            {when.filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+        {it.text ? (
+          <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+            {it.text}
+          </Text>
+        ) : null}
+        <If when={verdict || scores().length || !it.open || e?.gone || e?.guard}>
+          <View class="flex-row flex-wrap items-center gap-(--space-1) pt-(--space-1)">
+            {verdict ? (
+              <Chip size="sm" label={verdict === 'good' ? '好' : '不好'} icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={verdict} />
+            ) : null}
+            {scores().map((x) => (
+              <Chip size="sm" label={`${x.name} ${x.n}`} icon="star" testID={`score-${it.key}-${x.d}`} />
+            ))}
+            {e?.guard ? <Chip size="sm" label={`规则 ${e.guard.rule} 已守住`} icon="shield-check" /> : null}
+            {e?.gone ? <Chip size="sm" label="原素材已删除" icon="circle-exclamation-point" /> : null}
+            {!it.open && !e?.gone ? <Chip size="sm" label="已处理" icon="check" /> : null}
+          </View>
+        </If>
       </View>
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place, on the right, so the words of
+          every row start at the same edge whether or not it has something to see */}
+      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
         <IconButton icon="check" label="标为已处理" size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
+      ) : null}
+      {e ? (
+        <View class="flex-row items-start">
+          {e.verdict === 'bad' && !e.guard ? (
+            <IconButton
+              icon="shield-check"
+              label="变成规则"
+              size="sm"
+              onPress={() => send('把这个反例变成能抓到它的规则', 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
+            />
+          ) : null}
+          <IconButton
+            icon="quote"
+            label="引用"
+            size="sm"
+            onPress={() => {
+              quote({ kind: 'example', id: e.id });
+              tell('这条反馈引用进了对话框');
+            }}
+            testID={`cite-${e.id}`}
+          />
+        </View>
       ) : null}
     </Press>
   );

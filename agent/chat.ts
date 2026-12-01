@@ -9,8 +9,11 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
+import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
+import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
+import { getSite } from '../ops/sites.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
@@ -40,7 +43,8 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
   /** The composition a note belongs to. */
@@ -65,6 +69,8 @@ export type Message = {
   engine?: EngineId;
   model?: string;
   tools?: ToolCall[];
+  /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
+  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
@@ -82,6 +88,8 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  /** What the agent asked and waits on: question id → its chat and the answer to give. */
+  private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
   private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   constructor(project: Project, repo: string) {
@@ -178,7 +186,7 @@ export class Chats {
           `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
         );
       else if (q.kind === 'note') {
-        const n = (this.project.get('compositions', q.composition).notes || []).find((x) => x.id === q.id);
+        const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
         parts.push(
           n
             ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
@@ -199,7 +207,7 @@ export class Chats {
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
-    const verdicts = (es: { id: string; verdict: string; note: string }[]) =>
+    const verdicts = (es: { id: string; verdict?: string; note: string }[]) =>
       es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
     try {
       if (r.kind === 'asset') {
@@ -208,8 +216,8 @@ export class Chats {
         return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
       }
       if (r.kind === 'composition') {
-        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string }; notes?: { status: string }[] };
-        const open = (raw.notes || []).filter((n) => n.status === 'open').length;
+        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string } };
+        const open = notesOf(this.project, r.id).filter((n) => !n.mark && n.status === 'open').length;
         return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
       }
       if (r.kind === 'example') {
@@ -223,9 +231,42 @@ export class Chats {
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
+      if (r.kind === 'codebase') {
+        const c = summarize(splitCodeId(codebases(this.project.config), r.id).codebase);
+        return `<${tag} kind="codebase" name="${c.name}" folder="${esc(c.path)}" files="${c.files}" components="${c.components}" styles="${c.styles}">${c.tokens
+          .map((t) => `\n  <tokens path="${esc(path.join(c.path, t))}"/>`)
+          .join('')}\n</${tag}>`;
+      }
+      if (r.kind === 'code') {
+        // a file or a folder of the product's source, where it is on disk: the agent reads it with its own tools
+        const { codebase, path: rel } = splitCodeId(codebases(this.project.config), r.id);
+        const f = inside(codebase, rel);
+        const folder = fs.statSync(f).isDirectory();
+        return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
+      }
+      if (r.kind === 'site') {
+        // a website for its look: the pictures to look at, and the values it uses, so the promo is built in its style
+        const w = getSite(this.project.dir, r.id);
+        const st = w.style;
+        const shots = Object.entries(w.shots).map(([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"/>`);
+        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">${shots.join('')}
+  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
+  <fonts>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
+  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
+    Object.keys(st.vars).length
+      ? `\n  <css-vars>${Object.entries(st.vars)
+          .slice(0, 60)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join('; ')}</css-vars>`
+      : ''
+  }
+  <headings>${esc(st.headings.join(' | '))}</headings>
+  <buttons>${esc(st.buttons.join(' | '))}</buttons>
+</${tag}>`;
+      }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
-        const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
+        const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
         if (n)
           return `<${tag} kind="note" id="${n.id}" composition="${r.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''} status="${n.status}">${n.text}</${tag}>`;
       }
@@ -235,9 +276,17 @@ export class Chats {
     return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
   }
 
+  /** What the agent is told about the product's codebases, when the project links any. */
+  private codeNote(): string {
+    const all = codebases(this.project.config);
+    if (!all.length) return '';
+    return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source, not from a guess: read its design tokens and components with your own file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code"> is a file the person pointed at, a <mention kind="code-folder"> a folder, a <mention kind="codebase"> a whole codebase (with its token files): read them first. Never change files in a codebase.`;
+  }
+
   system(c: Chat): string {
-    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
+    return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then carry its colours, type, corners and the feel of its components into the project's tokens and assets, and write the promo in that style; its own words and logo stay out unless it is the person's product.
+${this.codeNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
   }
@@ -314,12 +363,23 @@ When the person says something is good or bad, record it with mark_example (scop
           conversation: c.id,
           turn: reply.id,
           projectDir: this.project.dir,
+          dirs: codebases(this.project.config).map((x) => x.path),
           repo: this.repo,
           signal: abort.signal,
+          ask: (a) =>
+            new Promise<boolean>((answer) => {
+              const id = newId('q');
+              this.asks.set(id, { chat: c.id, reply, answer });
+              reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
+              abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
+              live.events.push({ kind: 'ask', ask: { id, ...a } });
+              tell();
+              flush(true);
+            }),
         },
         (e) => {
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
-          else reply.tools!.push(e.call);
+          else if (e.kind === 'tool') reply.tools!.push(e.call);
           live.events.push(e);
           tell();
           flush();
@@ -364,6 +424,11 @@ When the person says something is good or bad, record it with mark_example (scop
               writer.write({ type: 'text-start', id: tid });
               writer.write({ type: 'text-delta', id: tid, delta: e.text });
               writer.write({ type: 'text-end', id: tid });
+            } else if (e.kind === 'ask') {
+              writer.write({ type: 'data-ask', id: e.ask.id, data: e.ask });
+            } else if (e.kind === 'answered') {
+              const q = live.events.find((x): x is Extract<TurnEvent, { kind: 'ask' }> => x.kind === 'ask' && x.ask.id === e.id);
+              writer.write({ type: 'data-ask', id: e.id, data: { ...q?.ask, id: e.id, allow: e.allow } });
             } else {
               const cid = `${live.reply}-c${n++}`;
               writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
@@ -384,6 +449,20 @@ When the person says something is good or bad, record it with mark_example (scop
         else writer.write({ type: 'finish' });
       },
     });
+  }
+  /** The person's answer to what the agent asked: the turn goes on with it. */
+  answer(chat: string, id: string, allow: boolean) {
+    const q = this.asks.get(id);
+    if (!q || q.chat !== chat) throw new Error(`nothing asked as "${id}" in this conversation`);
+    this.asks.delete(id);
+    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow } : x));
+    q.answer(allow);
+    const live = this.live.get(chat);
+    if (live) {
+      live.events.push({ kind: 'answered', id, allow });
+      live.listeners.forEach((f) => f());
+    }
+    return { answered: id, allow };
   }
   stop(id: string) {
     const a = this.running.get(id);
