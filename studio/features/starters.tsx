@@ -7,7 +7,11 @@ import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { spot } from '../ui/spot';
-import { asking, info, prefill } from '../store';
+import { Chip } from '../ui/chip';
+import { asking, engines, info, playing, prefill } from '../store';
+import { Button } from '../ui/button';
+import { WEB } from '../api';
+import { ProviderSettings } from './providers';
 import { openSample, SAMPLE_NAME, startGuide } from './guide';
 
 type Starter = {
@@ -98,10 +102,70 @@ function Card(props: { s: Starter }) {
   );
 }
 
+/** Sites to try the first one with, without finding a link of one's own. */
+const SITES = [
+  { label: 'Hacker News', url: 'https://news.ycombinator.com/' },
+  { label: 'Shopify', url: 'https://www.shopify.com/' },
+  { label: '虾皮 Shopee', url: 'https://shopee.tw/' },
+];
+
+/**
+ * The web version's first steps, over the starters: a model service on the person's own key while none is set up
+ * (the same panel as Settings > Agent), then a site to turn into a video, one of these or their own link.
+ */
+function WebStart() {
+  const ready = () => engines().some((e) => e.ok);
+  return (
+    <View class="gap-(--space-3)" testID="web-start">
+      <If when={!ready()}>
+        <View class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container p-(--space-4)" testID="web-start-model">
+          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">第一步：接上一个模型</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            选一家模型服务，粘贴你的 API key。key 只存在这个浏览器里，请求从你的浏览器直接发给那家服务。
+          </Text>
+          <ProviderSettings />
+          <View class="flex-row items-center gap-(--space-2) rounded-(--radius) bg-surface-container-high p-(--space-3)" testID="web-start-sample">
+            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {info()?.name === SAMPLE_NAME ? '没有 key？先看看右边的样例工程，素材和时间线都能打开。' : '没有 key？先打开样例工程看看。'}
+            </Text>
+            <Button
+              label={info()?.name === SAMPLE_NAME ? '播放样例' : '打开样例'}
+              icon={info()?.name === SAMPLE_NAME ? 'play' : 'clapperboard'}
+              variant="tonal"
+              size="sm"
+              onPress={() => (info()?.name === SAMPLE_NAME ? playing.set(true) : void openSample())}
+              testID="web-start-sample-play"
+            />
+          </View>
+        </View>
+      </If>
+      <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-4)" testID="web-start-site">
+        <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">
+          {ready() ? '把一个网页做成宣传片' : '第二步：挑一个网页'}
+        </Text>
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          点一个试试，或者在下面的输入框里贴上你自己的网址。
+        </Text>
+        <View class="flex-row flex-wrap gap-(--space-2)">
+          {SITES.map((x) => (
+            <Chip
+              label={x.label}
+              icon="globe"
+              onPress={() => prefill.set(`把这个网页做成一支 15 秒的宣传片：${x.url}`)}
+              testID={`web-start-site-${x.label.split(' ')[0]}`}
+            />
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
 /** The ways to begin, as cards under the empty conversation. */
 export function Starters() {
   return (
     <View class="gap-(--space-2)" testID="starters">
+      {WEB ? <WebStart /> : null}
       <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">从这里开始</Text>
       {STARTERS.filter((s) => !s.hidden?.()).map((s) => (
         <Card s={s} />

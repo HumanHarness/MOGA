@@ -46,6 +46,9 @@ test('a preset late in a scene trips motion/unsettled; moving it back clears it'
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));
+  // a { light, dark } object is not drawn by the stage, so it is an error, not a silent no-op
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: { light: '#3b2414', dark: '#f3e6c8' } } });
+  assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/theme-object'));
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
@@ -534,5 +537,21 @@ test('marks in the library count as taste cases next to review notes', async () 
     assert.match(c.text, /bounces/);
   } finally {
     await run('remove_example', { id: e.id }).catch(() => {});
+  }
+});
+
+test('add_sound puts an imported file under the video and refuses one that is not there', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/bgm.mp3'), '');
+  try {
+    const r = await run('add_sound', { composition: 'teaser', src: '/media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    assert.deepEqual(r.sounds.at(-1), { src: 'media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
   }
 });

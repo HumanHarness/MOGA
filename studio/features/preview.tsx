@@ -10,7 +10,7 @@ import { spot, type Point } from '../ui/spot';
 import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
-import { base, op } from '../api';
+import { base, op, WEB } from '../api';
 import {
   active,
   asset,
@@ -113,9 +113,18 @@ function onMessage(data: string) {
 }
 function load() {
   const l = lang() ? { lang: lang() } : {};
-  if (reference()) post({ type: 'load', reference: reference() });
-  else if (composition()) post({ type: 'load', composition: composition(), theme: mode(), ...l });
-  else if (asset()) post({ type: 'load', asset: asset(), theme: mode(), ...l });
+  if (reference()) return post({ type: 'load', reference: reference() });
+  const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
+  if (!what) return;
+  const msg = { type: 'load', ...what, theme: mode(), ...l };
+  if (!WEB) return post(msg);
+  // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
+  // its media inlined
+  const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
+  fetch(`${base()}/api/stage?${q}`)
+    .then((r) => r.json())
+    .then((s: { doc: unknown; tokens: unknown }) => post({ ...msg, ...s }))
+    .catch(() => post(msg));
 }
 // keep the stage on the composition or asset, theme and time the app shows
 effect(() => {

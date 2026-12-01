@@ -33,19 +33,19 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ## Agent 做视频
 
-<p align="center"><img src="docs/readme/agents.gif" alt="Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染" width="100%"></p>
+<p align="center"><img src="docs/readme/agents-zh.gif" alt="Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染" width="100%"></p>
 
 Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到你电脑上的素材、写合成、跑 lint、渲染 MP4，全程无头运行，不用拖时间线。
 
 ## 你只说一次哪里不好
 
-<p align="center"><img src="docs/readme/taste.gif" alt="一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题" width="100%"></p>
+<p align="center"><img src="docs/readme/taste-zh.gif" alt="一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题" width="100%"></p>
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](docs/taste.md)
 
 ## 做出来的样子
 
-<p align="center"><img src="docs/readme/opener.webp" alt="MOGA 用实拍素材和配乐渲染的宣传片开场" width="100%"></p>
+<p align="center"><img src="docs/readme/opener-zh.webp" alt="MOGA 用实拍素材和配乐渲染的宣传片开场" width="100%"></p>
 
 这段宣传片开场由 Agent 用 MOGA 从头做到尾：实拍素材、按拍剪的配乐、M3 Expressive 的字体和动效，没有人手调过一个关键帧。换一组素材，镜头和节奏原样保留。
 
