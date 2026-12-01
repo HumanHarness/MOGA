@@ -687,9 +687,16 @@ function rank(options: Option[], query: string): Option[] {
   );
 }
 
+/** How long (ms) after a composition ends an Enter is still taken as the one that ended it. */
+const COMPOSED_MS = 80;
+
 function Composer() {
   // Enter sends or starts a new line, by the setting (Settings › Agent)
+  // an Enter that confirms what an input method composes is the method's: it neither sends nor splits. It is heard a turn
+  // after the press, when the composition it ended may be over already, so one that ended just now counts too
+  let composedAt = -Infinity;
   const ed = draftEditor((key) => {
+    if (ed.composing || Date.now() - composedAt < COMPOSED_MS) return;
     if (sends(key, sendKey())) void submit();
     else ed.run(command('splitBlock'));
   });
@@ -1034,6 +1041,9 @@ function Composer() {
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
+            onCompositionChange={(e) => {
+              if (!e.composing) composedAt = Date.now();
+            }}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
