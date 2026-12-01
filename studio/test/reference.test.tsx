@@ -5,7 +5,7 @@ import { open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('mark a part of a reference video', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:rail-library');
   await app.press('label:打开素材 reference');

@@ -87,13 +87,6 @@ export function endGuide() {
   void Storage.setItem(DONE_KEY, '1');
 }
 
-/** On a first launch, the onboarding is offered once, in the snack bar (it never covers the window uninvited). */
-export async function firstRun() {
-  if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
-  void Storage.setItem(DONE_KEY, 'offered');
-  tell('第一次用 MOGA？打开样例工程，跟着指针做 6 个小任务', { label: '开始', run: () => startGuide() });
-}
-
 export const SAMPLE_NAME = 'MOGA 样例工程';
 const opening = signal(false);
 /** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and
