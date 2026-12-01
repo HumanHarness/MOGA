@@ -2,6 +2,7 @@
 import { Text, View } from 'nsh';
 import { Select } from 'nsh/base';
 import { Icon, type IconName } from './icon';
+import { spot } from './spot';
 
 export type PickerItem = { value: string; title: string; disabled?: boolean };
 
@@ -17,6 +18,8 @@ export function Picker(props: {
   icon?: IconName;
   testID?: string;
 }) {
+  // the guide opens nothing: it points at the button and picks the item, as the menu would
+  const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
   const title = () => props.items.find((i) => i.value === props.value)?.title ?? props.placeholder ?? '';
   return (
     <Select
@@ -30,11 +33,12 @@ export function Picker(props: {
       itemClass="rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         props.icon ? (
-          <View class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
+          <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
             <Icon name={props.icon} size={20} tone="muted-foreground" />
           </View>
         ) : (
           <View
+            ref={at}
             class={`h-9 flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
             <Text

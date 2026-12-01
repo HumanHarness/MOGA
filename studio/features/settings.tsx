@@ -10,6 +10,7 @@ import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
+import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
 import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode } from '../store';
 import themes from '../themes.json';
@@ -229,15 +230,15 @@ function Page(props: { id: Section }) {
               testID="settings-lang"
             />
           </Row>
-          <Row title="导览" body="一个指针带你走一遍 MOGA：每个地方是做什么的，并且真的点给你看。">
+          <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
             <Button
-              label="看一遍"
+              label="开始"
               icon="mouse-pointer-click"
               variant="tonal"
               size="sm"
               onPress={() => {
                 settingsOpen.set(false);
-                startGuide('studio');
+                startGuide();
               }}
               testID="settings-guide"
             />
@@ -363,6 +364,7 @@ export function SettingsScreen() {
         </Text>
         {SECTIONS.map((x) => (
           <Press
+            ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
             onPress={() => section.set(x.id)}
             selected={section() === x.id}
             accessibilityLabel={x.title}
