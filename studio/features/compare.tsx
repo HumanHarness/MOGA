@@ -372,7 +372,9 @@ function Controls() {
             align.set('element');
             // lined up by entrance: early in it, where the two ways of coming in still differ
             const a = unit()?.after;
-            if (a) (playing.set(false), playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15));
+            if (!a) return;
+            playing.set(false);
+            playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
           }}
           testID="align-element"
         />
