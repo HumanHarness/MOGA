@@ -138,6 +138,10 @@ export function referenceFrame(dir: string, ref: string, t: number, out: string,
 const extracting = new Map<string, string[]>();
 /** The still for frame n (0-based, at fps) of a video under media/ or a linked one; past the end it holds the last frame. */
 export function footageFrame(dir: string, src: string, fps: number, n: number): string {
+  const { out, frames } = footageStills(dir, src, fps);
+  return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
+}
+function footageStills(dir: string, src: string, fps: number): { out: string; frames: string[] } {
   const f = referenceFile(dir, src);
   const st = fs.statSync(f);
   const key = `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
@@ -159,7 +163,74 @@ export function footageFrame(dir: string, src: string, fps: number, n: number): 
     if (!frames.length) throw new Error(`${src} has no frames`);
     extracting.set(out, frames);
   }
-  return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
+  return { out, frames };
+}
+
+/**
+ * What the stage needs to decode a clip itself (WebCodecs) and still show the frame a render shows: the codec and its
+ * configuration, every sample (byte offset, size, key frame, presentation time) in decode order, and `frames`, the
+ * sample (in presentation order) behind each still footageFrame makes at fps. That is the choice ffmpeg's fps filter
+ * makes: a still k shows the last frame whose time, rounded to the nearest k, is at most k (the first frame before it).
+ * Null for a codec the stage cannot decode (anything but H.264); the stage then paints stills.
+ */
+export type FootageIndex = {
+  codec: string;
+  description: string;
+  width: number;
+  height: number;
+  samples: { o: number; s: number; k: boolean; t: number }[];
+  frames: number[];
+};
+const indexes = new Map<string, FootageIndex | null>();
+export function footageIndex(dir: string, src: string, fps: number): FootageIndex | null {
+  const f = referenceFile(dir, src);
+  const st = fs.statSync(f);
+  const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
+  if (indexes.has(key)) return indexes.get(key)!;
+  const probe = (args: string[]) => {
+    const p = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f], { maxBuffer: 1 << 28 });
+    if (p.status) throw new Error('ffprobe: ' + p.stderr.toString().trim());
+    return JSON.parse(p.stdout.toString());
+  };
+  const s = probe(['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data']).streams?.[0];
+  let out: FootageIndex | null = null;
+  const extra = Buffer.from(
+    String(s?.extradata ?? '')
+      .split('\n')
+      .map((l) => l.slice(10, 49).replace(/ /g, ''))
+      .join(''),
+    'hex',
+  );
+  if (s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4) {
+    const [num, den] = String(s.time_base).split('/').map(Number);
+    const start = Math.round(Number(s.start_time || 0) * (den / num));
+    const samples = (probe(['-show_entries', 'packet=pts,pos,size,flags']).packets as { pts: number; pos: string; size: string; flags: string }[]).map((p) => ({
+      o: Number(p.pos),
+      s: Number(p.size),
+      k: p.flags.startsWith('K'),
+      t: ((p.pts - start) * num) / den,
+    }));
+    // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
+    const shown = samples.map((x) => x.t).sort((a, b) => a - b);
+    const r = shown.map((t) => Math.sign(t) * Math.round(Math.abs(t) * fps));
+    const frames: number[] = [];
+    const stills = footageStills(dir, src, fps).frames.length;
+    for (let k = r[0], i = 0; frames.length < stills; k++) {
+      while (i + 1 < r.length && r[i + 1] <= k) i++;
+      frames.push(i);
+    }
+    const hex = (b: number) => b.toString(16).padStart(2, '0');
+    out = {
+      codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
+      description: extra.toString('base64'),
+      width: s.width,
+      height: s.height,
+      samples,
+      frames,
+    };
+  }
+  indexes.set(key, out);
+  return out;
 }
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };

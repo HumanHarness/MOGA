@@ -8,6 +8,7 @@ import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULT
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
+import { Footage } from './footage.ts';
 
 type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void } };
 type Theme = 'light' | 'dark';
@@ -270,13 +271,118 @@ type Theme = 'light' | 'dark';
     // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
     if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
     const img = e.firstElementChild as HTMLImageElement;
-    // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
-    const src = '../footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
+    const clip = String(p.src).replace(/^\//, '');
+    const n = Math.floor(t * fps + 1e-6);
     img.style.objectFit = String(p.fit || 'cover');
+    let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
+    // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
+    const dec = playing ? decoded.get(clip + '@' + fps) : undefined;
+    if (dec) {
+      if (!cv) {
+        cv = document.createElement('canvas');
+        cv.className = 'footage';
+        e.appendChild(cv);
+      }
+      cv.style.objectFit = img.style.objectFit;
+      const got = dec.frame(n);
+      // a layer whose frame is late keeps the latest one decoded before it, and says how late it is
+      const painted = !!got && cv.dataset.n !== String(got.n);
+      if (got && painted) {
+        const f = got.frame;
+        // drawn no larger than the layer needs (cover fills the box, so the larger of the two ratios)
+        const k = Math.min(1, Math.max(e.offsetWidth / f.displayWidth, e.offsetHeight / f.displayHeight) || 1);
+        const w = Math.max(1, Math.round(f.displayWidth * k)),
+          h = Math.max(1, Math.round(f.displayHeight * k));
+        if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
+        cv.getContext('2d')!.drawImage(f, 0, 0, w, h);
+        cv.dataset.n = String(got.n);
+        cv.style.display = '';
+        img.style.display = 'none';
+      }
+      if (got?.n !== n) held++;
+      e.dispatchEvent(new CustomEvent('moga:frame', { bubbles: true, detail: { n: Number(cv.dataset.n ?? -1), target: n, painted } }));
+      return;
+    }
+    // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
+    const src = '../footage?src=' + encodeURIComponent(clip) + '&fps=' + fps + '&n=' + n;
     if (img.getAttribute('src') !== src) {
       img.src = src;
-      pending.push(img.decode().catch(() => {}));
+      const shown = img.decode().catch(() => {});
+      pending.push(shown);
+      // after playing, the decoded picture stays up until the still for this frame is there
+      if (cv && cv.style.display !== 'none')
+        shown.then(() => img.getAttribute('src') === src && !playing && ((cv!.style.display = 'none'), (img.style.display = '')));
+    } else if (cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+  }
+
+  // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
+  // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
+  let playing = false;
+  let playGen = 0;
+  /** video layers whose frame was not decoded yet in the last frame painted */
+  let held = 0;
+  const decoded = new Map<string, Footage>();
+  const opening = new Map<string, Promise<Footage | null>>();
+  function clipsIn(c: Compiled) {
+    const out = new Set<string>();
+    for (const s of c.scenes)
+      for (const l of s.layers) if (l.type === 'video' && !/^(data|blob):/.test(String(l.props.src))) out.add(String(l.props.src).replace(/^\//, ''));
+    return [...out];
+  }
+  /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
+  async function play(from: number, onFrame?: (t: number | null) => void) {
+    pause();
+    const gen = ++playGen;
+    const fps = C.meta.fps;
+    const n0 = Math.round(from * fps);
+    // open every clip and decode its first frame before the clock starts, as a player buffers before it plays
+    await Promise.all(
+      clipsIn(C).map(async (clip) => {
+        const key = clip + '@' + fps;
+        if (!opening.has(key))
+          opening.set(
+            key,
+            Footage.open(clip, fps).catch(() => null),
+          );
+        const f = await opening.get(key)!;
+        if (f) decoded.set(key, f);
+      }),
+    );
+    if (gen !== playGen) return;
+    playing = true;
+    // the first frame of every layer is decoded before the clock starts (at most a few seconds)
+    for (let i = 0; i < 100 && gen === playGen; i++) {
+      await renderFrame(n0 / fps);
+      if (!held) break;
+      await new Promise((r) => setTimeout(r, 30));
     }
+    if (gen !== playGen) return;
+    const t0 = performance.now();
+    let last = -1;
+    const step = () => {
+      if (gen !== playGen) return;
+      const n = n0 + Math.floor(((performance.now() - t0) * fps) / 1000);
+      if (n >= C.frames) {
+        pause();
+        onFrame?.(null);
+        return;
+      }
+      requestAnimationFrame(step);
+      if (n !== last) {
+        last = n;
+        renderFrame(n / fps);
+        onFrame?.(n / fps);
+      }
+    };
+    requestAnimationFrame(step);
+  }
+  /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
+  function pause() {
+    playGen++;
+    if (!playing) return lastT;
+    playing = false;
+    renderFrame(lastT);
+    return lastT;
   }
 
   const clips = new Map<string, Promise<string>>();
@@ -318,6 +424,7 @@ type Theme = 'light' | 'dark';
   function renderFrame(t: number): Promise<void> | void {
     lastT = t;
     pending = [];
+    held = 0;
     const live = scenesAt(C, t);
     const ids = new Set(live.map((x) => x.scene.id));
     for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
@@ -395,6 +502,11 @@ type Theme = 'light' | 'dark';
   }
 
   async function load(doc: Doc, tokens: TokenTree) {
+    pause();
+    // a clip may have changed on disk since it was opened
+    for (const f of decoded.values()) f.close();
+    decoded.clear();
+    opening.clear();
     C = compile(doc, tokens);
     theme = C.meta.theme || theme;
     build();
@@ -429,6 +541,8 @@ type Theme = 'light' | 'dark';
   window.MOGA = {
     load,
     setTheme,
+    play,
+    pause,
     get compiled() {
       return C;
     },
