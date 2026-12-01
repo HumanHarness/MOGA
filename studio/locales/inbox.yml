@@ -8,8 +8,8 @@ inbox.empty_body:
   en: 'What an agent changes next shows here, element by element'
   zh: 'Agent 之后改的内容会按元素列在这里'
 inbox.then:
-  en: '; then '
-  zh: '，再'
+  en: '; '
+  zh: '；'
 inbox.title:
   en: 'Changes to look at'
   zh: '待看的改动'

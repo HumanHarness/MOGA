@@ -105,7 +105,7 @@ function Heading(props: { text: string; icon: IconName }) {
       <View class="h-6 w-6 items-center justify-center rounded-(--radius-full) bg-primary-container">
         <Icon name={props.icon} size={16} tone="on-primary-container" />
       </View>
-      <Text class="flex-1 truncate tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
+      <Text class="line-clamp-2 flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
         {props.text}
       </Text>
     </View>
