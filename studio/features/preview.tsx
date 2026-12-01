@@ -4,6 +4,7 @@
 // a stretch of time. Circling a region stays for what is not one component.
 import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, Slider } from 'nsh/base';
+import { Menu, type MenuItem } from 'nsh/desktop';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
@@ -13,7 +14,9 @@ import { base, op, WEB } from '../api';
 import {
   active,
   asset,
+  closeOtherTabs,
   closeTab,
+  closeTabsRight,
   composition,
   dimensions,
   setTimeUnit,
@@ -810,6 +813,13 @@ const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', 
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
 
+// a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
+const tabMenu = (i: number): MenuItem[] => [
+  { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
+  { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
+  { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
+];
+
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
@@ -883,6 +893,7 @@ function Tabs() {
             >
               <Press
                 onPress={() => switchTab(i)}
+                onContextMenu={(e) => void Menu.popup(tabMenu(i), e.pagePosition)}
                 selected={i === active()}
                 class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
                 accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
