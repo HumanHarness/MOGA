@@ -65,6 +65,12 @@ export type Note = {
   answer?: 'agreed' | 'disagreed';
   why?: string;
   example?: string;
+  /** The conversation on the note: fixes (with the change each made) and follow-ups. */
+  thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
+  /** The person's verdict on the last fix. */
+  review?: 'waiting' | 'accepted' | 'rejected';
+  /** What an accepted fix set: an agent may not set it back. */
+  keep?: { path: string; rejected: unknown; accepted: unknown }[];
 };
 export type Timeline = {
   /** The composition this timeline is of, or null for an asset seen on its own. */

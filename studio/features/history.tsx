@@ -10,6 +10,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit, type Diff, type FieldChange } from '../api';
 import { asset, composition, loadVersions, restoreTo, versions } from '../store';
+import { openSide } from '../panels';
 
 const OP: Record<string, string> = {
   start: '开始记录',
@@ -63,6 +64,12 @@ const short = (v: unknown) => {
 
 const onlyHere = signal(true);
 const open = signal<string | null>(null);
+/** Opens the history on one change (from a note's thread). */
+export function showVersion(id: string) {
+  onlyHere.set(false);
+  open.set(id);
+  openSide('history');
+}
 const diffs = signal<Record<string, Diff>>({});
 const naming = signal(false);
 const snapName = signal('');

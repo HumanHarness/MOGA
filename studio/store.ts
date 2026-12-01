@@ -267,6 +267,16 @@ export async function resolveNote(id: string) {
   await op('resolve_note', { composition: composition(), id });
   await refresh();
 }
+/** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
+export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
+  await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
+  await refresh();
+}
+export async function replyNote(id: string, text: string) {
+  if (!text.trim()) return;
+  await op('reply_note', { composition: composition(), id, text: text.trim() });
+  await refresh();
+}
 
 // ---- conversations
 export const engines = signal<Engine[]>([]);

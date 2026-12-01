@@ -422,25 +422,30 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
     cells = rows * cols,
     pad = cells - files.length;
   const inputs = files.flatMap((f) => ['-i', f.file]);
-  const lbl = files.map(
-    (f, i) =>
-      `[${i}:v]scale=480:-1,drawtext=text='${f.t.toFixed(2)}s  f${f.frame}':x=10:y=10:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6[v${i}]`,
-  );
+  // an ffmpeg built without freetype has no drawtext: the sheet is then made without the labels
+  const lbl = (labels: boolean) =>
+    files.map(
+      (f, i) =>
+        `[${i}:v]scale=480:-1${labels ? `,drawtext=text='${f.t.toFixed(2)}s  f${f.frame}':x=10:y=10:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=6` : ''}[v${i}]`,
+    );
   const fill = Array.from({ length: pad }, (_, i) => `color=c=gray:s=480x270:d=1[p${i}]`);
   const all = files.map((_, i) => `[v${i}]`).join('') + Array.from({ length: pad }, (_, i) => `[p${i}]`).join('');
   const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const r = spawnSync('ffmpeg', [
-    '-y',
-    '-v',
-    'error',
-    ...inputs,
-    '-filter_complex',
-    [...lbl, ...fill, `${all}xstack=inputs=${cells}:layout=${layout}:fill=gray`].join(';'),
-    '-frames:v',
-    '1',
-    out,
-  ]);
+  const tile = (labels: boolean) =>
+    spawnSync('ffmpeg', [
+      '-y',
+      '-v',
+      'error',
+      ...inputs,
+      '-filter_complex',
+      [...lbl(labels), ...fill, `${all}xstack=inputs=${cells}:layout=${layout}:fill=gray`].join(';'),
+      '-frames:v',
+      '1',
+      out,
+    ]);
+  let r = tile(true);
+  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
   if (r.status) throw new Error(r.stderr.toString());
   return out;
 }

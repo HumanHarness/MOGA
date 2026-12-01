@@ -13,7 +13,9 @@ import { Button, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
 import type { Example, Note, Timeline } from '../api';
-import { answerFinding, composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
+import { answerFinding, composition, fmt, playhead, quote, replyNote, resolveNote, reviewNote, selection, timeline, versions, type Selection } from '../store';
+import { showVersion } from './history';
+import { Chip } from '../ui/chip';
 import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
@@ -101,6 +103,7 @@ function Bar() {
  * panel): who said it, when, what, and for a model's finding, whether the person agrees.
  */
 const LANE = 28 + 4; // h-7 and the gap under it
+const STATE: Record<string, string> = { waiting: ' · 等你确认', accepted: ' · 你认可了', rejected: ' · 还没改好' };
 function NoteCard() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
@@ -124,14 +127,69 @@ function NoteCard() {
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
           <Text class={`flex-1 truncate ${small}`}>
-            {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${note()!.status === 'resolved' ? ' · 已解决' : ''}`}
+            {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE[note()!.review ?? ''] ?? (note()!.status === 'resolved' ? ' · 已解决' : '')}`}
           </Text>
           <IconButton icon="quote" label="引用" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
           <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
         </View>
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
-        <If when={note()!.resolution && !note()!.answer}>
+        <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
           <Text class={small}>{`处理：${note()!.resolution}`}</Text>
+        </If>
+        {/* the thread: each fix with the change it made, each follow-up */}
+        <If when={note()!.thread?.length}>
+          <Scroll
+            class="rounded-(--radius) bg-surface-container"
+            style={{ maxHeight: 64 }}
+            contentClass="gap-(--space-2) px-(--space-3) py-(--space-2)"
+            testID="note-thread"
+          >
+            {(note()!.thread ?? []).map((r) => (
+              <View class="gap-(--space-1)">
+                <View class="flex-row items-center gap-(--space-2)">
+                  <Icon name={r.author === 'agent' ? 'bot' : 'user'} size={16} tone="muted-foreground" />
+                  <Text class={`flex-1 ${small}`}>{r.author === 'agent' ? 'Agent' : '我'}</Text>
+                </View>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{r.text}</Text>
+                {r.commit ? (
+                  <Chip
+                    label={`看改动：${versions().find((c) => c.id === r.commit)?.message ?? '这次修改'}`}
+                    icon="git-compare"
+                    onPress={() => showVersion(r.commit!)}
+                    testID={`note-change-${r.commit}`}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </Scroll>
+        </If>
+        {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
+        <If when={!judge() && note()!.review === 'waiting'}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text class={`flex-1 ${small}`}>Agent 说改好了，你看呢？</Text>
+            <Button label="好了" icon="check" variant="tonal" size="sm" onPress={() => reviewNote(note()!.id, 'accepted')} testID="review-accept" />
+            <Button label="还不行" icon="x" variant="tonal" size="sm" onPress={() => following.set(true)} testID="review-reject" />
+          </View>
+        </If>
+        <If when={note()!.review === 'accepted'}>
+          <Text class={small} testID="review-accepted">
+            {`你认可了这次修改${note()!.keep?.length ? `，保住 ${note()!.keep!.length} 项：之后不会被改回去` : ''}`}
+          </Text>
+        </If>
+        <If when={!judge() && (following() || note()!.status === 'open')}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="flex-1">
+              <TextField
+                value={followUp()}
+                onChange={followUp.set}
+                onSubmit={() => void follow(note())}
+                label={note()!.review === 'waiting' ? '还有哪里不行' : '追加评论'}
+                placeholder={note()!.review === 'waiting' ? '比如：还是小，再大一点' : '接着说'}
+                testID="note-follow"
+              />
+            </View>
+            <IconButton icon="send" label="发送" size="sm" onPress={() => void follow(note())} testID="note-follow-send" />
+          </View>
         </If>
         <If when={note()!.answer}>
           <Text class={small} testID="finding-answer">
@@ -177,6 +235,22 @@ function NoteCard() {
       </View>
     </If>
   );
+}
+
+// ---- following up on a note: not fixed yet (with why), or one more thing
+const following = signal(false);
+const followUp = signal('');
+effect(() => {
+  focused();
+  following.set(false);
+  followUp.set('');
+});
+async function follow(n: Note | null) {
+  if (!n || !followUp().trim()) return;
+  if (n.review === 'waiting') await reviewNote(n.id, 'not_fixed', followUp());
+  else await replyNote(n.id, followUp());
+  following.set(false);
+  followUp.set('');
 }
 
 // ---- answering a model's finding

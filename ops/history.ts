@@ -181,7 +181,12 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     const abs = path.join(p.dir, f);
     if (to[f]) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
-      fs.copyFileSync(objFile(p, to[f]), abs);
+      // comments outlive versions: a composition goes back, its notes (threads, reviews, what is kept) stay as they are
+      if (f.startsWith('compositions/') && now[f]) {
+        const doc = JSON.parse(fs.readFileSync(objFile(p, to[f]), 'utf8'));
+        const { notes } = JSON.parse(fs.readFileSync(abs, 'utf8'));
+        fs.writeFileSync(abs, JSON.stringify({ ...doc, ...(notes ? { notes } : {}) }, null, 2) + '\n');
+      } else fs.copyFileSync(objFile(p, to[f]), abs);
     } else fs.rmSync(abs, { force: true });
     done.push(f);
   }

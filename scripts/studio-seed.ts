@@ -79,6 +79,9 @@ await run('mark_example', {
 await run('snapshot', { name: '给客户的第一版' });
 const checkpoint = history.checkpoint(ctx.project);
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'cdemo0001', message: 'mdemo02' } };
+// two comments the agent worked on: one fix the person accepted (kept from then on), one waiting for their look
+const press = await run('add_note', { composition: 'teaser', t: 6.2, scene: 'action', layer: 'cta', text: '按钮按下的时候形状来回变形' });
+const small = await run('add_note', { composition: 'teaser', t: 9.2, scene: 'endcard', layer: 'logo', text: 'logo 再大一点，手机上看不清' });
 await registry.run(
   'patch_composition',
   {
@@ -88,11 +91,14 @@ await registry.run(
   },
   agent,
 );
+await registry.run('resolve_note', { composition: 'teaser', id: press.id, resolution: '按下只缩放 0.96，圆角不变' }, agent);
+await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 await registry.run(
   'set_props',
   { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 }, message: '结尾 logo 放大到 200，看得清' },
   agent,
 );
+await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: '放大到 200' }, agent);
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();
