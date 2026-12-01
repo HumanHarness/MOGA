@@ -35,6 +35,7 @@ import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, PresetPick } from './setup';
 import { ProviderSettings } from './providers';
@@ -327,6 +328,9 @@ function Page(props: { id: Section }) {
           </Row>
           <Row title={tr('settings.update')} body={tr('settings.update_body')}>
             <UpdateRow />
+          </Row>
+          <Row title={tr('changelog.title')} body={tr('changelog.row_body')}>
+            <ChangelogRow />
           </Row>
         </>
       );

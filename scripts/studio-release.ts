@@ -1,21 +1,31 @@
 // Releases the desktop Studio so installed copies update themselves (studio/features/update.tsx, nsh/updater).
 //
+// Downloads live on Cloudflare R2 behind https://download.trymoga.app (DOWNLOADS): every version's files stay under
+// v<version>/, releases.json at the root lists the versions newest first with each platform's file, size and SHA-256
+// (the website's download buttons read it), and latest.json + latest.json.sig at the root are the updater's signed
+// manifest. The GitHub release v<version> gets the same files, and collects each OS's archives before publishing.
+//
 //   node scripts/studio-release.ts keys --github <owner/repo> | --url <https://…/latest.json>
 //       Once: makes the key that signs update manifests (~/.config/moga/keys/update.secret, never committed) and
 //       writes the source and the public key into studio/nsh.json "updater".
 //   node scripts/studio-release.ts package [--sign "<Developer ID Application: …>"] [--notary-profile <profile>]
-//       On each OS (macOS, then Windows): packages the Studio for this machine into out/release/ as the archive the
-//       updater downloads (MOGA-Studio-<version>-<os>-<arch>.tar.gz / .zip). With --sign and --notary-profile
-//       (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and archived again.
+//       On each OS (macOS, then Windows and Linux): packages the Studio for this machine into out/release/ as the
+//       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS is universal). With --sign and
+//       --notary-profile (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and
+//       archived again.
 //   node scripts/studio-release.ts upload
 //       Uploads this machine's archives to the GitHub release v<version> (made if missing, as a draft until publish).
-//   node scripts/studio-release.ts publish --notes <CHANGES.md> [--notes en=<CHANGES.en.md>]
+//   node scripts/studio-release.ts publish [--bucket <r2 bucket>] [--notes <CHANGES.md> [--notes en=<CHANGES.en.md>]]
 //       Once every OS has uploaded: downloads the release's archives, writes latest.json signed with the update key,
-//       uploads it last (so no app sees a manifest whose archive is missing) and publishes the release.
+//       puts the archives and notes on R2, then releases.json, then latest.json last (so no app or page sees a
+//       version whose files are missing), and publishes the GitHub release. Without --notes, the notes are this
+//       version's entry in studio/changelog.json, in Chinese and English. R2 goes through wrangler's own login.
 //
-// Raise "version" and "build" in studio/nsh.json before packaging: the updater offers only a newer version.
-// Needs nsh on PATH; upload and publish need gh. A source given with --url is uploaded by hand (archives first).
+// Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json before packaging:
+// the updater offers only a newer version.
+// Needs nsh on PATH; upload and publish need gh, publish also wrangler (logged in to the trymoga.app account).
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +36,8 @@ const MANIFEST = path.join(STUDIO, 'nsh.json');
 const OUT = path.join(REPO, 'out/release');
 const KEYS = process.env.MOGA_KEYS ?? path.join(os.homedir(), '.config/moga/keys');
 const UPDATE_KEY = path.join(KEYS, 'update');
+const DOWNLOADS = 'https://download.trymoga.app';
+const BUCKET = 'moga-downloads';
 
 type NshJson = { name: string; version: string; build: number; updater?: { github?: string; url?: string; publicKey?: string } };
 const app = (): NshJson => JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
@@ -57,10 +69,68 @@ function archives(version: string) {
     .map((f) => path.join(OUT, f));
 }
 
+/** The GitHub repository whose release v<version> collects every OS's archives and carries the notes. */
 function repoOf(a: NshJson) {
-  const repo = a.updater?.github;
-  if (!repo) fail('studio/nsh.json "updater" has no "github" source: run `keys --github <owner/repo>` first, or upload by hand');
-  return repo;
+  return a.updater?.github ?? 'HumanHarness/MOGA';
+}
+
+type Download = { url: string; size: number; sha256: string };
+/** The website's key for an archive: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file is both. */
+function platformsOf(file: string): string[] {
+  const m = /-(macos|windows|linux)-([a-z0-9_]+)\.(?:tar\.gz|zip)$/.exec(file);
+  if (!m) return [];
+  const arch = m[2] === 'universal' ? ['arm64', 'x64'] : [m[2] === 'aarch64' ? 'arm64' : m[2] === 'x86_64' ? 'x64' : m[2]];
+  return arch.map((x) => `${m[1]}-${x}`);
+}
+function r2Put(bucket: string, key: string, file: string, type: string, cache: string) {
+  run('npx', ['wrangler', 'r2', 'object', 'put', `${bucket}/${key}`, '--remote', '--file', file, '--content-type', type, '--cache-control', cache]);
+}
+/** Puts this version on R2: its archives and notes under v<version>/, then releases.json with this version on top
+ * (older versions kept), then the updater's latest.json and its signature, last. */
+function toR2(version: string, bucket: string, archives: string[], written: string[]) {
+  const forever = 'public, max-age=31536000, immutable';
+  const platforms: Record<string, Download> = {};
+  for (const f of archives) {
+    const name = path.basename(f);
+    r2Put(bucket, `v${version}/${name}`, f, name.endsWith('.zip') ? 'application/zip' : 'application/gzip', forever);
+    const bytes = fs.readFileSync(f);
+    const d = { url: `${DOWNLOADS}/v${version}/${name}`, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    for (const p of platformsOf(name)) platforms[p] = d;
+  }
+  for (const f of written.filter((x) => x.startsWith('notes.'))) r2Put(bucket, `v${version}/${f}`, path.join(OUT, f), 'text/markdown; charset=utf-8', forever);
+  type Listing = { latest: string; versions: { version: string; date: string; notes: string; platforms: Record<string, Download> }[] };
+  let listing: Listing = { latest: version, versions: [] };
+  try {
+    listing = JSON.parse(execFileSync('curl', ['-fsSL', `${DOWNLOADS}/releases.json`], { encoding: 'utf8' })) as Listing;
+  } catch {
+    console.log('no releases.json yet: this is the first version on R2');
+  }
+  const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: { version: string; date: string }[] };
+  const date = log.versions.find((v) => v.version === version)?.date ?? new Date().toISOString().slice(0, 10);
+  listing = {
+    latest: version,
+    versions: [{ version, date, notes: `https://trymoga.app/changelog#v${version}`, platforms }, ...listing.versions.filter((v) => v.version !== version)],
+  };
+  const list = path.join(OUT, 'releases.json');
+  fs.writeFileSync(list, `${JSON.stringify(listing, null, 2)}\n`);
+  const fresh = 'public, max-age=300';
+  r2Put(bucket, 'releases.json', list, 'application/json', fresh);
+  r2Put(bucket, 'latest.json.sig', path.join(OUT, 'latest.json.sig'), 'application/octet-stream', fresh);
+  r2Put(bucket, 'latest.json', path.join(OUT, 'latest.json'), 'application/json', fresh);
+}
+
+/** This version's entry in studio/changelog.json as notes files, Chinese first (the release's own notes), then English. */
+function changelogNotes(version: string) {
+  type Entry = { version: string; date: string; summary: Record<'zh' | 'en', string>; changes: Record<'zh' | 'en', string>[] };
+  const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: Entry[] };
+  const v = log.versions.find((x) => x.version === version);
+  if (!v) fail(`studio/changelog.json has no ${version}: add what it brings first, or give --notes`);
+  fs.mkdirSync(OUT, { recursive: true });
+  return (['zh', 'en'] as const).map((lang) => {
+    const file = path.join(OUT, `CHANGES.${lang}.md`);
+    fs.writeFileSync(file, `${v.summary[lang]}\n\n${v.changes.map((c) => `- ${c[lang]}`).join('\n')}\n`);
+    return lang === 'zh' ? file : `en=${file}`;
+  });
 }
 
 if (command === 'keys') {
@@ -81,7 +151,8 @@ if (command === 'keys') {
   const sign = flag('sign');
   const profile = flag('notary-profile');
   fs.mkdirSync(OUT, { recursive: true });
-  run('nsh', ['package', '--target', target, '-o', OUT, ...(sign ? ['--sign', sign] : [])], STUDIO);
+  // one Mac download for Apple silicon and Intel alike
+  run('nsh', ['package', '--target', target, '-o', OUT, ...(target === 'macos' ? ['--arch', 'universal'] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
   const archive = archives(a.version).find((f) => f.includes(`-${target}-`));
   if (!archive) fail(`nsh package wrote no update archive for ${target} in ${OUT}`);
   if (target === 'macos' && profile) {
@@ -95,7 +166,11 @@ if (command === 'keys') {
     // the updater downloads the archive, so it must hold the stapled app, under the same name
     run('tar', ['-czf', archive, bundle], OUT);
   } else if (target === 'macos') {
-    console.log('Signed ad hoc: fine to test, but Gatekeeper may stop it on other Macs. Give --sign and --notary-profile to ship.');
+    console.log(
+      sign
+        ? 'Signed but not notarized: Gatekeeper stops it on other Macs. Give --notary-profile to ship.'
+        : 'Signed ad hoc: fine to test, but Gatekeeper stops it on other Macs. Give --sign and --notary-profile to ship.',
+    );
   }
   console.log(`ready: ${archive}`);
 } else if (command === 'upload') {
@@ -115,7 +190,7 @@ if (command === 'keys') {
   const repo = repoOf(a);
   const tag = `v${a.version}`;
   const notes = flags('notes');
-  if (!notes.length) fail('give --notes <CHANGES.md>: the update prompt shows it');
+  if (!notes.length) notes.push(...changelogNotes(a.version));
   if (!fs.existsSync(`${UPDATE_KEY}.secret`)) fail(`no update key at ${UPDATE_KEY}.secret: run \`keys\` on the machine that has it, or set MOGA_KEYS`);
   fs.mkdirSync(OUT, { recursive: true });
   run('gh', ['release', 'download', tag, '-R', repo, '--dir', OUT, '--clobber', '--pattern', `*-${a.version}-*`]);
@@ -129,10 +204,14 @@ if (command === 'keys') {
     `${UPDATE_KEY}.secret`,
     '-o',
     OUT,
+    // the archives sit in v<version>/ on R2 while latest.json stays at the root
+    '--base-url',
+    `${DOWNLOADS}/v${a.version}/`,
     ...notes.flatMap((n) => ['--notes', n.includes('=') ? n.replace(/=(.*)$/, (_, f: string) => `=${path.resolve(f)}`) : path.resolve(n)]),
     ...files,
   ]);
   const written = fs.readdirSync(OUT).filter((f) => f === 'latest.json' || f === 'latest.json.sig' || /^notes\..+\.md$/.test(f));
+  toR2(a.version, flag('bucket') ?? BUCKET, files, written);
   run('gh', ['release', 'upload', tag, '-R', repo, '--clobber', ...written.map((f) => path.join(OUT, f))]);
   run('gh', ['release', 'edit', tag, '-R', repo, '--draft=false', '--latest', '--notes-file', path.resolve(notes.find((n) => !n.includes('=')) ?? notes[0])]);
   console.log(`published ${tag}: installed copies find it at their next check`);

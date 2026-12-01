@@ -41,6 +41,7 @@ import { error, loadChats, loadProject, mode, notice, type Notice } from './stor
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
+import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Launcher } from './features/launcher';
@@ -299,7 +300,9 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
-    .finally(splashReady);
+    .finally(splashReady)
+    // what is new since the version last seen, over the start screen
+    .then(showWhatsNew);
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -325,6 +328,7 @@ function App() {
       <FormatDialog />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
+      <ChangelogDialog />
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
