@@ -13,5 +13,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:suggestions', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`mention-${colorScheme}`));
+    // the arrows move the highlight down the list, and the list scrolls to keep it in sight
+    for (let i = 0; i < 12; i++) await app.keyboard.press('down');
+    await app.wait(400);
+    await app.screenshot(out(`mention-scrolled-${colorScheme}`));
     await app.clear('id:composer');
   }, 60000);

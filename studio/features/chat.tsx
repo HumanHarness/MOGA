@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -606,13 +606,19 @@ function Composer() {
     if (o.ref) mention(o.ref);
     o.run?.();
   };
+  // the highlighted row stays in sight: the list scrolls as little as it must to show it
+  const rows: ViewRef[] = [];
+  const move = (by: number) => {
+    hi.set((hi() + by + options().length) % options().length);
+    rows[hi()]?.reveal({ vertical: 'nearest' });
+  };
   // while the list is open, the arrows move the highlight, Enter or Tab takes it, Escape closes the list
   effect(() => {
     if (!options().length) return;
     return keymap.bind(
       {
-        up: () => hi.set((hi() - 1 + options().length) % options().length),
-        down: () => hi.set((hi() + 1) % options().length),
+        up: () => move(-1),
+        down: () => move(1),
         enter: () => pick(options()[hi()]),
         tab: () => pick(options()[hi()]),
         escape: () => {
@@ -661,6 +667,7 @@ function Composer() {
                 </Text>
               ) : null}
               <Press
+                ref={(r: ViewRef) => (rows[i] = r)}
                 onPress={() => pick(o)}
                 selected={i === hi()}
                 class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"

@@ -10,8 +10,8 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
-import { fmt, resolveNote, timeline } from '../store';
-import { ExampleCard } from './assets';
+import { dimensions, fmt, quote, resolveNote, send, tell, timeline } from '../store';
+import { SCOPE, where } from './describe';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 
@@ -93,7 +93,9 @@ export function CommentsPane() {
         {/* the list comes in once there is something in it, not in a cut */}
         <If when={shown().length > 0}>
           <Enter class="gap-(--space-1)">
-            {shown().map((it) => (it.example ? <ExampleCard e={it.example} /> : <Row it={it} fps={timeline()?.fps ?? 30} />))}
+            {shown().map((it) => (
+              <Row it={it} fps={timeline()?.fps ?? 30} />
+            ))}
           </Enter>
         </If>
         <If when={!shown().length}>
@@ -108,13 +110,20 @@ export function CommentsPane() {
   );
 }
 
+/** One piece of feedback, whatever made it (a comment, a finding, a good or bad mark): where and when on the first
+ * line, what was said under it (when anything was), then its tags in a line that wraps (the verdict, the scores,
+ * whether it is settled), nothing cut short. Pressed, the timeline goes there. */
 function Row(props: { it: Item; fps: number }) {
   const it = props.it;
   const k = ICON[it.kind];
+  const e = it.example;
   const go = () => {
     seek(it.t);
     if (it.note) focused.set(it.note.id);
   };
+  const verdict = e?.verdict ?? it.note?.verdict;
+  const when = e ? [SCOPE[e.scope], where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
+  const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
     <Press
       onPress={go}
@@ -123,21 +132,56 @@ function Row(props: { it: Item; fps: number }) {
       accessibilityLabel={`${k.label}：${it.text}`}
       testID={`comment-row-${it.key}`}
     >
-      <View class="pt-(--space-1)">
-        <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />
-      </View>
       <View class="flex-1 gap-(--space-1)">
-        <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
-          {it.text}
-        </Text>
-        <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {[`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where, it.open ? '' : '已处理']
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />
+          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+            {when.filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+        {it.text ? (
+          <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+            {it.text}
+          </Text>
+        ) : null}
+        <If when={verdict || scores().length || !it.open || e?.gone || e?.guard}>
+          <View class="flex-row flex-wrap items-center gap-(--space-1) pt-(--space-1)">
+            {verdict ? (
+              <Chip size="sm" label={verdict === 'good' ? '好' : '不好'} icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={verdict} />
+            ) : null}
+            {scores().map((x) => (
+              <Chip size="sm" label={`${x.name} ${x.n}`} icon="star" testID={`score-${it.key}-${x.d}`} />
+            ))}
+            {e?.guard ? <Chip size="sm" label={`规则 ${e.guard.rule} 已守住`} icon="shield-check" /> : null}
+            {e?.gone ? <Chip size="sm" label="原素材已删除" icon="circle-exclamation-point" /> : null}
+            {!it.open && !e?.gone ? <Chip size="sm" label="已处理" icon="check" /> : null}
+          </View>
+        </If>
       </View>
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
         <IconButton icon="check" label="标为已处理" size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
+      ) : null}
+      {e ? (
+        <View class="flex-row items-start">
+          {e.verdict === 'bad' && !e.guard ? (
+            <IconButton
+              icon="shield-check"
+              label="变成规则"
+              size="sm"
+              onPress={() => send('把这个反例变成能抓到它的规则', 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
+            />
+          ) : null}
+          <IconButton
+            icon="quote"
+            label="引用"
+            size="sm"
+            onPress={() => {
+              quote({ kind: 'example', id: e.id });
+              tell('这条反馈引用进了对话框');
+            }}
+            testID={`cite-${e.id}`}
+          />
+        </View>
       ) : null}
     </Press>
   );

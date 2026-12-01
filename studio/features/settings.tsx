@@ -1,16 +1,19 @@
-// Settings: what a person sets once and then forgets, kept off the working panels. Appearance, the language the
-// preview shows, the agent new conversations start with, the server the Studio talks to, and which panels exist
-// (MOGA's own and the project's plugins).
+// Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
+// (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
+// the colour scheme, the language the preview shows, the agent new conversations start with, shortcuts, rating
+// dimensions, project folders and the server, and which panels exist (MOGA's own and the project's plugins).
 import { Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
+import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, setMode } from '../store';
+import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode } from '../store';
+import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -126,124 +129,264 @@ function Folders() {
   );
 }
 
-export function SettingsPane() {
+/** Whether Settings is showing, over the panels. */
+export const settingsOpen = signal(false);
+type Section = 'appearance' | 'general' | 'agent' | 'keys' | 'rating' | 'projects' | 'panels';
+const SECTIONS: { id: Section; title: string; icon: IconName }[] = [
+  { id: 'appearance', title: '外观', icon: 'palette' },
+  { id: 'general', title: '通用', icon: 'sliders-horizontal' },
+  { id: 'agent', title: 'Agent', icon: 'bot' },
+  { id: 'keys', title: '快捷键', icon: 'keyboard' },
+  { id: 'rating', title: '评价维度', icon: 'star' },
+  { id: 'projects', title: '工程与服务器', icon: 'server' },
+  { id: 'panels', title: '面板', icon: 'panels-top-left' },
+];
+export const section = signal<Section>('appearance');
+
+const SEEDS: { id: string; title: string }[] = [
+  { id: 'classic-blue', title: '经典蓝' },
+  { id: 'mist-purple', title: '雾紫' },
+  { id: 'forest-green', title: '森林绿' },
+  { id: 'warm-amber', title: '暖琥珀' },
+];
+const VARIANTS: { value: string; label: string }[] = [
+  { value: 'tonal-spot', label: '柔和' },
+  { value: 'vibrant', label: '鲜艳' },
+  { value: 'expressive', label: '表现' },
+  { value: 'fidelity', label: '还原' },
+];
+const SCHEMES = themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>;
+
+/** A seed colour to pick: its own primary, container and tertiary in the variant chosen, as M3's colour swatches. */
+function Swatch(props: { seed: string; title: string }) {
+  const variant = () => scheme().split('/')[1] ?? 'tonal-spot';
+  const id = () => `${props.seed}/${variant()}`;
+  const c = () => SCHEMES[id()]![mode()];
+  const on = () => scheme().startsWith(props.seed + '/');
+  return (
+    <Press
+      onPress={() => saveSettings({ scheme: id() })}
+      selected={on()}
+      accessibilityLabel={`主题色 ${props.title}`}
+      class={`group items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-3) hover:bg-accent ${on() ? 'bg-secondary-container' : ''}`}
+      testID={`scheme-${props.seed}`}
+    >
+      <View class="h-14 w-14 overflow-hidden rounded-(--radius-full)" style={{ backgroundColor: c()['primary-container'] }}>
+        <View class="flex-1 flex-row">
+          <View class="flex-1" style={{ backgroundColor: c()['primary'] }} />
+          <View class="flex-1" style={{ backgroundColor: c()['tertiary-container'] }} />
+        </View>
+        <View class="flex-1" style={{ backgroundColor: c()['secondary-container'] }} />
+      </View>
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{props.title}</Text>
+    </Press>
+  );
+}
+
+function Page(props: { id: Section }) {
   const address = signal(server());
   const dimension = signal('');
   const editingKey = signal<string | null>(null);
-  return (
-    <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="settings">
-      <Row title="外观">
-        <Segmented
-          value={mode()}
-          onChange={(m) => setMode(m)}
-          items={[
-            { value: 'light', label: '浅色' },
-            { value: 'dark', label: '深色' },
-          ]}
-        />
-      </Row>
-      <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
-        <Button label="开始" icon="mouse-pointer-click" variant="tonal" size="sm" onPress={() => startGuide()} testID="settings-guide" />
-      </Row>
-      <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
-        <Picker
-          items={[{ value: '', title: '源语言' }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
-          value={lang() ?? ''}
-          onChange={(v) => saveSettings({ lang: v || null })}
-          label="预览语言"
-          outlined
-          testID="settings-lang"
-        />
-      </Row>
-      <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
-        <Picker
-          items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok }))}
-          value={defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null}
-          placeholder="Agent"
-          onChange={(v) => saveSettings({ engine: v as never })}
-          label="默认 Agent"
-          outlined
-          testID="settings-engine"
-        />
-      </Row>
-      <Row
-        title="快捷键"
-        body="在聚焦的窗口里生效，输入框里打字时不生效。点按键改成自己的，写法如 space、shift+right、mod+k（mod 是 Mac 的 ⌘、其他系统的 Ctrl），回车确认。"
-      >
-        <View class="gap-(--space-1)">
-          {ACTIONS.map((a) => (
-            <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
-          ))}
-        </View>
-      </Row>
-      <Row title="评价维度" body="整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。">
-        <View class="gap-(--space-2)">
-          {dimensions().map((d) => (
-            <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
-              <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
-              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {d.scored ? `${d.scored} 条 · 平均 ${d.mean}` : '还没打过分'}
-              </Text>
-              <IconButton
-                icon="x"
-                label={`删除维度 ${d.name}`}
-                size="sm"
-                onPress={async () => {
-                  await op('remove_dimension', { id: d.id });
-                  await refresh();
-                }}
-              />
+  switch (props.id) {
+    case 'appearance':
+      return (
+        <>
+          <Row title="明暗">
+            <Segmented
+              value={mode()}
+              onChange={(m) => setMode(m)}
+              items={[
+                { value: 'light', label: '浅色' },
+                { value: 'dark', label: '深色' },
+              ]}
+            />
+          </Row>
+          <Row title="主题色" body="M3 Expressive 的配色：选一个颜色，整套颜色（面板、按钮、强调色）都从它生成。">
+            <View class="flex-row flex-wrap gap-(--space-2)">
+              {SEEDS.map((x) => (
+                <Swatch seed={x.id} title={x.title} />
+              ))}
             </View>
-          ))}
-          <TextField
-            value={dimension()}
-            onChange={dimension.set}
-            onSubmit={async () => {
-              const id = dimension().trim();
-              if (!id) return;
-              await op('set_dimension', { id, name: id });
-              dimension.set('');
-              await refresh();
-            }}
-            label="新维度"
-            placeholder="例如 可读性、节奏、品牌感，回车添加"
-            testID="settings-dimension"
+          </Row>
+          <Row title="配色方式" body="同一个颜色的几种用法：柔和最安静，鲜艳和表现更跳，还原最贴近原色。">
+            <Segmented
+              value={scheme().split('/')[1] ?? 'tonal-spot'}
+              onChange={(v) => saveSettings({ scheme: `${scheme().split('/')[0]}/${v}` })}
+              items={VARIANTS}
+            />
+          </Row>
+        </>
+      );
+    case 'general':
+      return (
+        <>
+          <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
+            <Picker
+              items={[{ value: '', title: '源语言' }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
+              value={lang() ?? ''}
+              onChange={(v) => saveSettings({ lang: v || null })}
+              label="预览语言"
+              outlined
+              testID="settings-lang"
+            />
+          </Row>
+          <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
+            <Button
+              label="开始"
+              icon="mouse-pointer-click"
+              variant="tonal"
+              size="sm"
+              onPress={() => {
+                settingsOpen.set(false);
+                startGuide();
+              }}
+              testID="settings-guide"
+            />
+          </Row>
+        </>
+      );
+    case 'agent':
+      return (
+        <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
+          <Picker
+            items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok }))}
+            value={defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null}
+            placeholder="Agent"
+            onChange={(v) => saveSettings({ engine: v as never })}
+            label="默认 Agent"
+            outlined
+            testID="settings-engine"
           />
+        </Row>
+      );
+    case 'keys':
+      return (
+        <Row
+          title="快捷键"
+          body="在聚焦的窗口里生效，输入框里打字时不生效。点按键改成自己的，写法如 space、shift+right、mod+k（mod 是 Mac 的 ⌘、其他系统的 Ctrl），回车确认。"
+        >
+          <View class="gap-(--space-1)">
+            {ACTIONS.map((a) => (
+              <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
+            ))}
+          </View>
+        </Row>
+      );
+    case 'rating':
+      return (
+        <Row title="评价维度" body="整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。">
+          <View class="gap-(--space-2)">
+            {dimensions().map((d) => (
+              <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
+                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
+                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {d.scored ? `${d.scored} 条 · 平均 ${d.mean}` : '还没打过分'}
+                </Text>
+                <IconButton
+                  icon="x"
+                  label={`删除维度 ${d.name}`}
+                  size="sm"
+                  onPress={async () => {
+                    await op('remove_dimension', { id: d.id });
+                    await refresh();
+                  }}
+                />
+              </View>
+            ))}
+            <TextField
+              value={dimension()}
+              onChange={dimension.set}
+              onSubmit={async () => {
+                const id = dimension().trim();
+                if (!id) return;
+                await op('set_dimension', { id, name: id });
+                dimension.set('');
+                await refresh();
+              }}
+              label="新维度"
+              placeholder="例如 可读性、节奏、品牌感，回车添加"
+              testID="settings-dimension"
+            />
+          </View>
+        </Row>
+      );
+    case 'projects':
+      return (
+        <>
+          <Row
+            title="工程文件夹"
+            body="放工程的文件夹（同步盘、共享盘）。里面的工程会出现在「工程」里，不用先打开；导出的工程也放到第一个文件夹里，换台电脑接着做。"
+          >
+            <Folders />
+          </Row>
+          <Row title="服务器" body={`MOGA 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
+            <TextField
+              value={address()}
+              onChange={address.set}
+              onSubmit={() => {
+                server.set(address().trim() || DEFAULT_SERVER);
+                void Storage.setItem('moga.server', server());
+                void loadProject();
+              }}
+              label="服务器地址"
+              placeholder={DEFAULT_SERVER}
+              testID="settings-server"
+            />
+          </Row>
+        </>
+      );
+    case 'panels':
+      return (
+        <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
+          <View class="gap-(--space-2)">
+            {panels().map((p) => (
+              <View class="h-10 flex-row items-center gap-(--space-3)">
+                <Icon name={p.icon} size={18} tone="muted-foreground" />
+                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
+                <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
+                {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
+              </View>
+            ))}
+          </View>
+        </Row>
+      );
+  }
+}
+
+/** Settings over the panels: its sections down the left (an M3 navigation drawer), the chosen one's page on the right. */
+export function SettingsScreen() {
+  const title = () => SECTIONS.find((x) => x.id === section())!.title;
+  return (
+    <View class="absolute inset-0 flex-row gap-(--panel-gap)" testID="settings-screen">
+      <View class="w-60 gap-(--space-1) rounded-(--radius-lg) bg-surface-container-low p-(--space-3)" testID="settings-nav">
+        <Text class="px-(--space-4) pb-(--space-3) pt-(--space-2) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
+          设置
+        </Text>
+        {SECTIONS.map((x) => (
+          <Press
+            ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
+            onPress={() => section.set(x.id)}
+            selected={section() === x.id}
+            accessibilityLabel={x.title}
+            class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
+            testID={`settings-nav-${x.id}`}
+          >
+            <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+            <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
+              {x.title}
+            </Text>
+          </Press>
+        ))}
+      </View>
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-low">
+        <View class="h-(--panel-header) shrink-0 flex-row items-center px-(--space-6)">
+          <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">{title()}</Text>
+          <IconButton icon="x" label="关闭设置" onPress={() => settingsOpen.set(false)} testID="settings-close" />
         </View>
-      </Row>
-      <Row
-        title="工程文件夹"
-        body="放工程的文件夹（同步盘、共享盘）。里面的工程会出现在「工程」里，不用先打开；导出的工程也放到第一个文件夹里，换台电脑接着做。"
-      >
-        <Folders />
-      </Row>
-      <Row title="服务器" body={`MOGA 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
-        <TextField
-          value={address()}
-          onChange={address.set}
-          onSubmit={() => {
-            server.set(address().trim() || DEFAULT_SERVER);
-            void Storage.setItem('moga.server', server());
-            void loadProject();
-          }}
-          label="服务器地址"
-          placeholder={DEFAULT_SERVER}
-          testID="settings-server"
-        />
-      </Row>
-      <Row title="面板" body="左边竖栏切换侧边面板；预览上方切换下面的子面板。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
-        <View class="gap-(--space-2)">
-          {panels().map((p) => (
-            <View class="h-10 flex-row items-center gap-(--space-3)">
-              <Icon name={p.icon} size={18} tone="muted-foreground" />
-              <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-              <Chip label={p.place === 'side' ? '侧边' : '子面板'} />
-              <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
-              {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
-            </View>
-          ))}
-        </View>
-      </Row>
-    </Scroll>
+        <Scroll class="flex-1" contentClass="max-w-3xl gap-(--space-3) px-(--space-6) pb-(--space-6)" testID="settings">
+          {section() ? <Page id={section()} /> : null}
+        </Scroll>
+      </View>
+    </View>
   );
 }

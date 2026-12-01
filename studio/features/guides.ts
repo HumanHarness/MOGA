@@ -109,6 +109,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       why: 'MOGA 里做事的是 Agent。Claude Code 用你电脑上已登录的账号（Pro 或 Max 订阅）来跑，不用填 API Key。',
       demo: [
         { do: 'press', target: 'rail-settings', say: '打开「设置」。' },
+        { do: 'press', target: 'settings-nav-agent', say: '到「Agent」这一栏。' },
         {
           do: 'choose',
           target: 'settings-engine',
@@ -123,6 +124,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           say: '这台电脑还没登录 Claude Code：在终端里运行 claude，按提示用订阅账号登录，回来就能选它。',
           skip: () => !!engines().find((e) => e.id === 'claude')?.ok,
         },
+        { do: 'press', target: 'settings-close', say: '关掉设置，回到工作区。' },
       ],
     },
     {

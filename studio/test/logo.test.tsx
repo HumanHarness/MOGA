@@ -13,4 +13,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(Math.abs(logo.y - rail.y - (logo.x - rail.x))).toBeLessThan(1);
     await app.wait(1500);
     await app.screenshot(`../out/studio-nsh/rail-logo-${colorScheme}.png`);
+    // hovered, it plays the M3E loading indicator: it is mid-morph a moment later
+    await app.hover('id:rail-logo');
+    await app.wait(900);
+    await app.screenshot(`../out/studio-nsh/rail-logo-hover-${colorScheme}.png`);
+    // let go, it settles back on the soft-burst
+    await app.hover('id:rail-chat');
+    await app.wait(1200);
+    await app.screenshot(`../out/studio-nsh/rail-logo-rest-${colorScheme}.png`);
   }, 60000);

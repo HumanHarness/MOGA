@@ -1,12 +1,13 @@
 // The Control Rail: one full-height column at the window's left edge. Its switches show and hide the panels (pressing
 // the one already shown hides it, so the preview gets the room), and dragged out they put one where it is dropped: a
 // side, or another panel's header as a tab. Settings sit at the bottom.
-import { Image, Text, token, View } from 'nsh';
-import mark from '../art/moga-mark.svg';
+import { signal, Text, View } from 'nsh';
+import { LogoMark } from '../ui/logo';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { DragSource } from '../ui/panel';
 import { spot } from '../ui/spot';
+import { settingsOpen } from './settings';
 import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
@@ -17,14 +18,20 @@ function Switch(props: { p: PanelDef }) {
       <Press
         // the guide's click on a switch shows the panel (a second click of a person's would hide it)
         ref={spot(`rail-${props.p.id}`, () => () => open(props.p.id))}
-        onPress={() => toggleSide(props.p.id)}
-        selected={on()}
+        onPress={() => {
+          // from Settings, a switch goes back to the panels and shows its own
+          if (settingsOpen()) {
+            settingsOpen.set(false);
+            open(props.p.id);
+          } else toggleSide(props.p.id);
+        }}
+        selected={on() && !settingsOpen()}
         accessibilityLabel={props.p.title}
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID={`rail-${props.p.id}`}
       >
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
-          <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
+          <Icon name={props.p.icon} size={20} tone={on() && !settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
         </View>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
           {props.p.title}
@@ -35,13 +42,20 @@ function Switch(props: { p: PanelDef }) {
 }
 
 export function Rail() {
+  const hovered = signal(false);
   const top = () => panels().filter((p) => p.place === 'side' && !p.bottom);
   const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
   return (
     <View class="w-(--rail-width) items-center rounded-(--radius-lg) bg-surface-container-low pb-(--space-3) pt-(--space-5)" testID="rail">
       {/* the MOGA logo: the M3 Expressive soft-burst on its container tile, no letters */}
-      <View class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
-        <Image src={mark} style={{ width: 26, height: 26, tintColor: token('primary') }} />
+      {/* hovered, it plays the M3E loading indicator; let go, it morphs back */}
+      <View
+        class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container"
+        onMouseEnter={() => hovered.set(true)}
+        onMouseLeave={() => hovered.set(false)}
+        testID="rail-logo"
+      >
+        <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
       </View>
       {top().map((p) => (
         <Switch p={p} />
@@ -56,6 +70,21 @@ export function Rail() {
       {bottom().map((p) => (
         <Switch p={p} />
       ))}
+      <Press
+        ref={spot('rail-settings', () => () => settingsOpen.set(true))}
+        onPress={() => settingsOpen.set(!settingsOpen())}
+        selected={settingsOpen()}
+        accessibilityLabel="设置"
+        class="group items-center gap-(--space-1) py-(--space-2)"
+        testID="rail-settings"
+      >
+        <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+          <Icon name="settings" size={20} tone={settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
+          设置
+        </Text>
+      </Press>
     </View>
   );
 }

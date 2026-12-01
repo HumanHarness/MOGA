@@ -67,6 +67,12 @@ import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
+import palette from '../icons/palette.svg';
+import keyboard from '../icons/keyboard.svg';
+import star from '../icons/star.svg';
+import server from '../icons/server.svg';
+import slidersHorizontal from '../icons/sliders-horizontal.svg';
+import panelsTopLeft from '../icons/panels-top-left.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -137,5 +143,11 @@ export const ICONS = {
   video: video,
   'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
+  palette: palette,
+  keyboard: keyboard,
+  star: star,
+  server: server,
+  'sliders-horizontal': slidersHorizontal,
+  'panels-top-left': panelsTopLeft,
 };
 export type IconName = keyof typeof ICONS;

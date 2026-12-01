@@ -3,12 +3,13 @@
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
 // window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
-import { colorScheme, computed, effect, mount, Storage, Text, untracked, View, type ViewRef } from 'nsh';
+import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
-import { Enter } from './ui/motion';
+import { SPRING } from './ui/motion';
+import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { CommentsPane } from './features/comments';
@@ -16,7 +17,7 @@ import { HistoryPane } from './features/history';
 import { ProjectsPane } from './features/projects';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
-import { SettingsPane } from './features/settings';
+import { SettingsScreen, settingsOpen } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import {
@@ -35,19 +36,19 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, loadChats, loadProject, mode, notice } from './store';
+import { error, loadChats, loadProject, mode, notice, type Notice } from './store';
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { followProject } from './features/live';
 import { firstRun, Guide } from './features/guide';
+import { Splash, splashReady } from './features/splash';
 
 registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
 registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', order: 20, render: () => <AssetsPane /> });
 registerPanel({ id: 'comments', title: '反馈', icon: 'sticky-note', place: 'side', order: 25, render: () => <CommentsPane /> });
 registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place: 'side', order: 30, render: () => <HistoryPane /> });
-registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
 registerPanel({ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, chrome: false, render: () => <PreviewPane /> });
 registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
 
@@ -69,12 +70,55 @@ function Place(props: { s: Stack }) {
 function Shown(props: { s: Stack; id: string }) {
   const p = untracked(() => panels().find((x) => x.id === props.id));
   if (!p) return null;
+  if (p.id === PREVIEW) return <PreviewRoom />;
   if (p.chrome === false) return p.render();
   return (
     <Panel testID={`panel-${p.id}`}>
       <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
       <PanelBody>{p.render()}</PanelBody>
     </Panel>
+  );
+}
+
+/** The preview is drawn once and kept: its place only holds room for it, and the preview sits over that room. A layout
+ * change moves it and never draws it again, so its page does not reload (and flash black). */
+type Box = { x: number; y: number; w: number; h: number };
+const previewAt = signal<Box | null>(null);
+let rooms = 0;
+function PreviewRoom() {
+  let ref: ViewRef | undefined;
+  const settle = <T,>(p: Promise<T>) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+  const at = async () => {
+    if (!ref || !area.ref) return;
+    const [m, a] = await Promise.all([settle(ref.measure()), settle(area.ref.measure())]);
+    if (m && a)
+      previewAt.set({ x: m.pagePosition.x - a.pagePosition.x, y: m.pagePosition.y - a.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
+  };
+  rooms++;
+  cleanup(() => {
+    rooms--;
+    // the layout drawn again makes a new room in the same turn: only a preview put away loses its room
+    queueMicrotask(() => rooms === 0 && previewAt.set(null));
+  });
+  return <View class="flex-1" ref={(r: ViewRef) => (ref = r)} onLayout={() => void at()} testID="preview-room" />;
+}
+function KeptPreview() {
+  const preview = untracked(() =>
+    panels()
+      .find((x) => x.id === PREVIEW)!
+      .render(),
+  );
+  let last: Box = { x: 0, y: 0, w: 0, h: 0 };
+  const box = () => (last = previewAt() ?? last);
+  // under Settings it is out of sight too: a page drawn by the system would show through
+  const on = () => !!previewAt() && !settingsOpen();
+  return (
+    <View
+      class={`absolute ${on() ? 'flex' : 'hidden'}`}
+      style={{ left: box().x, top: box().y, width: box().w, height: box().h, pointerEvents: on() ? 'box-none' : 'none' }}
+    >
+      {preview}
+    </View>
   );
 }
 
@@ -186,6 +230,7 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
+    .finally(splashReady)
     .then(firstRun);
   return (
     <View
@@ -197,6 +242,11 @@ function App() {
       <View class="flex-1" ref={(r: ViewRef) => (area.ref = r)} testID="layout">
         {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
         {layout() ? <Part n={layout()!} /> : null}
+        <KeptPreview />
+        {/* Settings is a screen of its own over the panels, which stay as they were behind it */}
+        <If when={settingsOpen()}>
+          <SettingsScreen />
+        </If>
       </View>
       <If when={draggingPanel()}>
         <View class="absolute inset-0 bg-surface-container-highest/40" style={{ pointerEvents: 'none' }}>
@@ -208,42 +258,57 @@ function App() {
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* the launch, over everything: the mark, then a zoom through it into the app */}
+      <Splash />
     </View>
   );
 }
 
-/** What just happened, for a moment over the bottom of the window (M3 snack bar), with one step on from it. */
+/** What just happened, for a moment over the bottom of the window, with one step on from it: a tertiary-container pill
+ * (like the videos' step chip) that grows in on the spatial spring and fades out on the fast effects spring. */
 function Snackbar() {
-  const n = () => notice();
+  const kept = signal<Notice | null>(null);
+  const m = createMotion({ initial: { opacity: 0, scale: 0.9, translateY: 12 } });
+  // a motion's promise may not settle where frames do not run; the snack bar never waits on it past its length
+  const play = (spec: Parameters<typeof m.play>[0]) =>
+    Promise.race([m.play(spec), new Promise<{ finished: boolean }>((r) => setTimeout(() => r({ finished: true }), 400))]);
+  effect(() => {
+    const n = notice();
+    if (n) {
+      kept.set(n);
+      void play({ keyframes: { opacity: [0, 1], scale: [0.9, 1], translateY: [12, 0] }, spring: SPRING.spatial });
+    } else if (untracked(kept)) {
+      void play({ keyframes: { opacity: [1, 0], scale: [1, 0.9], translateY: [0, 12] }, spring: SPRING.effectsFast }).then(() => !notice() && kept.set(null));
+    }
+  });
+  const n = () => kept();
   return (
     <If when={n()}>
       <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'box-none' }}>
-        <Enter from="grow">
-          <View
-            class="min-h-12 max-w-xl flex-row items-center gap-(--space-4) rounded-(--radius) bg-inverse-surface py-(--space-2) pl-(--space-5) pr-(--space-2) shadow-lg"
-            testID="notice"
-          >
-            <Text class="py-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-inverse-on-surface" testID="notice-text">
-              {n()!.text}
-            </Text>
-            <If when={n()!.action}>
-              <Press
-                onPress={() => {
-                  const a = n()?.action;
-                  notice.set(null);
-                  a?.run();
-                }}
-                class="h-10 justify-center rounded-(--radius-full) px-(--space-4) hover:bg-inverse-on-surface/10"
-                accessibilityLabel={n()!.action!.label}
-                testID="notice-action"
-              >
-                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-semibold text-primary-container">
-                  {n()!.action!.label}
-                </Text>
-              </Press>
-            </If>
-          </View>
-        </Enter>
+        <View
+          class={`min-h-12 flex-row items-center gap-(--space-3) rounded-(--radius-full) bg-tertiary-container py-(--space-2) pl-(--space-4) shadow-lg ${n()!.action ? 'pr-(--space-2)' : 'pr-(--space-5)'}`}
+          style={m.style}
+          testID="notice"
+        >
+          <Image src={mark} style={{ width: 20, height: 20, tintColor: token('on-tertiary-container') }} />
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-tertiary-container" testID="notice-text">
+            {n()!.text}
+          </Text>
+          <If when={n()!.action}>
+            <Press
+              onPress={() => {
+                const a = n()?.action;
+                notice.set(null);
+                a?.run();
+              }}
+              class="h-10 justify-center rounded-(--radius-full) bg-on-tertiary-container px-(--space-4) hover:bg-on-tertiary-container/90"
+              accessibilityLabel={n()!.action!.label}
+              testID="notice-action"
+            >
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-semibold text-tertiary-container">{n()!.action!.label}</Text>
+            </Press>
+          </If>
+        </View>
       </View>
     </If>
   );
