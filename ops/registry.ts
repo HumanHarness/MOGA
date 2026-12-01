@@ -1098,6 +1098,22 @@ export const OPERATIONS: Operation[] = [
       }),
   },
   {
+    name: 'set_note_status',
+    fr: 'FR7',
+    description:
+      'A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'status'],
+      properties: { composition: S.composition, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+    },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        note.status = i.status;
+      }),
+  },
+  {
     name: 'reply_note',
     fr: 'FR7',
     description: "Add to a note's thread: a follow-up, a question, or why something was done.",

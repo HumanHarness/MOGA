@@ -55,6 +55,9 @@ comments.quoted:
 comments.resolve:
   en: 'Mark resolved'
   zh: '标为已处理'
+comments.reopen:
+  en: 'Open again'
+  zh: '改回待处理'
 comments.resolved:
   en: 'Resolved'
   zh: '已处理'
