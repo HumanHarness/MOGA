@@ -6,7 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, effect, Scroll, signal, Text, View, type JSX, type PinchEvent, type WheelEvent } from 'nsh';
+import { computed, effect, Scroll, signal, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -151,7 +151,7 @@ function NoteCard() {
     // on an element's block: under that track's row; on the feedback lane: under its row there
     const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
     const r = home ? rows[home.track] : undefined;
-    const y = r ? lanes + FEED + r.y + r.h : lanes + FEED + 4;
+    const y = r ? lanes + FEED + r.y + r.h - scrollY() : lanes + FEED + 4;
     return Math.max(4, Math.min(y, areaH() - cardH() - 8));
   });
   const x = computed(() => {
@@ -407,9 +407,68 @@ export function frameAll() {
 
 // ---- comment mode: press and drag to brush a stretch (WeftCut's marquee, on time only); the preview follows the pointer
 const GAP = 4; // mb-(--space-1) under every lane
+const PART_TOP = 4; // top-(--space-2): an element's block sits this far into its track's row
 const rows: { y: number; h: number }[] = [];
 type Part = Timeline['tracks'][number]['parts'][number] & { track: string };
-let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean; adding: boolean } | null = null;
+type At = { pageX: number; pageY: number };
+let brush: {
+  x0: number;
+  y0: number;
+  t0: number;
+  track?: number;
+  dy0: number;
+  /** How far the tracks were scrolled when the press went down: rows that scroll under a still pointer count too. */
+  sy0: number;
+  at: At;
+  part?: Part;
+  moved: boolean;
+  adding: boolean;
+} | null = null;
+
+// ---- the tracks scroll under a brush: by the wheel while the pointer holds, or by themselves when it nears an edge
+let tracksRef: ScrollRef | undefined;
+/** How far the tracks are scrolled down (px). */
+const scrollY = signal(0);
+const tracksView = { h: 0, content: 0 };
+const EDGE = 32; // px from the top or bottom of the tracks where a brush starts scrolling them
+const EDGE_SPEED = 14; // px a frame at the very edge (and past it)
+let edgeRaf: ReturnType<typeof setTimeout> | number | undefined;
+const nextFrame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
+const stopFrame = (h: ReturnType<typeof setTimeout> | number) =>
+  typeof cancelAnimationFrame === 'function' && typeof h === 'number' ? cancelAnimationFrame(h) : clearTimeout(h as ReturnType<typeof setTimeout>);
+function scrollTracks(y: number) {
+  const v = Math.max(0, Math.min(Math.max(0, tracksView.content - tracksView.h), y));
+  if (v === untracked(scrollY)) return false;
+  tracksRef?.scrollTo({ y: v, animated: false });
+  scrollY.set(v);
+  return true;
+}
+/** The tracks scrolled (the wheel, or an edge): the rows under the held pointer changed, so the brush follows them. */
+function onTracksScroll(y: number) {
+  if (y === untracked(scrollY)) return;
+  scrollY.set(y);
+  if (brush) brushMove(brush.at);
+}
+/** Pixels a frame the tracks scroll for a pointer at y (in the tracks' viewport): nearer the edge, faster. */
+export function edgeStep(y: number, h: number, edge = EDGE, max = EDGE_SPEED) {
+  if (h <= edge * 2) return 0;
+  if (y < edge) return -Math.ceil(max * Math.min(1, (edge - y) / edge));
+  if (y > h - edge) return Math.ceil(max * Math.min(1, (y - (h - edge)) / edge));
+  return 0;
+}
+function edgeScroll() {
+  edgeRaf = undefined;
+  const b = brush;
+  if (!b?.moved || b.track === undefined || !rows[b.track]) return;
+  const y = pointerRow(b, b.at) - untracked(scrollY);
+  const step = edgeStep(y, tracksView.h);
+  if (!step || !scrollTracks(untracked(scrollY) + step)) return;
+  brushMove(b.at, true);
+  edgeRaf = nextFrame(edgeScroll);
+}
+/** Where the pointer is in the tracks' content (px from the first track's top): the press, its travel, and the scroll since. */
+const pointerRow = (b: NonNullable<typeof brush>, e: At) => rows[b.track!].y + b.dy0 + (e.pageY - b.y0) + (untracked(scrollY) - b.sy0);
+
 const fps = () => timeline()?.fps ?? 30;
 /** Frame-exact: a mark names the frame a person saw. */
 const snap = (t: number) => {
@@ -428,20 +487,23 @@ function brushStart(
   part?: Part,
 ) {
   const adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
-  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false, adding };
+  // a press on an element's block is measured from its row's top, as one on the row itself
+  const dy0 = e.locationY + (part ? PART_TOP : 0);
+  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0, sy0: untracked(scrollY), at: { pageX: e.pageX, pageY: e.pageY }, part, moved: false, adding };
 }
-function brushMove(e: { pageX: number; pageY: number }) {
+function brushMove(e: At, fromEdge = false) {
   const b = brush;
   const tl = timeline();
   if (!b || !tl) return;
+  b.at = { pageX: e.pageX, pageY: e.pageY };
   const dx = e.pageX - b.x0,
-    dy = e.pageY - b.y0;
+    dy = e.pageY - b.y0 + (untracked(scrollY) - b.sy0);
   if (!b.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
   b.moved = true;
   const t = snap(b.t0 + dx / pps());
   const from = Math.min(b.t0, t),
     to = Math.max(b.t0, t);
-  const r1 = b.track !== undefined && rows[b.track] ? (rowAt(rows[b.track].y + b.dy0 + dy) ?? b.track) : undefined;
+  const r1 = b.track !== undefined && rows[b.track] ? (rowAt(pointerRow(b, e)) ?? b.track) : undefined;
   if (b.part && r1 === b.track) {
     // inside one element: part of its time
     const p = b.part;
@@ -463,10 +525,14 @@ function brushMove(e: { pageX: number; pageY: number }) {
     });
   }
   seek(t);
+  // near the top or bottom of the tracks, keep scrolling them while the pointer stays there
+  if (!fromEdge && edgeRaf === undefined && b.track !== undefined) edgeScroll();
 }
 function brushEnd() {
   const b = brush;
   brush = null;
+  if (edgeRaf !== undefined) stopFrame(edgeRaf);
+  edgeRaf = undefined;
   if (!b || b.moved) return;
   // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
   // go; either way, see that frame
@@ -1143,8 +1209,16 @@ export function TimelinePanel() {
               <Feedback items={feed()} pps={pps()} />
             </View>
           </View>
-          <Scroll class="flex-1" onWheel={sideways} testID="tracks">
-            <View class="flex-row">
+          <Scroll
+            class="flex-1"
+            onWheel={sideways}
+            ref={(r) => (tracksRef = r)}
+            scrollEventThrottle={16}
+            onScroll={(e) => onTracksScroll(e.offset.y)}
+            onLayout={(e) => (tracksView.h = e.bounds.size.height)}
+            testID="tracks"
+          >
+            <View class="flex-row" onLayout={(e) => (tracksView.content = e.bounds.size.height)}>
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
                 {tl()!.tracks.map((t) => (
                   <TrackHeader track={t.track} icon={TYPE_ICON[t.type] ?? 'box'} />
