@@ -151,6 +151,8 @@ if (command === 'keys') {
   const sign = flag('sign');
   const profile = flag('notary-profile');
   fs.mkdirSync(OUT, { recursive: true });
+  // an earlier package of this version (another arch, an unsigned try) would be taken for this one, then uploaded
+  for (const f of archives(a.version).filter((f) => f.includes(`-${target}-`))) fs.rmSync(f);
   // one Mac download for Apple silicon and Intel alike
   run('nsh', ['package', '--target', target, '-o', OUT, ...(target === 'macos' ? ['--arch', 'universal'] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
   const archive = archives(a.version).find((f) => f.includes(`-${target}-`));
