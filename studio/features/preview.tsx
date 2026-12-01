@@ -2,12 +2,11 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { computed, effect, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
-import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op, WEB } from '../api';
@@ -36,6 +35,10 @@ import {
   tabs,
   timeline,
   type Tab,
+  afterSaying,
+  setAfterSaying,
+  type AfterSaying,
+  listedAsNote,
   revision,
   refresh,
 } from '../store';
@@ -59,6 +62,7 @@ import {
   quoteSelection,
   scores,
   seek,
+  life,
   setEnd,
   solo,
   span,
@@ -67,6 +71,7 @@ import {
   tag,
   tagged,
   writing,
+  AFTER,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
@@ -331,37 +336,214 @@ function Outlines(props: { width: number }) {
 
 /** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
  * and the comment or judgement. */
-function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const W = 380;
-  const measured = signal(150);
-  // beside the picked component when there is room in the pane (so it never covers it), else below or above it
-  const pos = computed(() => {
-    const H = measured();
-    const padX = Math.max(0, (props.room.width - props.width) / 2) + 16;
-    const padY = Math.max(0, (props.room.height - props.height) / 2);
-    const minX = -padX + 8,
-      maxX = props.width + padX - W - 8,
-      minY = -padY + 8,
-      maxY = props.height + padY - H - 8;
-    const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
-    const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
-    const b = selection()?.box;
-    if (!b) return { left: clampX(12), top: clampY(props.height - H - 12) };
-    const x = b.x * k(),
-      y = b.y * k(),
-      w = b.w * k(),
-      h = b.h * k();
-    if (x + w + 12 <= maxX) return { left: x + w + 12, top: clampY(y) };
-    if (x - W - 12 >= minX) return { left: x - W - 12, top: clampY(y) };
-    if (y + h + 12 <= maxY) return { left: clampX(x), top: y + h + 12 };
-    return { left: clampX(x), top: Math.max(minY, y - H - 12) };
+/** The stretch a piece of feedback is about, chosen on the card itself (there may be no timeline on screen): the film
+ * as a track, the picked elements' time on it as a band, and an M3 range slider's two handles, each with its time
+ * over it. Dragging a handle moves that end and the preview with it, so it lands where the problem starts or stops:
+ * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
+ * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
+ * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
+function RangeBar() {
+  const width = signal(0);
+  const fps = () => timeline()?.fps || 30;
+  const d = () => timeline()?.duration || 1;
+  const x = (t: number) => (t / d()) * width();
+  const tOf = (px: number) => (px / Math.max(1, width())) * d();
+  const dragging = signal<'from' | 'to' | null>(null);
+  const mode = signal<'frames' | 'seconds' | 'fine'>('frames');
+  let x0 = 0;
+  let t0 = 0;
+  let which: 'from' | 'to' = 'from';
+  const snap = (t: number) => (mode() === 'seconds' ? Math.round(t) : Math.round(t * fps()) / fps());
+  /** An end's time as the timeline shows it: seconds to the hundredth and the frame. */
+  const stamp = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * fps())}`;
+  const done = () => dragging.set(null);
+  const handle = (end: 'from' | 'to') => (
+    <View
+      class="absolute top-0 bottom-0 w-6 -ml-(--space-3) items-center justify-center"
+      style={{ left: x(span()[end]) }}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        t0 = span()[end];
+        which = end;
+        mode.set(e.modifiers?.shift ? 'seconds' : e.modifiers?.alt ? 'fine' : 'frames');
+        dragging.set(end);
+      }}
+      onResponderMove={(e) => {
+        const dt = tOf(e.pageX - x0) / (mode() === 'fine' ? 8 : 1);
+        // from a moment both handles sit together: the drag's direction says which end it pulls out
+        if (span().from === span().to && dt) which = dt < 0 ? 'from' : 'to';
+        if (dragging() !== which) dragging.set(which);
+        setEnd(which, snap(t0 + dt));
+      }}
+      onResponderRelease={done}
+      onResponderTerminate={done}
+      accessibilityLabel={tr('range.handle', { end: end === 'from' ? tr('timeline.from') : tr('timeline.to'), at: stamp(span()[end]) })}
+      testID={`card-range-${end}`}
+    >
+      <View class={`h-7 rounded-(--radius-full) ${dragging() === end ? 'bg-foreground' : 'bg-primary'}`} style={{ width: dragging() === end ? 2 : 4 }} />
+    </View>
+  );
+  // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
+  const label = (end: 'from' | 'to') => {
+    const W = 120;
+    const at = () => Math.max(0, Math.min(width() - W, x(span()[end]) - (end === 'from' ? W - 12 : 12)));
+    return (
+      <View class={`absolute top-0 w-30 ${end === 'from' ? 'items-end' : 'items-start'}`} style={{ left: at() }}>
+        <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
+          <Text
+            class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}
+            testID={`card-range-${end}-time`}
+          >
+            {stamp(span()[end])}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+  const both = () => span().from === span().to;
+  return (
+    <View class="gap-(--space-1)">
+      <View class="h-6">
+        {label('from')}
+        <If when={!both()}>{label('to')}</If>
+      </View>
+      <View
+        class="h-8 justify-center"
+        onLayout={(e) => width.set(e.bounds.size.width)}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          const t = snap(tOf(e.locationX));
+          const { from, to } = span();
+          setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
+        }}
+        accessibilityLabel={tr('range.label')}
+        testID="card-range"
+      >
+        {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
+        <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
+        <If when={life()}>
+          <View
+            class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
+            style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
+          />
+        </If>
+        <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
+        {handle('from')}
+        {handle('to')}
+      </View>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
+        {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
+      </Text>
+    </View>
+  );
+}
+
+/** What is said about the picked part sits beside the preview, never over it: a side panel of the preview's own (not
+ * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
+ * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
+ * to its moment. */
+const sideWidth = signal(380);
+void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(300, Math.min(640, +v || 380))));
+function FeedbackSide() {
+  let x0 = 0;
+  let w0 = 0;
+  return (
+    <View class="flex-row" style={{ width: sideWidth() }} testID="feedback-side">
+      {/* its edge: drag it to make the side wider or narrower */}
+      <View
+        class="w-3 items-center justify-center hover:bg-accent"
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          x0 = e.pageX;
+          w0 = sideWidth();
+        }}
+        onResponderMove={(e) => sideWidth.set(Math.max(300, Math.min(640, w0 - (e.pageX - x0))))}
+        onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
+        accessibilityLabel={tr('range.resize')}
+        testID="feedback-side-edge"
+      >
+        <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
+      </View>
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
+        <Scroll class="flex-1" contentClass="gap-(--space-4) p-(--space-3)">
+          <FeedbackCard />
+          <Thread />
+        </Scroll>
+      </View>
+    </View>
+  );
+}
+
+/** What was said before about the picked elements (or scene), as one thread under the card. */
+function Thread() {
+  const said = computed(() => {
+    const s = selection();
+    const tl = timeline();
+    if (!s || !tl) return [];
+    const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
+    const at = (s.from ?? s.t ?? playhead()) as number;
+    const about = (layer?: string, layers?: string[], scene?: string) =>
+      names.size ? !!((layer && names.has(layer)) || layers?.some((l) => names.has(l))) : !!scene && scene === s.scene;
+    const rows = [
+      ...tl.notes
+        .filter((n) => listedAsNote(n) && about(n.layer, undefined, n.scene))
+        .map((n) => ({
+          key: 'n' + n.id,
+          t: n.t,
+          text: n.text,
+          who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'),
+          verdict: n.verdict,
+          open: n.status !== 'resolved',
+        })),
+      ...tl.examples
+        .filter((e) => about(e.layer, e.layers, e.scene))
+        .map((e) => ({
+          key: 'e' + e.id,
+          t: e.t ?? e.from ?? 0,
+          text: e.note || (e.verdict === 'good' ? tr('common.good') : tr('common.bad')),
+          who: e.verdict === 'good' ? tr('common.good') : tr('common.bad'),
+          verdict: e.verdict,
+          open: true,
+        })),
+    ];
+    return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
   });
+  return (
+    <If when={said().length}>
+      <View class="gap-(--space-2)" testID="feedback-thread">
+        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
+          {tr('range.said', { n: said().length })}
+        </Text>
+        {said().map((r) => (
+          <Press
+            onPress={() => seek(r.t)}
+            class="flex-row items-start gap-(--space-2) rounded-(--radius) px-(--space-2) py-(--space-1) hover:bg-accent"
+            accessibilityLabel={`${r.who}：${r.text}`}
+          >
+            <Icon
+              name={r.verdict === 'good' ? 'thumbs-up' : r.verdict === 'bad' ? 'thumbs-down' : r.who === tr('common.ai_review') ? 'sparkles' : 'message-square'}
+              size={16}
+              tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
+            />
+            <View class="flex-1">
+              <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {r.text}
+              </Text>
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
+            </View>
+          </Press>
+        ))}
+      </View>
+    </If>
+  );
+}
+
+function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View class="absolute" style={{ left: pos().left, top: pos().top, width: W }} onLayout={(e) => measured.set(e.bounds.size.height)} testID="feedback-card">
-      {/* it grows into place on a spring, its own view only */}
-      <Enter from="grow" class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg">
+    <View class="gap-(--space-3)" testID="feedback-card">
+      <View class="gap-(--space-3)">
         <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
           {levels().map((l, i) => (
             <>
@@ -396,10 +578,8 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
           <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
             {spanText()}
           </Text>
-          <View class="flex-1" />
-          <Button label={tr('preview.set_from')} variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
-          <Button label={tr('preview.set_to')} variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
         </View>
+        <RangeBar />
         <View class="flex-row items-center gap-(--space-2)">
           <If when={selection()?.layer}>
             <Button
@@ -456,7 +636,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
               <TextField
                 value={draft()}
                 onChange={draft.set}
-                onSubmit={submit}
+                onSubmit={() => void submit()}
                 autoFocus
                 label={writing() === 'note' ? tr('preview.write_comment') : tr('preview.write_reason')}
                 placeholder={
@@ -469,23 +649,35 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
                 testID="feedback-draft"
               />
             </View>
-            <Button
-              label={writing() === 'note' ? tr('preview.post') : tr('preview.keep')}
-              icon="check"
-              size="sm"
-              onPress={submit}
-              disabled={!canSubmit()}
-              testID="feedback-submit"
-            />
+            {/* a split button: the press does what the person chose last (or in Settings); the arrow chooses */}
+            <View class="flex-row items-center gap-(--space-1)">
+              <Button
+                split
+                label={AFTER[afterSaying()].button}
+                icon={AFTER[afterSaying()].icon}
+                size="sm"
+                onPress={() => void submit()}
+                disabled={!canSubmit()}
+                testID="feedback-submit"
+              />
+              <Picker
+                items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+                value={afterSaying()}
+                onChange={(v) => setAfterSaying(v as AfterSaying)}
+                label={tr('after.label')}
+                split
+                testID="feedback-after"
+              />
+            </View>
           </View>
           {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-          <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+          <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
             <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
               {picked().map((id) => (
                 <Chip
                   label={phrases().find((p) => p.id === id)?.text ?? id}
                   icon="quote"
-                  tone={writing() === 'good' ? 'good' : 'bad'}
+                  tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
                   onRemove={() => picked.set(picked().filter((x) => x !== id))}
                 />
               ))}
@@ -510,7 +702,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
             </View>
           </If>
         </If>
-      </Enter>
+      </View>
     </View>
   );
 }
@@ -843,81 +1035,86 @@ export function PreviewPane() {
     <Panel testID="panel-preview">
       <Toolbar />
       <CopyNote />
-      <View
-        class="flex-1 items-center justify-center px-(--space-7)"
-        onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
-      >
-        <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
-          <If when={!comparing()} else={<CompareStage room={room()} />}>
-            <View style={{ width: size().width, height: size().height }}>
-              <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                <If when={stageHtml()}>
-                  <WebView
-                    ref={(r) => (web = r)}
-                    html={stageHtml()}
-                    baseUrl={`${base()}/runtime/stage.html`}
-                    scrollable={false}
-                    onMessage={(e) => onMessage(e.data)}
-                    class="absolute inset-0"
-                    testID="stage"
-                  />
-                </If>
-                {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+      <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
+        <View class="flex-1">
+          <View
+            class="flex-1 items-center justify-center px-(--space-7)"
+            onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+          >
+            <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+              <If when={!comparing()} else={<CompareStage room={room()} />}>
+                <View style={{ width: size().width, height: size().height }}>
+                  <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                    <If when={stageHtml()}>
+                      <WebView
+                        ref={(r) => (web = r)}
+                        html={stageHtml()}
+                        baseUrl={`${base()}/runtime/stage.html`}
+                        scrollable={false}
+                        onMessage={(e) => onMessage(e.data)}
+                        class="absolute inset-0"
+                        testID="stage"
+                      />
+                    </If>
+                    {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                <If
-                  when={ready()}
-                  else={
-                    <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                        {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
-                      </Text>
-                    </View>
-                  }
-                >
-                  <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                </If>
-                <PickedRegion width={size().width} />
-              </View>
-              <Canvas width={size().width} height={size().height} />
-              <Outlines width={size().width} />
-              <If when={selection() || writing()}>
-                <FeedbackCard width={size().width} height={size().height} room={room()} />
+                    <If
+                      when={ready()}
+                      else={
+                        <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                            {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                    </If>
+                    <PickedRegion width={size().width} />
+                  </View>
+                  <Canvas width={size().width} height={size().height} />
+                  <Outlines width={size().width} />
+                </View>
               </If>
+            </If>
+          </View>
+          <If when={showing()}>
+            <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+              <View class="flex-row items-center gap-(--space-4)">
+                <IconButton
+                  icon={playing() ? 'pause' : 'play'}
+                  label={playing() ? tr('preview.pause') : tr('preview.play')}
+                  variant="filled"
+                  onPress={() => playing.set(!playing())}
+                  testID="play"
+                />
+                <View class="flex-1">
+                  <Slider
+                    value={playhead()}
+                    min={0}
+                    max={Math.max(d() - 1 / 30, 0.01)}
+                    step={1 / 30}
+                    onChange={({ value }) => {
+                      playing.set(false);
+                      playhead.set(value as number);
+                    }}
+                    accessibilityLabel={tr('preview.time')}
+                    class="h-8 justify-center"
+                    trackClass="h-1 rounded-(--radius-full) bg-muted"
+                    rangeClass="rounded-(--radius-full) bg-primary"
+                    thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+                  />
+                </View>
+                <Clock jump={jump()} onJump={jump.set} />
+              </View>
             </View>
           </If>
+        </View>
+        {/* what is said about the picked part, beside the picture so it never covers it */}
+        <If when={showing() && !comparing() && (selection() || writing())}>
+          <FeedbackSide />
         </If>
       </View>
-      <If when={showing()}>
-        <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-          <View class="flex-row items-center gap-(--space-4)">
-            <IconButton
-              icon={playing() ? 'pause' : 'play'}
-              label={playing() ? tr('preview.pause') : tr('preview.play')}
-              variant="filled"
-              onPress={() => playing.set(!playing())}
-              testID="play"
-            />
-            <View class="flex-1">
-              <Slider
-                value={playhead()}
-                min={0}
-                max={Math.max(d() - 1 / 30, 0.01)}
-                step={1 / 30}
-                onChange={({ value }) => {
-                  playing.set(false);
-                  playhead.set(value as number);
-                }}
-                accessibilityLabel={tr('preview.time')}
-                class="h-8 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-primary"
-                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-              />
-            </View>
-            <Clock jump={jump()} onJump={jump.set} />
-          </View>
-        </View>
-      </If>
     </Panel>
   );
 }

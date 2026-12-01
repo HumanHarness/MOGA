@@ -1,0 +1,24 @@
+# The Studio's words for after, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+after.chat:
+  en: 'Send to the current chat (or a new one)'
+  zh: '发到当前对话（没有就新开）'
+after.chat_button:
+  en: 'Send to chat'
+  zh: '发到对话'
+after.fix:
+  en: 'Hand to the AI to fix now (new chat)'
+  zh: '马上交给 AI 改（新对话）'
+after.fix_button:
+  en: 'Have AI fix it'
+  zh: '交给 AI 改'
+after.label:
+  en: 'After posting'
+  zh: '发表之后'
+after.note:
+  en: 'Just save it, to quote in the chat'
+  zh: '只记下，在对话框里引用'
+after.note_button:
+  en: 'Save'
+  zh: '记下'

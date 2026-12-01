@@ -13,12 +13,29 @@ import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engineLabel, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, uiLang } from '../store';
+import {
+  afterSaying,
+  defaultEngine,
+  dimensions,
+  engineLabel,
+  engines,
+  info,
+  lang,
+  loadProject,
+  mode,
+  refresh,
+  saveSettings,
+  scheme,
+  setAfterSaying,
+  type AfterSaying,
+  uiLang,
+} from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { AFTER } from './feedback';
 import { AppearancePick, PresetPick } from './setup';
 import { ProviderSettings } from './providers';
 import { t as tr } from 'nsh/i18n';
@@ -283,6 +300,16 @@ function Page(props: { id: Section }) {
               label={tr('settings.lang')}
               outlined
               testID="settings-lang"
+            />
+          </Row>
+          <Row title={tr('settings.after')} body={tr('settings.after_body')}>
+            <Picker
+              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+              value={afterSaying()}
+              onChange={(v) => setAfterSaying(v as AfterSaying)}
+              label={tr('settings.after')}
+              outlined
+              testID="settings-after"
             />
           </Row>
           <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>

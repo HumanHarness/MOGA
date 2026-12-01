@@ -1,6 +1,12 @@
 # The Studio's words for settings, in English and Chinese. Keys name what a text is for; edit both languages together.
 _version: 2
 
+settings.after:
+  en: 'After posting a comment'
+  zh: '批注发表后'
+settings.after_body:
+  en: 'What the Post button on the comment card does by default; the arrow beside it picks another for once.'
+  zh: '批注栏「发表」按钮默认做什么；按钮右边的箭头可以临时换一种。'
 settings.api_engine:
   en: 'Your own model'
   zh: '自己的模型'
