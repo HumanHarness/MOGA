@@ -377,6 +377,11 @@ function wheel(e: WheelEvent) {
   }
   zoomTo(zoom() * Math.exp((-e.delta.y * k) / 200));
 }
+/** Over the tracks the wheel scrolls them up and down (natively); a sideways swipe or Shift pans the time, as over the ruler. */
+function sideways(e: WheelEvent) {
+  const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
+  if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) wheel(e);
+}
 /** A touchpad pinch anywhere on the timeline zooms about the playhead. */
 const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
@@ -1086,7 +1091,7 @@ export function TimelinePanel() {
               <Feedback items={feed()} pps={pps()} />
             </View>
           </View>
-          <Scroll class="flex-1">
+          <Scroll class="flex-1" onWheel={sideways} testID="tracks">
             <View class="flex-row">
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
                 {tl()!.tracks.map((t) => (

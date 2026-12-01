@@ -1,27 +1,32 @@
-// The Control Rail: one full-height column at the window's left edge. Its switches show and hide the side panels
-// (pressing the one already shown hides the column, so the preview gets the room); settings sit at the bottom.
+// The Control Rail: one full-height column at the window's left edge. Its switches show and hide the panels (pressing
+// the one already shown hides it, so the preview gets the room), and dragged out they put one where it is dropped: a
+// side, or another panel's header as a tab. Settings sit at the bottom.
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
+import { DragSource } from '../ui/panel';
 import { isOpen, panels, PREVIEW, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id);
+  // dragged off the rail, a panel opens where it is dropped: a side, or another panel's header as a tab
   return (
-    <Press
-      onPress={() => toggleSide(props.p.id)}
-      selected={on()}
-      accessibilityLabel={props.p.title}
-      class="group items-center gap-(--space-1) py-(--space-2)"
-      testID={`rail-${props.p.id}`}
-    >
-      <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
-        <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
-      </View>
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
-        {props.p.title}
-      </Text>
-    </Press>
+    <DragSource id={props.p.id} movable={props.p.id !== PREVIEW}>
+      <Press
+        onPress={() => toggleSide(props.p.id)}
+        selected={on()}
+        accessibilityLabel={props.p.title}
+        class="group items-center gap-(--space-1) py-(--space-2)"
+        testID={`rail-${props.p.id}`}
+      >
+        <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+          <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
+          {props.p.title}
+        </Text>
+      </Press>
+    </DragSource>
   );
 }
 

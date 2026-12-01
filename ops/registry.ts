@@ -2126,6 +2126,32 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'show_in_studio',
+    fr: 'FR1',
+    description:
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene. Nothing in the project changes; an open Studio follows at once.",
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: { type: 'string' },
+        t: { type: 'number', minimum: 0 },
+        scene: { type: 'string' },
+        layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
+      },
+    },
+    run: (ctx, i) => {
+      if (!i.composition && !i.asset) throw new Error('say what to show: composition or asset');
+      if (i.composition && !ctx.project.list('compositions').includes(i.composition)) throw new Error(`no composition "${i.composition}"`);
+      if (i.asset && !ctx.project.list('assets').includes(i.asset)) throw new Error(`no asset "${i.asset}"`);
+      // the Studio hears this file change on its event stream; out/ is never versioned
+      const show = { ...i, at: new Date().toISOString() };
+      fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
+      fs.writeFileSync(path.join(ctx.project.dir, 'out', 'show.json'), JSON.stringify(show));
+      return show;
+    },
+  },
+  {
     name: 'layers_at',
     fr: 'FR4',
     description:

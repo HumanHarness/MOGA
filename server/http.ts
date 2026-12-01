@@ -56,6 +56,15 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         res.write('retry: 1000\n\n');
         let timer: NodeJS.Timeout | undefined;
         const w = fs.watch(project.dir, { recursive: true }, (_, f) => {
+          if (f === path.join('out', 'show.json')) {
+            // an agent pointing the Studio at something (the show_in_studio operation)
+            try {
+              res.write(`data: ${JSON.stringify({ show: JSON.parse(fs.readFileSync(path.join(project.dir, f), 'utf8')) })}\n\n`);
+            } catch {
+              /* half written: the next change event has it */
+            }
+            return;
+          }
           if (!f || f.startsWith('out') || !f.endsWith('.json')) return;
           clearTimeout(timer);
           timer = setTimeout(() => res.write(`data: ${JSON.stringify({ file: f })}\n\n`), 60);
