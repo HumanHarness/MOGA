@@ -32,7 +32,7 @@ export function TextField(props: {
       autoFocus={props.autoFocus}
       testID={props.testID}
       accessibilityLabel={props.label}
-      class={`rounded-(--radius) ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+      class={`rounded-(--radius) ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   // the guide types into a field the way a person does: through its onChange, a character at a time

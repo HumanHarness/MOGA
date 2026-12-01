@@ -2,7 +2,7 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
@@ -23,6 +23,7 @@ import {
   lang,
   reference,
   references,
+  mediaFile,
   lint,
   mode,
   openTab,
@@ -48,6 +49,7 @@ import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Empty } from '../ui/surface';
 import { PREVIEW } from '../panels';
+import { heard, held, seekSound, sounding, toggleSound } from './listen';
 import {
   canSubmit,
   draft,
@@ -342,6 +344,8 @@ function Outlines(props: { width: number }) {
  * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
  * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
  * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
+/** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
+const GAP = 8;
 function RangeBar() {
   const width = signal(0);
   const fps = () => timeline()?.fps || 30;
@@ -359,7 +363,7 @@ function RangeBar() {
   const done = () => dragging.set(null);
   const handle = (end: 'from' | 'to') => (
     <View
-      class="absolute top-0 bottom-0 w-6 -ml-(--space-3) items-center justify-center"
+      class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
       style={{ left: x(span()[end]) }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
@@ -381,7 +385,7 @@ function RangeBar() {
       accessibilityLabel={tr('range.handle', { end: end === 'from' ? tr('timeline.from') : tr('timeline.to'), at: stamp(span()[end]) })}
       testID={`card-range-${end}`}
     >
-      <View class={`h-7 rounded-(--radius-full) ${dragging() === end ? 'bg-foreground' : 'bg-primary'}`} style={{ width: dragging() === end ? 2 : 4 }} />
+      <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
     </View>
   );
   // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
@@ -402,6 +406,24 @@ function RangeBar() {
     );
   };
   const both = () => span().from === span().to;
+  /** A stretch of track from a to b (px): active between the handles, else inactive with the elements' time inside. */
+  const seg = (a: number, b: number, active: boolean) => {
+    const w = b - a;
+    if (w <= 0) return null;
+    const outerL = a <= 0,
+      outerR = b >= width();
+    const l = life();
+    return (
+      <View
+        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        style={{ left: a, width: w }}
+      >
+        {!active && l ? (
+          <View class="absolute top-0 bottom-0 bg-secondary-container" style={{ left: x(l.start) - a, width: Math.max(2, x(l.end) - x(l.start)) }} />
+        ) : null}
+      </View>
+    );
+  };
   return (
     <View class="gap-(--space-1)">
       <View class="h-6">
@@ -409,7 +431,7 @@ function RangeBar() {
         <If when={!both()}>{label('to')}</If>
       </View>
       <View
-        class="h-8 justify-center"
+        class="h-11 justify-center"
         onLayout={(e) => width.set(e.bounds.size.width)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
@@ -420,15 +442,12 @@ function RangeBar() {
         accessibilityLabel={tr('range.label')}
         testID="card-range"
       >
-        {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
-        <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
-        <If when={life()}>
-          <View
-            class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
-            style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
-          />
-        </If>
-        <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
+        {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
+            sits exactly on its time. Outer ends are round, the ends at a handle nearly square; the picked elements'
+            time shows inside the inactive track */}
+        {seg(0, x(span().from) - GAP, false)}
+        <If when={!both()}>{seg(x(span().from) + GAP, x(span().to) - GAP, true)}</If>
+        {seg(x(span().to) + GAP, width(), false)}
         {handle('from')}
         {handle('to')}
       </View>
@@ -493,6 +512,7 @@ function Thread() {
           t: n.t,
           text: n.text,
           who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'),
+          judge: n.author === 'judge',
           verdict: n.verdict,
           open: n.status !== 'resolved',
         })),
@@ -777,7 +797,10 @@ function DimensionChip(props: { id: string; name: string }) {
 }
 
 const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare' };
+const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare', media: 'image' };
+/** A picture or a sound under media/, by its file's extension. */
+export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
+const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
@@ -794,7 +817,9 @@ function Tabs() {
         ? (references().find((r) => r.path === t.name)?.name ?? t.name)
         : t.kind === 'compare'
           ? (t.compare?.title ?? tr('preview.kind.compare'))
-          : t.name;
+          : t.kind === 'media'
+            ? t.name.slice(t.name.lastIndexOf('/') + 1)
+            : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -845,7 +870,7 @@ function Tabs() {
                 class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
                 accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
               >
-                <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
                 <Text
                   class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
                 >
@@ -883,7 +908,7 @@ function Tabs() {
 }
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
-const showing = computed(() => !!(composition() || asset() || reference()));
+const showing = computed(() => !!(composition() || asset() || reference() || mediaFile()));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -946,7 +971,7 @@ function Toolbar() {
       <If when={composition()}>
         <FormatChip />
       </If>
-      <If when={showing() && !reference()}>
+      <If when={showing() && !reference() && !mediaFile()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
     </PanelHeader>
@@ -1020,6 +1045,53 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
   );
 }
 
+const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
+
+/** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
+function MediaStage(props: { path: string }) {
+  const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
+  const mine = () => held() === props.path;
+  const t = () => (mine() ? heard().t : 0);
+  const d = () => (mine() ? heard().d : NaN);
+  return (
+    <View class="flex-1 items-center justify-center px-(--space-7) pb-(--space-3)" testID="media-stage">
+      {isSound(props.path) ? (
+        <View class="w-full max-w-120 gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-6)" testID="media-sound">
+          <View class="flex-row items-center gap-(--space-4)">
+            <IconButton
+              icon={sounding() === props.path ? 'pause' : 'play'}
+              label={`${sounding() === props.path ? tr('preview.pause') : tr('preview.play')} ${name()}`}
+              variant="filled"
+              onPress={() => toggleSound(props.path)}
+              testID="media-play"
+            />
+            <View class="flex-1 gap-(--space-1)">
+              <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{name()}</Text>
+              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="media-time">
+                {`${clockOf(t())} / ${clockOf(d())}`}
+              </Text>
+            </View>
+          </View>
+          <Slider
+            value={t()}
+            min={0}
+            max={Number.isFinite(d()) ? d() : 1}
+            step={0.1}
+            onChange={({ value }) => seekSound(props.path, value as number)}
+            accessibilityLabel={tr('preview.heard')}
+            class="h-8 justify-center"
+            trackClass="h-1 rounded-(--radius-full) bg-muted"
+            rangeClass="rounded-(--radius-full) bg-primary"
+            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+          />
+        </View>
+      ) : (
+        <Image src={`${base()}/${props.path}`} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
+      )}
+    </View>
+  );
+}
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -1036,82 +1108,85 @@ export function PreviewPane() {
       <Toolbar />
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
-        <View class="flex-1">
-          <View
-            class="flex-1 items-center justify-center px-(--space-7)"
-            onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
-          >
-            <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
-              <If when={!comparing()} else={<CompareStage room={room()} />}>
-                <View style={{ width: size().width, height: size().height }}>
-                  <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                    <If when={stageHtml()}>
-                      <WebView
-                        ref={(r) => (web = r)}
-                        html={stageHtml()}
-                        baseUrl={`${base()}/runtime/stage.html`}
-                        scrollable={false}
-                        onMessage={(e) => onMessage(e.data)}
-                        class="absolute inset-0"
-                        testID="stage"
-                      />
-                    </If>
-                    {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+        {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
+        <If when={!mediaFile()} else={<MediaStage path={mediaFile()} />}>
+          <View class="flex-1">
+            <View
+              class="flex-1 items-center justify-center px-(--space-7)"
+              onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+            >
+              <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
+                <If when={!comparing()} else={<CompareStage room={room()} />}>
+                  <View style={{ width: size().width, height: size().height }}>
+                    <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                      <If when={stageHtml()}>
+                        <WebView
+                          ref={(r) => (web = r)}
+                          html={stageHtml()}
+                          baseUrl={`${base()}/runtime/stage.html`}
+                          scrollable={false}
+                          onMessage={(e) => onMessage(e.data)}
+                          class="absolute inset-0"
+                          testID="stage"
+                        />
+                      </If>
+                      {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                    <If
-                      when={ready()}
-                      else={
-                        <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                            {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
-                          </Text>
-                        </View>
-                      }
-                    >
-                      <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                    </If>
-                    <PickedRegion width={size().width} />
+                      <If
+                        when={ready()}
+                        else={
+                          <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                              {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
+                            </Text>
+                          </View>
+                        }
+                      >
+                        <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                      </If>
+                      <PickedRegion width={size().width} />
+                    </View>
+                    <Canvas width={size().width} height={size().height} />
+                    <Outlines width={size().width} />
                   </View>
-                  <Canvas width={size().width} height={size().height} />
-                  <Outlines width={size().width} />
-                </View>
+                </If>
               </If>
+            </View>
+            <If when={showing()}>
+              <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+                <View class="flex-row items-center gap-(--space-4)">
+                  <IconButton
+                    icon={playing() ? 'pause' : 'play'}
+                    label={playing() ? tr('preview.pause') : tr('preview.play')}
+                    variant="filled"
+                    onPress={() => playing.set(!playing())}
+                    testID="play"
+                  />
+                  <View class="flex-1">
+                    <Slider
+                      value={playhead()}
+                      min={0}
+                      max={Math.max(d() - 1 / 30, 0.01)}
+                      step={1 / 30}
+                      onChange={({ value }) => {
+                        playing.set(false);
+                        playhead.set(value as number);
+                      }}
+                      accessibilityLabel={tr('preview.time')}
+                      class="h-8 justify-center"
+                      trackClass="h-1 rounded-(--radius-full) bg-muted"
+                      rangeClass="rounded-(--radius-full) bg-primary"
+                      thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+                    />
+                  </View>
+                  <Clock jump={jump()} onJump={jump.set} />
+                </View>
+              </View>
             </If>
           </View>
-          <If when={showing()}>
-            <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-              <View class="flex-row items-center gap-(--space-4)">
-                <IconButton
-                  icon={playing() ? 'pause' : 'play'}
-                  label={playing() ? tr('preview.pause') : tr('preview.play')}
-                  variant="filled"
-                  onPress={() => playing.set(!playing())}
-                  testID="play"
-                />
-                <View class="flex-1">
-                  <Slider
-                    value={playhead()}
-                    min={0}
-                    max={Math.max(d() - 1 / 30, 0.01)}
-                    step={1 / 30}
-                    onChange={({ value }) => {
-                      playing.set(false);
-                      playhead.set(value as number);
-                    }}
-                    accessibilityLabel={tr('preview.time')}
-                    class="h-8 justify-center"
-                    trackClass="h-1 rounded-(--radius-full) bg-muted"
-                    rangeClass="rounded-(--radius-full) bg-primary"
-                    thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-                  />
-                </View>
-                <Clock jump={jump()} onJump={jump.set} />
-              </View>
-            </View>
-          </If>
-        </View>
+        </If>
         {/* what is said about the picked part, beside the picture so it never covers it */}
-        <If when={showing() && !comparing() && (selection() || writing())}>
+        <If when={showing() && !mediaFile() && !comparing() && (selection() || writing())}>
           <FeedbackSide />
         </If>
       </View>

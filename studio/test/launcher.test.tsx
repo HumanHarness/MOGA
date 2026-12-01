@@ -56,3 +56,25 @@ test('start screen: the appearance follows the pick', async () => {
   await app.wait(300);
   await app.screenshot(out('launcher-picked-dark'));
 });
+
+// the shortest way in: say what to make, pick the agent (the latest DeepSeek, as live tests use); a project is made for it and the Studio opens on the agent at work
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`start screen: AI starts the project (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.settings': ZH, 'moga.onboarded': '1' } });
+    await app.waitFor('id:launch-ask', { timeout: 20000 });
+    await app.waitFor('id:launch-engine-deepseek', { timeout: 10000 });
+    await app.wait(2500); // the launch's zoom
+    await app.type('id:launch-ask-text', `做一支 5 秒的片子：白底，中间一行大字「你好 MOGA ${colorScheme}」淡入`);
+    await app.press('id:launch-engine-deepseek');
+    await app.screenshot(out(`launcher-ask-${colorScheme}`));
+    await app.press('id:launch-ask-go');
+    await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 15000 });
+    await app.waitUntil(() => app.texts().some((t) => t.includes(`你好 MOGA ${colorScheme}`)), { timeout: 15000 });
+    expect(app.texts().some((t) => t.startsWith('做一支 5 秒的片子'))).toBe(true);
+    await app.wait(20000);
+    await app.screenshot(out(`launcher-ask-working-${colorScheme}`));
+    // when the agent is done, the film it made is in the preview
+    await app.waitFor('id:send', { timeout: 180000 });
+    await app.wait(1500);
+    await app.screenshot(out(`launcher-ask-done-${colorScheme}`));
+  }, 240000);

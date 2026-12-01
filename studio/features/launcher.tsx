@@ -1,5 +1,7 @@
 // The start screen, on every launch (as WeftCut opens on its own): before the whole Studio with all its buttons, a calm
-// page with three ways in (a new project, a project folder, the sample project, where the onboarding runs) and the
+// page. First, the shortest way in: say what film to make and pick who makes it (Claude Code or Codex on the desktop, a
+// model service on the person's own key on the web); a project is made for it and the Studio opens on the agent at
+// work. Then three ways in (a new project, a project folder, the sample project, where the onboarding runs) and the
 // projects opened lately (on the web, no project folder: there are none of the person's to open). How the window looks (light, dark or the system's) and which panels it starts with are chosen
 // here too, and can be changed later in Settings. The web build opens on the same page.
 import { effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
@@ -8,8 +10,11 @@ import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type ProjectEntry } from '../api';
-import { info, launching } from '../store';
+import { op, WEB, type EngineId, type ProjectEntry } from '../api';
+import { engines, info, launching, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { openSide } from '../panels';
+import { Chip } from '../ui/chip';
+import { ProviderSettings } from './providers';
 import { goTo } from './projects';
 import { isSample, openSample, startGuide } from './guide';
 import { AppearancePick, PresetPick } from './setup';
@@ -113,6 +118,95 @@ function Section(props: { title: string; body?: string; children?: JSX.Element }
   );
 }
 
+/** A name for a project from what it is about: its first words, without what a folder name cannot hold. */
+const nameFrom = (t: string) =>
+  t
+    .replace(/[\\/:*?"<>|\n\r\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 18)
+    .trim() || tr('launcher.untitled');
+
+const wish = signal('');
+const who = signal<EngineId | null>(null);
+const starting = signal(false);
+const keying = signal(false);
+
+/** Say what to make, pick who makes it: a new project for it, and the Studio opens on the agent making it. */
+function Ask() {
+  const ready = () => engines().filter((e) => e.ok);
+  // on the web nothing answers before a key is in: the place for it is open from the start
+  const keyNeeded = () => WEB && !ready().length;
+  const to = () => (ready().some((e) => e.id === who()) ? who() : (sendingTo() ?? ready()[0]?.id ?? null));
+  const go = async () => {
+    const text = wish().trim();
+    const engine = to();
+    if (!text || !engine || starting()) return;
+    starting.set(true);
+    try {
+      let p: ProjectEntry | null = null;
+      for (let k = 1; !p && k <= 5; k++)
+        p = await op<ProjectEntry>('new_project', { name: k === 1 ? nameFrom(text) : `${nameFrom(text)} ${k}` }).catch((e) => {
+          if (k === 5) throw e;
+          return null;
+        });
+      saveSettings({ engine: engine });
+      leave();
+      await goTo(p!.id);
+      openSide('chat');
+      nextEngine.set(engine);
+      wish.set('');
+      await send(text);
+    } catch (e) {
+      tell((e as Error).message);
+    } finally {
+      starting.set(false);
+    }
+  };
+  return (
+    <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-ask">
+      <TextField
+        value={wish()}
+        onChange={wish.set}
+        multiline
+        label={tr('launcher.wish')}
+        placeholder={tr('launcher.wish_placeholder')}
+        testID="launch-ask-text"
+      />
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">{tr('launcher.hand_to')}</Text>
+        {ready().map((e) => (
+          <Chip label={e.label} selected={to() === e.id} onPress={() => who.set(e.id)} testID={`launch-engine-${e.id}`} />
+        ))}
+        <If when={!ready().length}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {WEB ? tr('launcher.need_key_web') : tr('launcher.need_agent')}
+          </Text>
+        </If>
+        <If when={!keyNeeded()}>
+          <Chip
+            label={keying() ? tr('launcher.key_hide') : ready().length ? tr('launcher.key_use') : tr('launcher.key_fill')}
+            onPress={() => keying.set(!keying())}
+            testID="launch-key"
+          />
+        </If>
+        <View class="flex-1" />
+        <Button
+          label={starting() ? tr('launcher.starting') : tr('launcher.start')}
+          icon="sparkles"
+          disabled={starting() || !wish().trim() || !to()}
+          onPress={() => void go()}
+          testID="launch-ask-go"
+        />
+      </View>
+      <If when={keying() || keyNeeded()}>
+        <ProviderSettings />
+      </If>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('launcher.start_note')}</Text>
+    </View>
+  );
+}
+
 function Page() {
   effect(() => {
     if (launching()) void op<ProjectEntry[]>('list_projects').then(all.set, () => all.set([]));
@@ -153,6 +247,10 @@ function Page() {
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
           </View>
         </View>
+
+        <Section title={tr('launcher.ai_start')} body={tr('launcher.ai_start_body')}>
+          <Ask />
+        </Section>
 
         <View class="gap-(--space-3)">
           <View class="flex-row gap-(--space-3)">

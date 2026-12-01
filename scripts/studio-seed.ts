@@ -97,6 +97,8 @@ fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
 const ref = path.join(dir, 'media', 'reference.mp4');
 if (flag > 0) fs.copyFileSync(process.argv[flag + 1], ref.replace(/\.mp4$/, path.extname(process.argv[flag + 1])));
 else execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=8', '-pix_fmt', 'yuv420p', ref]);
+// a picture and a sound from the sample project: the library shows the one and plays the other
+for (const f of ['coffee.webp', 'music.mp3']) fs.copyFileSync(path.join(REPO, 'examples/sample/media', f), path.join(dir, 'media', f));
 const [r] = await run('list_references', {});
 await run('mark_example', {
   scope: 'reference',

@@ -286,3 +286,6 @@ library.up:
 library.used_by:
   en: 'Used in %{n} places'
   zh: '%{n} 处在用'
+library.view:
+  en: 'View %{name}'
+  zh: '看 %{name}'

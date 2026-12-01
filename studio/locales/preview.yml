@@ -37,6 +37,9 @@ preview.go_time:
 preview.good_placeholder:
   en: 'What works? #tag says what it is'
   zh: '好在哪里？#标签 说它是什么'
+preview.heard:
+  en: 'Where it is playing'
+  zh: '听到哪里'
 preview.in_frames:
   en: 'In frames; switch to time'
   zh: '按帧计，换成时间'
@@ -58,6 +61,9 @@ preview.kind.compare:
 preview.kind.composition:
   en: 'Composition'
   zh: '合成'
+preview.kind.media:
+  en: 'Asset'
+  zh: '素材'
 preview.kind.reference:
   en: 'Video'
   zh: '视频'

@@ -48,7 +48,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare';
+  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media';
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
@@ -61,6 +61,8 @@ export const composition = signal('');
 export const asset = signal('');
 /** The reference video on screen, by its path ('' otherwise). */
 export const reference = signal('');
+/** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
+export const mediaFile = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
 /**
@@ -252,6 +254,7 @@ function show(i: number) {
     composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
+    mediaFile.set(t.kind === 'media' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -283,6 +286,7 @@ export function closeTab(i: number) {
       composition.set('');
       asset.set('');
       reference.set('');
+      mediaFile.set('');
       timeline.set(null);
       selection.set(null);
     });

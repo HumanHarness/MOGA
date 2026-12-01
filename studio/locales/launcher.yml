@@ -1,6 +1,12 @@
 # The Studio's words for launcher, in English and Chinese. Keys name what a text is for; edit both languages together.
 _version: 2
 
+launcher.ai_start:
+  en: 'Let the AI start'
+  zh: '让 AI 直接开始'
+launcher.ai_start_body:
+  en: 'Say what you want to make and pick an AI: it creates the project and makes a first cut.'
+  zh: '说一句想做什么，选一个 AI，它会建好工程、做出第一版。'
 launcher.all:
   en: 'All %{n}'
   zh: '全部 %{n} 个'
@@ -19,6 +25,18 @@ launcher.folder_hint:
 launcher.go_open:
   en: 'Open'
   zh: '打开'
+launcher.hand_to:
+  en: 'Hand to'
+  zh: '交给'
+launcher.key_fill:
+  en: 'Enter an API key'
+  zh: '填 API key'
+launcher.key_hide:
+  en: 'Hide'
+  zh: '收起'
+launcher.key_use:
+  en: 'Use an API key'
+  zh: '用 API key'
 launcher.last_opened:
   en: 'Last opened'
   zh: '上次打开的'
@@ -40,6 +58,12 @@ launcher.name:
 launcher.name_hint:
   en: 'For example: Launch promo, 15 s'
   zh: '比如：新品发布 15 秒'
+launcher.need_agent:
+  en: 'No AI ready yet: install and sign in to Claude Code or Codex, or use your own API key'
+  zh: '还没有能用的 AI：装好 Claude Code 或 Codex 并登录，或者用你自己的 API key'
+launcher.need_key_web:
+  en: 'Connect a model service first: enter your API key'
+  zh: '先接上一个模型服务，填上你的 API key'
 launcher.new_body:
   en: 'Name it and start from blank.'
   zh: '起个名字，从空白开始。'
@@ -58,6 +82,24 @@ launcher.recent:
 launcher.sample_body:
   en: "MOGA's own promo. Follow the onboarding through 6 small tasks and be up to speed in minutes."
   zh: 'MOGA 自己的宣传片。跟着新手引导做 6 个小任务，几分钟上手。'
+launcher.start:
+  en: 'Start'
+  zh: '开始做'
+launcher.start_note:
+  en: 'MOGA creates a new project and the AI makes the film in it; you can watch it change step by step before it is done.'
+  zh: 'MOGA 会新建一个工程，AI 在里面把片子做出来；做好之前你就能看着它一步步改。'
+launcher.starting:
+  en: 'Creating the project…'
+  zh: '正在建工程…'
 launcher.tagline:
   en: 'Say one sentence to the AI and get a film. Pick a project to start.'
   zh: '和 AI 说一句话，做出一支片子。先选一个工程开始。'
+launcher.untitled:
+  en: 'New film'
+  zh: '新的片子'
+launcher.wish:
+  en: 'What film do you want to make?'
+  zh: '想做一支什么片子？'
+launcher.wish_placeholder:
+  en: 'e.g. a 15-second opening film for my coffee shop, warm colours, ending on its name and address'
+  zh: '比如：给我的咖啡店做一支 15 秒的开业短片，暖色调，结尾放店名和地址'
