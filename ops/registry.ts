@@ -9,7 +9,8 @@ import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { listReferences, probeReference, referenceFrame } from './references.ts';
+import { listReferences, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { spawnSync } from 'node:child_process';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
@@ -101,6 +102,124 @@ const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
+
+/** Bytes under a file or folder. */
+const sizeOf = (f: string): number => {
+  const st = fs.statSync(f);
+  return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
+};
+/** What was made from a composition or asset under out/: renders, previews, judge sheets. Removed with it. */
+function dropMade(ctx: Context, name: string) {
+  const made: string[] = [];
+  const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
+  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview'), path.join(ctx.outDir, 'judge')])
+    if (fs.existsSync(d))
+      for (const f of fs.readdirSync(d))
+        if (mine(f)) {
+          fs.rmSync(path.join(d, f), { recursive: true, force: true });
+          made.push(rel(ctx, path.join(d, f)));
+        }
+  return made.length ? { removed: made } : {};
+}
+/** Marks on something deleted: kept (they list as gone, with their clip and snapshot) or deleted with their files. */
+function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'delete' = 'keep') {
+  const lib = new Library(ctx.project);
+  const ids = lib
+    .examples()
+    .filter(on)
+    .map((e) => e.id);
+  if (what === 'delete') for (const id of ids) lib.remove(id);
+  return ids.length ? { [what === 'delete' ? 'examples_deleted' : 'examples_kept']: ids } : {};
+}
+
+// ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
+const clipping = new Set<Promise<void>>();
+/** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
+export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
+
+/** The seconds a mark covers on its own clock, or undefined for a single frame. */
+async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: number } | undefined> {
+  const real = (from?: number, to?: number) => (from !== undefined && to !== undefined && to > from ? { from, to } : undefined);
+  if (e.scope === 'reference' || e.scope === 'range') return real(e.from, e.to);
+  if (e.scope === 'frame') return undefined;
+  if (e.scope === 'asset' && !e.composition) {
+    const c = ctx.project.compiled({ asset: e.asset! });
+    return { from: 0, to: c.frames / c.meta.fps };
+  }
+  if (e.from !== undefined) return real(e.from, e.to);
+  const tl = (await registry.run('timeline', { composition: e.composition }, ctx)) as {
+    duration: number;
+    scenes: { id: string; start: number; end: number }[];
+    tracks: { track: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+  };
+  if (e.scope === 'composition') return { from: 0, to: tl.duration };
+  if (e.scope === 'scene') {
+    const sc = tl.scenes.find((x) => x.id === e.scene);
+    return sc && real(sc.start, sc.end);
+  }
+  const parts = tl.tracks
+    .filter((t) => (e.scope === 'track' ? t.track === e.track : true))
+    .flatMap((t) => t.parts)
+    .filter((p) => (e.scope === 'layer' ? p.scene === e.scene && p.layer === e.layer : true));
+  return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
+}
+
+/** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
+function keepClip(ctx: Context, e: Example) {
+  const job = (async () => {
+    const at = await stretchOf(ctx, e);
+    if (!at) return;
+    const lib = new Library(ctx.project);
+    const clip = lib.clipPath(e.id);
+    fs.mkdirSync(path.dirname(clip), { recursive: true });
+    let strip: string | undefined;
+    if (e.scope === 'reference') {
+      const p = spawnSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-ss',
+        String(at.from),
+        '-to',
+        String(at.to),
+        '-i',
+        referenceFile(ctx.project.dir, e.reference!),
+        '-vf',
+        'scale=-2:540',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-pix_fmt',
+        'yuv420p',
+        '-an',
+        clip,
+      ]);
+      if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+    } else {
+      const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
+      const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
+      const r = await ctx.renderer.run(
+        ctx.renderer.previewE(tg, { range: rg, scale: 0.5, strip: 6, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name: e.id }),
+      );
+      if (!r.video) return;
+      fs.copyFileSync(r.video, clip);
+      if (r.strip) fs.copyFileSync(r.strip, (strip = lib.stripPath(e.id)));
+    }
+    // the example may have changed meanwhile (scored, guarded): add to what is there now, if it is still there
+    let now: Example;
+    try {
+      now = lib.example(e.id);
+    } catch {
+      for (const f of [clip, strip]) if (f) fs.rmSync(f, { force: true });
+      return;
+    }
+    lib.save({ ...now, clip: rel(ctx, clip), ...(strip ? { strip: rel(ctx, strip) } : {}) });
+    ctx.onChange?.({ op: 'mark_example', input: { id: e.id, clip: true } });
+  })().catch((err) => console.error(`keeping the clip of ${e.id} failed: ${err instanceof Error ? err.message : err}`));
+  clipping.add(job);
+  void job.finally(() => clipping.delete(job));
+}
 
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
   // a new name starts from an empty document (put_composition creates)
@@ -560,6 +679,64 @@ export const OPERATIONS: Operation[] = [
       return note;
     },
   },
+  {
+    name: 'answer_finding',
+    fr: 'FR5',
+    description:
+      "Agree or disagree with a model's review finding (a note by \"judge\" saying a moment is bad, or good); both are the person's taste. agree: it becomes an example with the model's verdict on its layer (or its frame); a bad one stays open to fix. disagree: the model's view was wrong, the note is resolved, and the next judge run is told not to say it again. why says what the person thinks.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'answer'],
+      properties: {
+        composition: S.composition,
+        id: { type: 'string' },
+        answer: { enum: ['agree', 'disagree'] },
+        why: { type: 'string', description: 'What the person sees: why it really is (or is not) bad or good' },
+        still: { type: 'boolean', default: true, description: 'Render the frame (and clip) of the example an agreed finding becomes' },
+      },
+    },
+    run: async (ctx, i) => {
+      const n = (ctx.project.get('compositions', i.composition).notes || []).find((x) => x.id === i.id);
+      if (!n) throw new Error(`note ${i.id} not found`);
+      if (n.author !== 'judge') throw new Error(`note ${i.id} is by ${n.author}, not a model finding: resolve_note it instead`);
+      const verdict = n.verdict ?? 'bad';
+      let example: string | undefined;
+      if (i.answer === 'agree') {
+        const where =
+          n.layer && n.scene ? { scope: 'layer', scene: n.scene, layer: n.layer } : { scope: 'frame', t: n.t, ...(n.scene ? { scene: n.scene } : {}) };
+        const e = (await registry.run(
+          'mark_example',
+          {
+            composition: i.composition,
+            ...where,
+            verdict,
+            note: i.why ? `${n.text}（${i.why}）` : n.text,
+            tags: ['judge'],
+            refines: n.id,
+            author: 'human',
+            still: i.still,
+          },
+          ctx,
+        )) as { id: string };
+        example = e.id;
+      }
+      let note: Note | undefined;
+      mutateComposition(ctx, i.composition, (d) => {
+        note = (d.notes || []).find((x) => x.id === i.id)!;
+        Object.assign(note, {
+          answer: i.answer === 'agree' ? 'agreed' : 'disagreed',
+          ...(i.why ? { why: i.why } : {}),
+          ...(example ? { example } : {}),
+          // only an agreed bad finding is work left to do
+          ...(i.answer === 'disagree' || verdict === 'good'
+            ? { status: 'resolved', resolution: `${i.answer === 'agree' ? 'agreed' : 'disagreed'}${i.why ? `: ${i.why}` : ''}` }
+            : {}),
+        });
+      });
+      return note;
+    },
+  },
   // ------------------------------------------------------------------ timeline and the library
   {
     name: 'timeline',
@@ -655,11 +832,16 @@ export const OPERATIONS: Operation[] = [
 
         author: { type: 'string', default: 'human' },
         still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
+        clip: {
+          type: 'boolean',
+          description:
+            'Keep the judged stretch as a small MP4 and a strip of frames (good or bad), rendered after the mark is saved. Default: on for a stretch (not a single frame) whenever still is on',
+        },
       },
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const { still, phrases: said, ...rest } = i;
+      const { still, clip, phrases: said, ...rest } = i;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
       rest.scores = checkScores(ctx.project, rest.scores);
       if (!rest.scores) delete rest.scores;
@@ -687,6 +869,7 @@ export const OPERATIONS: Operation[] = [
         e.still = rel(ctx, out);
       }
       lib.save(e);
+      if (clip ?? still !== false) keepClip(ctx, e);
       const { snapshot: _s, ...shown } = e;
       return shown;
     },
@@ -954,6 +1137,90 @@ export const OPERATIONS: Operation[] = [
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       return r;
+    },
+  },
+  {
+    name: 'delete_composition',
+    fr: 'FR1',
+    description:
+      'Delete a composition and what was made from it: its renders, previews, judge sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: S.composition, examples: { enum: ['keep', 'delete'], default: 'keep' } },
+    },
+    positional: ['name'],
+    run: (ctx, i) => {
+      ctx.project.get('compositions', i.name); // throws when there is none
+      ctx.project.remove('compositions', i.name);
+      return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.composition === i.name, i.examples) };
+    },
+  },
+  {
+    name: 'delete_asset',
+    fr: 'FR1',
+    description:
+      'Delete a reusable asset and its previews. Refused while a composition still shows it (the error names them). Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: S.asset, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      ctx.project.get('assets', i.name);
+      const users = ctx.project
+        .list('compositions')
+        .filter((c) => (ctx.project.get('compositions', c).scenes || []).some((s) => (s.layers || []).some((l) => l.use === i.name)));
+      if (users.length) throw new Error(`asset "${i.name}" is still shown in ${users.join(', ')}: remove those layers first`);
+      ctx.project.remove('assets', i.name);
+      return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.asset === i.name && !e.composition, i.examples) };
+    },
+  },
+  {
+    name: 'delete_reference',
+    fr: 'FR1',
+    description:
+      'Stop using a reference video: a linked one is unlinked (the file on disk is left alone; a link whose file is gone is dropped too), one under media/ is deleted. Marks on it keep their clip and list as gone, unless examples="delete" removes them too.',
+    mutates: true,
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const abs = path.resolve(ctx.project.dir, i.path);
+      const linked = (cfg.references ?? []) as string[];
+      let how: 'unlinked' | 'deleted';
+      if (linked.some((l) => path.resolve(ctx.project.dir, l) === abs)) {
+        cfg.references = linked.filter((l) => path.resolve(ctx.project.dir, l) !== abs);
+        fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+        ctx.project.config.references = cfg.references;
+        how = 'unlinked';
+      } else if (abs.startsWith(path.join(ctx.project.dir, 'media') + path.sep) && fs.existsSync(abs)) {
+        fs.rmSync(abs);
+        how = 'deleted';
+      } else throw new Error(`"${i.path}" is neither a linked reference nor a video under media/`);
+      const same = (r?: string) => !!r && path.resolve(ctx.project.dir, r) === abs;
+      return { [how]: i.path, ...dropMarks(ctx, (e) => same(e.reference), i.examples) };
+    },
+  },
+  {
+    name: 'clean',
+    fr: 'FR1',
+    description:
+      'Free disk space the project does not need: the frame cache, temporary renders, previews, and library files no example points at. Reports what it removed (or would, with dry_run), how many bytes, and broken links: linked reference videos whose file is gone. Examples, their clips and finished renders are kept.',
+    mutates: true,
+    input: { type: 'object', properties: { dry_run: { type: 'boolean', default: false } } },
+    run: (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const targets = [
+        path.join(ctx.outDir, 'cache'),
+        path.join(ctx.outDir, 'tmp'),
+        path.join(ctx.outDir, 'preview'),
+        ...lib.orphans().map((f) => path.join(ctx.project.dir, f)),
+      ].filter((f) => fs.existsSync(f));
+      const bytes = targets.reduce((n, f) => n + sizeOf(f), 0);
+      if (!i.dry_run) for (const f of targets) fs.rmSync(f, { recursive: true, force: true });
+      const broken = ((ctx.project.config.references ?? []) as string[]).filter((l) => !fs.existsSync(path.resolve(ctx.project.dir, l)));
+      return { [i.dry_run ? 'would_remove' : 'removed']: targets.map((f) => rel(ctx, f)), bytes, broken_links: broken };
     },
   },
   {

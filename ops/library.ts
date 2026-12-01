@@ -52,6 +52,12 @@ export type Example = {
   createdAt: string;
   /** The judged frame, relative to the project. */
   still?: string;
+  /**
+   * A mark on a stretch (good or bad) keeps the stretch as it looked then: a small MP4 and a strip of frames, relative
+   * to the project. They outlive fixes and deleted sources, so a bad case can still be watched as the draft it was.
+   */
+  clip?: string;
+  strip?: string;
   /** Exactly what was judged, as it was then. */
   snapshot: unknown;
   /** Fingerprint of the judged element (layer, scene, track or asset), used to catch it coming back. */
@@ -198,7 +204,7 @@ export class Library {
           (!f.dimension || (e.scores?.[f.dimension] !== undefined && e.scores[f.dimension] >= (f.min ?? 1) && e.scores[f.dimension] <= (f.max ?? 5))),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map((e) => ({ ...e, address: addressOf(e) }));
+      .map((e) => ({ ...e, address: addressOf(e), ...(this.gone(e) ? { gone: true } : {}) }));
   }
   example(id: string): Example {
     const f = this.exampleFile(id);
@@ -209,13 +215,38 @@ export class Library {
     writeJSON(this.exampleFile(e.id), e);
     return e;
   }
+  /** The thing an example was judged on no longer exists (deleted, or a linked video moved): its clip and snapshot remain. */
+  gone(e: Example): boolean {
+    if (e.reference) return !fs.existsSync(path.resolve(this.project.dir, e.reference));
+    if (e.composition) return !this.project.list('compositions').includes(e.composition);
+    if (e.asset) return !this.project.list('assets').includes(e.asset);
+    return false;
+  }
+  /** Deletes an example and everything kept with it: its frame, clip and strip. */
   remove(id: string) {
     const e = this.example(id);
     fs.rmSync(this.exampleFile(id));
-    if (e.still) fs.rmSync(path.join(this.project.dir, e.still), { force: true });
+    for (const f of [e.still, e.clip, e.strip]) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
   }
   stillPath(id: string) {
     return path.join(this.dir('examples'), id + '.png');
+  }
+  clipPath(id: string) {
+    return path.join(this.dir('examples'), id + '.mp4');
+  }
+  stripPath(id: string) {
+    return path.join(this.dir('examples'), id + '-strip.png');
+  }
+  /** Files under library/examples/ that no example points at (left by a crash or an older version), relative to the project. */
+  orphans(): string[] {
+    const d = this.dir('examples');
+    if (!fs.existsSync(d)) return [];
+    const kept = new Set(this.examples().flatMap((e) => [e.still, e.clip, e.strip].filter(Boolean) as string[]));
+    return fs
+      .readdirSync(d)
+      .filter((f) => !f.endsWith('.json'))
+      .map((f) => path.relative(this.project.dir, path.join(d, f)))
+      .filter((f) => !kept.has(f));
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */

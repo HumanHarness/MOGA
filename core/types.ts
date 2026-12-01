@@ -102,6 +102,16 @@ export type Note = {
   tags?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
+  /**
+   * A person's answer to a model's finding (author "judge", verdict good or bad): agreed, it becomes an example with
+   * the model's verdict (example) and, if bad, stays open to fix; disagreed, the model's view was wrong, the note is
+   * resolved and the judge is told next time.
+   */
+  answer?: 'agreed' | 'disagreed';
+  /** Why the person agreed or disagreed. */
+  why?: string;
+  /** The example an agreed finding became. */
+  example?: string;
 };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured

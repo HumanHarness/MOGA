@@ -354,6 +354,12 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     // a re-run replaces the judge's open notes instead of piling them up
     await run('judge', { composition: 'teaser' });
     assert.equal((await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge').length, 1);
+    // a finding disagreed with is closed, kept, and told to the judge next time; the re-run does not drop it
+    const [f] = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge' && n.status === 'open');
+    await run('answer_finding', { composition: 'teaser', id: f.id, answer: 'disagree', why: '停顿是故意的' });
+    await run('judge', { composition: 'teaser' });
+    assert.match(seen.body.messages[1].content[0].text, /people disagreed with[^\n]*\n.*Shorten the hold\..*停顿是故意的/);
+    assert.ok((await run('get_composition', { name: 'teaser' })).notes.some((n: any) => n.id === f.id && n.answer === 'disagreed'));
   } finally {
     server.close();
     if (env.url === undefined) delete process.env.MOGA_JUDGE_URL;
@@ -391,4 +397,18 @@ test('a bad example is a regression case: its guard rule must catch it, and keep
     [[e.id, true]],
   );
   assert.ok(!(await run('list_compositions', {})).some((c: any) => c.name.startsWith('zz-example-')), 'the regression document is removed');
+});
+
+test('a mark on a stretch keeps it as a clip and a strip, good or bad; removing the mark removes them', async () => {
+  const { clipsSettled } = await import('../ops/registry.ts');
+  const e = await run('mark_example', { composition: 'teaser', scope: 'scene', scene: 'team', verdict: 'good', note: '三张卡片的节奏' });
+  const f = await run('mark_example', { composition: 'teaser', scope: 'frame', t: 1, verdict: 'bad', note: '一帧' });
+  await clipsSettled();
+  const got = await run('get_example', { id: e.id });
+  assert.equal(got.clip, `library/examples/${e.id}.mp4`);
+  assert.equal(probe(got.clip).frames, 80);
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, got.strip)));
+  assert.equal((await run('get_example', { id: f.id })).clip, undefined); // a single frame has its still
+  await run('remove_example', { id: e.id });
+  for (const x of [got.clip, got.strip, got.still]) assert.ok(!fs.existsSync(path.join(ctx.project.dir, x)));
 });

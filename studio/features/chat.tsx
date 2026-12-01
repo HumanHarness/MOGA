@@ -314,6 +314,8 @@ function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
   if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
   return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
 }
+/** Where a piece of feedback sits, as a path: project › scene › element (the file and its time are in the chip). */
+const whereOf = (scene?: string, element?: string) => [info()?.name, scene, element].filter(Boolean).join(' › ');
 const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
 function mentionOptions(query: string): Option[] {
   const tl = timeline();
@@ -330,7 +332,7 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
     out.push({
       key: 'note:' + n.id,
-      label: n.layer ?? '批注',
+      label: whereOf(n.scene, n.layer),
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
@@ -342,7 +344,7 @@ function mentionOptions(query: string): Option[] {
   for (const e of examples().slice().reverse())
     out.push({
       key: 'example:' + e.id,
-      label: e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : ''),
+      label: whereOf(e.scene, e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : undefined)),
       detail: e.note,
       file: fileOf(e),
       verdict: e.verdict,

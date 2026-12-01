@@ -270,3 +270,74 @@ test('part of an element is judged on both clocks: the film and the element itse
     /must lie inside/,
   );
 });
+
+test("a model's finding is agreed or disagreed with, good or bad; agreeing makes it an example, disagreeing tells the judge", async () => {
+  const bad = await run('add_note', { composition: 'teaser', t: 6, scene: 'action', layer: 'ask', text: '问题停得太久', verdict: 'bad', author: 'judge' });
+  const good = await run('add_note', {
+    composition: 'teaser',
+    t: 3,
+    scene: 'team',
+    layer: 'card1',
+    text: '卡片依次弹出很有节奏',
+    verdict: 'good',
+    author: 'judge',
+  });
+  const wrong = await run('add_note', { composition: 'teaser', t: 1, scene: 'intro', text: '标题太小', author: 'judge' });
+  const mine = await run('add_note', { composition: 'teaser', t: 2, text: '我自己的批注' });
+
+  const a = await run('answer_finding', { composition: 'teaser', id: bad.id, answer: 'agree', why: '后半秒是死的', still: false });
+  assert.equal(a.answer, 'agreed');
+  assert.equal(a.status, 'open'); // a bad one agreed with is work to do
+  const e = (await run('list_examples', {})).find((x: any) => x.id === a.example);
+  assert.deepEqual([e.verdict, e.scope, e.layer, e.refines], ['bad', 'layer', 'ask', bad.id]);
+  assert.match(e.note, /问题停得太久（后半秒是死的）/);
+
+  const g = await run('answer_finding', { composition: 'teaser', id: good.id, answer: 'agree', still: false });
+  assert.equal(g.status, 'resolved');
+  assert.equal((await run('list_examples', {})).find((x: any) => x.id === g.example).verdict, 'good');
+
+  const d = await run('answer_finding', { composition: 'teaser', id: wrong.id, answer: 'disagree', why: '这是故意的小标题' });
+  assert.deepEqual([d.answer, d.status, d.resolution, d.example], ['disagreed', 'resolved', 'disagreed: 这是故意的小标题', undefined]);
+
+  await assert.rejects(run('answer_finding', { composition: 'teaser', id: mine.id, answer: 'disagree' }), /not a model finding/);
+});
+
+test('deleting a resource takes what was made from it; marks on it stay watchable and list as gone, or go too', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  await run('put_composition', { name: 'draft', composition: doc });
+  const out = path.join(ctx.project.dir, 'out', 'preview');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'draft-f0-10.mp4'), 'x');
+  fs.writeFileSync(path.join(out, 'drafty-f0-10.mp4'), 'x'); // another composition's, kept
+  const kept = await run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'draft', scene: 'team', note: '废稿', still: false });
+  const gone = await run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'draft', scene: 'intro', note: '也删', still: false });
+
+  const r = await run('delete_composition', { name: 'draft' });
+  assert.deepEqual(r.removed, ['out/preview/draft-f0-10.mp4']);
+  assert.deepEqual(r.examples_kept.sort(), [kept.id, gone.id].sort());
+  assert.ok(fs.existsSync(path.join(out, 'drafty-f0-10.mp4')));
+  const listed = (await run('list_examples', {})).find((x: any) => x.id === kept.id);
+  assert.equal(listed.gone, true);
+  await assert.rejects(run('get_composition', { name: 'draft' }), /not found/);
+
+  // an asset still on screen cannot go; an unused one takes its marks along when asked
+  await assert.rejects(run('delete_asset', { name: 'botCard' }), /still shown in teaser/);
+  await run('put_asset', { name: 'spare', asset: await run('get_asset', { name: 'botCard' }) });
+  const m = await run('mark_example', { verdict: 'good', scope: 'asset', asset: 'spare', note: '好看', still: false });
+  const d = await run('delete_asset', { name: 'spare', examples: 'delete' });
+  assert.deepEqual(d.examples_deleted, [m.id]);
+  assert.ok(!(await run('list_examples', {})).some((x: any) => x.id === m.id));
+
+  // clean frees caches and files no example points at, and names broken links
+  const lib = path.join(ctx.project.dir, 'library', 'examples');
+  fs.writeFileSync(path.join(lib, 'xstale.mp4'), 'xx');
+  fs.mkdirSync(path.join(ctx.project.dir, 'out', 'cache', 'frames'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'out', 'cache', 'frames', 'a.png'), 'abc');
+  const dry = await run('clean', { dry_run: true });
+  assert.ok(dry.would_remove.includes('library/examples/xstale.mp4'));
+  assert.ok(dry.bytes >= 5);
+  assert.ok(fs.existsSync(path.join(lib, 'xstale.mp4')));
+  await run('clean', {});
+  assert.ok(!fs.existsSync(path.join(lib, 'xstale.mp4')));
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'out', 'cache')));
+});

@@ -243,6 +243,11 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
   await refresh();
   return n;
 }
+/** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
+export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
+  await op('answer_finding', { composition: composition(), id, answer, ...(why.trim() ? { why: why.trim() } : {}) });
+  await refresh();
+}
 export async function resolveNote(id: string) {
   await op('resolve_note', { composition: composition(), id });
   await refresh();

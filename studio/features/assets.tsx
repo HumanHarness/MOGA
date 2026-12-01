@@ -1,6 +1,7 @@
 // Assets: the library of judged examples (good ones to reuse, bad ones checked like failing tests) and the templates
 // good examples became. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Scroll, signal, Text, View } from 'nsh';
+import { computed, effect, Image, Scroll, signal, Text, Video, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
@@ -20,6 +21,7 @@ function ExampleCard(props: { e: Example }) {
   const e = props.e;
   const naming = signal(false);
   const name = signal('');
+  const watching = signal(false);
   const promote = async () => {
     await op('promote_example', { id: e.id, name: name().trim() });
     naming.set(false);
@@ -27,8 +29,27 @@ function ExampleCard(props: { e: Example }) {
   };
   return (
     <View class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)" testID={`example-${e.verdict}`}>
-      <View class="w-28 overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-        {e.still ? <Image src={`${server()}/${e.still}`} class="h-full w-full object-cover" /> : <Icon name="film" tone="muted-foreground" />}
+      {/* the frame it was judged on; a stretch plays its clip in place, as it looked then */}
+      <View class="w-28 self-start overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+        <Press
+          onPress={() => e.clip && watching.set(!watching())}
+          accessibilityLabel={e.clip ? (watching() ? '停止播放片段' : '播放当时的片段') : '当时的画面'}
+          testID={`example-media-${e.id}`}
+          class="absolute inset-0 items-center justify-center"
+        >
+          {watching() && e.clip ? (
+            <Video src={`${server()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+          ) : e.still ? (
+            <Image src={`${server()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+          ) : (
+            <Icon name="film" tone="muted-foreground" />
+          )}
+          {e.clip && !watching() ? (
+            <View class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary">
+              <Icon name="play" size={16} tone="primary-foreground" />
+            </View>
+          ) : null}
+        </Press>
       </View>
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -36,6 +57,7 @@ function ExampleCard(props: { e: Example }) {
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
             {SCOPE[e.scope]} · {where(e)}
           </Text>
+          {e.gone ? <Chip label="原素材已删除，留着当时的样子" icon="circle-exclamation-point" /> : null}
         </View>
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{e.note}</Text>
         <View class="flex-row flex-wrap items-center gap-(--space-2)">

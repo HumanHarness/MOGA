@@ -21,7 +21,8 @@ const CRITERIA = ['legibility', 'hierarchy', 'composition', 'taste', 'copy'] as 
 export type Verdict = {
   verdict: 'pass' | 'revise';
   scores: Record<(typeof CRITERIA)[number], number>;
-  notes: { t: number; scene?: string; layer?: string; text: string }[];
+  /** A finding is the model's view of a moment: bad (to fix) or good (worth keeping). People agree or disagree. */
+  notes: { t: number; scene?: string; layer?: string; text: string; verdict: 'good' | 'bad' }[];
   summary?: string;
 };
 export type JudgeResult = Verdict & { model: string; sheets: string[]; saved: Note[] };
@@ -65,6 +66,7 @@ function parse(text: string, duration: number): Verdict {
       ...(n.scene ? { scene: String(n.scene) } : {}),
       ...(n.layer ? { layer: String(n.layer) } : {}),
       text: n.text.trim(),
+      verdict: n.verdict === 'good' ? ('good' as const) : ('bad' as const),
     }));
   return { verdict: v.verdict, scores, notes, ...(v.summary ? { summary: String(v.summary) } : {}) };
 }
@@ -87,6 +89,12 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
   const doc = c.doc;
   const examples = new Library(ctx.project).examples();
   const openNotes = (doc.notes || []).filter((n) => n.status !== 'resolved' && n.author !== 'judge');
+  // what people said about the judge's earlier findings, across the project: rejected ones it must not raise again
+  const answered = ctx.project
+    .list('compositions')
+    .flatMap((name) =>
+      (ctx.project.get('compositions', name).notes || []).filter((n) => n.author === 'judge' && n.answer).map((n) => ({ ...n, composition: name })),
+    );
   const how = fs.readFileSync(path.join(REPO, 'judge/judge.md'), 'utf8');
   const taste = ctx.project.taste();
 
@@ -103,8 +111,8 @@ ${taste.prose.style}
 ${taste.prose.project || '(none: the style alone applies)'}
 
 Answer with JSON only:
-{"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"scene":"scene id","layer":"layer id or omit","text":"what to change and why, in one or two sentences"}]}
-Scores are the five criteria above. Give a note for every score below 4, at the moment it shows. Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;
+{"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"scene":"scene id","layer":"layer id or omit","verdict":"bad"|"good","text":"bad: what to change and why; good: what works and should be kept, in one or two sentences"}]}
+Scores are the five criteria above. Give a bad note for every score below 4, at the moment it shows, and a good note for a moment that clearly works (people agree or disagree with each, so say what you see, not only what is wrong). Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;
   const user = [
     {
       type: 'text',
@@ -121,6 +129,12 @@ ${JSON.stringify(examples.filter((e) => e.verdict === 'bad').map((e) => ({ scope
 
 Good examples people marked (the bar to meet):
 ${JSON.stringify(examples.filter((e) => e.verdict === 'good').map((e) => ({ scope: e.scope, note: e.note, tags: e.tags })))}
+
+Findings of yours people disagreed with (your view was wrong; do not say it again, here or anywhere alike):
+${JSON.stringify(answered.filter((n) => n.answer === 'disagreed').map((n) => ({ composition: n.composition, scene: n.scene, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
+
+Findings of yours people agreed with (keep seeing these):
+${JSON.stringify(answered.filter((n) => n.answer === 'agreed').map((n) => ({ composition: n.composition, scene: n.scene, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
 
 Open review notes from people:
 ${JSON.stringify(openNotes.map((n) => ({ t: n.t, scene: n.scene, text: n.text })))}
@@ -159,10 +173,11 @@ The two images are contact sheets of the key frames, light theme then dark theme
       scene: n.scene && c.scenes.some((s) => s.id === n.scene) ? n.scene : sceneAt(n.t),
       ...(n.layer ? { layer: n.layer } : {}),
       text: n.text,
+      verdict: n.verdict,
       author: 'judge',
       status: 'open' as const,
     }));
-    d.notes = [...(d.notes || []).filter((n) => !(n.author === 'judge' && n.status !== 'resolved')), ...saved];
+    d.notes = [...(d.notes || []).filter((n) => !(n.author === 'judge' && n.status !== 'resolved' && !n.answer)), ...saved];
     ctx.project.put('compositions', i.composition, d);
   }
   return { ...v, model: JUDGE.model, sheets: sheets.map((f) => path.relative(ctx.project.dir, f)), saved };

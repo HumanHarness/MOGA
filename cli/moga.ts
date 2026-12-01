@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // MOGA CLI, generated from the operation registry: `moga <operation> [args] [--flag value]`.
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
-import { registry, OPS } from '../ops/registry.ts';
+import { clipsSettled, registry, OPS } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler, listen } from '../server/http.ts';
 import type { CheckResult } from '../ops/verify.ts';
@@ -90,6 +90,7 @@ function printLint(r: CheckResult) {
     console.error('error: ' + (e as Error).message);
     process.exitCode = 2;
   } finally {
+    await clipsSettled(); // a mark's clip renders after it is saved: let it land before the browser closes
     await ctx.renderer.close();
   }
 })();

@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { registry } from '../ops/registry.ts';
+import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -54,6 +54,9 @@ const bad = await run('mark_example', {
 await run('promote_example', { id: good.id, name: 'cardTrio' });
 await run('add_note', { composition: 'teaser', t: 0, to: 2.67, text: '标题出现太慢' });
 await run('add_note', { composition: 'teaser', t: 2.2, text: '标题停太久，最后半秒画面是死的，提前接下一个动作', author: 'judge' });
+// model findings to agree or disagree with: the model says what it sees, good as well as bad
+await run('add_note', { composition: 'teaser', t: 3.4, scene: 'team', layer: 'card2', text: '三张卡片依次出场，节奏清楚', verdict: 'good', author: 'judge' });
+await run('add_note', { composition: 'teaser', t: 9, scene: 'endcard', layer: 'logo', text: '结尾 logo 太小，看不清', verdict: 'bad', author: 'judge' });
 
 // a reference: the one given, or a generated clip
 fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
@@ -104,5 +107,6 @@ fs.writeFileSync(
     2,
   ),
 );
+await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);

@@ -6,13 +6,14 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
+import { TextField } from '../ui/field';
 import type { Example, Note, Timeline } from '../api';
-import { composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
+import { answerFinding, composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
 import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
@@ -100,8 +101,46 @@ function Bar() {
               {`${note()!.author === 'judge' ? '模型评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${note()!.status === 'resolved' ? ' · 已解决' : ''}`}
             </Text>
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
-            <If when={note()!.resolution}>
+            <If when={note()!.resolution && !note()!.answer}>
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`处理：${note()!.resolution}`}</Text>
+            </If>
+            <If when={note()!.answer}>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="finding-answer">
+                {`${
+                  note()!.answer === 'agreed'
+                    ? `同意：记成了${note()!.verdict === 'good' ? '正例' : '反例'}${note()!.verdict === 'good' ? '' : '，等着修'}`
+                    : '不同意：下次评审不会再这样说'
+                }${note()!.why ? ` · ${note()!.why}` : ''}`}
+              </Text>
+            </If>
+            {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
+            <If when={note()!.author === 'judge' && !note()!.answer}>
+              <If when={answering()}>
+                <View class="flex-row items-center gap-(--space-2) pt-(--space-1)">
+                  <View class="flex-1">
+                    <TextField
+                      value={why()}
+                      onChange={why.set}
+                      onSubmit={() => answer(note())}
+                      autoFocus
+                      label={answering() === 'agree' ? '同意，因为' : '不同意，因为'}
+                      placeholder="可以不写"
+                      testID="finding-why"
+                    />
+                  </View>
+                  <Button label="确定" icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
+                  <IconButton icon="x" label="取消" size="sm" onPress={() => answering.set(null)} />
+                </View>
+              </If>
+              <If when={!answering()}>
+                <View class="flex-row items-center gap-(--space-2) pt-(--space-1)">
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {`模型觉得这里${note()!.verdict === 'good' ? '好' : '不好'}，你同意吗？`}
+                  </Text>
+                  <Button label="同意" icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
+                  <Button label="不同意" icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
+                </View>
+              </If>
             </If>
           </View>
           <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
@@ -113,6 +152,23 @@ function Bar() {
       </If>
     </View>
   );
+}
+
+// ---- answering a model's finding
+const answering = signal<'agree' | 'disagree' | null>(null);
+const why = signal('');
+// an answer half given belongs to the finding it was started on
+effect(() => {
+  focused();
+  answering.set(null);
+  why.set('');
+});
+async function answer(n: Note | null) {
+  const a = answering();
+  if (!n || !a) return;
+  await answerFinding(n.id, a, why());
+  answering.set(null);
+  why.set('');
 }
 
 // ---- the lanes: every lane draws the same window of time (zoom and the time at its left edge), so they stay in line

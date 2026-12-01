@@ -39,6 +39,11 @@ export type Example = {
   scores?: Record<string, number>;
   phrases?: string[];
   still?: string;
+  /** The judged stretch as it looked then (a small MP4) and a strip of its frames; kept after fixes and deletes. */
+  clip?: string;
+  strip?: string;
+  /** What it was judged on is gone (deleted, or a linked video moved); the clip and snapshot remain. */
+  gone?: boolean;
   guard?: { rule: string; how?: string };
   promoted?: { asset?: string; template?: string };
   createdAt: string;
@@ -54,6 +59,12 @@ export type Note = {
   resolution?: string;
   scene?: string;
   layer?: string;
+  /** What a note says of the moment: bad or good (a model's finding always says one). */
+  verdict?: 'good' | 'bad';
+  /** A person's answer to a model's finding: agreed (it became an example) or disagreed (the model's view was wrong). */
+  answer?: 'agreed' | 'disagreed';
+  why?: string;
+  example?: string;
 };
 export type Timeline = {
   /** The composition this timeline is of, or null for an asset seen on its own. */
