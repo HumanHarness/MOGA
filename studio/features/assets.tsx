@@ -14,6 +14,7 @@ import { op, base, type Example } from '../api';
 import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
+import { sounding, toggleSound } from './listen';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -357,11 +358,16 @@ function said(text: string, refs: Ref[], skill = false) {
   tell(text, { label: '撤回', run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media' && r.kind !== 'codebase' && r.kind !== 'site';
+const opens = (r: Row) =>
+  r.kind !== 'template' &&
+  r.kind !== 'skill' &&
+  r.kind !== 'codebase' &&
+  r.kind !== 'site' &&
+  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') openTab({ kind: r.kind, name: r.name });
+  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });
@@ -470,6 +476,41 @@ const refOf = (r: Row): Ref | null =>
       ? { kind: 'example', id: r.name, label: r.title }
       : { kind: r.kind, id: r.name, label: r.title };
 
+/** The far-right column of a row that can be seen or heard: a picture's thumbnail (a press opens it), or a filled
+ * play button, which plays a sound in place and opens a video in its tab, playing. */
+function RowMedia(props: { r: Row }) {
+  const r = props.r;
+  if (r.project) return null;
+  if (r.kind === 'media' && r.media === 'image')
+    return (
+      <Press
+        onPress={() => open(r)}
+        accessibilityLabel={`看 ${r.title}`}
+        class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
+        testID={`thumb-${r.name}`}
+      >
+        <Image src={`${base()}/${r.name}`} class="h-full w-full object-cover" />
+      </Press>
+    );
+  const sound = r.kind === 'media' && r.media === 'audio';
+  if (!sound && r.kind !== 'reference') return null;
+  const on = () => sound && sounding() === r.name;
+  return (
+    <Press
+      onPress={() => {
+        if (sound) return toggleSound(r.name);
+        open(r);
+        playing.set(true);
+      }}
+      accessibilityLabel={on() ? `暂停 ${r.title}` : `播放 ${r.title}`}
+      class="h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary hover:bg-primary/90"
+      testID={`play-${r.kind}-${r.name}`}
+    >
+      <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
+    </Press>
+  );
+}
+
 function ItemRow(props: { r: Row }) {
   const r = props.r;
   const here = () => picked().includes(keyOf(r));
@@ -549,6 +590,7 @@ function ItemRow(props: { r: Row }) {
           ) : null}
         </>
       )}
+      <RowMedia r={r} />
     </View>
   );
 }
