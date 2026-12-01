@@ -13,10 +13,11 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { active, listModels, readProviders } from './providers.ts';
+import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
-export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult, Usage } from './turn.ts';
-import type { ToolCall, TurnEvent, TurnInput, TurnResult, Usage } from './turn.ts';
+export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
+import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 /** A model an engine can answer with: Claude Code's (Opus, Sonnet, Haiku…), Codex's, an API's. */
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
@@ -123,7 +124,6 @@ const claude: Engine = {
     let text = '';
     let session: string | undefined;
     let model: string | undefined;
-    let usage: Usage | undefined;
     const tools: ToolCall[] = [];
     for await (const m of q) {
       const msg = rec(m);
@@ -146,16 +146,13 @@ const claude: Engine = {
         }
       if (msg.type === 'result') {
         session = msg.session_id ?? session;
+        // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
+        for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: 'subscription' });
         if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
         if (!text && msg.result) text = msg.result;
-        const u = rec(msg.usage);
-        usage = {
-          input: (Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0),
-          output: Number(u.output_tokens) || 0,
-        };
       }
     }
-    return { text, session, tools, model, usage };
+    return { text, session, tools, model };
   },
 };
 
@@ -223,12 +220,12 @@ const codex: Engine = {
     return new Promise<TurnResult>((resolve, reject) => {
       let text = '';
       let thread = i.session;
+      let model = i.model;
       const tools: ToolCall[] = [];
-      const usage = { input: 0, output: 0 };
       const done = (err?: Error) => {
         child.kill('SIGTERM');
         if (err) reject(err);
-        else resolve({ text, session: thread, tools, ...(usage.input || usage.output ? { usage } : {}) });
+        else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
       };
       child.on('error', (e) => done(new Error(`Codex: ${e.message}`)));
       child.on('exit', (code) => pending.size && done(new Error(`Codex exited (${code}): ${stderr.trim()}`)));
@@ -257,11 +254,10 @@ const codex: Engine = {
           return;
         }
         const params = rec(m.params);
-        // each model call's tokens (`last`); their sum is the turn's
+        // each model response's tokens, as Codex counts them
         if (m.method === 'thread/tokenUsage/updated') {
-          const last = rec(rec(params.tokenUsage).last);
-          usage.input += Number(last.inputTokens) || 0;
-          usage.output += Number(last.outputTokens) || 0;
+          const usage = fromCodex(model ?? 'codex', rec(params.tokenUsage).last);
+          if (usage) on({ kind: 'usage', usage, billing: 'subscription' });
         }
         if (m.method === 'item/completed') {
           const item = rec(params.item);
@@ -291,6 +287,7 @@ const codex: Engine = {
         const common = { cwd: i.projectDir, developerInstructions: i.system };
         const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
         thread = rec(r.thread).id ?? thread;
+        model ??= typeof r.model === 'string' ? r.model : undefined;
         await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }], ...(i.model ? { model: i.model } : {}) });
       })().catch(done);
     });
@@ -369,7 +366,7 @@ const deepseek: Engine = {
   async turn(i, on) {
     const key = process.env.OPENCODE_GO_API_KEY;
     if (!key) throw new Error('DeepSeek: set OPENCODE_GO_API_KEY');
-    return apiTurn({ url: DEEPSEEK.url.replace(/\/$/, ''), key, model: i.model ?? DEEPSEEK.model }, mcpTools(i), i, on);
+    return apiTurn({ url: DEEPSEEK.url.replace(/\/$/, ''), key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, mcpTools(i), i, on);
   },
 };
 
@@ -397,7 +394,7 @@ export function apiEngine(tools: (i: TurnInput) => Tools): Engine {
     async turn(i, on) {
       const a = active();
       if ('missing' in a) throw new Error(a.missing);
-      return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers }, tools(i), i, on);
+      return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers }, tools(i), i, on);
     },
   };
 }

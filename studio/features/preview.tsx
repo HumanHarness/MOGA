@@ -78,6 +78,7 @@ import {
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
 import { CompareStage, comparing } from './compare';
+import { Inbox } from './inbox';
 import { t as tr } from 'nsh/i18n';
 
 let web: WebViewRef | null = null;
@@ -113,7 +114,7 @@ function onMessage(data: string) {
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'time' && playing()) playhead.set((m as { t: number }).t);
+  } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
   else if (m.type === 'pick') {
@@ -1167,6 +1168,10 @@ export function PreviewPane() {
                     <Outlines width={size().width} />
                   </View>
                 </If>
+              </If>
+              {/* what agents changed that waits for a look: over the preview, not in the compare tab it opens */}
+              <If when={!comparing()}>
+                <Inbox />
               </If>
             </View>
             <If when={showing()}>

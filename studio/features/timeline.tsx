@@ -909,6 +909,52 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
   );
 }
 
+/** The block under the pointer, which shows its actions. */
+const hoverPart = signal<Block | null>(null);
+
+/** Quote and note on one block, at its right end over its content: icons, with their words where the block is wide. */
+function ClipActions(props: { p: Block; wide: boolean }) {
+  const take = () => {
+    pickLayer(props.p.scene, props.p.layer);
+    seek(props.p.start);
+  };
+  const act = (icon: IconName, label: string, run: () => void, testID: string) => (
+    <Press
+      onPress={run}
+      accessibilityLabel={label}
+      class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-surface-container-lowest px-(--space-3) shadow-sm hover:bg-surface-container"
+      testID={testID}
+    >
+      <Icon name={icon} size={16} tone="primary" />
+      <If when={props.wide}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary">{label}</Text>
+      </If>
+    </Press>
+  );
+  return (
+    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)">
+      {act(
+        'quote',
+        tr('common.quote'),
+        () => {
+          take();
+          quoteSelection(selection());
+        },
+        `part-quote-${props.p.scene}-${props.p.layer}`,
+      )}
+      {act(
+        'message-square-plus',
+        tr('common.comment'),
+        () => {
+          take();
+          writing.set('note');
+        },
+        `part-comment-${props.p.scene}-${props.p.layer}`,
+      )}
+    </View>
+  );
+}
+
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
   // a track the preview does not show now (hidden, or others soloed) is drawn faint
@@ -933,6 +979,8 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={tr('timeline.clip', { name: p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
+            onMouseEnter={() => hoverPart.set(p)}
+            onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
           >
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
@@ -950,6 +998,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               </Text>
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
+            {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
+            <If when={hoverPart() === p && !!composition()}>
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 150} />
+            </If>
           </View>
         );
       })}

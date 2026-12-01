@@ -15,6 +15,7 @@ import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
+import { recordUsage } from '../ops/usage.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -386,6 +387,9 @@ When the person says something is good or bad, record it with mark_example (scop
             }),
         },
         (e) => {
+          // what a model call used goes to the usage ledger, not into the conversation
+          if (e.kind === 'usage')
+            return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
           else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
           else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
@@ -445,7 +449,7 @@ When the person says something is good or bad, record it with mark_example (scop
             } else if (e.kind === 'answered') {
               const q = live.events.find((x): x is Extract<TurnEvent, { kind: 'ask' }> => x.kind === 'ask' && x.ask.id === e.id);
               writer.write({ type: 'data-ask', id: e.id, data: { ...q?.ask, id: e.id, allow: e.allow } });
-            } else {
+            } else if (e.kind === 'tool') {
               const cid = `${live.reply}-c${n++}`;
               writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
               if (e.call.ok === false) writer.write({ type: 'tool-output-error', toolCallId: cid, errorText: 'failed', dynamic: true });

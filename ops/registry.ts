@@ -32,6 +32,8 @@ import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
+import { PERIODS, usageReport } from './usage.ts';
+import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -2369,6 +2371,53 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'usage',
+    fr: 'FR10',
+    description:
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+    input: {
+      type: 'object',
+      properties: {
+        period: { enum: PERIODS, default: '7d' },
+        by: { enum: ['model', 'provider'], default: 'model' },
+        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
+      },
+    },
+    positional: ['period'],
+    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+  },
+  {
+    name: 'list_prices',
+    fr: 'FR10',
+    description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
+    input: { type: 'object', properties: {} },
+    run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
+  },
+  {
+    name: 'set_price',
+    fr: 'FR10',
+    description:
+      "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
+    input: {
+      type: 'object',
+      required: ['model'],
+      properties: {
+        model: { type: 'string' },
+        input: { type: 'number', minimum: 0 },
+        output: { type: 'number', minimum: 0 },
+        cacheRead: { type: 'number', minimum: 0 },
+        cacheWrite: { type: 'number', minimum: 0 },
+        remove: { type: 'boolean' },
+      },
+    },
+    positional: ['model'],
+    run: (_ctx, i) => {
+      if (i.remove) return { price: setPrice(i.model, null) };
+      if (i.input === undefined || i.output === undefined) throw new Error('give input and output prices (US dollars per million tokens), or remove');
+      return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
+    },
+  },
+  {
     name: 'list_skills',
     fr: 'FR8',
     description: 'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/).',
@@ -3114,6 +3163,14 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'pending_changes',
+    fr: 'FR1',
+    description:
+      "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too.",
+    input: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, default: 20 }, all: { type: 'boolean' } } },
+    run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
+  },
+  {
     name: 'review_change',
     fr: 'FR1',
     description:
@@ -3265,6 +3322,8 @@ function commitOf(ctx: Context, op: string, i: In) {
       kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
       ...(ctx.surface ? { surface: ctx.surface } : {}),
       ...(ctx.by ? { by: ctx.by } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+      ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),

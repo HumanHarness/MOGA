@@ -859,6 +859,34 @@ function Composer() {
       { when: 'always', overFocused: true },
     );
   });
+  // where the editor lets Enter through while the list is open (the web's, and macOS's Return), it splits the line and
+  // the list closes with nothing taken: the split is taken back and the highlighted row taken in its place
+  const lines = () => ed.doc.content?.length ?? 0;
+  let listed: { a: NonNullable<ReturnType<typeof active>>; o: Option; lines: number } | null = null;
+  const snap = () => {
+    const at = ed.suggestion('at');
+    const slash = ed.suggestion('slash');
+    const st = at?.active ? { sign: '@', st: at } : slash?.active ? { sign: '/', st: slash } : null;
+    const o = options()[hi()];
+    listed = st && o ? { a: { sign: st.sign, query: st.st.query ?? '', from: st.st.range.from, to: st.st.range.to }, o, lines: lines() } : null;
+  };
+  // the list fills in after the typing (its rows come a moment later), so it is noted again as it changes
+  effect(() => {
+    options();
+    hi();
+    untracked(snap);
+  });
+  ed.on('revision', () => {
+    const was = listed;
+    const caret = ed.selection.head ?? -1;
+    if (was && lines() === was.lines + 1 && caret === was.a.to + 2 && ed.textBetween(was.a.from, was.a.to) === `${was.a.sign}${was.a.query}`) {
+      listed = null;
+      ed.run({ command: 'chain', commands: [{ command: 'setTextSelection', pos: was.a.to, head: caret }, { command: 'deleteSelection' }] });
+      active.set(was.a);
+      return pick(was.o);
+    }
+    snap();
+  });
   let counted = 0;
   ed.on('transaction', () => {
     const st = ed.suggestion('at')?.active ? ed.suggestion('at') : ed.suggestion('slash');

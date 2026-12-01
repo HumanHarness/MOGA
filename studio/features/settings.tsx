@@ -40,6 +40,7 @@ import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, PresetPick } from './setup';
 import { ProviderSettings } from './providers';
+import { UsagePage } from './usage';
 import { t as tr } from 'nsh/i18n';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
@@ -194,11 +195,12 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
-type Section = 'appearance' | 'general' | 'agent' | 'keys' | 'rating' | 'projects' | 'panels';
+type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
   ['agent', 'bot'],
+  ['usage', 'chart-column-stacked'],
   ['keys', 'keyboard'],
   ['rating', 'star'],
   ['projects', 'server'],
@@ -389,6 +391,8 @@ function Page(props: { id: Section }) {
           </Row>
         </>
       );
+    case 'usage':
+      return <UsagePage />;
     case 'keys':
       return (
         <Row title={tr('settings.section.keys')} body={tr('settings.keys_body')}>

@@ -1,4 +1,6 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
+import type { Usage } from '../ops/usage.ts';
+
 /** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
  * the order they happened. */
 export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
@@ -10,7 +12,9 @@ export type TurnEvent =
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'ask'; ask: Ask }
-  | { kind: 'answered'; id: string; allow: boolean };
+  | { kind: 'answered'; id: string; allow: boolean }
+  /** What one model call used, as soon as it is known (a turn stopped half-way has still spent it). */
+  | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' };
 export type TurnInput = {
   system: string;
   prompt: string;
@@ -27,6 +31,4 @@ export type TurnInput = {
   /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
   ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
 };
-/** Tokens a turn read (its input, cached or not, over every model call) and wrote (reasoning included). */
-export type Usage = { input?: number; output?: number };
-export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; usage?: Usage };
+export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };

@@ -173,7 +173,7 @@ export type Commit = {
   id: string;
   parent: string | null;
   at: string;
-  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string }; client?: string; session?: string };
   op: string;
   message: string;
   changes: { path: string; before: string | null; after: string | null }[];
@@ -207,6 +207,19 @@ export type Unit = {
   was?: { scene: string };
 };
 export type Changes = { from: string; to: string; units: Unit[] };
+/** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
+export type Batch = {
+  from: string;
+  to: string;
+  at: string;
+  by: { chat: string; message: string } | null;
+  client?: string;
+  surface?: string;
+  commits: string[];
+  messages: string[];
+  units: number;
+  pending: Unit[];
+};
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {
