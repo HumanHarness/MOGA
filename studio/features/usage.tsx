@@ -58,8 +58,9 @@ const load = () =>
   );
 
 const PERIODS: Period[] = ['today', '7d', '4w', '12w'];
-/** A colour per series, M3 roles in the order the biggest spenders take them; the rest share the last. */
-const SERIES_FILL = ['bg-primary', 'bg-tertiary', 'bg-good', 'bg-secondary', 'bg-tertiary-container', 'bg-outline'];
+/** A colour per series, in the order the biggest spenders take them (dark and light roles alternate, so neighbours in a
+ * stack differ in both themes); the rest share the last. */
+const SERIES_FILL = ['bg-primary', 'bg-good', 'bg-foreground', 'bg-primary-container', 'bg-good-strong', 'bg-outline'];
 const fillOf = (r: UsageReport, s: string) => SERIES_FILL[s === 'other' ? SERIES_FILL.length - 1 : Math.min(r.series.indexOf(s), SERIES_FILL.length - 1)];
 /** How tall the bars may grow, and the least a non-empty segment shows. */
 const CHART_HEIGHT = 160;
@@ -313,7 +314,7 @@ function Prices() {
         {COLUMNS.map((c) => (
           <Text class={`w-18 text-right ${LABEL} text-muted-foreground`}>{tr(`usage.kind.${c}`)}</Text>
         ))}
-        <View class="w-18" />
+        <View class="w-17" />
       </View>
       {rows().map((p) => (
         <PriceLine p={p} editing={editing() === p.model} onEdit={(on) => editing.set(on ? p.model : null)} />

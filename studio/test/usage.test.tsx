@@ -29,7 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the price table: a used model with no price is listed first, to fill in
     await app.press('id:segment-cost');
     await app.waitFor('id:price-edit-kimi-k3');
-    await app.scrollTo?.('id:usage-prices');
+    await app.scroll('id:settings', 700);
     await app.press('id:price-edit-kimi-k3');
     await app.waitFor('id:price-input');
     await app.wait(300);
