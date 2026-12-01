@@ -181,7 +181,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   // the headline enters letter by letter: each letter rises 24 px
   const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'char:y');
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
-  assert.equal(y.peakSpeed, Math.round(24 * 8.26));
+  assert.equal(y.peakSpeed, Math.round(24 * 7.5)); // out(3) over 0.4 s starts at 3 / 0.4 moves a second
   const presets = await run('list_motion', { role: 'emphasis' });
   assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
@@ -200,7 +200,7 @@ test('motion rules audit curves by role: overshoot, speed, stagger, exits, linea
   card('card3').motion.push({ use: 'fade-out', at: 2 });
   card('card3').anim = [{ prop: 'opacity', from: 1, to: 0.5, at: 1.5, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }];
   card('label3').anim = [{ prop: 'x', from: 1200, to: 1440, at: 1, ease: 'linear', dur: 0.1 }];
-  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{md.sys.motion.spring.expressive.spatial.slow}' }] } };
+  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{video.motion.spring.soft}' }] } };
   card('card2').motion.push({ use: 'slow-out', at: 2 });
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
@@ -254,6 +254,178 @@ test('a spring by feel: bounce and perceived duration map to stiffness and dampi
   const calm = MG.curveStats(MG.easeSpec({ ease: { bounce: 0.1, dur: 0.5 } }, tokens)!);
   assert.ok(MG.curveStats(inline).overshoot > calm.overshoot && calm.overshoot > 0);
   assert.equal(MG.easeSpec({ ease: { bounce: 2, dur: 0.5 } }, tokens), null);
+});
+
+test('named curves from Anime.js: power, back, elastic, steps, irregular and linear stops, audited like any ease', async () => {
+  const MG = await import('../core/core.ts');
+  const E = await import('../core/eases.ts');
+  const at = (n: string, u: number) => +MG.namedEase(n)!(u).toFixed(3);
+  assert.equal(at('out(3)', 0.5), 0.875);
+  assert.equal(at('inOutQuad', 0.25), 0.125);
+  assert.ok(at('outBack(1.4)', 0.6) > 1, 'back swings past');
+  assert.deepEqual(
+    [0.1, 0.3, 0.6, 0.99].map((u) => at('steps(4)', u)),
+    [0, 0.25, 0.5, 0.75],
+  );
+  assert.equal(at('linear(0, 0.6 30%, 1)', 0.3), 0.6);
+  assert.deepEqual(
+    [0.2, 0.5, 0.8].map((u) => E.irregular(12, 1, 7)(u)),
+    [0.2, 0.5, 0.8].map((u) => E.irregular(12, 1, 7)(u)),
+    'a seeded irregular ease is the same every render',
+  );
+  for (const bad of ['bogus', 'outQuad(2)', 'linear(1)']) assert.equal(MG.namedEase(bad), null, bad);
+  // inline as { curve, dur }, as a bare string over the step's dur, and as a token; the motion audit measures it
+  const tokens = MG.flattenTokens({ snap: { $type: 'curve', $value: { curve: 'outBack(1.4)', dur: 0.6 } } } as any);
+  const inline = MG.easeSpec({ ease: { curve: 'outBack(1.4)', dur: 0.6 } }, tokens)!;
+  assert.deepEqual(inline, { kind: 'curve', name: 'outBack(1.4)', d: 0.6, settle: 0.6 });
+  assert.deepEqual(MG.easeSpec({ ease: 'outBack(1.4)', dur: 0.6 }, tokens), inline);
+  assert.deepEqual(MG.easeSpec({ ease: '{snap}' }, tokens), inline);
+  assert.ok(Math.abs(MG.curveStats(inline).overshoot - 0.07) < 0.01);
+  assert.equal(MG.curveStats(MG.easeSpec({ ease: 'inOutSine', dur: 0.5 }, tokens)!).overshoot, 0);
+  assert.equal(MG.easeSpec({ ease: { curve: 'nope', dur: 1 } }, tokens), null);
+});
+
+test('compare hands back the reference move as an ease the copy can use', async () => {
+  const { easeOf } = await import('../ops/compare.ts');
+  // a dot slides from x 0.2 to 0.8 on an ease-out over 10 frames, then rests
+  const xs = [0.2, 0.2, ...Array.from({ length: 10 }, (_, i) => 0.2 + 0.6 * (1 - (1 - (i + 1) / 10) ** 3)), 0.8, 0.8, 0.8];
+  const e = easeOf(
+    xs.map((cx) => ({ ink: 0.05, cx, cy: 0.5, edge: 1 })),
+    30,
+  )!;
+  assert.match(e.curve, /^linear\(0, /);
+  assert.ok(e.dur > 0.15 && e.dur < 0.45, String(e.dur));
+  const MG = await import('../core/core.ts');
+  const f = MG.namedEase(e.curve)!;
+  assert.ok(f(0.3) > 0.5, 'keeps the ease-out: most of the way there by a third of the time');
+  assert.equal(
+    easeOf(
+      xs.map(() => ({ ink: 0.05, cx: 0.5, cy: 0.5, edge: 1 })),
+      30,
+    ),
+    undefined,
+  );
+});
+
+test('stagger like Anime.js: from the centre, the edges or at random, on a split headline and on a grid of layers', async () => {
+  const MG = await import('../core/core.ts');
+  const line = (n: number) => Array.from({ length: n }, (_, i) => [i, 0] as [number, number]);
+  assert.deepEqual(MG.staggerDelays(line(5), { each: 0.1, from: 'center' }), [0.2, 0.1, 0, 0.1, 0.2]);
+  assert.deepEqual(MG.staggerDelays(line(5), { each: 0.1, from: 'edges' }), [0, 0.1, 0.2, 0.1, 0]);
+  assert.deepEqual(MG.staggerDelays(line(3), { each: 0.1, from: 'last' }), [0.2, 0.1, 0]);
+  const r = MG.staggerDelays(line(6), { each: 0.1, from: 'random', seed: 5 });
+  assert.deepEqual(r, MG.staggerDelays(line(6), { each: 0.1, from: 'random', seed: 5 }), 'seeded');
+  assert.deepEqual([...r].sort(), [0, 0.1, 0.2, 0.3, 0.4, 0.5]);
+  const eased = MG.staggerDelays(line(5), { each: 0.1, ease: 'in(2)' });
+  assert.ok(eased[1] < 0.1 && eased[4] === 0.4, 'in(2) bunches the first units, the spread stays the same');
+  // a split text with staggerFrom: the tail is the largest delay, not n − 1 steps
+  assert.deepEqual(MG.unitDelays({ stagger: 0.05, staggerFrom: 'center' }, 5, {}), [0.1, 0.05, 0, 0.05, 0.1]);
+  assert.deepEqual(MG.unitDelays({}, 3, {}), [0, 1 / 30, 2 / 30]);
+
+  // a 3 × 3 grid of cards waves out from the middle one
+  const cards = Array.from({ length: 9 }, (_, k) => ({
+    id: 'c' + k,
+    type: 'rect',
+    props: { x: 300 + (k % 3) * 400, y: 200 + Math.floor(k / 3) * 250, w: 300, h: 200, fill: '{md.sys.color.primary}' },
+    motion: [{ use: 'rise', at: 0.5 }],
+  }));
+  await run('put_composition', {
+    name: 'stagger-grid',
+    composition: { meta: { width: 1920, height: 1080, fps: 30 }, scenes: [{ id: 'grid', start: 0, end: 3, layers: cards }] },
+  });
+  try {
+    const out = await run('stagger_layers', { composition: 'stagger-grid', scene: 'grid', layers: cards.map((c) => c.id), each: 0.06, from: 'center' });
+    const at = Object.fromEntries(out.map((o: any) => [o.layer, o.at]));
+    assert.equal(at.c4, 0.5);
+    assert.ok(at.c1 > at.c4 && at.c0 > at.c1 && at.c0 === at.c8, JSON.stringify(at));
+    const doc = await run('get_composition', { name: 'stagger-grid' });
+    assert.equal(doc.scenes[0].layers[0].motion[0].at, Math.round(at.c0 * 30) + 'f', 'starts land on whole frames');
+    await assert.rejects(run('stagger_layers', { composition: 'stagger-grid', scene: 'grid', layers: ['c0', 'nope'], each: 0.1 }));
+  } finally {
+    await run('delete_composition', { name: 'stagger-grid' });
+  }
+});
+
+test('a shape layer draws its stroke on with draw-on, measured like any entrance', async () => {
+  const doc = {
+    meta: { width: 1920, height: 1080, fps: 30 },
+    scenes: [
+      {
+        id: 'ink',
+        start: 0,
+        end: 2,
+        layers: [
+          {
+            id: 'tick',
+            type: 'shape',
+            props: { x: 960, y: 540, w: 300, h: 200, d: 'M20 110 L110 180 L280 20', stroke: '{md.sys.color.primary}', strokeWidth: 24 },
+            motion: [{ use: 'draw-on', at: 0.2 }],
+          },
+        ],
+      },
+    ],
+  };
+  await run('put_composition', { name: 'draw-tick', composition: doc });
+  try {
+    const MG = await import('../core/core.ts');
+    const c = ctx.project.compiled({ composition: 'draw-tick' } as any);
+    const l = c.scenes[0].layers[0];
+    const at = (t: number) => Number(MG.layerProps(l, t, c).draw);
+    assert.equal(at(0.1), 0);
+    assert.ok(at(0.65) > 0.3 && at(0.65) < 0.7, String(at(0.65)));
+    assert.equal(at(1.2), 1);
+    const m = await run('motion', { composition: 'draw-tick' });
+    assert.deepEqual(
+      m.map((x: any) => [x.prop, x.preset, x.role, x.curve, x.overshoot]),
+      [['draw', 'draw-on', 'enter', 'inOutQuad', 0]],
+    );
+    const r = await run('lint', { composition: 'draw-tick', render: false });
+    assert.deepEqual(
+      r.issues.filter((x: any) => x.severity === 'error'),
+      [],
+    );
+  } finally {
+    await run('delete_composition', { name: 'draw-tick' });
+  }
+});
+
+test('picking one variant marks it good and the others bad, as cases distill reads', async () => {
+  const card = (ease: unknown) => ({
+    meta: { width: 1920, height: 1080, fps: 30 },
+    scenes: [
+      {
+        id: 'one',
+        start: 0,
+        end: 2,
+        layers: [
+          {
+            id: 'card',
+            type: 'rect',
+            props: { x: 960, y: 540, w: 400, h: 260, fill: '{md.sys.color.primary}' },
+            anim: [{ prop: 'y', from: 700, to: 540, at: 0.2, ease }],
+          },
+        ],
+      },
+    ],
+  });
+  await run('put_composition', { name: 'pick-calm', composition: card({ bounce: 0.1, dur: 0.5 }) });
+  await run('put_composition', { name: 'pick-bouncy', composition: card({ bounce: 0.5, dur: 0.5 }) });
+  try {
+    await assert.rejects(run('pick_variant', { variants: ['pick-calm', 'pick-bouncy'], pick: 'nope' }));
+    const marks = await run('pick_variant', { variants: ['pick-calm', 'pick-bouncy'], pick: 'pick-calm', scene: 'one', layer: 'card', note: '更稳' });
+    assert.equal(marks.length, 2);
+    const cases = (await run('cases', {})).filter((c: any) => /pick-(calm|bouncy)/.test(c.id + c.text));
+    const by = (v: string) => cases.find((c: any) => c.verdict === v);
+    assert.match(by('good').text, /更稳 \(picked over pick-bouncy\)/);
+    assert.match(by('bad').text, /pick-calm was picked over this/);
+    assert.ok(
+      by('bad').features['enter.bounce'] > by('good').features['enter.bounce'] ||
+        by('bad').features['enter.overshoot'] > by('good').features['enter.overshoot'],
+    );
+  } finally {
+    await run('delete_composition', { name: 'pick-calm', examples: 'delete' });
+    await run('delete_composition', { name: 'pick-bouncy', examples: 'delete' });
+  }
 });
 
 test('measured curves: a bezier ease token, letter-by-letter entrances, and the lint that asks for them', async () => {

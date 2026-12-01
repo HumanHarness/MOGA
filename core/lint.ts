@@ -1,6 +1,6 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
-import { isRef, isColor, easeSpec, curveStats, springFeel, resolve, typeTimes, BASE_LIMITS } from './core.ts';
+import { isRef, isColor, easeSpec, curveStats, springFeel, unitDelays, resolve, typeTimes, BASE_LIMITS } from './core.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -133,7 +133,8 @@ export type Move = {
   /** Curve shape (spring, cubic bezier or linear), or null when the ease does not resolve. */
   curve:
     | (ReturnType<typeof curveStats> & {
-        kind: 'spring' | 'linear' | 'bezier';
+        kind: 'spring' | 'linear' | 'bezier' | 'curve';
+        curve?: string;
         stiffness?: number;
         damping?: number;
         bounce?: number;
@@ -149,7 +150,7 @@ export function unitTail(l: CompiledLayer, c: Compiled): number {
   if (!l.props.split) return 0;
   const text = String(resolve(l.props.text, c.tokens) ?? '');
   const n = l.props.split === 'word' ? text.split(/\s+/).filter(Boolean).length : Array.from(text.replace(/\s+/g, '')).length;
-  return Math.max(0, n - 1) * (Number(resolve(l.props.stagger, c.tokens)) || 1 / 30);
+  return Math.max(0, ...unitDelays(l.props, n, c.tokens));
 }
 export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): Move[] {
   const px = c.meta.height / 1080;
@@ -165,7 +166,13 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
       last[seg.prop] = to;
       const curve = e && {
         kind: e.kind,
-        ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z, ...springFeel(e.k, e.z) } : e.kind === 'bezier' ? { bezier: e.p } : {}),
+        ...(e.kind === 'spring'
+          ? { stiffness: e.k, damping: e.z, ...springFeel(e.k, e.z) }
+          : e.kind === 'bezier'
+            ? { bezier: e.p }
+            : e.kind === 'curve'
+              ? { curve: e.name, dur: e.d }
+              : {}),
         ...curveStats(e),
       };
       // how far an edge travels: position directly, size from the centre, scale over the element's size
@@ -572,7 +579,7 @@ export function lintDoc(
       .filter((x) => Number.isFinite(x.at))
       .sort((a, b) => a.at - b.at);
     for (let k = 1; k < starts.length; k++)
-      if (starts[k].at - starts[k - 1].at < lim.minStagger - 1e-6)
+      if (starts[k].at - starts[k - 1].at < lim.minStagger - 1e-6 && !(starts[k].l.allow?.together && starts[k - 1].l.allow?.together))
         add(
           'motion/stagger',
           { scene: s.id, layer: starts[k].l.id, t: s.start + starts[k].at },

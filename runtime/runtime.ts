@@ -4,11 +4,12 @@
 // Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
+import { compile, layerProps, scenesAt, duration, clamp, resolve, unitDelays, MOTION_DEFAULTS, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage } from './footage.ts';
+const SVG = 'http://www.w3.org/2000/svg';
 
 type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void } };
 type Theme = 'light' | 'dark';
@@ -64,6 +65,13 @@ type Theme = 'light' | 'dark';
         }
         e.classList.add('layer', l.type);
         e.dataset.layer = l.id;
+        if (l.type === 'shape') {
+          const svg = document.createElementNS(SVG, 'svg');
+          const path = document.createElementNS(SVG, 'path');
+          path.setAttribute('pathLength', '1');
+          svg.appendChild(path);
+          e.appendChild(svg);
+        }
         if (l.type === 'image' || l.type === 'video') {
           const img = document.createElement('img');
           if (l.type === 'image') img.src = local(String(l.props.src));
@@ -85,7 +93,8 @@ type Theme = 'light' | 'dark';
   }
 
   // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale, fontWeight) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
+  // scale, fontWeight) are evaluated for unit i at lt − its delay (stagger per step, from staggerFrom, bent by staggerEase),
+  // so one preset gives each unit the same move, one after another.
   function units(text: string, by: string): string[] {
     if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
     return Array.from(text);
@@ -105,10 +114,11 @@ type Theme = 'light' | 'dark';
       );
       e._units = key;
     }
-    const stagger = Number(resolve(l.props.stagger, C.tokens)) || 1 / 30;
+    const spans = e.querySelectorAll<HTMLSpanElement>(':scope > .unit');
+    const delays = unitDelays(l.props, spans.length, C.tokens);
     let i = 0;
-    for (const span of e.querySelectorAll<HTMLSpanElement>(':scope > .unit')) {
-      const q = layerProps(l, lt - i * stagger, C, theme);
+    for (const span of spans) {
+      const q = layerProps(l, lt - delays[i], C, theme);
       const v = (k: string) => (q[k] === undefined ? MOTION_DEFAULTS[k] : Number(q[k]));
       span.style.opacity = String(clamp(v('char:opacity')));
       span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
@@ -253,6 +263,22 @@ type Theme = 'light' | 'dark';
       e.style.background = p.fill || 'transparent';
       e.style.borderRadius = (p.radius || 0) + 'px';
       if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
+    } else if (l.type === 'shape') {
+      // the path keeps a length of 1, so draw / drawStart are dash lengths: what shows runs from drawStart to drawStart + draw
+      e.style.width = w + 'px';
+      e.style.height = h + 'px';
+      const svg = e.firstElementChild as SVGSVGElement;
+      svg.setAttribute('viewBox', `0 0 ${w || 1} ${h || 1}`);
+      const path = svg.firstElementChild as SVGPathElement;
+      if (path.getAttribute('d') !== String(p.d || '')) path.setAttribute('d', String(p.d || ''));
+      path.setAttribute('fill', p.fill || 'none');
+      path.setAttribute('stroke', p.stroke || 'none');
+      path.setAttribute('stroke-width', String(p.strokeWidth ?? 8));
+      const start = clamp(Number(p.drawStart) || 0);
+      const len = p.draw === undefined ? 1 : clamp(Number(p.draw), 0, 1 - start);
+      path.setAttribute('stroke-dasharray', len >= 1 ? 'none' : `${len} 2`);
+      path.setAttribute('stroke-dashoffset', String(-start));
+      path.style.visibility = len <= 0.0005 && !p.fill ? 'hidden' : '';
     } else if (l.type === 'component') {
       const ce = e._c!;
       for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
