@@ -10,7 +10,7 @@ import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import * as versions from '../ops/history.ts';
-import { probeReference } from '../ops/references.ts';
+import { mediaKind, probeReference } from '../ops/references.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
@@ -40,7 +40,7 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
   id: string;
   scene?: string;
   /** The composition a note belongs to. */
@@ -223,6 +223,7 @@ export class Chats {
           .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
           .join('')}\n</${tag}>`;
       }
+      if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
         if (n)

@@ -1,6 +1,6 @@
-// Assets: one browser over the library (compositions, assets, references, templates and judged marks) with folders,
-// kind chips and a search across every folder. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Scroll, signal, Text, Video, View } from 'nsh';
+// Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
+// across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
+import { computed, effect, Image, Picker as Files, Scroll, signal, Text, Video, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -10,7 +10,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
-import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
+import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates } from '../store';
 import type { Ref } from '../api';
 
 const seek = (t: number) => {
@@ -88,7 +88,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -130,6 +130,7 @@ const KIND_NAME: Record<Kind, string> = {
   composition: '合成',
   asset: '素材',
   reference: '素材',
+  media: '素材',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -138,6 +139,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   composition: 'clapperboard',
   asset: 'shapes',
   reference: 'video',
+  media: 'image',
   template: 'layout-template',
   skill: 'slash',
   example: 'quote',
@@ -163,7 +165,7 @@ export async function browse() {
       folder: folder(),
       scope: scope(),
       // 素材 covers the videos brought in to learn from too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference'] : [k])),
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -177,6 +179,84 @@ effect(() => {
   templates();
   void browse();
 });
+/** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
+function base64(bytes: Uint8Array) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+/** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
+export async function importFiles(files: { name: string; file: File | null }[]) {
+  const done: string[] = [];
+  for (const f of files) {
+    if (!f.file) {
+      tell(`${f.name} 太大，没有导入`);
+      continue;
+    }
+    try {
+      await op('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) });
+      done.push(f.name);
+    } catch (e) {
+      tell(`${f.name}：${(e as Error).message}`);
+    }
+  }
+  if (done.length) tell(`导入了 ${done.join('、')}`);
+  await refresh();
+  await browse();
+}
+/** Files dropped from this computer: the server copies each from where it is. */
+async function importPaths(uris: string[]) {
+  const done: string[] = [];
+  for (const u of uris) {
+    const p = decodeURIComponent(u.replace(/^file:\/\//, ''));
+    const name = p.split('/').pop() ?? p;
+    try {
+      await op('import_file', { path: p });
+      done.push(name);
+    } catch (e) {
+      tell(`${name}：${(e as Error).message}`);
+    }
+  }
+  if (done.length) tell(`导入了 ${done.join('、')}`);
+  await refresh();
+  await browse();
+}
+async function importPicked() {
+  const files = await Files.pickFiles({
+    multiple: true,
+    filters: [
+      {
+        name: '素材和技能',
+        extensions: [
+          'mp4',
+          'mov',
+          'webm',
+          'm4v',
+          'mkv',
+          'png',
+          'jpg',
+          'jpeg',
+          'gif',
+          'webp',
+          'svg',
+          'avif',
+          'mp3',
+          'wav',
+          'm4a',
+          'aac',
+          'ogg',
+          'flac',
+          'srt',
+          'vtt',
+          'ass',
+          'json',
+          'md',
+        ],
+      },
+    ],
+  });
+  if (files.length) await importFiles(files);
+}
 let lastPress = 0;
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
@@ -192,7 +272,7 @@ function cite(r: Row) {
   if (ref) mention(ref);
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill';
+const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media';
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -388,12 +468,25 @@ function ItemRow(props: { r: Row }) {
 export function AssetsPane() {
   const counts = computed(() => listing()?.counts);
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
+  const over = signal(false);
   return (
-    <View class="flex-1">
+    <View
+      class={`flex-1 rounded-(--radius-lg) ${over() ? 'bg-primary/10' : ''}`}
+      // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={(e) => {
+        over.set(false);
+        if (e.files.length) return void importFiles(e.files);
+        void importPaths(e.uris);
+      }}
+      testID="library-drop"
+    >
       <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
         <View class="flex-1">
           <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
         </View>
+        <IconButton icon="plus" label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）" onPress={() => void importPicked()} testID="import" />
         <IconButton icon="folder-plus" label="新建文件夹" onPress={() => making.set(!making())} testID="new-folder" />
       </View>
       {/* which projects: this one, every project (to import from), or what of this one other projects use */}
@@ -406,7 +499,7 @@ export function AssetsPane() {
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
         {SHOWN.map((k) => (
           <Chip
-            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) : 0) || ''}`}
+            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) : 0) || ''}`}
             icon={KIND_ICON[k]}
             selected={kinds().includes(k)}
             onPress={() => toggle(k)}

@@ -118,7 +118,7 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
   id: string;
   scene?: string;
   composition?: string;

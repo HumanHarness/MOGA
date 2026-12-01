@@ -505,6 +505,7 @@ function rank(options: Option[], query: string): Option[] {
 
 /** The chip a mention shows as, with an icon for its kind. */
 const REF_ICON: Record<Ref['kind'], IconName> = {
+  media: 'image',
   composition: 'clapperboard',
   asset: 'shapes',
   scene: 'film',

@@ -1,0 +1,26 @@
+// The library's + brings files in, each as what it is: a picture under 素材 · 图片, a skill under 技能.
+// Picking files needs the headless host: nsh test test/import.test.tsx (no --target), against a freshly seeded demo.
+import { expect, open, test } from 'nsh/test';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+
+test('import a picture and a skill from the library', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  await app.waitFor('id:rail-library', { timeout: 20000 });
+  await app.press('id:rail-library');
+  await app.waitFor('id:browser');
+  app.onPick(() => [
+    { name: 'poster.png', data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+    { name: 'calm.md', data: enc('---\nname: calm\ndescription: Make every motion calmer\n---\nHalve the speeds.\n') },
+  ]);
+  await app.press('id:import');
+  await app.waitFor('id:notice >> text:导入了 poster.png、calm.md', { timeout: 10000 });
+  expect(app.picks()[0]!.multiple).toBe(true);
+  await app.waitFor('text:poster.png', { timeout: 5000 });
+  await app.waitFor('text:/calm', { timeout: 5000 });
+  // under 素材, the pictures
+  await app.press('id:kind-asset');
+  await app.press('id:media-image');
+  await app.waitFor('text:poster.png');
+  expect(app.shows('id:browser >> text:botCard')).toBe(false);
+}, 60000);

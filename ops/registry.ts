@@ -9,7 +9,7 @@ import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { listReferences, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -1302,6 +1302,63 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'import_file',
+    fr: 'FR1',
+    description:
+      'Bring a file into the project, by what it is: a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true. Returns { kind, name, path }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
+        data: { type: 'string', description: 'The bytes, base64' },
+        path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
+        replace: { type: 'boolean', default: false },
+      },
+    },
+    run: (ctx, i) => {
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+      const base = path.basename(i.name ?? i.path);
+      if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
+      const stem = base.replace(/\.[^.]+$/, '');
+      const ext = path.extname(base).toLowerCase();
+      const write = (f: string) => {
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${path.relative(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, bytes);
+        return path.relative(ctx.project.dir, f);
+      };
+      const media = mediaKind(base);
+      if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
+      if (ext === '.json') {
+        const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
+        if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
+        const asset = JSON.parse(bytes.toString('utf8'));
+        MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: 'a', use: name }] }], assets: { [name]: asset } }, ctx.project.tokens());
+        ctx.project.put('assets', name, asset);
+        return { kind: 'asset', name, path: `assets/${name}.json` };
+      }
+      if (ext === '.md') {
+        const text = bytes.toString('utf8');
+        const head = /^---\n([\s\S]*?)\n---/.exec(text);
+        const named =
+          head &&
+          /^name:\s*(.+)$/m
+            .exec(head[1])?.[1]
+            ?.trim()
+            .replace(/^['"]|['"]$/g, '');
+        const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+          throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
+        return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
+      }
+      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+    },
+  },
+  {
     name: 'delete_composition',
     fr: 'FR1',
     description:
@@ -1465,6 +1522,16 @@ export const OPERATIONS: Operation[] = [
           tags: [],
           good: r.good.length,
           bad: r.bad.length,
+        });
+      for (const m of listMedia(ctx.project.dir))
+        rows.push({
+          kind: 'media',
+          name: m.path,
+          title: m.name,
+          detail: `素材 · ${{ image: '图片', audio: '音频', subtitle: '字幕' }[m.kind]} · ${m.bytes < 1e6 ? Math.ceil(m.bytes / 1e3) + ' KB' : (m.bytes / 1e6).toFixed(1) + ' MB'}`,
+          media: m.kind,
+          folder: folderOf('media', m.path),
+          tags: [],
         });
       for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
         rows.push({
@@ -1862,7 +1929,7 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference'] },
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media'] },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },

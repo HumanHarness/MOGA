@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 
-export const KINDS = ['composition', 'asset', 'reference', 'template', 'skill', 'example'] as const;
+export const KINDS = ['composition', 'asset', 'reference', 'media', 'template', 'skill', 'example'] as const;
 export type Kind = (typeof KINDS)[number];
 export type Item = { kind: Kind; name: string };
 type Store = { folders: string[]; items: Record<string, string> };
