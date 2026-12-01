@@ -175,26 +175,26 @@ function Side(props: { label: string; right?: boolean }) {
 }
 
 function Frames(props: { width: number; height: number }) {
-  const w = props.width,
-    h = props.height;
-  const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w)));
+  const w = () => props.width,
+    h = () => props.height;
+  const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
   return (
     <If
       when={look() !== 'side'}
       else={
         <View class="flex-row gap-(--space-4)" testID="compare-side">
-          <View style={{ width: w, height: h }}>
+          <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.from} testID="stage-before" delta={delta()} />
             <Side label={sideLabel('before')} />
           </View>
-          <View style={{ width: w, height: h }}>
+          <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.to} testID="stage-after" />
             <Side label={sideLabel('after')} />
           </View>
         </View>
       }
     >
-      <View style={{ width: w, height: h }} testID={`compare-${look()}`}>
+      <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
         <Stage version={target()!.to} testID="stage-after" />
         <If
           when={look() === 'wipe'}
@@ -204,19 +204,19 @@ function Frames(props: { width: number; height: number }) {
             </View>
           }
         >
-          <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w * split()), height: h, pointerEvents: 'none' }}>
-            <View style={{ width: w, height: h }}>
+          <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
+            <View style={{ width: w(), height: h() }}>
               <Stage version={target()!.from} testID="stage-before" delta={delta()} />
             </View>
           </View>
           {/* a light core in a dark sleeve: seen on a frame of any colour */}
-          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w * split()) - 2, height: h, pointerEvents: 'none' }} />
-          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w * split()) - 1, height: h, pointerEvents: 'none' }} />
+          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
+          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
           <View
-            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary"
-            style={{ left: Math.round(w * split()) - 16, top: h - 40, pointerEvents: 'none' }}
+            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-foreground"
+            style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
           >
-            <Icon name="git-compare" size={16} tone="primary-foreground" />
+            <Icon name="git-compare" size={16} tone="background" />
           </View>
           {/* drag anywhere on the frame to move the wipe */}
           <View
@@ -328,7 +328,7 @@ function Strip() {
               {/* moved in time: a thin mark under the chip where it came in before */}
               {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
                 <View
-                  class="absolute bottom-0 h-1 rounded-(--radius-sm) bg-muted-foreground"
+                  class="absolute bottom-0 h-1 rounded-(--radius-sm) bg-foreground"
                   style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)), width: 24, pointerEvents: 'none' }}
                 />
               ) : null}
@@ -364,7 +364,18 @@ function Controls() {
         </View>
       </If>
       <If when={moved(unit())}>
-        <Chip label="按入场对齐" icon="clock" selected={align() === 'element'} onPress={() => align.set('element')} testID="align-element" />
+        <Chip
+          label="按入场对齐"
+          icon="clock"
+          selected={align() === 'element'}
+          onPress={() => {
+            align.set('element');
+            // lined up by entrance: early in it, where the two ways of coming in still differ
+            const a = unit()?.after;
+            if (a) (playing.set(false), playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15));
+          }}
+          testID="align-element"
+        />
         <Chip label="同一时刻" icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
       </If>
       <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
