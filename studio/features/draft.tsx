@@ -3,10 +3,12 @@
 // text editor with one inline node of its own (the chip); the draft's quotes and references (store.ts) stay the truth
 // of what is sent, and the chips follow them both ways: one added anywhere (a quote from the timeline, a drop) appears
 // in the text, one deleted from the text leaves the draft.
-import { Text, View } from 'nsh';
-import { createRichEditor, defineExtension, history, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
+import { effect, Text, View } from 'nsh';
+import { createRichEditor, defineExtension, history, RichEditorPlugin, suggestion, type RichEditorSession, type RichNodeJSON } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note, Quote, Ref } from '../api';
+import { paletteOpen } from '../store';
+import { ACTIONS, keysOf } from '../shortcuts';
 import { t as tr } from 'nsh/i18n';
 
 /** One thing that goes along with the message. */
@@ -114,6 +116,23 @@ const ChipNode = defineExtension({
 
 const KEYS = ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'];
 
+/** The palette's keys while the words are being typed: the web's editor keeps every key (the app's keymap does not hear
+ * them), so the editor takes these and opens the palette; where the keymap hears them first, this changes nothing. */
+function paletteKeys() {
+  const p = new RichEditorPlugin('palette');
+  p.capturing = true;
+  const action = ACTIONS.find((a) => a.id === 'palette')!;
+  // the person's own keys, from when they load and as they change (mod+k → Mod-k, as the editor writes it)
+  effect(() => {
+    const named = keysOf(action)
+      .split('+')
+      .map((k) => (k.length > 1 ? k[0].toUpperCase() + k.slice(1) : k))
+      .join('-');
+    p.captureKeys([named], () => paletteOpen.set(true));
+  });
+  return p;
+}
+
 /** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers. */
 export function draftEditor(): RichEditorSession {
   return createRichEditor({
@@ -126,6 +145,7 @@ export function draftEditor(): RichEditorSession {
     // a path is part of an @ query (@teaser/endcard)
     plugins: [
       history(),
+      paletteKeys(),
       // while the list shows, the arrows, Enter and Tab are the list's (the composer reads them from the suggestion's state)
       suggestion({ key: 'at', char: '@', captureKeys: KEYS }),
       suggestion({ key: 'slash', char: '/', captureKeys: KEYS }),
