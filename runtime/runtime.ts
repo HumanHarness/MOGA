@@ -262,7 +262,8 @@ type Theme = 'light' | 'dark';
     const img = e.firstElementChild as HTMLImageElement;
     const fps = C.meta.fps;
     const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
-    const src = '/footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
+    // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
+    const src = '../footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
     img.style.objectFit = String(p.fit || 'cover');
     if (img.getAttribute('src') !== src) {
       img.src = src;
