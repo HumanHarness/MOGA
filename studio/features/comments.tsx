@@ -10,7 +10,7 @@ import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
-import { dimensions, fmt, listedAsNote, quote, resolveNote, send, tell, timeline } from '../store';
+import { dimensions, fmt, listedAsNote, quote, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { seek } from './feedback';
@@ -83,7 +83,7 @@ function items(): Item[] {
       to: e.to,
       text: e.note,
       where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),
-      open: !e.gone,
+      open: !e.gone && e.status !== 'resolved',
       at: e.createdAt,
       example: e,
     }));
@@ -202,8 +202,25 @@ function Row(props: { it: Item; fps: number }) {
           </View>
         </If>
       </View>
-      {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
-        <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
+      {/* a person's own feedback (a comment, a good or bad mark): they say when it is handled, and can take that back */}
+      {it.kind !== 'judge' && !e?.gone && (it.note?.id ?? e?.id) ? (
+        it.open ? (
+          <IconButton
+            icon="check"
+            label={tr('comments.resolve')}
+            size="sm"
+            onPress={() => void settleNote((it.note?.id ?? e?.id)!, 'resolved')}
+            testID={`resolve-${it.note?.id ?? e?.id}`}
+          />
+        ) : (
+          <IconButton
+            icon="rotate-ccw-clock"
+            label={tr('comments.reopen')}
+            size="sm"
+            onPress={() => void settleNote((it.note?.id ?? e?.id)!, 'open')}
+            testID={`reopen-${it.note?.id ?? e?.id}`}
+          />
+        )
       ) : null}
       {e ? (
         <View class="flex-row items-start">

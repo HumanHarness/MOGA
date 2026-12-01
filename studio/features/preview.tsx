@@ -603,7 +603,7 @@ function Thread() {
           text: e.note || (e.verdict === 'good' ? tr('common.good') : tr('common.bad')),
           who: e.verdict === 'good' ? tr('common.good') : tr('common.bad'),
           verdict: e.verdict,
-          open: true,
+          open: e.status !== 'resolved',
         })),
     ];
     return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
