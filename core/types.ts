@@ -10,7 +10,9 @@ export type Spring = { stiffness: number; damping: number };
 export type FeltSpring = { bounce: number; dur: number };
 /** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
 export type Bezier = { bezier: [number, number, number, number]; dur: number };
-export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier;
+/** A named curve from Anime.js over a duration (seconds): "out(3)", "inOutQuad", "outBack(1.4)", "steps(8)", "irregular(12, 1, 7)", "linear(0, 0.6 30%, 1)". */
+export type Curve = { curve: string; dur: number };
+export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier | Curve;
 
 export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
 /** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */
@@ -227,7 +229,8 @@ export type Live = { scene: CompiledScene; lt: number; pin: number; inType: Tran
 export type EaseSpec =
   | { kind: 'spring'; k: number; z: number; settle: number }
   | { kind: 'linear'; d: number; settle: number }
-  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number };
+  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number }
+  | { kind: 'curve'; name: string; d: number; settle: number };
 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 /** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */

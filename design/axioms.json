@@ -28,6 +28,7 @@
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/eases.ts",
         "core/types.ts",
         "core/i18n.ts",
         "ops/project.ts",

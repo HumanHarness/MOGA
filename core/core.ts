@@ -23,6 +23,8 @@ import type {
   Value,
 } from './types.ts';
 export type * from './types.ts';
+import { namedEase } from './eases.ts';
+export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 
 // ---------------------------------------------------------------- springs
@@ -92,7 +94,7 @@ export type CurveStats = { overshoot: number; settle: number; peak: number };
 const statsCache = new Map<string, CurveStats>();
 export function curveStats(spec: EaseSpec): CurveStats {
   if (spec.kind === 'linear') return { overshoot: 0, settle: spec.d, peak: 1 / spec.d };
-  const key = spec.kind === 'bezier' ? spec.p.join(',') + '/' + spec.d : spec.k + ':' + spec.z;
+  const key = spec.kind === 'bezier' ? spec.p.join(',') + '/' + spec.d : spec.kind === 'curve' ? spec.name + '/' + spec.d : spec.k + ':' + spec.z;
   const hit = statsCache.get(key);
   if (hit) return hit;
   const dt = 1 / 1000;
@@ -100,7 +102,7 @@ export function curveStats(spec: EaseSpec): CurveStats {
     peak = 0,
     prev = 0;
   for (let s = dt; s < spec.settle + dt; s += dt) {
-    const y = spec.kind === 'bezier' ? bezier(s / spec.d, spec.p) : spring(s, spec.k, spec.z);
+    const y = easeAt(spec, s);
     max = Math.max(max, y);
     peak = Math.max(peak, Math.abs(y - prev) / dt);
     prev = y;
@@ -400,6 +402,7 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
     if (t && t.type === 'spring' && Number.isFinite(t.value.stiffness))
       return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
     if (t && t.type === 'transition') return bezierSpec(t.value);
+    if (t && t.value && typeof t.value === 'object' && 'curve' in t.value) return curveSpec(t.value.curve, t.value.dur);
     return null;
   }
   if (typeof e === 'object' && 'bezier' in e) return bezierSpec(e);
@@ -408,6 +411,8 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
     const s = feltSpring(Number(e.bounce), Number(e.dur));
     return s && { kind: 'spring', k: s.stiffness, z: s.damping, settle: settleTime(s.stiffness, s.damping) };
   }
+  if (typeof e === 'object' && 'curve' in e) return curveSpec(e.curve, e.dur);
+  if (typeof e === 'string' && e !== 'linear') return curveSpec(e, seg.dur || 0.5);
   if (e === 'linear' || (typeof e === 'object' && 'linear' in e)) {
     const d = (typeof e === 'object' && 'linear' in e && e.linear) || seg.dur || 0.5;
     return { kind: 'linear', d, settle: d };
@@ -420,10 +425,16 @@ function bezierSpec(v: { bezier?: unknown; dur?: unknown }): EaseSpec | null {
   if (!Array.isArray(p) || p.length !== 4 || !p.every((n) => Number.isFinite(n)) || !(d > 0)) return null;
   return { kind: 'bezier', p: p as [number, number, number, number], d, settle: d };
 }
+function curveSpec(name: unknown, dur: unknown): EaseSpec | null {
+  const d = Number(dur);
+  if (typeof name !== 'string' || !namedEase(name) || !(d > 0)) return null;
+  return { kind: 'curve', name, d, settle: d };
+}
 function easeAt(spec: EaseSpec | null, s: number): number {
   if (!spec) return s >= 0 ? 1 : 0;
   if (spec.kind === 'spring') return spring(s, spec.k, spec.z);
   if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
+  if (spec.kind === 'curve') return s <= 0 ? 0 : s >= spec.d ? 1 : namedEase(spec.name)!(s / spec.d);
   return clamp(s / spec.d);
 }
 function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Value {

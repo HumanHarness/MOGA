@@ -256,6 +256,57 @@ test('a spring by feel: bounce and perceived duration map to stiffness and dampi
   assert.equal(MG.easeSpec({ ease: { bounce: 2, dur: 0.5 } }, tokens), null);
 });
 
+test('named curves from Anime.js: power, back, elastic, steps, irregular and linear stops, audited like any ease', async () => {
+  const MG = await import('../core/core.ts');
+  const E = await import('../core/eases.ts');
+  const at = (n: string, u: number) => +MG.namedEase(n)!(u).toFixed(3);
+  assert.equal(at('out(3)', 0.5), 0.875);
+  assert.equal(at('inOutQuad', 0.25), 0.125);
+  assert.ok(at('outBack(1.4)', 0.6) > 1, 'back swings past');
+  assert.deepEqual(
+    [0.1, 0.3, 0.6, 0.99].map((u) => at('steps(4)', u)),
+    [0, 0.25, 0.5, 0.75],
+  );
+  assert.equal(at('linear(0, 0.6 30%, 1)', 0.3), 0.6);
+  assert.deepEqual(
+    [0.2, 0.5, 0.8].map((u) => E.irregular(12, 1, 7)(u)),
+    [0.2, 0.5, 0.8].map((u) => E.irregular(12, 1, 7)(u)),
+    'a seeded irregular ease is the same every render',
+  );
+  for (const bad of ['bogus', 'outQuad(2)', 'linear(1)']) assert.equal(MG.namedEase(bad), null, bad);
+  // inline as { curve, dur }, as a bare string over the step's dur, and as a token; the motion audit measures it
+  const tokens = MG.flattenTokens({ snap: { $type: 'curve', $value: { curve: 'outBack(1.4)', dur: 0.6 } } } as any);
+  const inline = MG.easeSpec({ ease: { curve: 'outBack(1.4)', dur: 0.6 } }, tokens)!;
+  assert.deepEqual(inline, { kind: 'curve', name: 'outBack(1.4)', d: 0.6, settle: 0.6 });
+  assert.deepEqual(MG.easeSpec({ ease: 'outBack(1.4)', dur: 0.6 }, tokens), inline);
+  assert.deepEqual(MG.easeSpec({ ease: '{snap}' }, tokens), inline);
+  assert.ok(Math.abs(MG.curveStats(inline).overshoot - 0.07) < 0.01);
+  assert.equal(MG.curveStats(MG.easeSpec({ ease: 'inOutSine', dur: 0.5 }, tokens)!).overshoot, 0);
+  assert.equal(MG.easeSpec({ ease: { curve: 'nope', dur: 1 } }, tokens), null);
+});
+
+test('compare hands back the reference move as an ease the copy can use', async () => {
+  const { easeOf } = await import('../ops/compare.ts');
+  // a dot slides from x 0.2 to 0.8 on an ease-out over 10 frames, then rests
+  const xs = [0.2, 0.2, ...Array.from({ length: 10 }, (_, i) => 0.2 + 0.6 * (1 - (1 - (i + 1) / 10) ** 3)), 0.8, 0.8, 0.8];
+  const e = easeOf(
+    xs.map((cx) => ({ ink: 0.05, cx, cy: 0.5, edge: 1 })),
+    30,
+  )!;
+  assert.match(e.curve, /^linear\(0, /);
+  assert.ok(e.dur > 0.15 && e.dur < 0.45, String(e.dur));
+  const MG = await import('../core/core.ts');
+  const f = MG.namedEase(e.curve)!;
+  assert.ok(f(0.3) > 0.5, 'keeps the ease-out: most of the way there by a third of the time');
+  assert.equal(
+    easeOf(
+      xs.map(() => ({ ink: 0.05, cx: 0.5, cy: 0.5, edge: 1 })),
+      30,
+    ),
+    undefined,
+  );
+});
+
 test('measured curves: a bezier ease token, letter-by-letter entrances, and the lint that asks for them', async () => {
   const MG = await import('../core/core.ts');
   // the reference's layout shift: slow start, quick dash, long landing; monotonic, no overshoot

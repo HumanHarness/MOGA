@@ -502,7 +502,9 @@ export const OPERATIONS: Operation[] = [
                 ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
                 : e?.kind === 'bezier'
                   ? { bezier: e.p, dur: e.d }
-                  : {}),
+                  : e?.kind === 'curve'
+                    ? { curve: e.name, dur: e.d }
+                    : {}),
               ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
             };
           }),
@@ -2473,7 +2475,11 @@ export const OPERATIONS: Operation[] = [
               ...m,
               ...(curve
                 ? {
-                    ...(curve.bezier ? { bezier: curve.bezier } : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
+                    ...(curve.bezier
+                      ? { bezier: curve.bezier }
+                      : curve.curve
+                        ? { curve: curve.curve, dur: curve.dur }
+                        : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
                     overshoot: curve.overshoot,
                     settle: curve.settle,
                   }
@@ -2733,7 +2739,7 @@ export const OPERATIONS: Operation[] = [
     name: 'compare',
     fr: 'FR5',
     description:
-      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). Name a mark on a reference (example: its id) to compare exactly the marked seconds and the circled part of the frame; or give reference, ref_t, dur and region ([x, y, w, h] fractions) by hand. t is where the copy starts in the composition (default: the same second as in the reference).',
+      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"), plus referenceEase: the reference move as a { curve: "linear(…)", dur } ease to put on the step that copies it. Name a mark on a reference (example: its id) to compare exactly the marked seconds and the circled part of the frame; or give reference, ref_t, dur and region ([x, y, w, h] fractions) by hand. t is where the copy starts in the composition (default: the same second as in the reference).',
     input: {
       type: 'object',
       required: ['composition'],

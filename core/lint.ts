@@ -133,7 +133,8 @@ export type Move = {
   /** Curve shape (spring, cubic bezier or linear), or null when the ease does not resolve. */
   curve:
     | (ReturnType<typeof curveStats> & {
-        kind: 'spring' | 'linear' | 'bezier';
+        kind: 'spring' | 'linear' | 'bezier' | 'curve';
+        curve?: string;
         stiffness?: number;
         damping?: number;
         bounce?: number;
@@ -165,7 +166,13 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
       last[seg.prop] = to;
       const curve = e && {
         kind: e.kind,
-        ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z, ...springFeel(e.k, e.z) } : e.kind === 'bezier' ? { bezier: e.p } : {}),
+        ...(e.kind === 'spring'
+          ? { stiffness: e.k, damping: e.z, ...springFeel(e.k, e.z) }
+          : e.kind === 'bezier'
+            ? { bezier: e.p }
+            : e.kind === 'curve'
+              ? { curve: e.name, dur: e.d }
+              : {}),
         ...curveStats(e),
       };
       // how far an edge travels: position directly, size from the centre, scale over the element's size
