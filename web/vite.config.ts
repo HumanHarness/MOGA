@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
-import { readSiteStyle } from '../ops/site-style.ts';
+import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
@@ -119,6 +119,7 @@ async function captureDev(req: Connect.IncomingMessage, res: import('node:http')
       const p = await ctx.newPage();
       await p.goto(String(url), { waitUntil: 'networkidle', timeout: 45_000 });
       await p.waitForTimeout(800);
+      await p.evaluate(`(${hideConsent.toString()})()`);
       shots[theme] = (await p.screenshot()).toString('base64');
       if (theme === 'light') {
         shots.full = (await p.screenshot({ fullPage: true })).toString('base64');

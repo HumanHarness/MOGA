@@ -4,7 +4,7 @@
 // nothing, and forwards only to the providers listed here, only for pages on its own origin. The person's key passes
 // through in the request and is never stored.
 import puppeteer, { type BrowserWorker } from '@cloudflare/puppeteer';
-import { readSiteStyle } from '../ops/site-style.ts';
+import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 
 // the ones agent/providers.ts marks browser: false
 const RELAYS: Record<string, string> = {
@@ -71,6 +71,7 @@ export async function capture(req: Request, browser: BrowserWorker): Promise<Res
       await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
       await p.goto(target.href, { waitUntil: 'networkidle2', timeout: 45_000 });
       await new Promise((r) => setTimeout(r, 800));
+      await p.evaluate(hideConsent);
       shots[theme] = (await p.screenshot({ encoding: 'base64' })) as string;
       if (theme === 'light') {
         shots.full = (await p.screenshot({ encoding: 'base64', fullPage: true })) as string;

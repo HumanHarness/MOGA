@@ -518,7 +518,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'put_composition',
     fr: 'FR1',
-    description: 'Create or replace a whole composition document.',
+    description:
+      'Create or replace a whole composition document. Footage is a layer of type "video" (props src under media/, in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
@@ -569,6 +570,38 @@ export const OPERATIONS: Operation[] = [
         d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'add_sound',
+    fr: 'FR1',
+    description:
+      "Put music, a voice-over or an effect under a composition (meta.sounds); it is mixed in when a video renders. src is a sound file under media/ (bring one in with import_file first); at = video seconds it starts; in = seconds into the file; dur = how long it plays (default: to the file's end or the video's); volume (1 = as recorded); fadeIn and fadeOut in seconds. A video layer's own sound is not played: add its file here to hear it.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'src'],
+      properties: {
+        composition: S.composition,
+        src: { type: 'string', minLength: 1 },
+        at: { type: 'number', minimum: 0, default: 0 },
+        in: { type: 'number', minimum: 0 },
+        dur: { type: 'number', exclusiveMinimum: 0 },
+        volume: { type: 'number', minimum: 0, maximum: 4 },
+        fadeIn: { type: 'number', minimum: 0 },
+        fadeOut: { type: 'number', minimum: 0 },
+      },
+    },
+    positional: ['composition', 'src'],
+    run: (ctx, i) => {
+      const { composition, ...sound } = i;
+      const src = String(sound.src).replace(/^\//, '');
+      if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
+      if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
+      const doc = mutateComposition(ctx, composition, (d) => {
+        d.meta = { ...d.meta, sounds: [...(d.meta?.sounds ?? []), { ...sound, src }] };
+      });
+      return { composition, sounds: doc.meta!.sounds };
     },
   },
   {

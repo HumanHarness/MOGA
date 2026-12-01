@@ -19,7 +19,7 @@ import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
 import type { SiteCapture, SiteStyle } from './sites.ts';
-import { readSiteStyle } from './site-style.ts';
+import { hideConsent, readSiteStyle } from './site-style.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
@@ -440,6 +440,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
           );
           const p = yield* attempt('open page', () => ctx.newPage());
           yield* attempt(`load ${url}`, () => p.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }).then(() => p.waitForTimeout(800)));
+          yield* attempt('hide consent banners', () => p.evaluate(hideConsent));
           shots[theme] = path.join(outDir, `${theme}.png`);
           yield* attempt('screenshot', () => p.screenshot({ path: shots[theme] }));
           if (theme === 'light') {
@@ -447,7 +448,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
             yield* attempt('full page', () => p.screenshot({ path: shots.full, fullPage: true }));
             title = yield* attempt('title', () => p.title());
             style = (yield* attempt('read style', () => p.evaluate(readSiteStyle))) as SiteStyle;
-          }
+          } else style!.darkVars = ((yield* attempt('read dark style', () => p.evaluate(readSiteStyle))) as SiteStyle).vars;
         }
         return { url, title, shots, style: style! };
       }),
