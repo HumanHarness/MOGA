@@ -161,13 +161,6 @@ export function skip(from: string, to: string, id: string | null) {
   if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
   openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
 }
-// agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
-// when it finishes, in its own card)
-effect(() => {
-  if (!autoApprove()) return;
-  for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
-});
-
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
@@ -211,6 +204,13 @@ export function setAutoApprove(on: boolean) {
   autoApprove.set(on);
   void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
 }
+// agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
+// when it finishes, in its own card)
+effect(() => {
+  if (!autoApprove()) return;
+  for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
+});
+
 /** Beside the model picker: whether each reply's changes wait for 同意, or stand by themselves. */
 export function ApprovalPicker() {
   return (
