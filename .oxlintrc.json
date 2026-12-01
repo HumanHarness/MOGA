@@ -9,8 +9,22 @@
     "node": true,
     "es2024": true
   },
-  "ignorePatterns": ["app/dist/**", "out/**", "node_modules/**", "vendor/**"],
+  "ignorePatterns": ["app/dist/**", "out/**", "node_modules/**", "vendor/**", "studio/.nsh/**", "studio/target/**"],
   "rules": {
     "react/react-in-jsx-scope": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["studio/**"],
+      "globals": {
+        "If": "readonly",
+        "Each": "readonly"
+      },
+      "rules": {
+        "react/jsx-key": "off",
+        "react/jsx-no-undef": "off",
+        "react/immutability": "off"
+      }
+    }
+  ]
 }

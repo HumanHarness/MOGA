@@ -1,0 +1,126 @@
+// The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
+import { signal, Storage } from 'nsh';
+
+export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
+export const server = signal(DEFAULT_SERVER);
+Storage.getItem('moga.server').then((v) => v && server.set(v));
+
+export async function op<T>(name: string, input: object = {}): Promise<T> {
+  const r = await fetch(`${server()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const body = (await r.json()) as { ok: boolean; result: T; error?: string };
+  if (!body.ok) throw new Error(body.error);
+  return body.result;
+}
+
+// ---- what the operations return (see ops/registry.ts)
+export type Region = { x: number; y: number; w: number; h: number };
+export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
+export type Example = {
+  id: string;
+  verdict: 'good' | 'bad';
+  scope: Scope;
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  track?: string;
+  layer?: string;
+  t?: number;
+  from?: number;
+  to?: number;
+  region?: Region;
+  layers?: string[];
+  /** A reference video's path, for a mark on one. */
+  reference?: string;
+  note: string;
+  mentions?: string[];
+  /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
+  address?: string;
+  tags: string[];
+  scores?: Record<string, number>;
+  phrases?: string[];
+  still?: string;
+  guard?: { rule: string; how?: string };
+  promoted?: { asset?: string; template?: string };
+  createdAt: string;
+};
+/** A review comment on a moment or a stretch (`add_note`); judges write them too. */
+export type Note = {
+  id: string;
+  t: number;
+  to?: number;
+  text: string;
+  author: string;
+  status: 'open' | 'resolved';
+  resolution?: string;
+  scene?: string;
+  layer?: string;
+};
+export type Timeline = {
+  /** The composition this timeline is of, or null for an asset seen on its own. */
+  composition: string | null;
+  asset: string | null;
+  reference?: string | null;
+  duration: number;
+  fps: number;
+  width: number;
+  height: number;
+  scenes: { id: string; start: number; end: number; transition: string }[];
+  tracks: { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+  examples: Example[];
+  notes: Note[];
+};
+export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
+export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
+/** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
+export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
+/** Reusable feedback, linked by id rather than retyped (list_phrases). */
+export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
+export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
+export type Lint = {
+  errors: number;
+  warnings: number;
+  reviews?: number;
+  issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
+};
+export type Ref = {
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  id: string;
+  scene?: string;
+  composition?: string;
+  label?: string;
+  /** The tab the person had open when writing. */
+  focus?: boolean;
+};
+export type Quote =
+  | { kind: 'message'; message: string; excerpt?: string }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
+  | { kind: 'example'; id: string }
+  | { kind: 'note'; composition: string; id: string };
+export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+export type Message = {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  at: string;
+  refs?: Ref[];
+  quotes?: Quote[];
+  skill?: string;
+  engine?: string;
+  model?: string;
+  tools?: ToolCall[];
+  status?: 'running' | 'done' | 'error';
+  error?: string;
+};
+export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
+export type ChatSummary = {
+  id: string;
+  title: string;
+  engine: EngineId;
+  count: number;
+  last: string;
+  status: 'running' | 'done' | 'error' | 'empty';
+  preview: string;
+};
+export type EngineId = 'claude' | 'codex' | 'deepseek';
+export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
+export type Skill = { name: string; description: string };

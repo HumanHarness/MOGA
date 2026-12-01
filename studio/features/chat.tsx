@@ -1,0 +1,584 @@
+// The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
+// @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
+import { computed, Image, Scroll, signal, Text, View } from 'nsh';
+import { Button as Press, TextView } from 'nsh/base';
+import { Button, IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { TextField } from '../ui/field';
+import { Dot, Empty } from '../ui/surface';
+import { Icon, type IconName } from '../ui/icon';
+import { server, type Example, type Message, type Quote, type Ref } from '../api';
+import {
+  chat,
+  chats,
+  composition,
+  deleteChat,
+  focusRef,
+  info,
+  renameChat,
+  sessionsOpen,
+  tabs,
+  watchSessions,
+  withTab,
+  openComposition,
+  playhead,
+  playing,
+  selection,
+  draftQuotes,
+  defaultEngine,
+  draftRefs,
+  engines,
+  examples,
+  references,
+  mention,
+  newChat,
+  openChat,
+  quote,
+  send,
+  skills,
+  stop,
+  templates,
+  timeline,
+} from '../store';
+import { quoteLabel } from './describe';
+
+const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
+const TOOL_NAME: Record<string, string> = {
+  mark_example: '记录例子',
+  guard_example: '守护反例',
+  promote_example: '复用正例',
+  use_template: '插入模板',
+  set_props: '改属性',
+  set_motion: '改动效',
+  patch_composition: '改文档',
+  lint: '检查',
+  check_examples: '查反例',
+  still: '看画面',
+  preview: '预览',
+  judge: '模型评审',
+};
+
+const fallbackEngine = () => defaultEngine() ?? chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
+
+// Like Cursor's chat: one conversation at a time with a way back to all of them, and a new one a click away.
+function Header() {
+  const open = () => {
+    sessionsOpen.set(true);
+    watchSessions();
+  };
+  return (
+    <View class="h-12 flex-row items-center gap-(--space-2) px-(--space-3)">
+      <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label="所有对话" onPress={open} testID="sessions" />}>
+        <Text class="pl-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">所有对话</Text>
+      </If>
+      <View class="flex-1">
+        <If when={!sessionsOpen()}>
+          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground" testID="chat-title">
+            {chat()?.title ?? '新对话'}
+          </Text>
+        </If>
+      </View>
+      <IconButton icon="square-pen" label="新对话" onPress={() => newChat(fallbackEngine())} testID="new-chat" />
+    </View>
+  );
+}
+
+const ago = (iso: string) => {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return '刚刚';
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  return `${Math.floor(s / 86400)} 天前`;
+};
+
+/** Every conversation, newest first, searchable; the ones an agent is still answering say so. */
+function Sessions() {
+  const query = signal('');
+  const renaming = signal<string | null>(null);
+  const title = signal('');
+  const shown = computed(() => {
+    const q = query().trim().toLowerCase();
+    return chats().filter((c) => !q || c.title.toLowerCase().includes(q) || c.preview.toLowerCase().includes(q));
+  });
+  return (
+    <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
+      <TextField value={query()} onChange={query.set} label="搜索对话" placeholder="搜索对话" icon="search" testID="session-search" />
+      <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
+        <If when={shown().length} else={<Empty icon="message-square" title="还没有对话" body="点右上角开一个新对话。" />}>
+          {shown().map((c) => (
+            <View
+              class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
+              testID={`session-${c.id}`}
+            >
+              <Press
+                onPress={() => openChat(c.id)}
+                class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
+                accessibilityLabel={`打开对话 ${c.title}`}
+              >
+                <View class="pt-(--space-2)">
+                  <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
+                </View>
+                <View class="flex-1 gap-(--space-1)">
+                  <If
+                    when={renaming() === c.id}
+                    else={
+                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
+                    }
+                  >
+                    <TextField
+                      value={title()}
+                      onChange={title.set}
+                      autoFocus
+                      onSubmit={async () => {
+                        await renameChat(c.id, title());
+                        renaming.set(null);
+                      }}
+                      label="对话名字"
+                      testID="session-title"
+                    />
+                  </If>
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}
+                  </Text>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                </View>
+              </Press>
+              <IconButton
+                icon="type"
+                label={`重命名 ${c.title}`}
+                size="sm"
+                onPress={() => {
+                  title.set(c.title);
+                  renaming.set(c.id);
+                }}
+              />
+              <IconButton icon="trash" label={`删除 ${c.title}`} size="sm" onPress={() => deleteChat(c.id)} />
+            </View>
+          ))}
+        </If>
+      </Scroll>
+    </View>
+  );
+}
+
+/** Shows a quoted moment again: its composition at its time, with the region that was circled. */
+function revisit(q: Quote) {
+  if (q.kind !== 'moment') return;
+  if (q.composition !== composition()) openComposition(q.composition);
+  playing.set(false);
+  playhead.set(q.t);
+  selection.set({ scope: 'frame', t: q.t, region: q.region, layers: q.layers, label: quoteLabel(q, examples(), timeline()?.notes) });
+}
+
+function QuoteCard(props: { q: Quote; mine: boolean }) {
+  const all = chat()?.messages ?? [];
+  const q = props.q;
+  const text = q.kind === 'message' ? (q.excerpt ?? all.find((m) => m.id === q.message)?.text ?? '') : quoteLabel(q, examples(), timeline()?.notes);
+  const e = q.kind === 'example' ? examples().find((x) => x.id === q.id) : undefined;
+  const card = (
+    <View
+      class={`flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) ${props.mine ? 'bg-surface-container-lowest/50' : 'bg-surface-container-high'}`}
+    >
+      <Icon
+        name={q.kind === 'moment' ? 'scan' : q.kind === 'example' ? (e?.verdict === 'good' ? 'thumbs-up' : 'thumbs-down') : 'quote'}
+        size={16}
+        tone="muted-foreground"
+      />
+      <Text class="line-clamp-2 flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{text}</Text>
+    </View>
+  );
+  return q.kind === 'moment' ? (
+    <Press onPress={() => revisit(q)} accessibilityLabel={`回到 ${text}`} class="rounded-(--radius-sm) active:opacity-80" testID="quote-moment">
+      {card}
+    </Press>
+  ) : (
+    card
+  );
+}
+
+// a reply's Markdown at the conversation's size: body text, small headings, compact lists and code
+const MD = {
+  paragraph: 'text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+  heading: 'mt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold',
+  list: 'gap-(--space-1)',
+  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
+  codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
+};
+
+/** The tools a turn used, once each, with how many times; a failed one in the error tone. */
+function Tools(props: { tools: NonNullable<Message['tools']> }) {
+  const used = new Map<string, { n: number; failed: boolean }>();
+  for (const t of props.tools) {
+    const u = used.get(t.name) ?? { n: 0, failed: false };
+    used.set(t.name, { n: u.n + 1, failed: u.failed || t.ok === false });
+  }
+  return (
+    <View class="flex-row flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) pt-(--space-2)">
+      <Icon name="wrench" size={16} tone="muted-foreground" />
+      {[...used].map(([name, u]) => (
+        <Text
+          class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}
+        >{`${TOOL_NAME[name] ?? name}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
+      ))}
+    </View>
+  );
+}
+
+function Bubble(props: { m: Message }) {
+  const m = props.m;
+  const mine = m.role === 'user';
+  return (
+    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-start pr-(--space-7)'}`} testID={`message-${m.role}`}>
+      <View class={`max-w-full gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
+        {(m.quotes ?? []).map((q) => (
+          <QuoteCard q={q} mine={mine} />
+        ))}
+        <If when={m.skill || m.refs?.length}>
+          <View class="flex-row flex-wrap gap-(--space-2)">
+            {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
+            {(m.refs ?? []).map((r) => (
+              <Chip label={r.focus ? `正在看 ${tabTitle(r.kind, r.id)}` : (r.label ?? r.id)} icon={r.focus ? 'app-window' : REF_ICON[r.kind]} />
+            ))}
+          </View>
+        </If>
+        <If when={m.text}>
+          {mine ? (
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
+          ) : (
+            <TextView
+              markdown={m.text}
+              options={{ streaming: m.status === 'running' }}
+              class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+              classes={MD}
+            />
+          )}
+        </If>
+        <If when={m.status === 'running' && !m.text}>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">正在看画面和文档…</Text>
+        </If>
+        <If when={m.error}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
+        </If>
+        <If when={m.tools?.length}>
+          <Tools tools={m.tools ?? []} />
+        </If>
+      </View>
+      <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+          {mine ? '我' : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
+        </Text>
+        <Press
+          onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
+          accessibilityLabel="引用这条消息"
+          class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+        >
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">引用</Text>
+        </Press>
+      </View>
+    </View>
+  );
+}
+
+// What @ can point at, in the order a person reaches for it: the tabs they have open, the feedback already given
+// (comments, good and bad examples), every asset in the project, then the parts of what is on screen and templates.
+type Option = {
+  key: string;
+  label: string;
+  detail: string;
+  group: string;
+  icon: IconName;
+  ref?: Ref;
+  skill?: string;
+  search?: string;
+  /** Feedback rows: the file it is about and when, as one chip (teaser · 0:06–0:10), and the frame saved with it. */
+  file?: { name: string; icon: IconName; time?: string };
+  verdict?: 'good' | 'bad';
+  thumb?: string;
+};
+/** m:ss, with a tenth when either end of the stretch is not on a whole second. */
+const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
+  const m = Math.floor(t / 60);
+  const s = t - m * 60;
+  return `${m}:${tenth ? s.toFixed(1).padStart(4, '0') : String(Math.round(s)).padStart(2, '0')}`;
+};
+const span = (from?: number, to?: number) => {
+  if (from === undefined) return undefined;
+  if (to === undefined || to === from) return clock(from);
+  const tenth = [from, to].some((t) => !Number.isInteger(+t.toFixed(1)));
+  return `${clock(from, tenth)}–${clock(to, tenth)}`;
+};
+/** The file a mark is about: a reference's file name, an asset, or a composition. */
+function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
+  const time = span(e.from ?? e.t, e.to);
+  if (e.reference) return { name: e.reference.split('/').pop() ?? e.reference, icon: 'video', time };
+  if (e.asset && !e.composition) return { name: e.asset, icon: 'shapes', time };
+  return { name: e.composition ?? e.asset ?? e.id, icon: 'clapperboard', time };
+}
+const tabTitle = (kind: string, name: string) => (kind === 'composition' ? (info()?.compositions.find((c) => c.name === name)?.title ?? name) : name);
+function mentionOptions(query: string): Option[] {
+  const tl = timeline();
+  const out: Option[] = [];
+  for (const t of tabs())
+    out.push({
+      key: `tab:${t.kind}:${t.name}`,
+      label: tabTitle(t.kind, t.name),
+      detail: t.kind === 'composition' ? '合成' : '素材',
+      group: '打开的标签',
+      icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
+      ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
+    });
+  for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open'))
+    out.push({
+      key: 'note:' + n.id,
+      label: n.layer ?? '批注',
+      detail: n.text,
+      file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
+      search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
+      group: '反馈',
+      icon: 'message-square',
+      ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
+    });
+  // feedback reads as where it sits (like a file path) then what was said, so a big library stays findable
+  for (const e of examples().slice().reverse())
+    out.push({
+      key: 'example:' + e.id,
+      label: e.layer ?? e.track ?? (e.layers?.length ? e.layers.join(' ') : ''),
+      detail: e.note,
+      file: fileOf(e),
+      verdict: e.verdict,
+      thumb: e.still ? `${server()}/${e.still}` : undefined,
+      group: '反馈',
+      icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
+      search: [
+        e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
+        ...e.tags,
+        ...(e.mentions ?? []).map((m) => '@' + m),
+        e.address,
+        e.reference,
+        e.layer,
+        e.track,
+        e.asset,
+        ...(e.layers ?? []),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      ref: { kind: 'example', id: e.id, label: `${e.address ?? ''} ${e.note.slice(0, 12)}`.trim() },
+    });
+  for (const r of references())
+    out.push({
+      key: 'reference:' + r.path,
+      label: r.name,
+      detail: `参考 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      search: r.path,
+      group: '参考',
+      icon: 'video',
+      ref: { kind: 'reference', id: r.path, label: r.name },
+    });
+  for (const a of info()?.assets ?? [])
+    if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
+      out.push({ key: 'asset:' + a, label: a, detail: '素材', group: '素材', icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
+  for (const s of tl?.scenes ?? [])
+    out.push({
+      key: 'scene:' + s.id,
+      label: s.id,
+      detail: `场景 · ${s.start.toFixed(1)}–${s.end.toFixed(1)} s`,
+      group: '画面里',
+      icon: 'film',
+      ref: { kind: 'scene', id: s.id, label: s.id },
+    });
+  for (const t of tl?.tracks ?? [])
+    for (const p of t.parts)
+      out.push({
+        key: `layer:${p.scene}/${p.layer}`,
+        label: p.layer,
+        detail: `组件 · ${p.scene}`,
+        group: '画面里',
+        icon: 'component',
+        ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
+      });
+  for (const t of templates())
+    out.push({
+      key: 'template:' + t.name,
+      label: t.name,
+      detail: '模板',
+      group: '模板',
+      icon: 'layout-template',
+      ref: { kind: 'template', id: t.name, label: t.name },
+    });
+  // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
+  const words = query
+    .toLowerCase()
+    .split(/[\s+]+/)
+    .filter(Boolean);
+  return out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w))).slice(0, 12);
+}
+
+/** The chip a mention shows as, with an icon for its kind. */
+const REF_ICON: Record<Ref['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  scene: 'film',
+  track: 'layers',
+  layer: 'component',
+  example: 'quote',
+  note: 'message-square',
+  template: 'layout-template',
+  reference: 'video',
+};
+
+function Composer() {
+  const text = signal('');
+  const caret = signal(0);
+  const skill = signal('');
+  const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
+  // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
+  const active = computed(() => {
+    const before = text().slice(0, caret() || text().length);
+    // a path is part of an @ query (@teaser/endcard); + joins words (@cta+不好)
+    const m = /(^|\s)([@/])([^\s@]{0,48})$/.exec(before);
+    return m ? { sign: m[2], query: m[3], start: before.length - m[3].length - 1 } : null;
+  });
+  const options = computed<Option[]>(() => {
+    const a = active();
+    if (!a) return [];
+    if (a.sign === '/')
+      return skills()
+        .filter((s) => s.name.includes(a.query))
+        .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, group: '技能', icon: 'slash' as const, skill: s.name }));
+    return mentionOptions(a.query);
+  });
+  const pick = (o: Option) => {
+    const a = active()!;
+    const end = a.start + 1 + a.query.length;
+    const token = o.skill ? '' : '@' + (o.ref?.label ?? o.label) + ' ';
+    text.set(text().slice(0, a.start) + token + text().slice(end));
+    if (o.skill) skill.set(o.skill);
+    if (o.ref) mention(o.ref);
+  };
+  const submit = async () => {
+    const t = text().trim();
+    if ((!t && !skill()) || busy()) return;
+    const s = skill();
+    text.set('');
+    skill.set('');
+    await send(t || `/${s}`, s || undefined);
+  };
+  return (
+    <View class="gap-(--space-3) p-(--space-4)">
+      <If when={options().length}>
+        <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
+          {options().map((o, i) => (
+            <>
+              {o.group !== options()[i - 1]?.group ? (
+                <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {o.group}
+                </Text>
+              ) : null}
+              <Press
+                onPress={() => pick(o)}
+                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent"
+                accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
+              >
+                {o.file ? (
+                  <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+                    {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
+                  </View>
+                ) : (
+                  <View class="w-8 items-center">
+                    <Icon name={o.icon} size={16} tone="muted-foreground" />
+                  </View>
+                )}
+                <View class="flex-1 gap-(--space-1)">
+                  {o.file ? (
+                    <View class="flex-row items-center gap-(--space-2)">
+                      <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
+                      {o.label ? (
+                        <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                  )}
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
+                </View>
+              </Press>
+            </>
+          ))}
+        </Scroll>
+      </If>
+      <View class="flex-row flex-wrap gap-(--space-2)" testID="draft-chips">
+        <If when={focusRef()}>
+          <Chip
+            label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
+            icon="app-window"
+            selected={withTab()}
+            onPress={() => withTab.set(!withTab())}
+            testID="tab-context"
+          />
+        </If>
+        {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
+        {draftQuotes().map((q) => (
+          <Chip
+            label={quoteLabel(q, examples(), timeline()?.notes)}
+            icon={q.kind === 'moment' ? 'scan' : 'quote'}
+            tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
+            onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
+          />
+        ))}
+        {draftRefs().map((r) => (
+          <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
+        ))}
+      </View>
+      <View class="flex-row items-end gap-(--space-3)">
+        <View class="flex-1">
+          <TextField
+            value={text()}
+            onChange={text.set}
+            onSelectionChange={caret.set}
+            multiline
+            label="给 agent 发消息"
+            placeholder="说说哪里好、哪里不好。@ 提到素材，/ 用技能"
+            testID="composer"
+          />
+        </View>
+        <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}>
+          <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
+        </If>
+      </View>
+    </View>
+  );
+}
+
+export function ChatPane() {
+  return (
+    <View class="flex-1">
+      <Header />
+      <If when={!sessionsOpen()} else={<Sessions />}>
+        <If
+          when={chat()?.messages.length}
+          else={
+            <View class="flex-1">
+              <Empty
+                icon="message-square"
+                title="和 agent 一起改片子"
+                body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
+              />
+              <View class="flex-row flex-wrap justify-center gap-(--space-3) px-(--space-7) pb-(--space-7)">
+                {skills().map((s) => (
+                  <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
+                ))}
+              </View>
+            </View>
+          }
+        >
+          <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">
+            {(chat()?.messages ?? []).map((m) => (
+              <Bubble m={m} />
+            ))}
+          </Scroll>
+        </If>
+        <Composer />
+      </If>
+    </View>
+  );
+}

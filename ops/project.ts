@@ -1,6 +1,8 @@
 // A MOGA project on disk:
 //   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over the kit's>",
-//                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name) }
+//                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
+//                               references?: videos linked where they already are on disk (not copied), see references.ts }
+//   media/                    videos and images kept with the project (references, footage)
 //   TASTE.md                  the project's taste: extends a style package (styles/<name>/STYLE.md), see taste.ts
 //   locales/<lang>.json       translations of the readable text: { "source string": "translation" }
 //   assets/<name>.json        reusable element: { description, type, props, anim, preview? }
@@ -18,7 +20,7 @@ export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname)
 
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
-type Config = { name?: string; tokens?: string; lang?: string; forbiddenNames?: string[] };
+type Config = { name?: string; tokens?: string; lang?: string; forbiddenNames?: string[]; references?: string[] };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
 const writeJSON = (p: string, v: unknown) => {

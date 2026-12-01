@@ -1,0 +1,379 @@
+// Conversations (DP8): a person talks to an agent about the video, pointing at moments, regions, elements, notes and examples.
+//   chats/<id>.json   one conversation: its engine, the engine's session to resume, and its messages
+//   skills/<name>/SKILL.md (MOGA's and the project's)   what a "/name" in a message asks the agent to do
+// A message carries what the person pointed at as data (quotes and references), not only as words, so the agent gets
+// the exact time, region and ids, and the conversation shows them as chips.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import type { Project } from '../ops/project.ts';
+import { Library, type Example } from '../ops/library.ts';
+import { probeReference } from '../ops/references.ts';
+import { createUIMessageStream, type UIMessageChunk } from 'ai';
+import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
+
+export type Region = { x: number; y: number; w: number; h: number };
+/** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
+const exampleAttrs = (e: Example) =>
+  [
+    `id="${e.id}" verdict="${e.verdict}" scope="${e.scope}"`,
+    e.composition && `composition="${e.composition}"`,
+    e.asset && `asset="${e.asset}"`,
+    e.reference && `reference="${e.reference.replace(/"/g, "'")}"`,
+    e.layer && `layer="${e.layer}"`,
+    e.t !== undefined && `t="${e.t}"`,
+    e.from !== undefined && `from="${e.from}"`,
+    e.to !== undefined && `to="${e.to}"`,
+    e.local && `element_seconds="${e.local.from}-${e.local.to}"`,
+    e.layers?.length && `layers="${e.layers.join(', ')}"`,
+    e.scores &&
+      `scores="${Object.entries(e.scores)
+        .map(([k, v]) => `${k} ${v}/5`)
+        .join(', ')}"`,
+    e.region &&
+      `region="x ${Math.round(e.region.x)}, y ${Math.round(e.region.y)}, w ${Math.round(e.region.w)}, h ${Math.round(e.region.h)} (${e.reference ? 'its own' : 'composition'} pixels)"`,
+    e.mentions?.length && `mentions="${e.mentions.join(', ')}"`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+/** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
+export type Ref = {
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference';
+  id: string;
+  scene?: string;
+  /** The composition a note belongs to. */
+  composition?: string;
+  label?: string;
+  focus?: boolean;
+};
+/** Something the person quoted: an earlier message, a moment of the video (optionally a circled region), or an example. */
+export type Quote =
+  | { kind: 'message'; message: string; excerpt?: string }
+  | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
+  | { kind: 'example'; id: string }
+  | { kind: 'note'; composition: string; id: string };
+export type Message = {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  at: string;
+  refs?: Ref[];
+  quotes?: Quote[];
+  skill?: string;
+  engine?: EngineId;
+  model?: string;
+  tools?: ToolCall[];
+  status?: 'running' | 'done' | 'error';
+  error?: string;
+};
+export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
+export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
+
+const ID = /^c[a-z0-9]{4,24}$/;
+const now = () => new Date().toISOString();
+const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
+
+export class Chats {
+  private project: Project;
+  private repo: string;
+  // turns in flight, so a person can stop one
+  private running = new Map<string, AbortController>();
+  // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
+  private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
+  constructor(project: Project, repo: string) {
+    this.project = project;
+    this.repo = repo;
+  }
+  private file(id: string) {
+    if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
+    return path.join(this.project.dir, 'chats', id + '.json');
+  }
+  /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
+   * and the start of its last message: what a list of sessions shows. */
+  list(): (Omit<Chat, 'messages'> & { count: number; last: string; status: 'running' | 'done' | 'error' | 'empty'; preview: string })[] {
+    const d = path.join(this.project.dir, 'chats');
+    if (!fs.existsSync(d)) return [];
+    return (
+      fs
+        .readdirSync(d)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8')) as Chat)
+        .map(({ messages, ...c }) => {
+          const m = messages.at(-1);
+          return {
+            ...c,
+            count: messages.length,
+            last: m?.at ?? c.createdAt,
+            status: m ? (m.status ?? 'done') : ('empty' as const),
+            preview: (m?.error || m?.text || '')
+              .replace(/[*`#>_~]+/g, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80),
+          };
+        })
+        // the conversation that moved last comes first
+        .sort((a, b) => b.last.localeCompare(a.last))
+    );
+  }
+  get(id: string): Chat {
+    const f = this.file(id);
+    if (!fs.existsSync(f)) throw new Error(`chat ${id} not found`);
+    return JSON.parse(fs.readFileSync(f, 'utf8'));
+  }
+  private save(c: Chat) {
+    fs.mkdirSync(path.dirname(this.file(c.id)), { recursive: true });
+    fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
+    return c;
+  }
+  create(engine: EngineId, composition?: string, title?: string): Chat {
+    return this.save({ id: newId('c'), title: title || '新对话', engine, ...(composition ? { composition } : {}), createdAt: now(), messages: [] });
+  }
+  rename(id: string, title: string): Chat {
+    const c = this.get(id);
+    c.title = title.trim() || c.title;
+    return this.save(c);
+  }
+  remove(id: string) {
+    fs.rmSync(this.file(id));
+  }
+
+  skills(): Skill[] {
+    const read = (dir: string, source: Skill['source']) =>
+      fs.existsSync(dir)
+        ? fs
+            .readdirSync(dir)
+            .filter((n) => fs.existsSync(path.join(dir, n, 'SKILL.md')))
+            .map((n) => {
+              const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8');
+              const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
+              const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string };
+              return { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
+            })
+        : [];
+    const own = read(path.join(this.project.dir, 'skills'), 'project');
+    return [...own, ...read(path.join(this.repo, 'skills'), 'moga').filter((s) => !own.some((o) => o.name === s.name))].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }
+
+  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text. */
+  compose(c: Chat, m: Message): string {
+    const parts: string[] = [];
+    if (m.skill) {
+      const s = this.skills().find((x) => x.name === m.skill);
+      if (!s) throw new Error(`unknown skill "/${m.skill}"`);
+      parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
+    }
+    for (const q of m.quotes ?? []) {
+      if (q.kind === 'message') {
+        const src = c.messages.find((x) => x.id === q.message);
+        parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
+      } else if (q.kind === 'moment')
+        parts.push(
+          `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
+        );
+      else if (q.kind === 'note') {
+        const n = (this.project.get('compositions', q.composition).notes || []).find((x) => x.id === q.id);
+        parts.push(
+          n
+            ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
+            : `<note id="${q.id}" composition="${q.composition}"/>`,
+        );
+      } else {
+        const e = new Library(this.project).examples().find((x) => x.id === q.id);
+        parts.push(e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`);
+      }
+    }
+    for (const r of m.refs ?? []) parts.push(this.describeRef(r));
+    parts.push(m.text);
+    return parts.join('\n\n');
+  }
+
+  /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
+  private describeRef(r: Ref): string {
+    const tag = r.focus ? 'looking-at' : 'mention';
+    const esc = (x: string) => x.replace(/"/g, "'");
+    const lib = new Library(this.project);
+    const verdicts = (es: { id: string; verdict: string; note: string }[]) =>
+      es.map((e) => `\n  <example id="${e.id}" verdict="${e.verdict}">${e.note}</example>`).join('');
+    try {
+      if (r.kind === 'asset') {
+        const a = this.project.get('assets', r.id) as { type?: string; description?: string };
+        const es = lib.examples({ asset: r.id });
+        return `<${tag} kind="asset" name="${r.id}" type="${a.type ?? ''}" description="${esc(a.description ?? '')}">${verdicts(es)}\n</${tag}>`;
+      }
+      if (r.kind === 'composition') {
+        const raw = this.project.get('compositions', r.id) as { meta?: { title?: string }; notes?: { status: string }[] };
+        const open = (raw.notes || []).filter((n) => n.status === 'open').length;
+        return `<${tag} kind="composition" name="${r.id}" title="${esc(raw.meta?.title ?? r.id)}" open-notes="${open}"/>`;
+      }
+      if (r.kind === 'example') {
+        const e = lib.examples().find((x) => x.id === r.id);
+        return e ? `<${tag} kind="example" ${exampleAttrs(e)}>${e.note}</${tag}>` : `<${tag} kind="example" id="${r.id}"/>`;
+      }
+      if (r.kind === 'reference') {
+        const v = probeReference(this.project.dir, r.id);
+        const es = lib.examples({ reference: v.path });
+        return `<${tag} kind="reference" path="${esc(v.path)}" duration="${v.duration}" size="${v.width}x${v.height}" fps="${v.fps}">${es
+          .map((e) => `\n  <example ${exampleAttrs(e)}>${e.note}</example>`)
+          .join('')}\n</${tag}>`;
+      }
+      if (r.kind === 'note' && r.composition) {
+        const n = (this.project.get('compositions', r.composition).notes || []).find((x) => x.id === r.id);
+        if (n)
+          return `<${tag} kind="note" id="${n.id}" composition="${r.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''} status="${n.status}">${n.text}</${tag}>`;
+      }
+    } catch {
+      // a mention of something since deleted still says what it was
+    }
+    return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
+  }
+
+  system(c: Chat): string {
+    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
+${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
+When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
+  }
+
+  /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
+  async send(i: {
+    chat: string;
+    text: string;
+    refs?: Ref[];
+    quotes?: Quote[];
+    skill?: string;
+    engine?: EngineId;
+    background?: boolean;
+  }): Promise<{ chat: Chat; reply: Message }> {
+    const c = this.get(i.chat);
+    if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
+    if (i.engine && i.engine !== c.engine) {
+      // a new engine cannot resume another engine's session
+      c.engine = i.engine;
+      delete c.session;
+    }
+    const engine = ENGINES[c.engine];
+    const ok = engine.available();
+    if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
+    const user: Message = {
+      id: newId('m'),
+      role: 'user',
+      text: i.text,
+      at: now(),
+      ...(i.refs?.length ? { refs: i.refs } : {}),
+      ...(i.quotes?.length ? { quotes: i.quotes } : {}),
+      ...(i.skill ? { skill: i.skill } : {}),
+    };
+    const prompt = this.compose(c, user);
+    // an engine without its own session gets the conversation so far
+    const history =
+      c.session || c.engine !== 'deepseek'
+        ? ''
+        : c.messages
+            // a turn that failed taught the model nothing: leave it and its question out
+            .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
+            .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
+            .join('\n');
+    const reply: Message = { id: newId('m'), role: 'agent', text: '', at: now(), engine: c.engine, tools: [], status: 'running' };
+    if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
+    c.messages.push(user, reply);
+    this.save(c);
+    const abort = new AbortController();
+    this.running.set(c.id, abort);
+    const live = { reply: reply.id, events: [] as TurnEvent[], end: undefined as Message | undefined, listeners: new Set<() => void>() };
+    this.live.set(c.id, live);
+    const tell = () => live.listeners.forEach((f) => f());
+    let last = 0;
+    const flush = (force = false) => {
+      if (!force && Date.now() - last < 250) return;
+      last = Date.now();
+      this.save(c);
+    };
+    const run = engine
+      .turn(
+        {
+          system: this.system(c),
+          prompt: history ? `${history}\n\n${prompt}` : prompt,
+          session: c.session,
+          conversation: c.id,
+          projectDir: this.project.dir,
+          repo: this.repo,
+          signal: abort.signal,
+        },
+        (e) => {
+          if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
+          else reply.tools!.push(e.call);
+          live.events.push(e);
+          tell();
+          flush();
+        },
+      )
+      .then((r: TurnResult) => {
+        reply.text = r.text || reply.text;
+        reply.tools = r.tools;
+        reply.status = 'done';
+        if (r.model) reply.model = r.model;
+        if (r.session) c.session = r.session;
+      })
+      .catch((e: Error) => {
+        reply.status = 'error';
+        reply.error = e.message;
+      })
+      .finally(() => {
+        this.running.delete(c.id);
+        flush(true);
+        live.end = reply;
+        tell();
+        if (this.live.get(c.id) === live) this.live.delete(c.id);
+      });
+    if (!i.background) await run;
+    return { chat: c, reply };
+  }
+  /** The turn in flight in a chat as an AI SDK UI message stream (text parts, and each MOGA operation the agent ran
+   * as a tool part), ending when the turn does. Empty when nothing is running. */
+  stream(id: string): ReadableStream<UIMessageChunk> {
+    const live = this.live.get(id);
+    return createUIMessageStream({
+      execute: async ({ writer }) => {
+        if (!live) return;
+        writer.write({ type: 'start', messageId: live.reply });
+        let sent = 0;
+        let n = 0;
+        for (;;) {
+          for (; sent < live.events.length; sent++) {
+            const e = live.events[sent];
+            if (e.kind === 'text') {
+              const tid = `${live.reply}-t${n++}`;
+              writer.write({ type: 'text-start', id: tid });
+              writer.write({ type: 'text-delta', id: tid, delta: e.text });
+              writer.write({ type: 'text-end', id: tid });
+            } else {
+              const cid = `${live.reply}-c${n++}`;
+              writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
+              if (e.call.ok === false) writer.write({ type: 'tool-output-error', toolCallId: cid, errorText: 'failed', dynamic: true });
+              else writer.write({ type: 'tool-output-available', toolCallId: cid, output: { ok: e.call.ok ?? true }, dynamic: true });
+            }
+          }
+          if (live.end) break;
+          await new Promise<void>((r) => {
+            const f = () => {
+              live.listeners.delete(f);
+              r();
+            };
+            live.listeners.add(f);
+          });
+        }
+        if (live.end?.status === 'error') writer.write({ type: 'error', errorText: live.end.error ?? 'error' });
+        else writer.write({ type: 'finish' });
+      },
+    });
+  }
+  stop(id: string) {
+    const a = this.running.get(id);
+    a?.abort();
+    return { stopped: !!a };
+  }
+}

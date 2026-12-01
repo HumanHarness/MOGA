@@ -23,6 +23,8 @@ const camel = (k: string) => k.replace(/-([a-z])/g, (_, c: string) => c.toUpperC
 
 function coerce(v: unknown, schema: Schema = {}): unknown {
   if (typeof v !== 'string') return v;
+  // a JSON array as is (lists of objects), otherwise a comma-separated list
+  if (schema.type === 'array' && v.trim().startsWith('[')) return JSON.parse(v);
   if (schema.type === 'array') return v.split(',').map((x): unknown => coerce(x, schema.items));
   if (schema.type === 'string') return v;
   try {

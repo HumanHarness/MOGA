@@ -1,0 +1,213 @@
+// Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
+// region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
+// follows), and what the person says about it: a comment, or good or bad.
+import { computed, effect, signal } from 'nsh';
+import type { Region, Timeline } from '../api';
+import {
+  active,
+  addNote,
+  asset,
+  composition,
+  dimensions,
+  examples,
+  markExample,
+  phrases,
+  playhead,
+  playing,
+  quote,
+  selection,
+  timeline,
+  type Selection,
+} from '../store';
+
+export const seek = (t: number) => {
+  playing.set(false);
+  playhead.set(Math.max(0, t));
+};
+
+// ---- choosing: every way of pointing ends in a Selection with the stretch it covers
+const partOf = (tl: Timeline, scene: string, layer: string) =>
+  tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
+
+export function pickLayer(scene: string, layer: string, box?: Region) {
+  const tl = timeline();
+  const p = tl && partOf(tl, scene, layer);
+  selection.set({
+    scope: 'layer',
+    scene,
+    layer,
+    ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
+    ...(box ? { box } : {}),
+    label: `组件 ${layer}`,
+  });
+}
+export function pickScene(scene: string) {
+  const s = timeline()?.scenes.find((x) => x.id === scene);
+  selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: `场景 ${scene}` });
+}
+export function pickTrack(track: string) {
+  const t = timeline()?.tracks.find((x) => x.track === track);
+  const from = t ? Math.min(...t.parts.map((p) => p.start)) : undefined;
+  const to = t ? Math.max(...t.parts.map((p) => p.end)) : undefined;
+  selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: `素材 ${track}` });
+}
+export function pickComposition() {
+  const d = timeline()?.duration ?? 0;
+  selection.set({ scope: 'composition', from: 0, to: d, label: composition() ? `整段 ${composition()}` : `素材 ${asset()}` });
+}
+
+/** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
+export const levels = computed(() => {
+  const s = selection();
+  const tl = timeline();
+  if (!s || !tl) return [];
+  const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
+  const layer = s.scope === 'layer' ? s.layer : undefined;
+  const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
+  if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
+  if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });
+  if (s.scene) out.push({ key: 'scene', label: s.scene, detail: '场景', active: s.scope === 'scene', go: () => pickScene(s.scene!) });
+  out.push({
+    key: 'composition',
+    label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
+    detail: tl.asset ? '素材' : tl.reference ? '参考' : '整段',
+    active: s.scope === 'composition',
+    go: pickComposition,
+  });
+  return out;
+});
+
+/** The stretch a selection is about: its own, or the playhead's frame. */
+export const span = computed(() => {
+  const s = selection();
+  if (s?.from !== undefined) return { from: s.from, to: s.to ?? s.from };
+  const t = s?.t ?? playhead();
+  return { from: t, to: t };
+});
+/** Moves one end of the selection's stretch (and the preview with it). */
+export function setEnd(end: 'from' | 'to', t: number) {
+  const s = selection();
+  const d = timeline()?.duration ?? 0;
+  const v = +Math.max(0, Math.min(d, t)).toFixed(3);
+  const cur = span();
+  const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
+  const ranged = next.to > next.from;
+  if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
+  else if (ranged) selection.set({ scope: 'range', ...next, label: '一段' });
+  else selection.set({ scope: 'frame', t: next.from, label: '画面' });
+  seek(v);
+}
+const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
+/** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
+export const spanText = computed(() => {
+  const { from, to } = span();
+  const s = selection();
+  const tl = timeline();
+  const p = s?.scope === 'layer' && s.scene && s.layer && tl ? partOf(tl, s.scene, s.layer) : undefined;
+  if (!p || (from <= p.start + 1e-3 && to >= p.end - 1e-3)) return secs(from, to);
+  return `${s!.layer} ${secs(from - p.start, to - p.start)} · 片中 ${secs(from, to)}`;
+});
+
+// ---- saying something about it
+export const writing = signal<'note' | 'good' | 'bad' | null>(null);
+export const draft = signal('');
+/** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
+export const picked = signal<string[]>([]);
+export const scores = signal<Record<string, number>>({});
+/** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
+export const tagged = signal<string[]>([]);
+const reset = () => {
+  writing.set(null);
+  draft.set('');
+  picked.set([]);
+  scores.set({});
+  tagged.set([]);
+};
+// a half-written comment belongs to the tab it was started in
+effect(() => {
+  active();
+  reset();
+});
+
+/** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
+export const offered = computed(() => {
+  const w = writing();
+  if (w !== 'good' && w !== 'bad') return [];
+  const words = draft()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((x) => x && !x.startsWith('#'));
+  return phrases()
+    .filter((p) => !picked().includes(p.id) && (!p.verdict || p.verdict === w))
+    .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
+    .slice(0, 4);
+});
+/**
+ * Picking a phrase links it. A phrase that speaks to a dimension (画面太简陋 → 信息密度) also scores that dimension,
+ * low for a bad mark and high for a good one, unless the person scored it already: a complaint is a low score.
+ */
+export const pick = (id: string) => {
+  picked.set([...picked(), id]);
+  draft.set('');
+  const d = phrases().find((p) => p.id === id)?.dimension;
+  if (d && scores()[d] === undefined && dimensions().some((x) => x.id === d)) scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
+};
+
+/** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
+export const offeredTags = computed(() => {
+  const w = writing();
+  if (w !== 'good' && w !== 'bad') return [];
+  const raw = draft().split(/\s+/).filter(Boolean);
+  const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
+  if (!hashed.length) return [];
+  const known = [...new Set([...examples().flatMap((e) => e.tags), ...phrases().flatMap((p) => p.tags)])];
+  const q = hashed.map((x) => x.toLowerCase());
+  const hits = known.filter((t) => !tagged().includes(t) && q.some((x) => t.toLowerCase().includes(x))).slice(0, 4);
+  const fresh = hashed.filter((x) => !known.includes(x) && !tagged().includes(x));
+  return [...hits.map((t) => ({ tag: t, fresh: false })), ...fresh.map((t) => ({ tag: t, fresh: true }))];
+});
+export const tag = (t: string) => {
+  tagged.set([...new Set([...tagged(), t])]);
+  draft.set(
+    draft()
+      .split(/\s+/)
+      .filter((x) => !(x.startsWith('#') && x.length > 1))
+      .join(' '),
+  );
+};
+/** The note without the #words being typed as tags. */
+const said = () =>
+  draft()
+    .split(/\s+/)
+    .filter((x) => !(x.startsWith('#') && x.length > 1))
+    .join(' ')
+    .trim();
+export const canSubmit = computed(() => !!said() || (writing() !== 'note' && picked().length > 0));
+
+export async function submit() {
+  const text = writing() === 'note' ? draft().trim() : said();
+  const w = writing();
+  if (!w || !canSubmit()) return;
+  const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
+  if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text);
+  else await markExample(s, w, text, { scores: scores(), phrases: picked(), tags: tagged() });
+  reset();
+}
+
+/** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
+export function quoteSelection(s: Selection | null) {
+  const t = s?.t ?? s?.from ?? playhead();
+  const to = s?.to !== undefined && s.to > t ? s.to : undefined;
+  const layers = s?.layer ? [s.layer] : (s?.layers ?? []);
+  quote({
+    kind: 'moment',
+    composition: composition(),
+    t: +t.toFixed(3),
+    ...(to !== undefined ? { to: +to.toFixed(3) } : {}),
+    ...(s?.region ? { region: s.region } : {}),
+    ...(layers.length ? { layers } : {}),
+  });
+}
+
+// ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
+export const solo = signal<string | null>(null);

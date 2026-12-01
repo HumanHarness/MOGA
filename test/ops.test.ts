@@ -95,6 +95,24 @@ test('notes round-trip: add, list open, resolve', async () => {
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 1);
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: 'pressed at 1.65s' });
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 0);
+  // a note on a stretch keeps its end, and the timeline shows notes where they sit
+  const r = await run('add_note', { composition: 'teaser', t: 2, to: 3.2, text: '标题停太久' });
+  assert.equal(r.to, 3.2);
+  assert.deepEqual(
+    (await run('timeline', { composition: 'teaser' })).notes.map((x: { id: string; status: string }) => [x.id, x.status]),
+    [
+      [n.id, 'resolved'],
+      [r.id, 'open'],
+    ],
+  );
+});
+
+test('an asset has a timeline of its own, for a tab that shows it alone', async () => {
+  const tl = await run('timeline', { asset: 'ctaButton' });
+  assert.equal(tl.asset, 'ctaButton');
+  assert.equal(tl.composition, null);
+  assert.ok(tl.duration > 0 && tl.tracks.length > 0);
+  await assert.rejects(() => run('timeline', {}), /exactly one/);
 });
 
 test('times snap to whole frames; seconds, frames and beats agree', async () => {
@@ -449,4 +467,12 @@ test('compare: frame curves give lag, arrival and softness in plain words', () =
   // slow: the candidate takes 12 frames
   assert.ok(compareSeries(ref, ramp(5, 12, 9), 30).findings.some((f) => /too slow/.test(f)));
   assert.deepEqual(compareSeries(ref, ref, 30).findings, []);
+});
+
+test('a project adds Studio panels as plugins, and a refining note names what it refines', async () => {
+  const ps = await run('list_plugins', {});
+  assert.deepEqual(ps, [{ id: 'marks', title: '参考', icon: 'video', place: 'side', order: 30, url: '/plugins/marks/index.html' }]);
+  const n = await run('add_note', { composition: 'teaser', t: 5, to: 10, text: '8 秒那里有个东西太快了' });
+  const precise = await run('add_note', { composition: 'teaser', t: 7.8, to: 8.4, layer: 'cta', text: 'ctaButton 按下太快', author: 'agent', refines: n.id });
+  assert.equal(precise.refines, n.id);
 });

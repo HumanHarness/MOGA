@@ -18,6 +18,18 @@ pnpm check                        # 本地 push 前（pre-push hook）：再加�
 pnpm design                       # 由 design/axioms.json 重新生成 docs/design.md
 ```
 
+### 桌面 App（NSH 原生）
+
+MOGA Studio 的桌面版用 [NSH](https://nsh.dev) 写：对话、素材、时间线都是原生组件，只有视频预览在 WebView 里（它就是渲染用的舞台页，所以看到的就是渲染出来的）。
+
+```bash
+pnpm serve                         # 先起 MOGA 服务（127.0.0.1:8790）
+pnpm studio                        # 再起原生 App（macOS 上是 AppKit，带热重载）
+```
+
+- **对话**：和 Agent 聊这段视频。`@` 提到场景、轨道、图层、案例、模板；`/` 用技能（`/review`、`/mark`、`/fix-notes`、`/reuse`、`/lesson`）；在预览上圈一块区域就能引用那一帧。Agent 可以是 Claude Code、Codex（用你本机已登录的订阅）或 DeepSeek（OpenCode Go）。
+- **素材**：时间线上选整段、当前画面、场景、轨道或图层，说「好」或「不好」并写一句为什么。不好的存成反例（之后每次检查都对照它，像失败的测试用例），好的存成正例，可以一键存成可复用的片段、轨道或整段模板。
+
 在任意 MOGA 项目目录里：
 
 ```bash
@@ -45,14 +57,15 @@ golden/                   CI 的基准帧
 
 按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
 
-| 层  | DP           | 路径                                                                   |
-| --- | ------------ | ---------------------------------------------------------------------- |
-| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `tokens/`, `vendor/m3e-kit/`         |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`      |
-| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入） |
-| 4   | 无头渲染     | `ops/render.ts`                                                        |
-| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                          |
-| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`         |
-| 7   | 评审         | `app/`（MOGA Studio：React 19 + StyleX + Astryx + Lucide）             |
+| 层  | DP           | 路径                                                                                           |
+| --- | ------------ | ---------------------------------------------------------------------------------------------- |
+| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `ops/library.ts`（案例和模板）, `tokens/`, `vendor/m3e-kit/` |
+| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                              |
+| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                         |
+| 4   | 无头渲染     | `ops/render.ts`                                                                                |
+| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                  |
+| 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                     |
+| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                 |
+| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                              |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。

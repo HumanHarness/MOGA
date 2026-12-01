@@ -1,0 +1,744 @@
+// The preview: MOGA's own stage in a web view (the renderer's page, so what shows is what renders) and a scrubber.
+// A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
+// second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
+// a stretch of time. Circling a region stays for what is not one component.
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type ScrollRef, type WebViewRef } from 'nsh';
+import { Button as Press, Slider } from 'nsh/base';
+import { Picker } from '../ui/select';
+import { Button, IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
+import type { Region } from '../api';
+import { server } from '../api';
+import {
+  active,
+  asset,
+  circling,
+  closeTab,
+  composition,
+  dimensions,
+  fmt,
+  info,
+  lang,
+  reference,
+  references,
+  lint,
+  mode,
+  openTab,
+  phrases,
+  playhead,
+  playing,
+  quote,
+  selection,
+  switchTab,
+  tabs,
+  timeline,
+  type Tab,
+} from '../store';
+import { regionText } from './describe';
+import { Icon, type IconName } from '../ui/icon';
+import { TextField } from '../ui/field';
+import { Panel, PanelHeader } from '../ui/panel';
+import { panels, subs, toggleSub } from '../panels';
+import {
+  canSubmit,
+  draft,
+  levels,
+  offered,
+  offeredTags,
+  pick,
+  picked,
+  pickLayer,
+  quoteSelection,
+  scores,
+  seek,
+  setEnd,
+  solo,
+  span,
+  spanText,
+  submit,
+  tag,
+  tagged,
+  writing,
+} from './feedback';
+import { frameAll, frameStretch } from './timeline';
+
+let web: WebViewRef | null = null;
+const post = (m: object) => web?.postMessage(JSON.stringify(m));
+const ready = signal(false);
+const stageHtml = signal('');
+let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
+type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+let pickWaiter: ((r: Picked) => void) | null = null;
+const hovered = signal<{ layer: string; box: Region } | null>(null);
+
+// the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
+effect(() => {
+  const base = server();
+  fetch(`${base}/runtime/stage.html`)
+    .then((r) => r.text())
+    .then(stageHtml.set)
+    .catch(() => stageHtml.set(''));
+});
+
+function onMessage(data: string) {
+  let m: { type: string; duration?: number; scene?: string; layers?: unknown[] };
+  try {
+    m = JSON.parse(data);
+  } catch {
+    return;
+  }
+  if (m.type === 'hello') load();
+  else if (m.type === 'loaded') {
+    ready.set(true);
+    post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+  else if (m.type === 'pick') {
+    const r = m as unknown as Picked & { hover: boolean };
+    if (r.hover) hovered.set(r.layers[0] ?? null);
+    else pickWaiter?.(r);
+  }
+}
+function load() {
+  const l = lang() ? { lang: lang() } : {};
+  if (reference()) post({ type: 'load', reference: reference() });
+  else if (composition()) post({ type: 'load', composition: composition(), theme: mode(), ...l });
+  else if (asset()) post({ type: 'load', asset: asset(), theme: mode(), ...l });
+}
+// keep the stage on the composition or asset, theme and time the app shows
+effect(() => {
+  composition();
+  asset();
+  reference();
+  lang();
+  ready.set(false);
+  load();
+});
+effect(() => post({ type: 'theme', theme: mode() }));
+effect(() => {
+  if (ready()) post({ type: 'solo', layer: solo() });
+});
+effect(() => {
+  if (ready()) post({ type: 'frame', t: playhead() });
+});
+
+// play in real time from the playhead
+let timer: ReturnType<typeof setInterval> | undefined;
+effect(() => {
+  clearInterval(timer);
+  if (!playing()) return;
+  const start = Date.now() - playhead() * 1000;
+  timer = setInterval(() => {
+    const d = timeline()?.duration ?? 0;
+    const t = (Date.now() - start) / 1000;
+    if (t >= d) {
+      playhead.set(Math.max(0, d - 1 / 30));
+      playing.set(false);
+    } else playhead.set(t);
+  }, 1000 / 30);
+});
+
+function hit(t: number, region: Region) {
+  return new Promise<{ scene: string; layers: string[] }>((resolve) => {
+    hitWaiter = resolve;
+    post({ type: 'hit', t, region });
+    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
+  });
+}
+
+/** The frame and the layer a person draws a region on. Coordinates are composition pixels. */
+function Circling(props: { width: number; height: number }) {
+  const from = signal<{ x: number; y: number } | null>(null);
+  const to = signal<{ x: number; y: number } | null>(null);
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const box = computed(() => {
+    const a = from(),
+      b = to();
+    if (!a || !b) return null;
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  });
+  const finish = async () => {
+    const b = box();
+    from.set(null);
+    to.set(null);
+    if (!b || b.w < 6 || b.h < 6) return;
+    const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
+    const t = +playhead().toFixed(3);
+    const r = await hit(t, region);
+    selection.set({
+      scope: 'frame',
+      t,
+      region,
+      layers: r.layers,
+      scene: r.scene || undefined,
+      label: `圈选 ${regionText(region)}${r.layers.length ? ' · ' + r.layers.join('、') : ''}`,
+    });
+    circling.set(false);
+  };
+  return (
+    <View
+      class="absolute inset-0"
+      testID="circle-area"
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        playing.set(false);
+        from.set({ x: e.locationX, y: e.locationY });
+        to.set({ x: e.locationX, y: e.locationY });
+      }}
+      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
+      onResponderRelease={finish}
+    >
+      <If when={box()}>
+        <View class="absolute rounded-(--radius-sm) bg-primary/25" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }} />
+      </If>
+    </View>
+  );
+}
+
+/** The region already picked, drawn over the frame while it is selected. */
+function PickedRegion(props: { width: number }) {
+  const s = computed(() => selection());
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  return (
+    <If when={s()?.region && Math.abs((s()!.t ?? 0) - playhead()) < 0.02}>
+      <View
+        class="absolute rounded-(--radius-sm) bg-primary/20"
+        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k() }}
+      />
+    </If>
+  );
+}
+
+function pickAt(x: number, y: number) {
+  return new Promise<Picked>((resolve) => {
+    pickWaiter = resolve;
+    post({ type: 'pick', x, y });
+    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
+  });
+}
+
+/** Hover to see which component is under the pointer; click to pick it, click again to pick the one beneath. */
+function Inspector(props: { width: number }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  let last = 0;
+  return (
+    <View
+      class="absolute inset-0"
+      onMouseMove={(e) => {
+        if (playing() || Date.now() - last < 50) return;
+        last = Date.now();
+        post({ type: 'pick', x: e.position.x / k(), y: e.position.y / k(), hover: true });
+      }}
+      onMouseLeave={() => hovered.set(null)}
+      onPress={async (e) => {
+        playing.set(false);
+        const r = await pickAt(e.position.x / k(), e.position.y / k());
+        if (!r.layers.length) return selection.set(null);
+        const s = selection();
+        const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
+        const next = r.layers[(at + 1) % r.layers.length]!;
+        pickLayer(r.scene, next.layer, next.box);
+      }}
+      accessibilityLabel="在画面上选组件"
+      testID="inspector"
+    />
+  );
+}
+
+function Box(p: { box: Region; name: string; strong: boolean; k: number }) {
+  return (
+    <View
+      class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
+      style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
+    >
+      <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** The component under the pointer (dashed) and the picked one (solid), each with its name on a tab. */
+function Outlines(props: { width: number }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const picked = computed(() => selection()?.box ?? null);
+  return (
+    <>
+      <If when={hovered() && hovered()!.layer !== selection()?.layer}>
+        <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
+      </If>
+      <If when={picked()}>
+        <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
+      </If>
+    </>
+  );
+}
+
+/** By the picked component: its levels (component, asset, scene, whole video), the stretch the feedback is about,
+ * and the comment or judgement. */
+function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
+  const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const W = 380;
+  const measured = signal(150);
+  // beside the picked component when there is room in the pane (so it never covers it), else below or above it
+  const pos = computed(() => {
+    const H = measured();
+    const padX = Math.max(0, (props.room.width - props.width) / 2) + 16;
+    const padY = Math.max(0, (props.room.height - props.height) / 2);
+    const minX = -padX + 8,
+      maxX = props.width + padX - W - 8,
+      minY = -padY + 8,
+      maxY = props.height + padY - H - 8;
+    const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
+    const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
+    const b = selection()?.box;
+    if (!b) return { left: clampX(12), top: clampY(props.height - H - 12) };
+    const x = b.x * k(),
+      y = b.y * k(),
+      w = b.w * k(),
+      h = b.h * k();
+    if (x + w + 12 <= maxX) return { left: x + w + 12, top: clampY(y) };
+    if (x - W - 12 >= minX) return { left: x - W - 12, top: clampY(y) };
+    if (y + h + 12 <= maxY) return { left: clampX(x), top: y + h + 12 };
+    return { left: clampX(x), top: Math.max(minY, y - H - 12) };
+  });
+  const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
+  return (
+    <View
+      class="absolute gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
+      style={{ left: pos().left, top: pos().top, width: W }}
+      onLayout={(e) => measured.set(e.bounds.size.height)}
+      testID="feedback-card"
+    >
+      <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
+        {levels().map((l, i) => (
+          <>
+            {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
+            <Press
+              onPress={l.go}
+              selected={l.active}
+              class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
+              accessibilityLabel={`${l.detail} ${l.label}`}
+              testID={`level-${l.key}`}
+            >
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
+            </Press>
+          </>
+        ))}
+      </View>
+      <View class="absolute right-(--space-2) top-(--space-2)">
+        <IconButton
+          icon="x"
+          label={selection() ? '取消选中' : '关闭'}
+          size="sm"
+          onPress={() => {
+            selection.set(null);
+            writing.set(null);
+          }}
+        />
+      </View>
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name="film" size={16} tone="muted-foreground" />
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+          {spanText()}
+        </Text>
+        <View class="flex-1" />
+        <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
+        <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
+      </View>
+      <View class="flex-row items-center gap-(--space-2)">
+        <If when={selection()?.layer}>
+          <Button
+            label={isSolo() ? '看全部' : '只看这个'}
+            icon="scan"
+            variant={isSolo() ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => {
+              if (isSolo()) {
+                solo.set(null);
+                frameAll();
+              } else {
+                solo.set(selection()!.layer!);
+                frameStretch(span().from, span().to);
+                seek(span().from);
+              }
+            }}
+            testID="solo"
+          />
+        </If>
+        <View class="flex-1" />
+        {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
+        <If when={composition()}>
+          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
+          <Button
+            label="批注"
+            icon="message-square-plus"
+            variant={writing() === 'note' ? 'filled' : 'text'}
+            size="sm"
+            onPress={() => writing.set('note')}
+            testID="card-comment"
+          />
+        </If>
+        <IconButton
+          icon="thumbs-up"
+          label="好"
+          variant={writing() === 'good' ? 'filled' : 'tonal'}
+          size="sm"
+          onPress={() => writing.set('good')}
+          testID="card-good"
+        />
+        <IconButton
+          icon="thumbs-down"
+          label="不好"
+          variant={writing() === 'bad' ? 'filled' : 'tonal'}
+          size="sm"
+          onPress={() => writing.set('bad')}
+          testID="card-bad"
+        />
+      </View>
+      <If when={writing()}>
+        <View class="flex-row items-center gap-(--space-2)">
+          <View class="flex-1">
+            <TextField
+              value={draft()}
+              onChange={draft.set}
+              onSubmit={submit}
+              autoFocus
+              label={writing() === 'note' ? '写批注' : '写原因'}
+              placeholder={
+                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
+              }
+              testID="feedback-draft"
+            />
+          </View>
+          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
+        </View>
+        {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
+        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+          <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+            {picked().map((id) => (
+              <Chip
+                label={phrases().find((p) => p.id === id)?.text ?? id}
+                icon="quote"
+                tone={writing() === 'good' ? 'good' : 'bad'}
+                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+              />
+            ))}
+            {tagged().map((t) => (
+              <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+            ))}
+            {dimensions().map((d) => (
+              <DimensionChip id={d.id} name={d.name} />
+            ))}
+            {offeredTags().map((o) => (
+              <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
+            ))}
+            {offered().map((p) => (
+              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+            ))}
+          </View>
+        </If>
+      </If>
+    </View>
+  );
+}
+
+/**
+ * A dimension as a chip. Press and drag sideways to score it: every STEP pixels is one point, the score shows while the
+ * finger moves, and it holds on release. Unscored it starts from the middle; a tap on a scored chip clears it.
+ */
+const STEP = 20;
+function DimensionChip(props: { id: string; name: string }) {
+  const live = signal<number | null>(null);
+  let x0 = 0;
+  let from = 3;
+  let moved = false;
+  const score = () => live() ?? scores()[props.id];
+  const set = (n: number | undefined) => {
+    const { [props.id]: _cur, ...rest } = scores();
+    scores.set(n === undefined ? rest : { ...rest, [props.id]: n });
+  };
+  const end = () => {
+    if (live() !== null) set(live()!);
+    else if (!moved && scores()[props.id] !== undefined) set(undefined);
+    live.set(null);
+  };
+  return (
+    <View
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        from = scores()[props.id] ?? 3;
+        moved = false;
+      }}
+      onResponderMove={(e) => {
+        const dx = e.pageX - x0;
+        if (!moved && Math.abs(dx) < 4) return;
+        moved = true;
+        live.set(Math.max(1, Math.min(5, from + Math.round(dx / STEP))));
+      }}
+      onResponderRelease={end}
+      onResponderTerminate={end}
+      accessibilityLabel={`${props.name} ${score() ?? '未评分'}，按住左右拖动打分`}
+      testID={`rate-${props.id}`}
+      class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
+        live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
+      }`}
+    >
+      <Text
+        class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${
+          live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
+        }`}
+      >
+        {props.name}
+      </Text>
+      {/* its number, nothing until it has one; while dragging, the five steps so the next one is in sight */}
+      <If when={live() !== null}>
+        <View class="flex-row items-center gap-(--space-1)">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <View class={`h-3 w-1 rounded-(--radius-full) bg-primary-foreground ${n <= (live() ?? 0) ? '' : 'opacity-30'}`} />
+          ))}
+        </View>
+      </If>
+      <If when={score() !== undefined}>
+        <Text
+          class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
+          testID={`rate-${props.id}-score`}
+        >
+          {String(score())}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '参考' };
+const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video' };
+
+// Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
+function Tabs() {
+  const items = computed(() => [
+    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
+    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
+    ...references().map((r) => ({ value: `reference:${r.path}`, title: `参考 · ${r.name}` })),
+  ]);
+  const title = (t: Tab) =>
+    t.kind === 'composition'
+      ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
+      : t.kind === 'reference'
+        ? (references().find((r) => r.path === t.name)?.name ?? t.name)
+        : t.name;
+  // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
+  // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
+  let strip: ScrollRef | undefined;
+  const edges: { x: number; width: number }[] = [];
+  const x = signal(0);
+  const view = signal(0);
+  const content = signal(0);
+  const max = computed(() => Math.max(0, content() - view()));
+  const to = (nx: number) => {
+    const v = Math.max(0, Math.min(max(), nx));
+    strip?.scrollTo({ x: v, animated: false });
+    x.set(v);
+  };
+  effect(() => {
+    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view
+    const box = edges[active()];
+    const w = view();
+    content();
+    if (!box || !w) return;
+    const now = untracked(x);
+    if (box.x < now) to(box.x);
+    else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
+  });
+  return (
+    <View class="flex-1 flex-row items-center gap-(--space-1)">
+      <If when={x() > 1}>
+        <IconButton icon="chevron-left" label="前面的标签" size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
+      </If>
+      <Scroll
+        horizontal
+        class="flex-1"
+        testID="tab-strip"
+        ref={(r) => (strip = r)}
+        scrollEventThrottle={50}
+        onScroll={(e) => x.set(e.offset.x)}
+        onLayout={(e) => view.set(e.bounds.size.width)}
+      >
+        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
+          {tabs().map((t, i) => (
+            <View
+              class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+              testID={`tab-${t.kind}-${t.name}`}
+              onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
+            >
+              <Press
+                onPress={() => switchTab(i)}
+                selected={i === active()}
+                class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                accessibilityLabel={`${KIND_NAME[t.kind]} ${title(t)}`}
+              >
+                <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                <Text
+                  class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                >
+                  {title(t)}
+                </Text>
+              </Press>
+              <IconButton icon="x" label={`关闭 ${title(t)}`} size="sm" onPress={() => closeTab(i)} testID={`close-${t.kind}-${t.name}`} />
+            </View>
+          ))}
+        </View>
+      </Scroll>
+      <If when={max() - x() > 1}>
+        <IconButton icon="chevron-right" label="后面的标签" size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
+      </If>
+      <Picker
+        items={items()}
+        value={null}
+        icon="plus"
+        onChange={(v) => {
+          const [kind, ...rest] = v.split(':');
+          openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
+        }}
+        label="打开合成、素材或参考"
+        testID="open-tab"
+      />
+    </View>
+  );
+}
+
+function Toolbar() {
+  const status = computed(() => {
+    const l = lint();
+    if (!l) return { label: '检查中', tone: 'neutral' as const };
+    if (l.errors) return { label: `${l.errors} 个错误`, tone: 'bad' as const };
+    if (l.warnings) return { label: `${l.warnings} 个提醒`, tone: 'neutral' as const };
+    return { label: '检查通过', tone: 'good' as const };
+  });
+  return (
+    <PanelHeader>
+      <Tabs />
+      {/* a reference is pixels: nothing to check */}
+      <If when={!reference()}>
+        <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
+      </If>
+      {/* the sub panels under the preview: each switch shows or hides one */}
+      {panels()
+        .filter((p) => p.place === 'sub')
+        .map((p) => (
+          <IconButton icon={p.icon} label={p.title} selected={!!subs()[p.id]} size="sm" onPress={() => toggleSub(p.id)} testID={`sub-${p.id}`} />
+        ))}
+    </PanelHeader>
+  );
+}
+
+/** "6.2", "6.2s", "0:06.2" or "1:02" as seconds; null when it is not a time. */
+export function parseTime(text: string): number | null {
+  const m = text
+    .trim()
+    .replace(/s$/, '')
+    .match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+}
+
+export function PreviewPane() {
+  const jump = signal('');
+  // the frame fits the room it has, by width and by height, at the composition's aspect
+  const room = signal({ width: 0, height: 0 });
+  const size = computed(() => {
+    const w = timeline()?.width ?? 16,
+      h = timeline()?.height ?? 9;
+    const k = Math.max(0, Math.min(room().width / w, room().height / h));
+    return { width: Math.floor(w * k), height: Math.floor(h * k) };
+  });
+  const d = computed(() => timeline()?.duration ?? 1);
+  return (
+    <Panel>
+      <Toolbar />
+      <View
+        class="flex-1 items-center justify-center px-(--space-7)"
+        onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+      >
+        <View style={{ width: size().width, height: size().height }}>
+          <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
+            <If when={stageHtml()}>
+              <WebView
+                ref={(r) => (web = r)}
+                html={stageHtml()}
+                baseUrl={`${server()}/runtime/stage.html`}
+                scrollable={false}
+                onMessage={(e) => onMessage(e.data)}
+                class="absolute inset-0"
+                testID="stage"
+              />
+            </If>
+            <PickedRegion width={size().width} />
+          </View>
+          <If when={circling()} else={<Inspector width={size().width} />}>
+            <Circling width={size().width} height={size().height} />
+          </If>
+          <Outlines width={size().width} />
+          <If when={(selection() || writing()) && !circling()}>
+            <FeedbackCard width={size().width} height={size().height} room={room()} />
+          </If>
+        </View>
+      </View>
+      <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+        <View class="flex-row items-center gap-(--space-4)">
+          <IconButton
+            icon={playing() ? 'pause' : 'play'}
+            label={playing() ? '暂停' : '播放'}
+            variant="filled"
+            onPress={() => playing.set(!playing())}
+            testID="play"
+          />
+          <View class="flex-1">
+            <Slider
+              value={playhead()}
+              min={0}
+              max={Math.max(d() - 1 / 30, 0.01)}
+              step={1 / 30}
+              onChange={({ value }) => {
+                playing.set(false);
+                playhead.set(value as number);
+              }}
+              accessibilityLabel="时间"
+              class="h-8 justify-center"
+              trackClass="h-1 rounded-(--radius-full) bg-muted"
+              rangeClass="rounded-(--radius-full) bg-primary"
+              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+            />
+          </View>
+          <View class="w-32">
+            <TextField
+              value={jump()}
+              onChange={(v) => {
+                jump.set(v);
+                // the frame follows as the time is typed
+                const t = parseTime(v);
+                if (t === null) return;
+                playing.set(false);
+                seek(Math.min(t, d()));
+              }}
+              onSubmit={() => jump.set('')}
+              label="跳到时间（秒）"
+              placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
+              testID="clock"
+            />
+          </View>
+          <Button
+            label={circling() ? '取消圈选' : '圈选'}
+            icon="scan"
+            variant={circling() ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => circling.set(!circling())}
+            testID="circle"
+          />
+        </View>
+      </View>
+    </Panel>
+  );
+}
+
+export { quote };

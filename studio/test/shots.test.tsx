@@ -1,0 +1,106 @@
+// Light and dark pictures of the Studio on the web target, against a running `moga serve` on its default port
+// with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
+// nsh test --target web test/shots.test.tsx
+import { open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`studio ${colorScheme}`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage', { timeout: 15000 });
+    // open the conversation that has messages from the list of all of them
+    await app.press('id:sessions');
+    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+    await app.waitFor('id:messages', { timeout: 15000 });
+    await app.press('id:quote-moment');
+    await app.wait(2500);
+    await app.screenshot(out(`chat-${colorScheme}`));
+
+    // a scene on the timeline, then a component picked on the preview inside it
+    await app.press('id:scene-action');
+    await app.wait(800);
+    await app.screenshot(out(`timeline-${colorScheme}`));
+    await app.press('id:inspector');
+    await app.wait(1500);
+    await app.screenshot(out(`pick-${colorScheme}`));
+    await app.drag('id:range-to', { x: -60 });
+    await app.press('id:card-bad');
+    await app.type('id:feedback-draft', '按下时形状来回变形');
+    await app.wait(600);
+    await app.screenshot(out(`feedback-${colorScheme}`));
+    await app.press('id:solo');
+    await app.wait(1200);
+    await app.screenshot(out(`solo-${colorScheme}`));
+    await app.press('id:solo');
+
+    // a comment on a stretch, opened from its lane
+    await app.press('label:取消选中');
+    await app.press('label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.wait(1500);
+    await app.screenshot(out(`comment-${colorScheme}`));
+
+    await app.press('id:circle');
+    await app.drag('id:circle-area', { x: 220, y: 120 });
+    await app.wait(600);
+    await app.screenshot(out(`circle-${colorScheme}`));
+
+    // a second tab: one asset on its own, next to the composition
+    await app.press('id:open-tab');
+    await app.press('text:素材 · ctaButton');
+    await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
+    await app.wait(1500);
+    await app.press('id:play');
+    await app.wait(1200);
+    await app.press('id:play');
+    await app.press('id:inspector');
+    await app.wait(1200);
+    await app.screenshot(out(`tabs-${colorScheme}`));
+    await app.press('label:合成 Tobs teaser');
+    await app.wait(1500);
+
+    // @ in the composer: open tabs first, then feedback, assets, what is on screen
+    await app.type('id:composer', '@');
+    await app.waitFor('id:suggestions', { timeout: 5000 });
+    await app.wait(400);
+    await app.screenshot(out(`mention-${colorScheme}`));
+    await app.type('id:composer', '');
+
+    // every conversation, Cursor-style, and back
+    await app.press('id:sessions');
+    await app.waitFor('id:session-list', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`sessions-${colorScheme}`));
+    await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+
+    await app.press('label:素材');
+    await app.waitFor('id:asset-list', { timeout: 10000 });
+    await app.wait(800);
+    await app.screenshot(out(`assets-${colorScheme}`));
+    await app.press('id:segment-library');
+    await app.waitFor('id:library', { timeout: 10000 });
+    await app.wait(1200);
+    await app.screenshot(out(`library-${colorScheme}`));
+
+    // a reference video as a tab, a part of its frame circled
+    await app.press('id:segment-assets');
+    await app.press('label:打开参考 reference');
+    await app.waitFor('label:参考 reference', { timeout: 10000 });
+    await app.type('id:clock', '12');
+    await app.wait(1500);
+    await app.press('id:circle');
+    await app.drag('id:circle-area', { x: 300, y: 160 });
+    await app.wait(800);
+    await app.screenshot(out(`reference-${colorScheme}`));
+    await app.press('label:取消选中');
+
+    // a project plugin's panel on the rail, then settings
+    await app.press('id:rail-marks');
+    await app.wait(2000);
+    await app.screenshot(out(`plugin-${colorScheme}`));
+    await app.press('id:rail-settings');
+    await app.waitFor('id:settings', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`settings-${colorScheme}`));
+  }, 120000);
+}

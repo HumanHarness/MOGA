@@ -1,0 +1,22 @@
+// The one icon component: Lucide SVGs tinted from a theme token.
+import { Image, token } from 'nsh';
+import { ICONS, type IconName } from './icons';
+
+export type Tone =
+  | 'foreground'
+  | 'muted-foreground'
+  | 'primary'
+  | 'primary-foreground'
+  | 'on-primary-container'
+  | 'secondary-foreground'
+  | 'on-secondary-container'
+  | 'good-foreground'
+  | 'bad-foreground'
+  | 'good-strong'
+  | 'destructive';
+
+export function Icon(props: { name: IconName; size?: 16 | 18 | 20 | 24; tone?: Tone }) {
+  const size = props.size ?? 20;
+  return <Image src={ICONS[props.name]} style={{ width: size, height: size, tintColor: token(props.tone ?? 'foreground') }} />;
+}
+export type { IconName };

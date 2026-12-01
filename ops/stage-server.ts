@@ -5,6 +5,7 @@
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
+import { referenceFile } from './references.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -25,8 +26,12 @@ const MIME: Record<string, string> = {
   '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
   '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.woff': 'font/woff',
 };
 const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/vendor/m3e-kit/'];
 
@@ -53,20 +58,35 @@ function sendTs(res: Res, f: string) {
   res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(hit.js);
 }
 
-export function sendFile(res: Res, f: string): boolean {
+export function sendFile(res: Res, f: string, range?: string): boolean {
   if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   if (f.endsWith('.ts')) {
     sendTs(res, f);
     return true;
   }
-  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
+  const type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
+  // videos seek by byte ranges
+  const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (m) {
+    const size = fs.statSync(f).size;
+    const start = m[1] ? +m[1] : Math.max(0, size - +m[2]);
+    const end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+    if (start >= size || end < start) {
+      res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
+      return true;
+    }
+    res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1 });
+    fs.createReadStream(f, { start, end }).pipe(res);
+    return true;
+  }
+  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'content-length': fs.statSync(f).size });
   fs.createReadStream(f).pipe(res);
   return true;
 }
 export const json = (res: Res, code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
 
 // Returns true when it answered the request.
-export function serveStage(project: Project, _req: IncomingMessage, res: Res, u: URL): boolean {
+export function serveStage(project: Project, req: IncomingMessage, res: Res, u: URL): boolean {
   if (u.pathname === '/api/stage') {
     const asset = u.searchParams.get('asset');
     const lang = u.searchParams.get('lang') || undefined;
@@ -74,10 +94,17 @@ export function serveStage(project: Project, _req: IncomingMessage, res: Res, u:
     json(res, 200, { doc, tokens: project.tokens() });
     return true;
   }
+  // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)
+  if (u.pathname === '/reference') {
+    const ref = u.searchParams.get('path') || '';
+    const known = path.isAbsolute(ref) ? (project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(ref) : true;
+    if (!known) return (res.writeHead(403).end('not a linked reference'), true);
+    return sendFile(res, referenceFile(project.dir, ref), req.headers.range);
+  }
   if (u.pathname.startsWith('/media/')) {
     const root = path.join(project.dir, 'media');
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/media/'.length))));
-    return f.startsWith(root + path.sep) && sendFile(res, f);
+    return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range);
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));

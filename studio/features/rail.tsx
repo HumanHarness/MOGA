@@ -1,0 +1,45 @@
+// The Control Rail: one full-height column at the window's left edge. Its switches show and hide the side panels
+// (pressing the one already shown hides the column, so the preview gets the room); settings sit at the bottom.
+import { Text, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
+import { Icon } from '../ui/icon';
+import { panels, side, toggleSide, type PanelDef } from '../panels';
+
+function Switch(props: { p: PanelDef }) {
+  const on = () => side() === props.p.id;
+  return (
+    <Press
+      onPress={() => toggleSide(props.p.id)}
+      selected={on()}
+      accessibilityLabel={props.p.title}
+      class="group items-center gap-(--space-1) py-(--space-2)"
+      testID={`rail-${props.p.id}`}
+    >
+      <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+        <Icon name={props.p.icon} size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
+      </View>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
+        {props.p.title}
+      </Text>
+    </Press>
+  );
+}
+
+export function Rail() {
+  const top = () => panels().filter((p) => p.place === 'side' && !p.bottom);
+  const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
+  return (
+    <View class="w-(--rail-width) items-center rounded-(--radius-lg) bg-surface-container-low py-(--space-3)" testID="rail">
+      <View class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary">
+        <Icon name="clapperboard" size={20} tone="primary-foreground" />
+      </View>
+      {top().map((p) => (
+        <Switch p={p} />
+      ))}
+      <View class="flex-1" />
+      {bottom().map((p) => (
+        <Switch p={p} />
+      ))}
+    </View>
+  );
+}

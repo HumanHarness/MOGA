@@ -84,12 +84,14 @@ export type Typing = { at?: Time; cps?: number };
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
 /**
- * A timed review note. verdict marks it as a case of the person's taste: "good" (keep doing this) or "bad" (never
- * again). Cases are what distill reads to propose taste rules, and what an accepted rule is checked against.
+ * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
+ * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
+ * rules, and what an accepted rule is checked against.
  */
 export type Note = {
   id: string;
   t: number;
+  to?: number;
   text: string;
   author: string;
   status: 'open' | 'resolved';
@@ -98,6 +100,8 @@ export type Note = {
   layer?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
+  /** The vaguer note or example this one makes precise. */
+  refines?: string;
 };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured

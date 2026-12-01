@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { Doc, Note } from '../core/types.ts';
 import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
+import { Library } from './library.ts';
 import { check, keyFrames, type VerifyContext } from './verify.ts';
 
 // read at call time, so a test (or a caller) can point the judge elsewhere
@@ -84,6 +85,7 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
   }
   const report = await check(ctx, { ...tg, render: true });
   const doc = c.doc;
+  const examples = new Library(ctx.project).examples();
   const openNotes = (doc.notes || []).filter((n) => n.status !== 'resolved' && n.author !== 'judge');
   const how = fs.readFileSync(path.join(REPO, 'judge/judge.md'), 'utf8');
   const taste = ctx.project.taste();
@@ -113,6 +115,12 @@ ${JSON.stringify(storyboard(doc, c.meta.fps), null, 1)}
 
 Lint (${report.errors} errors, ${report.warnings} warnings):
 ${JSON.stringify(report.issues.map((x) => ({ rule: x.rule, scene: x.scene, layer: x.layer, message: x.message })))}
+
+Bad examples people marked in this project (failures; flag anything that repeats one):
+${JSON.stringify(examples.filter((e) => e.verdict === 'bad').map((e) => ({ scope: e.scope, scene: e.scene, layer: e.layer ?? e.track, note: e.note, tags: e.tags })))}
+
+Good examples people marked (the bar to meet):
+${JSON.stringify(examples.filter((e) => e.verdict === 'good').map((e) => ({ scope: e.scope, note: e.note, tags: e.tags })))}
 
 Open review notes from people:
 ${JSON.stringify(openNotes.map((n) => ({ t: n.t, scene: n.scene, text: n.text })))}

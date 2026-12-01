@@ -1,0 +1,372 @@
+// The app's state: signals read by the panes, and the functions that change them (through operations).
+import { batch, setColorScheme, signal, Storage } from 'nsh';
+import {
+  op,
+  type Chat,
+  type ChatSummary,
+  type Engine,
+  type Reference,
+  type Example,
+  type Info,
+  type Lint,
+  type Message,
+  type Dimension,
+  type Note,
+  type Phrase,
+  type Quote,
+  type Ref,
+  type Region,
+  type Scope,
+  type Skill,
+  type Template,
+  type Timeline,
+} from './api';
+import { streamTurn } from './chat-stream';
+import { openSide } from './panels';
+
+export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
+
+// ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
+export const info = signal<Info | null>(null);
+export type Tab = { kind: 'composition' | 'asset' | 'reference'; name: string };
+export const tabs = signal<Tab[]>([]);
+export const active = signal(0);
+/** The composition on screen ('' when the tab shows an asset). */
+export const composition = signal('');
+/** The asset on screen, on its own ('' when the tab shows a composition). */
+export const asset = signal('');
+/** The reference video on screen, by its path ('' otherwise). */
+export const reference = signal('');
+export const timeline = signal<Timeline | null>(null);
+export const examples = signal<Example[]>([]);
+export const templates = signal<Template[]>([]);
+export const references = signal<Reference[]>([]);
+export const lint = signal<Lint | null>(null);
+export const error = signal('');
+export const mode = signal<'light' | 'dark'>('light');
+// settings, kept on this device: the language the preview shows (null: the source language) and the agent new
+// conversations start with
+export const lang = signal<string | null>(null);
+export const defaultEngine = signal<Engine['id'] | null>(null);
+void Storage.getItem('moga.settings').then((v) => {
+  if (!v) return;
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null };
+  lang.set(s.lang ?? null);
+  defaultEngine.set(s.engine ?? null);
+});
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null }) {
+  if (s.lang !== undefined) lang.set(s.lang);
+  if (s.engine !== undefined) defaultEngine.set(s.engine);
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine() }));
+}
+
+export function setMode(m: 'light' | 'dark') {
+  mode.set(m);
+  setColorScheme(m);
+}
+
+export async function loadProject() {
+  try {
+    const i = await op<Info>('info');
+    batch(() => {
+      info.set(i);
+      error.set('');
+    });
+    if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
+    else await refresh();
+  } catch (e) {
+    error.set((e as Error).message);
+  }
+}
+export async function refresh() {
+  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
+  if (!target) return;
+  const [tl, ex, tp, rf, dm, ph] = await Promise.all([
+    op<Timeline>('timeline', target),
+    op<Example[]>('list_examples', {}),
+    op<Template[]>('list_templates'),
+    op<Reference[]>('list_references').catch(() => [] as Reference[]),
+    op<Dimension[]>('list_dimensions').catch(() => [] as Dimension[]),
+    op<Phrase[]>('list_phrases', { limit: 200 }).catch(() => [] as Phrase[]),
+  ]);
+  batch(() => {
+    timeline.set(tl);
+    examples.set(ex);
+    templates.set(tp);
+    references.set(rf);
+    dimensions.set(dm);
+    phrases.set(ph);
+  });
+  // a reference is pixels: nothing to lint
+  if (reference()) return lint.set(null);
+  op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
+}
+
+// each tab keeps where its playhead was and what was selected in it
+const views = new Map<string, { playhead: number; selection: Selection | null }>();
+const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
+function keep() {
+  const cur = tabs()[active()];
+  if (cur) views.set(keyOf(cur), { playhead: playhead(), selection: selection() });
+}
+function show(i: number) {
+  const t = tabs()[i];
+  if (!t) return;
+  const v = views.get(keyOf(t));
+  batch(() => {
+    active.set(i);
+    playing.set(false);
+    circling.set(false);
+    timeline.set(null);
+    lint.set(null);
+    composition.set(t.kind === 'composition' ? t.name : '');
+    asset.set(t.kind === 'asset' ? t.name : '');
+    reference.set(t.kind === 'reference' ? t.name : '');
+    playhead.set(v?.playhead ?? 0);
+    selection.set(v?.selection ?? null);
+  });
+  void refresh();
+}
+/** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
+export function openTab(t: Tab) {
+  keep();
+  const i = tabs().findIndex((x) => keyOf(x) === keyOf(t));
+  if (i >= 0) return i === active() ? undefined : show(i);
+  tabs.set([...tabs(), t]);
+  show(tabs().length - 1);
+}
+export function switchTab(i: number) {
+  if (i === active()) return;
+  keep();
+  show(i);
+}
+export function closeTab(i: number) {
+  const t = tabs()[i];
+  if (!t) return;
+  views.delete(keyOf(t));
+  const next = tabs().filter((_, j) => j !== i);
+  const wasActive = i === active();
+  tabs.set(next);
+  if (!next.length)
+    return batch(() => {
+      composition.set('');
+      asset.set('');
+      reference.set('');
+      timeline.set(null);
+      selection.set(null);
+    });
+  if (wasActive) show(Math.min(i, next.length - 1));
+  else if (i < active()) active.set(active() - 1);
+}
+export const openComposition = (name: string) => openTab({ kind: 'composition', name });
+
+// ---- time
+export const playhead = signal(0);
+export const playing = signal(false);
+
+// ---- what a person points at: a selection on the timeline, or a circled region of a frame
+export type Selection = {
+  scope: Scope;
+  label: string;
+  scene?: string;
+  track?: string;
+  layer?: string;
+  t?: number;
+  from?: number;
+  to?: number;
+  region?: Region;
+  layers?: string[];
+  /** Where a picked component is drawn, in composition pixels: the outline on the preview. */
+  box?: Region;
+};
+export const selection = signal<Selection | null>(null);
+export const circling = signal(false);
+
+/** The library's dimensions, and its reusable feedback, most used first. */
+export const dimensions = signal<Dimension[]>([]);
+export const phrases = signal<Phrase[]>([]);
+
+/** Scores on the dimensions and reusable phrases that go with a mark. */
+export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[] };
+
+export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
+  const { label: _l, box: _b, ...where } = s;
+  const said = {
+    ...(note ? { note } : {}),
+    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
+    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
+    ...(rating.tags?.length ? { tags: rating.tags } : {}),
+  };
+  // on a reference: which seconds and which part of its frame
+  if (reference()) {
+    const from = where.from ?? where.t ?? playhead();
+    const to = where.to !== undefined && where.to > from ? where.to : undefined;
+    const e = await op<Example>('mark_example', {
+      scope: 'reference',
+      reference: reference(),
+      ...(to !== undefined ? { from: +from.toFixed(3), to: +to.toFixed(3) } : { t: +from.toFixed(3) }),
+      ...(where.region ? { region: where.region } : {}),
+      verdict,
+      ...said,
+    });
+    await refresh();
+    return e;
+  }
+  // in an asset's tab, the whole thing is the asset itself
+  const target = composition() ? { composition: composition() } : { asset: asset() };
+  const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
+  // the whole of an element needs no stretch; part of it keeps from/to, which the library turns into its own seconds
+  if (scope === 'layer' && where.from !== undefined) {
+    const p = timeline()
+      ?.tracks.flatMap((x) => x.parts)
+      .find((x) => x.scene === where.scene && x.layer === where.layer);
+    if (p && where.from <= p.start + 1e-3 && (where.to ?? where.from) >= p.end - 1e-3) {
+      delete where.from;
+      delete where.to;
+    }
+  }
+  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
+  await refresh();
+  return e;
+}
+
+/** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
+export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string) {
+  const n = await op<Note>('add_note', {
+    composition: composition(),
+    t: +at.t.toFixed(3),
+    ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
+    ...(at.scene ? { scene: at.scene } : {}),
+    ...(at.layer ? { layer: at.layer } : {}),
+    text,
+  });
+  await refresh();
+  return n;
+}
+export async function resolveNote(id: string) {
+  await op('resolve_note', { composition: composition(), id });
+  await refresh();
+}
+
+// ---- conversations
+export const engines = signal<Engine[]>([]);
+export const skills = signal<Skill[]>([]);
+export const chats = signal<ChatSummary[]>([]);
+export const chat = signal<Chat | null>(null);
+export const draftQuotes = signal<Quote[]>([]);
+export const draftRefs = signal<Ref[]>([]);
+/** The list of sessions is showing instead of one conversation. */
+export const sessionsOpen = signal(false);
+/** Whether a message carries the open tab as context (on by default; the composer's tab chip turns it off). */
+export const withTab = signal(true);
+export const focusRef = (): Ref | null => {
+  const t = tabs()[active()];
+  return t ? { kind: t.kind, id: t.name, focus: true } : null;
+};
+
+export async function loadChats() {
+  const [e, s, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
+  batch(() => {
+    engines.set(e);
+    skills.set(s);
+    chats.set(c);
+  });
+  if (!chat() && c[0]) await openChat(c[0].id);
+}
+export async function openChat(id: string) {
+  const c = await op<Chat>('get_chat', { id });
+  batch(() => {
+    chat.set(c);
+    sessionsOpen.set(false);
+  });
+  if (c.messages.at(-1)?.status === 'running') follow(id);
+}
+export async function newChat(engine: Engine['id']) {
+  const c = await op<Chat>('new_chat', { engine, ...(composition() ? { composition: composition() } : {}) });
+  batch(() => {
+    chat.set(c);
+    sessionsOpen.set(false);
+  });
+  chats.set(await op<ChatSummary[]>('list_chats'));
+}
+export async function renameChat(id: string, title: string) {
+  await op('rename_chat', { id, title });
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  if (chat()?.id === id) chat.set({ ...chat()!, title });
+}
+export async function deleteChat(id: string) {
+  await op('delete_chat', { id });
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  if (chat()?.id === id) chat.set(null);
+}
+// while the list shows a session the agent is still answering, keep the list current
+let watching = false;
+export function watchSessions() {
+  if (watching) return;
+  watching = true;
+  const tick = async () => {
+    const list = await op<ChatSummary[]>('list_chats').catch(() => chats());
+    chats.set(list);
+    if (sessionsOpen() && list.some((c) => c.status === 'running')) setTimeout(tick, 1500);
+    else watching = false;
+  };
+  void tick();
+}
+/** Quote something into the composer and bring the conversation forward. */
+export function quote(q: Quote) {
+  draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
+  openSide('chat');
+}
+export function mention(r: Ref) {
+  draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
+}
+
+export async function send(text: string, skill?: string) {
+  let c = chat();
+  if (!c) {
+    const ready = engines().find((e) => e.ok);
+    if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
+    await newChat(ready.id);
+    c = chat()!;
+  }
+  const quotes = draftQuotes();
+  const f = withTab() ? focusRef() : null;
+  const refs = [...(f ? [f] : []), ...draftRefs()];
+  batch(() => {
+    draftQuotes.set([]);
+    draftRefs.set([]);
+  });
+  // the person's message and the agent's, shown at once; the agent's fills in as the stream arrives
+  const mine: Message = { id: 'local-user', role: 'user', text, at: new Date().toISOString(), refs, quotes, ...(skill ? { skill } : {}) };
+  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: c.engine, tools: [], status: 'running' };
+  chat.set({ ...c, messages: [...c.messages, mine, reply] });
+  const id = c.id;
+  const r = await streamTurn({ chat: id, text, ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) }, (m) => {
+    const cur = chat();
+    if (cur?.id !== id) return;
+    chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
+  });
+  if (r.error) error.set(r.error);
+  // the saved conversation is the truth: read it back, with the list and what the agent changed
+  if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));
+  chats.set(await op<ChatSummary[]>('list_chats'));
+  await refresh();
+}
+// a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
+function follow(id: string) {
+  const tick = async () => {
+    if (chat()?.id !== id) return;
+    const c = await op<Chat>('get_chat', { id });
+    chat.set(c);
+    if (c.messages.at(-1)?.status === 'running') setTimeout(tick, 700);
+    else {
+      chats.set(await op<ChatSummary[]>('list_chats'));
+      await refresh();
+    }
+  };
+  setTimeout(tick, 500);
+}
+export async function stop() {
+  const c = chat();
+  if (c) await op('stop_chat', { id: c.id });
+}

@@ -16,11 +16,11 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/references.ts`, `ops/ratings.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
-  - **FR1.2** Reuse an element across videos.
-    DP1.2 Assets referenced by name from layers.
+  - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
+    DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time.
   - **FR1.3** Share colours, shapes and motion feel with the product.
     DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas.
   - **FR1.4** Put every change on an exact frame.
@@ -31,8 +31,10 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing.
   - **FR1.7** Say which motion each element uses, by name.
     DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset.
+  - **FR1.8** Keep every judgement a person makes about a video, good or bad, with exactly what was judged.
+    DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
@@ -45,25 +47,32 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
   DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`, `ops/compare.ts`)
-  - **FR5.1** Say in numbers how far a stretch of video is from a reference.
-    DP5.1 Frame comparison: both reduced to small grey frames, each measured for how much is on screen, where and how sharp; the curves lined up and their arrival, lag and softness compared.
+  - **FR5.1** Have a model review the stills before a person does.
+    DP5.1 The judge: contact sheets, storyboard, rules and the project's examples to a vision model, timed notes back.
+  - **FR5.2** Never let a failure a person pointed out come back unnoticed.
+    DP5.2 Bad examples as regression cases: each guarded by a rule proven to catch it when run on its own, and an error when the judged element reappears unchanged.
+  - **FR5.3** Say in numbers how far a stretch of video is from a reference.
+    DP5.3 Frame comparison: both reduced to small grey frames, each measured for how much is on screen, where and how sharp; the curves lined up and their arrival, lag and softness compared.
+- **FR8** Let a person direct an agent in conversation, pointing at moments, regions, elements and examples.
+  DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server. (`agent/`, `skills/`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
-- **FR7** Let a person watch, scrub and leave timed review notes.
-  DP7 Studio: assets and compositions, a live stage preview, notes. It calls only operations. (`app/src/`)
+- **FR7** Let a person watch, scrub, judge and talk about a video.
+  DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`)
 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP7 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP8 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP6 | DP7 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |
-| **FR5** | X | X | X | X | **X** |  |  |
-| **FR6** | X | X | X | X | X | **X** |  |
-| **FR7** | X | X |  |  |  | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP6 | DP7 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  |  |  |
+| **FR8** | X |  |  |  |  | **X** |  |  |
+| **FR6** | X | X | X | X | X | X | **X** |  |
+| **FR7** | X | X |  |  |  |  | X | **X** |
