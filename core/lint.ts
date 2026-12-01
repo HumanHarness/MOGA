@@ -9,6 +9,10 @@ type Where = { scene?: string; layer?: string; t?: number };
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
   'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 kit drive it.' },
+  'token/theme-object': {
+    sev: 'error',
+    doc: 'A value written as { light, dark }: the stage reads one string and drops it. Light and dark come from a token (its dark value), so use a {token} ref.',
+  },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
@@ -213,6 +217,13 @@ export function lintDoc(
     if (typeof v === 'string' && isRef(v) && !c.tokens[v.slice(1, -1)])
       add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
     if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {md.sys.color.*} token.');
+    if (v && typeof v === 'object' && !Array.isArray(v) && ('light' in v || 'dark' in v))
+      add(
+        'token/theme-object',
+        where,
+        `${prop}: ${JSON.stringify(v)} is not drawn`,
+        "Use one {token} ref whose dark value is the dark colour (a site's colours are {site.<name>.*}).",
+      );
   };
   for (const o of c.offFrame || [])
     add(
@@ -301,6 +312,7 @@ export function lintDoc(
     const busy: [number, number][] = [];
     // the product's own surfaces, not a near miss (L-7)
     const bgv = s.background ?? c.meta.background;
+    walk(bgv, W, 'background');
     if (bgv !== undefined) {
       const ref = isRef(bgv) ? String(bgv).slice(1, -1) : null;
       // a project's own colour tokens are its product's colours; only the scheme's text and line roles are wrong here
