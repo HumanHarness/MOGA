@@ -80,3 +80,65 @@ test('a video elsewhere on disk is linked, not copied, and streams by range', as
     server.close();
   }
 });
+
+// The stage decodes footage itself while it plays; it must land on the very frame the still for that moment shows.
+// Each frame of these clips carries its own number in its colour, so a still names the frame it came from.
+test('the footage index picks, for every still, the frame ffmpeg put in it', async () => {
+  const { footageIndex, footageFrame } = await import('../ops/references.ts');
+  const coded = (n: string) => `geq=lum='16+mod(${n},14)*16':cb='16+mod(floor(${n}/14),14)*16':cr=128`;
+  for (const [rate, fps, bframes] of [
+    [30, 30, 2],
+    [24, 30, 2],
+    [25, 30, 0],
+    [60, 30, 3],
+    [30, 60, 2],
+    [29.97, 30, 2],
+  ] as const) {
+    const f = path.join(ctx.project.dir, `media/coded-${rate}.mp4`);
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `nullsrc=size=64x64:rate=${rate}:duration=2,format=yuv444p,${coded('N')}`,
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-bf',
+      String(bframes),
+      '-g',
+      '12',
+      '-crf',
+      '0',
+      f,
+    ]);
+    const src = path.relative(ctx.project.dir, f);
+    const ix = footageIndex(ctx.project.dir, src, fps)!;
+    assert.match(ix.codec, /^avc1\.[0-9a-f]{6}$/);
+    assert.ok(ix.samples.some((s) => !s.k) && ix.samples[0].k);
+    const shown = ix.samples.map((s) => s.t).sort((a, b) => a - b);
+    const first = footageFrame(ctx.project.dir, src, fps, 0);
+    const px = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      path.join(path.dirname(first), '%06d.jpg'),
+      '-vf',
+      'scale=1:1:flags=area,format=yuv444p',
+      '-f',
+      'rawvideo',
+      '-',
+    ]);
+    // one pixel per still, planar: Y then Cb then Cr
+    const got = Array.from({ length: px.length / 3 }, (_, k) => Math.round((px[3 * k] - 16) / 16) + 14 * Math.round((px[3 * k + 1] - 16) / 16));
+    // frame numbers as presented (sample times sorted) against what each still shows
+    assert.deepEqual(
+      ix.frames.map((i) => Math.round(shown[i] * rate)),
+      got,
+      `${rate} fps clip at ${fps}`,
+    );
+  }
+});

@@ -1,0 +1,54 @@
+# The Studio's words for common, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+common.ai_review:
+  en: 'AI review'
+  zh: 'AI 评审'
+common.and_more:
+  en: '%{a}, %{b}'
+  zh: '%{a}，%{b}'
+common.another_project:
+  en: 'another project'
+  zh: '别的工程'
+common.bad:
+  en: 'Bad'
+  zh: '不好'
+common.bad_example:
+  en: 'Bad example'
+  zh: '反例'
+common.cancel:
+  en: 'Cancel'
+  zh: '取消'
+common.comment:
+  en: 'Comment'
+  zh: '批注'
+common.go_see:
+  en: 'Show me'
+  zh: '去看看'
+common.good:
+  en: 'Good'
+  zh: '好'
+common.good_example:
+  en: 'Good example'
+  zh: '正例'
+common.label_hint:
+  en: '%{label}: %{hint}'
+  zh: '%{label}：%{hint}'
+common.list_sep:
+  en: ', '
+  zh: '、'
+common.loading:
+  en: 'Loading…'
+  zh: '加载中…'
+common.ok:
+  en: 'OK'
+  zh: '确定'
+common.quote:
+  en: 'Quote'
+  zh: '引用'
+common.remove:
+  en: 'Remove %{name}'
+  zh: '移除 %{name}'
+common.send:
+  en: 'Send'
+  zh: '发送'

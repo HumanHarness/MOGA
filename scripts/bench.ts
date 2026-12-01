@@ -10,6 +10,9 @@
 //             cut the video shows that frame, not the one before or after, and looks like its still (goldens are CI's)
 //   scrub     the stage page painting a drag across the film, as the preview does while the playhead is dragged:
 //             milliseconds per painted frame (median, p95, worst), JS heap, and main-thread busy time
+//   playback  N footage tracks (1080p30 and 4K60, a different clip on each) playing in the stage in real time, as the
+//             Studio plays them: pictures each track shows per second (mean and worst track), how many frames behind
+//             the clock a shown picture is (p95), and the CPU cores the browser and the stage server keep busy
 // What counts as worse (and the slack noisy machines get) is in scripts/baseline.ts; accuracy has no slack.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -103,10 +106,15 @@ const differs = (a: PNG, b: PNG) =>
   a.width !== b.width || a.height !== b.height ? 1 : pixelmatch(a.data, b.data, null, a.width, a.height, { threshold: 0.1 }) / (a.width * a.height);
 
 const results: Metrics = {};
+const only = process.argv
+  .find((a) => a.startsWith('--only='))
+  ?.slice(7)
+  .split(',');
+const measures = (m: string) => !only || only.includes(m);
 const accuracy: string[] = [];
 
 // ---- render and accuracy
-for (const name of COMPOSITIONS) {
+for (const name of measures('render') ? COMPOSITIONS : []) {
   const cold = await sampled(() => run('render', { composition: name, theme: 'light', out: `out/${name}.mp4` }));
   const warm = await sampled(() => run('render', { composition: name, theme: 'light', out: `out/${name}-warm.mp4` }));
   const frames = cold.value.frames as number;
@@ -150,11 +158,12 @@ for (const name of COMPOSITIONS) {
 // ---- scrub: the stage page paints a drag across the film
 const server = await listen(createStageHandler(ctx.project), 0);
 const port = (server.address() as { port: number }).port;
-const browser = await chromium.launch();
+// on a Mac, full Chromium: the headless shell decodes video in software only, unlike the Studio's web view
+const browser = await chromium.launch(process.platform === 'darwin' ? { channel: 'chromium' } : {});
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   await page.goto(`http://127.0.0.1:${port}/runtime/stage.html`);
-  for (const name of COMPOSITIONS) {
+  for (const name of measures('scrub') ? COMPOSITIONS : []) {
     await page.evaluate((c) => {
       (window as any).TOTAL = undefined;
       postMessage(JSON.stringify({ type: 'load', composition: c }), '*');
@@ -189,10 +198,187 @@ try {
       ((m(after, 'TaskDuration') - m(before, 'TaskDuration')) / (m(after, 'Timestamp') - m(before, 'Timestamp') || 1)) * 100,
     );
   }
+  if (measures('playback')) await playback(browser, port);
 } finally {
   await browser.close();
   server.close();
   await ctx.renderer.close();
+}
+
+// ---- playback: footage tracks playing in real time
+async function playback(browser: import('playwright').Browser, port: number) {
+  const FORMATS = [
+    { name: '1080p30', w: 1920, h: 1080, fps: 30, tracks: [1, 4, 9] },
+    { name: '2160p60', w: 3840, h: 2160, fps: 60, tracks: [1, 2, 4] },
+  ];
+  const SECONDS = 6;
+  for (const f of FORMATS) {
+    // a different clip on every track (so no two tracks share a decode), made once and kept in out/bench/footage:
+    // a moving test pattern with grain, H.264 High, one keyframe a second, like camera footage
+    const clips = path.join(outDir, 'footage', f.name);
+    fs.mkdirSync(clips, { recursive: true });
+    for (let k = 0; k < Math.max(...f.tracks); k++) {
+      const out = path.join(clips, `clip${k}.mp4`);
+      if (fs.existsSync(out)) continue;
+      execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `testsrc2=size=${f.w}x${f.h}:rate=${f.fps}:duration=${SECONDS + 4}`,
+        '-vf',
+        `hue=h=${k * 37},noise=alls=10:allf=t`,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '20',
+        '-g',
+        String(f.fps),
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        '+faststart',
+        out + '.tmp.mp4',
+      ]);
+      fs.renameSync(out + '.tmp.mp4', out);
+    }
+    const media = path.join(dir, 'media', f.name);
+    fs.mkdirSync(path.dirname(media), { recursive: true });
+    if (!fs.existsSync(media)) fs.symlinkSync(clips, media);
+    for (const n of f.tracks) {
+      const cols = Math.ceil(Math.sqrt(n)),
+        rows = Math.ceil(n / cols);
+      const cw = 1920 / cols,
+        ch = 1080 / rows;
+      const name = `footage-${f.name}-${n}`;
+      const layers = Array.from({ length: n }, (_, k) => ({
+        id: `t${k}`,
+        type: 'video',
+        props: { src: `/media/${f.name}/clip${k}.mp4`, x: (k % cols) * cw + cw / 2, y: Math.floor(k / cols) * ch + ch / 2, w: cw, h: ch, fit: 'cover' },
+      }));
+      fs.writeFileSync(
+        path.join(dir, 'compositions', name + '.json'),
+        JSON.stringify({
+          version: 1,
+          meta: { width: 1920, height: 1080, fps: f.fps, theme: 'dark' },
+          scenes: [{ id: 'grid', start: 0, end: SECONDS + 2, layers }],
+        }),
+      );
+      const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+      await page.goto(`http://127.0.0.1:${port}/runtime/stage.html`);
+      await page.evaluate((c) => postMessage(JSON.stringify({ type: 'load', composition: c }), '*'), name);
+      await page.waitForFunction(() => typeof (window as any).TOTAL === 'number', null, { timeout: 300000 });
+      // the stills for the first frame of each clip are made on first use: done before the clock starts, as on opening
+      await page.evaluate(() => (window as any).renderFrame(0));
+      const before = cpuOf(process.pid);
+      const r = await page.evaluate(
+        async ({ secs, fps }) => {
+          const w = window as any;
+          const shown: Record<string, number> = {};
+          const lag: number[] = [];
+          let t0 = 0;
+          const clock = () => (performance.now() - t0) / 1000;
+          const seen = (layer: string, frame: number) => {
+            if (!t0) return;
+            shown[layer] = (shown[layer] || 0) + 1;
+            lag.push(Math.floor(clock() * fps + 1e-6) - frame);
+          };
+          // a still arriving in a layer's picture, or a video element presenting a frame
+          document.addEventListener(
+            'load',
+            (e) => {
+              const img = e.target as HTMLImageElement;
+              const m = img instanceof HTMLImageElement && /[?&]n=(\d+)/.exec(img.src);
+              if (m) seen(img.closest<HTMLElement>('[data-layer]')?.dataset.layer || '', +m[1]);
+            },
+            true,
+          );
+          const watch = () =>
+            document.querySelectorAll<HTMLVideoElement>('[data-layer] video').forEach((v) => {
+              if ((v as any).__seen) return;
+              (v as any).__seen = true;
+              const cb = (_: number, md: { mediaTime: number }) => {
+                seen(v.closest<HTMLElement>('[data-layer]')!.dataset.layer!, Math.round(md.mediaTime * fps));
+                v.requestVideoFrameCallback(cb);
+              };
+              v.requestVideoFrameCallback(cb);
+            });
+          const timer = setInterval(watch, 100);
+          // a frame decoded in the page reaching a layer's picture, with the frame the stage wanted then (a late layer
+          // keeps an earlier frame: that counts as lag, not as a frame shown)
+          document.addEventListener('moga:frame', (e) => {
+            const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
+            if (!t0) return;
+            const layer = (e.target as HTMLElement).dataset.layer || '';
+            if (d.painted) shown[layer] = (shown[layer] || 0) + 1;
+            lag.push(d.target - d.n);
+          });
+          // the stage plays on its own clock where it can; otherwise it is painted every display frame, as the Studio did
+          let raf = 0;
+          if (w.MOGA.play) await w.MOGA.play(0);
+          t0 = performance.now();
+          if (!w.MOGA.play) {
+            const step = () => {
+              w.renderFrame(clock());
+              raf = requestAnimationFrame(step);
+            };
+            raf = requestAnimationFrame(step);
+          }
+          await new Promise((r) => setTimeout(r, secs * 1000));
+          const wall = clock();
+          if (w.MOGA.pause) w.MOGA.pause();
+          cancelAnimationFrame(raf);
+          clearInterval(timer);
+          t0 = 0;
+          return { shown, lag, wall };
+        },
+        { secs: SECONDS, fps: f.fps },
+      );
+      const cores = (cpuOf(process.pid) - before) / r.wall;
+      await page.close();
+      const per = Array.from({ length: n }, (_, k) => (r.shown[`t${k}`] || 0) / r.wall);
+      const lag = r.lag.map(Math.abs).sort((a, b) => a - b);
+      const key = `playback.${f.name}.${n}`;
+      results[`${key}.mean.fps`] = +(per.reduce((a, b) => a + b, 0) / n).toFixed(1);
+      results[`${key}.worst.fps`] = +Math.min(...per).toFixed(1);
+      results[`${key}.lagFrames`] = lag.length ? lag[Math.floor(0.95 * (lag.length - 1))] : 99;
+      results[`${key}.cores`] = +cores.toFixed(2);
+    }
+  }
+}
+
+/** CPU seconds used so far by a process and everything it started (Linux: /proc; macOS: ps). */
+function cpuOf(root: number): number {
+  const rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,time='])
+    .toString()
+    .trim()
+    .split('\n')
+    .map((l) => l.trim().split(/\s+/));
+  const mine = new Set([root]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [pid, ppid] of rows)
+      if (mine.has(+ppid) && !mine.has(+pid)) {
+        mine.add(+pid);
+        grew = true;
+      }
+  }
+  let sum = 0;
+  for (const [pid, , time] of rows) {
+    if (!mine.has(+pid)) continue;
+    try {
+      const st = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ');
+      sum += (+st[11] + +st[12]) / 100;
+    } catch {
+      const p = time.split(/[-:]/).map(Number);
+      sum += p.reduceRight((a, v, i, all) => a + v * [1, 60, 3600, 86400][all.length - 1 - i], 0);
+    }
+  }
+  return sum;
 }
 
 // ---- compare with this machine's baseline

@@ -12,40 +12,47 @@ import { op, type Commit, type Diff, type FieldChange } from '../api';
 import { asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
 import { openCompare } from './review';
+import { t as tr } from 'nsh/i18n';
 
-export const OP: Record<string, string> = {
-  start: '开始记录',
-  outside: '在 MOGA 之外改的',
-  put_composition: '写入合成',
-  patch_composition: '改合成',
-  set_props: '改属性',
-  set_keyframe: '改关键帧',
-  set_motion: '改动效',
-  put_asset: '改素材',
-  delete_composition: '删除合成',
-  delete_asset: '删除素材',
-  add_note: '加批注',
-  resolve_note: '处理批注',
-  answer_finding: '回答 AI 评审',
-  judge: 'AI 评审',
-  use_template: '用模板',
-  promote_example: '存成模板',
-  put_strings: '改翻译',
-  accept_rule: '加规则',
-  link_reference: '链接参考',
-  restore: '恢复版本',
-  undo: '撤回',
-  redo: '重做',
-  new_composition: '新建合成',
-  set_format: '改画幅帧率',
-};
+const OPS = new Set([
+  'start',
+  'outside',
+  'put_composition',
+  'patch_composition',
+  'set_props',
+  'set_keyframe',
+  'set_motion',
+  'put_asset',
+  'delete_composition',
+  'delete_asset',
+  'add_note',
+  'resolve_note',
+  'answer_finding',
+  'judge',
+  'use_template',
+  'promote_example',
+  'put_strings',
+  'accept_rule',
+  'link_reference',
+  'restore',
+  'undo',
+  'redo',
+  'new_composition',
+  'set_format',
+]);
+/** An operation in words, in the app's language; one without words keeps its name. */
+export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o}`) : o);
 /** What a commit did, in words: a snapshot's name, the message the author wrote, or the operation and what it touched. */
 export function commitTitle(c: Commit) {
   if (c.snapshot) return c.snapshot;
-  if (c.message === c.op || c.message.startsWith(c.op + ' ')) return (OP[c.op] ?? c.op) + c.message.slice(c.op.length);
+  // the server words these two itself
+  if (c.op === 'start' && c.message === '开始记录') return tr('history.start');
+  if (c.op === 'outside' && c.message === '在 MOGA 之外改的') return tr('history.outside_change');
+  if (c.message === c.op || c.message.startsWith(c.op + ' ')) return opName(c.op) + c.message.slice(c.op.length);
   return c.message;
 }
-const who = (c: Commit) => (c.op === 'outside' ? '外部' : c.author.kind === 'agent' ? (c.author.by ? 'Agent · 对话' : 'Agent') : '我');
+const who = (c: Commit) =>
+  c.op === 'outside' ? tr('history.outside') : c.author.kind === 'agent' ? (c.author.by ? tr('history.agent_chat') : 'Agent') : tr('history.me');
 const icon = (c: Commit): IconName => (c.snapshot ? 'bookmark' : c.op === 'restore' ? 'undo-2' : c.author.kind === 'agent' ? 'bot' : 'user');
 export function when(at: string) {
   const d = new Date(at);
@@ -62,7 +69,7 @@ export function fieldName(path: string) {
   return i < 0 ? parts.join(' › ') : [...parts.slice(0, i), parts.slice(i).join('.')].join(' › ');
 }
 const short = (v: unknown) => {
-  if (v === undefined) return '无';
+  if (v === undefined) return tr('history.none');
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 48 ? s.slice(0, 47) + '…' : s;
 };
@@ -115,7 +122,11 @@ function Detail(props: { c: Commit }) {
             <Icon name={FILE_ICON(f.path)} size={16} tone="primary" />
             <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
               {fileName(f.path)}
-              {f.status === 'added' ? ' · 新建' : f.status === 'removed' ? ' · 删除' : ` · 改了 ${f.changes.length} 处`}
+              {f.status === 'added'
+                ? tr('history.file_added')
+                : f.status === 'removed'
+                  ? tr('history.file_removed')
+                  : tr(f.changes.length === 1 ? 'history.file_changed_one' : 'history.file_changed', { n: f.changes.length })}
             </Text>
           </View>
           {f.changes.slice(0, 12).map((x) => (
@@ -123,7 +134,7 @@ function Detail(props: { c: Commit }) {
           ))}
           <If when={f.changes.length > 12}>
             <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              还有 {String(f.changes.length - 12)} 处
+              {tr('history.more', { n: f.changes.length - 12 })}
             </Text>
           </If>
         </View>
@@ -131,7 +142,7 @@ function Detail(props: { c: Commit }) {
       <View class="flex-row flex-wrap gap-(--space-2)">
         <If when={c.parent}>
           <Button
-            label="对比前后"
+            label={tr('history.compare')}
             icon="git-compare"
             variant="tonal"
             size="sm"
@@ -139,9 +150,9 @@ function Detail(props: { c: Commit }) {
             testID="version-compare"
           />
         </If>
-        <Button label="恢复到这个版本" icon="rotate-ccw-clock" variant="tonal" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
+        <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="tonal" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
         <If when={c.parent}>
-          <Button label="回到这次之前" icon="undo-2" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+          <Button label={tr('history.before')} icon="undo-2" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
         </If>
       </View>
     </View>
@@ -157,7 +168,7 @@ function Row(props: { c: Commit; latest: boolean }) {
         onPress={() => open.set(opened() ? null : c.id)}
         selected={opened()}
         class="flex-row items-start gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
-        accessibilityLabel={`${commitTitle(c)}，${who(c)}，${when(c.at)}`}
+        accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
         testID={`version-${c.id}`}
       >
         <View
@@ -168,7 +179,7 @@ function Row(props: { c: Commit; latest: boolean }) {
         <View class="flex-1 gap-(--space-1)">
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{commitTitle(c)}</Text>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {[who(c), when(c.at), props.latest ? '现在' : ''].filter(Boolean).join(' · ')}
+            {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
           </Text>
           <If when={c.changes.length && c.op !== 'start'}>
             <View class="flex-row flex-wrap gap-(--space-1)">
@@ -200,10 +211,10 @@ export function HistoryPane() {
   return (
     <View class="flex-1 gap-(--space-2)">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
-        <Chip label="这个标签" icon="app-window" selected={onlyHere()} onPress={() => onlyHere.set(true)} testID="history-here" />
-        <Chip label="整个工程" icon="layers" selected={!onlyHere()} onPress={() => onlyHere.set(false)} testID="history-all" />
+        <Chip label={tr('history.this_tab')} icon="app-window" selected={onlyHere()} onPress={() => onlyHere.set(true)} testID="history-here" />
+        <Chip label={tr('history.whole_project')} icon="layers" selected={!onlyHere()} onPress={() => onlyHere.set(false)} testID="history-all" />
         <View class="flex-1" />
-        <IconButton icon="bookmark" label="把现在存成一个版本" size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
+        <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
       </View>
       <If when={naming()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
@@ -213,12 +224,12 @@ export function HistoryPane() {
               onChange={snapName.set}
               onSubmit={() => void snap()}
               autoFocus
-              label="版本的名字"
-              placeholder="比如：给客户的第一版"
+              label={tr('history.snapshot_name')}
+              placeholder={tr('history.snapshot_placeholder')}
               testID="snapshot-name"
             />
           </View>
-          <Button label="存" size="sm" onPress={() => void snap()} testID="snapshot-save" />
+          <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
         </View>
       </If>
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="history">
@@ -226,7 +237,7 @@ export function HistoryPane() {
           <Row c={c} latest={k === 0 && c.id === versions()[0]?.id} />
         ))}
         <If when={!shown().length}>
-          <Empty icon="rotate-ccw-clock" title="还没有改动" body="之后每次改动（你做的或 Agent 做的）都会记在这里，可以对比和恢复。" />
+          <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
         </If>
       </Scroll>
     </View>

@@ -6,9 +6,13 @@ export type Time = number | string;
 export type Value = string | number | boolean | null | undefined;
 export type Props = Record<string, Value | Record<string, Value>>;
 export type Spring = { stiffness: number; damping: number };
+/** A spring by feel: bounce (-1 to 1; above 0 it swings past, below 0 it creeps in) and perceived duration in seconds. */
+export type FeltSpring = { bounce: number; dur: number };
 /** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
 export type Bezier = { bezier: [number, number, number, number]; dur: number };
-export type Ease = string | Spring | { linear: number } | Bezier;
+/** A named curve from Anime.js over a duration (seconds): "out(3)", "inOutQuad", "outBack(1.4)", "steps(8)", "irregular(12, 1, 7)", "linear(0, 0.6 30%, 1)". */
+export type Curve = { curve: string; dur: number };
+export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier | Curve;
 
 export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
 /** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */
@@ -30,14 +34,18 @@ export type MotionLimits = {
 };
 /** A layer using a preset: when, and optionally how far ("by" replaces N in the preset's relative "+N"/"-N" values). */
 export type MotionUse = { use: string; at?: Time; by?: number };
+/** Where a stagger starts: the first or last unit, the centre, the edges (outside in), a seeded random order, a unit's index, or a point [x, y] as fractions of the group's box. */
+export type StaggerFrom = 'first' | 'last' | 'center' | 'edges' | 'random' | number | [number, number];
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
 /** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'html' | 'code';
+/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'html' | 'code';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
-export type LayoutAllow = { overlap?: string; crowded?: string };
+/** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
+export type LayoutAllow = { overlap?: string; crowded?: string; together?: string };
 /** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
 export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Asset = {
@@ -235,7 +243,8 @@ export type Live = { scene: CompiledScene; lt: number; pin: number; inType: Tran
 export type EaseSpec =
   | { kind: 'spring'; k: number; z: number; settle: number }
   | { kind: 'linear'; d: number; settle: number }
-  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number };
+  | { kind: 'bezier'; p: [number, number, number, number]; d: number; settle: number }
+  | { kind: 'curve'; name: string; d: number; settle: number };
 
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 /** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */

@@ -1,0 +1,199 @@
+// A video layer's clip decoded in the page (WebCodecs), for playing in real time. Renders and a paused stage paint
+// the stills the stage server makes; while the stage plays, decoding a still per frame costs too much, so the page
+// decodes the clip itself, a little ahead of the playhead, and shows the frame the still for that moment shows: the
+// server's index says which frame each still is (ops/references.ts footageIndex), so playing stays frame-exact.
+// A frame not decoded in time is never guessed: the layer keeps the latest frame before it (the picture is late, and
+// the stage says so), never one decoded for another moment.
+
+type Index = {
+  codec: string;
+  description: string;
+  width: number;
+  height: number;
+  samples: { o: number; s: number; k: boolean; t: number }[];
+  frames: number[];
+};
+
+/** Frames decoded ahead of the one on screen. */
+const AHEAD = 8;
+/** Bytes fetched at a time: a run of samples from a key frame, so one request feeds about a second of decoding. */
+const RUN = 4 << 20;
+
+export class Footage {
+  private ix: Index;
+  private url: string;
+  /** decode order index of each frame in presentation order, and the reverse */
+  private byShown: number[];
+  private shownOf: Map<number, number>;
+  private dec: VideoDecoder | null = null;
+  private frames = new Map<number, VideoFrame>();
+  /** the next sample to feed the decoder, and the frame it was last asked for */
+  private fed = 0;
+  private want = 0;
+  private pumping = false;
+  private gen = 0;
+  private runs: { from: number; to: number; bytes: Promise<{ at: number; buf: ArrayBuffer }> }[] = [];
+  private config: VideoDecoderConfig;
+  closed = false;
+
+  /**
+   * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
+   * decoder, which costs more than the stills: measured on an M3, 9 tracks of 1080p30 or 2 of 2160p60 played worse):
+   * the layer keeps to stills. stage.html?decode=any allows a software decoder (the tests, on machines without one).
+   */
+  static async open(src: string, fps: number): Promise<Footage | null> {
+    if (typeof VideoDecoder === 'undefined') return null;
+    const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
+    const ix = (await fetch('../footage?' + q + '&index').then((r) => (r.ok ? r.json() : null))) as Index | null;
+    if (!ix) return null;
+    const config = {
+      codec: ix.codec,
+      description: Uint8Array.from(atob(ix.description), (c) => c.charCodeAt(0)),
+      codedWidth: ix.width,
+      codedHeight: ix.height,
+    };
+    const any = new URLSearchParams(location.search).get('decode') === 'any';
+    const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
+    if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
+    return new Footage(ix, '../footage?' + q + '&bytes', want);
+  }
+
+  private constructor(ix: Index, url: string, config: VideoDecoderConfig) {
+    this.ix = ix;
+    this.config = config;
+    this.url = url;
+    this.byShown = ix.samples.map((_, i) => i).sort((a, b) => ix.samples[a].t - ix.samples[b].t);
+    this.shownOf = new Map(this.byShown.map((d, p) => [Math.round(ix.samples[d].t * 1e6), p]));
+  }
+
+  /**
+   * The frame for still n (n clamped to the clip) when it is decoded, else the latest decoded before it; with the
+   * still that frame is (n itself when it is on time). Asks for it and the next few either way.
+   */
+  frame(n: number): { frame: VideoFrame; n: number } | null {
+    if (this.closed) return null;
+    const p = this.ix.frames[Math.max(0, Math.min(this.ix.frames.length - 1, Math.floor(n)))];
+    this.want = p;
+    // keep the latest frame before p (shown while p is late) and those from p on
+    let late = -1;
+    for (const k of this.frames.keys()) if (k < p && k > late) late = k;
+    for (const [k, f] of this.frames)
+      if ((k < p && k !== late) || k > p + AHEAD * 2) {
+        f.close();
+        this.frames.delete(k);
+      }
+    const d = this.byShown[p];
+    // a jump back (or to a frame already decoded and let go) starts again from the key frame before it; so does a
+    // jump forward past the next key frame, which skips decoding what lies between. Falling behind within a run
+    // of frames never starts again, or decoding would chase the playhead from key frame to key frame for ever.
+    if (!this.frames.has(p) && (!this.dec || d < this.start || p <= this.out || this.keyBefore(d) > this.fed)) this.seek(d);
+    this.pump();
+    const on = this.frames.get(p);
+    if (on) return { frame: on, n: Math.floor(n) };
+    late = -1;
+    for (const k of this.frames.keys()) if (k < p && k > late) late = k;
+    if (late < 0) return null;
+    // the first still showing that frame
+    let k = Math.floor(n);
+    while (k > 0 && this.ix.frames[Math.min(k, this.ix.frames.length - 1)] > late) k--;
+    return { frame: this.frames.get(late)!, n: k };
+  }
+
+  close() {
+    this.closed = true;
+    this.gen++;
+    if (this.dec && this.dec.state !== 'closed') this.dec.close();
+    this.dec = null;
+    for (const f of this.frames.values()) f.close();
+    this.frames.clear();
+    this.runs = [];
+  }
+
+  private start = 0;
+  /** the latest frame (presentation order) the decoder has put out since it last started */
+  private out = -1;
+  private keyBefore(d: number) {
+    let k = d;
+    while (k > 0 && !this.ix.samples[k].k) k--;
+    return k;
+  }
+  private seek(d: number) {
+    const k = this.keyBefore(d);
+    this.gen++;
+    if (this.dec && this.dec.state !== 'closed') this.dec.close();
+    for (const f of this.frames.values()) f.close();
+    this.frames.clear();
+    const gen = this.gen;
+    this.dec = new VideoDecoder({
+      output: (f) => {
+        const p = this.shownOf.get(f.timestamp);
+        if (gen !== this.gen || p === undefined) return f.close();
+        this.out = Math.max(this.out, p);
+        // late frames still come in: the latest of them is what shows until the playhead's frame is there
+        if (p > this.want + AHEAD * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
+        for (const [k, g] of this.frames)
+          if (k < p && k < this.want) {
+            g.close();
+            this.frames.delete(k);
+          }
+        this.frames.get(p)?.close();
+        this.frames.set(p, f);
+        this.pump();
+      },
+      error: () => {
+        if (gen === this.gen) this.dec = null;
+      },
+    });
+    this.dec.configure(this.config);
+    this.start = k;
+    this.fed = k;
+    this.out = -1;
+  }
+
+  // feed samples until the decoder holds what the next AHEAD frames need (a decoded frame, or the next frame asked
+  // for, feeds it again); the last sample flushes it, so the clip's last frames come out too
+  private async pump() {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      const S = this.ix.samples;
+      while (!this.closed && this.dec && this.dec.state === 'configured' && this.dec.decodeQueueSize <= 4) {
+        if (this.fed >= S.length) {
+          if (this.fed++ === S.length) this.dec.flush().catch(() => {});
+          break;
+        }
+        // decode order runs ahead of presentation by the reorder depth: a few samples past the last frame wanted
+        if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + AHEAD)] + 4) break;
+        const gen = this.gen;
+        const s = S[this.fed];
+        const { at, buf } = await this.run(this.fed);
+        if (gen !== this.gen || !this.dec || this.dec.state !== 'configured') continue;
+        this.dec.decode(new EncodedVideoChunk({ type: s.k ? 'key' : 'delta', timestamp: Math.round(s.t * 1e6), data: new Uint8Array(buf, s.o - at, s.s) }));
+        this.fed++;
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  // the bytes holding sample i: fetched with those after it, up to RUN bytes, and kept until playing moves past them
+  private run(i: number): Promise<{ at: number; buf: ArrayBuffer }> {
+    const S = this.ix.samples;
+    this.runs = this.runs.filter((r) => r.to > this.start);
+    const had = this.runs.find((r) => i >= r.from && i < r.to);
+    if (had) return had.bytes;
+    let lo = S[i].o,
+      hi = S[i].o + S[i].s,
+      j = i + 1;
+    while (j < S.length && Math.max(hi, S[j].o + S[j].s) - Math.min(lo, S[j].o) <= RUN) {
+      lo = Math.min(lo, S[j].o);
+      hi = Math.max(hi, S[j].o + S[j].s);
+      j++;
+    }
+    const bytes = fetch(this.url, { headers: { range: `bytes=${lo}-${hi - 1}` } })
+      .then((r) => r.arrayBuffer())
+      .then((buf) => ({ at: lo, buf }));
+    this.runs.push({ from: i, to: j, bytes });
+    return bytes;
+  }
+}

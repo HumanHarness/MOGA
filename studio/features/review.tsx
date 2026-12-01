@@ -13,6 +13,7 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Changes, type Message, type Unit } from '../api';
 import { composition as current, error, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
+import { t as tr } from 'nsh/i18n';
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = signal<Record<string, Changes>>({});
@@ -26,8 +27,8 @@ export async function loadChanges(from: string, to: string) {
 export const KIND_ICON: Record<Unit['kind'], IconName> = { layer: 'layers', scene: 'film', composition: 'clapperboard', asset: 'shapes', file: 'sticky-note' };
 export function unitName(u: Unit) {
   if (u.kind === 'layer') return u.layer!;
-  if (u.kind === 'scene') return `场景 ${u.scene}`;
-  if (u.kind === 'composition') return `${u.composition} 整体设置`;
+  if (u.kind === 'scene') return tr('review.scene', { name: u.scene });
+  if (u.kind === 'composition') return tr('review.composition', { name: u.composition });
   if (u.kind === 'asset') return u.asset!;
   return u.file.replace(/^.*\//, '');
 }
@@ -39,17 +40,20 @@ export function leaf(path: string) {
 }
 /** What it did, in a few words: 新增 / 删除 / 改了 3 处 (props.fontSize). */
 export function unitWhat(u: Unit) {
-  if (u.status === 'added') return '新增';
-  if (u.status === 'removed') return '删除';
-  if (u.was) return `从场景 ${u.was.scene} 挪到 ${u.scene}`;
+  if (u.status === 'added') return tr('review.added');
+  if (u.status === 'removed') return tr('review.removed');
+  if (u.was) return tr('review.moved', { from: u.was.scene, to: u.scene });
   const names = u.fields.map((f) => leaf(f.path));
-  return `改了 ${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 处` : ''}`;
+  return names.length > 2
+    ? tr('review.changed_more', { names: names.slice(0, 2).join(tr('common.list_sep')), n: names.length })
+    : tr('review.changed', { names: names.join(tr('common.list_sep')) });
 }
 /** Where it stands: kept, taken back, changed again since, or waiting for a look. */
 export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neutral' | 'primary'; icon: IconName } | null {
-  if (u.decision === 'rolled_back' || u.now === 'before') return { label: u.note ? '已退回并说明' : '已回滚', tone: 'bad', icon: 'undo-2' };
-  if (u.decision === 'accepted') return { label: '已接受', tone: 'good', icon: 'check' };
-  if (u.now === 'moved') return { label: '之后又改过', tone: 'neutral', icon: 'clock' };
+  if (u.decision === 'rolled_back' || u.now === 'before')
+    return { label: u.note ? tr('review.sent_back') : tr('review.rolled_back'), tone: 'bad', icon: 'undo-2' };
+  if (u.decision === 'accepted') return { label: tr('review.accepted'), tone: 'good', icon: 'check' };
+  if (u.now === 'moved') return { label: tr('review.changed_since'), tone: 'neutral', icon: 'clock' };
   return null;
 }
 const pending = (u: Unit) => !u.decision && u.now === 'after';
@@ -125,18 +129,18 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
     ...(feedback ? { feedback } : {}),
   });
   await after(from, to);
-  const names = units.map(unitName).join('、');
-  if (!feedback) return tell(`回滚了 ${names}`);
+  const names = units.map(unitName).join(tr('common.list_sep'));
+  if (!feedback) return tell(tr('review.toast_rolled_back', { names }));
   // the reason goes to the agent with the notes it became, so it tries again from them
   for (const u of units) {
     const id = r.notes[u.id];
-    if (id && u.composition) mention({ kind: 'note', id, composition: u.composition, label: `反馈 ${unitName(u)}` });
+    if (id && u.composition) mention({ kind: 'note', id, composition: u.composition, label: tr('review.feedback_on', { name: unitName(u) }) });
   }
   error.set('');
-  await send(`我把 ${names} 退回了：${feedback}\n请按这条反馈重新改它，其他的保持不变。`);
+  await send(tr('review.send_back_prompt', { names, feedback }));
   // the reason is kept as a note either way; say plainly when the agent did not get it
-  if (error()) tell(`退回了 ${names}，原因记成了批注，但没能发给 Agent：${why(error())}`);
-  else tell(`退回了 ${names}，已经告诉 Agent`);
+  if (error()) tell(tr('review.toast_not_sent', { names, why: why(error()) }));
+  else tell(tr('review.toast_sent', { names }));
 }
 
 // ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
@@ -154,12 +158,12 @@ export function ApprovalPicker() {
   return (
     <Picker
       items={[
-        { value: 'review', title: '逐项同意' },
-        { value: 'auto', title: '自动同意' },
+        { value: 'review', title: tr('review.mode_review') },
+        { value: 'auto', title: tr('review.mode_auto') },
       ]}
       value={autoApprove() ? 'auto' : 'review'}
       onChange={(v) => setAutoApprove(v === 'auto')}
-      label="Agent 的改动：逐项同意，还是自动同意"
+      label={tr('review.mode_label')}
       testID="approval-pick"
     />
   );
@@ -185,20 +189,20 @@ export function Verdict(props: { from: string; to: string; u: Unit; title: strin
       else={
         <View class="flex-row items-center">
           <If when={canAgree()}>
-            <IconButton icon="check" label={`同意 ${unitName(props.u)}`} size="sm" onPress={agree} testID={id('accept')} />
+            <IconButton icon="check" label={tr('review.agree_to', { name: unitName(props.u) })} size="sm" onPress={agree} testID={id('accept')} />
           </If>
           <If when={canDisagree()}>
-            <IconButton icon="x" label={`不同意 ${unitName(props.u)}`} size="sm" onPress={disagree} testID={id('reject')} />
+            <IconButton icon="x" label={tr('review.disagree_to', { name: unitName(props.u) })} size="sm" onPress={disagree} testID={id('reject')} />
           </If>
         </View>
       }
     >
       <View class="flex-row items-center gap-(--space-2)">
         <If when={canAgree()}>
-          <Button label="同意" icon="check" variant="tonal" size="sm" onPress={agree} testID={id('accept')} />
+          <Button label={tr('review.agree')} icon="check" variant="tonal" size="sm" onPress={agree} testID={id('accept')} />
         </If>
         <If when={canDisagree()}>
-          <Button label="不同意" icon="x" variant="outlined" size="sm" onPress={disagree} testID={id('reject')} />
+          <Button label={tr('review.disagree')} icon="x" variant="outlined" size="sm" onPress={disagree} testID={id('reject')} />
         </If>
       </View>
     </If>
@@ -219,19 +223,27 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
   };
   return (
     <View class="w-96 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg" testID="reject-card">
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{`不要 ${unitName(props.u)} 的这处改动`}</Text>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
+        {tr('review.reject_title', { name: unitName(props.u) })}
+      </Text>
       <TextField
         value={text()}
         onChange={text.set}
         onSubmit={() => void back()}
         autoFocus
-        label="为什么不同意"
-        placeholder="说说哪里不对（可不写）。写了会发给 Agent 照着重改"
+        label={tr('review.why')}
+        placeholder={tr('review.why_hint')}
         testID="reject-reason"
       />
       <View class="flex-row items-center justify-end gap-(--space-2)">
-        <Button label="取消" variant="text" size="sm" onPress={done} testID="reject-cancel" />
-        <Button label={text().trim() ? '回滚并发给 Agent' : '只回滚'} icon="undo-2" size="sm" onPress={() => void back()} testID="reject-send" />
+        <Button label={tr('common.cancel')} variant="text" size="sm" onPress={done} testID="reject-cancel" />
+        <Button
+          label={text().trim() ? tr('review.roll_back_send') : tr('review.roll_back_only')}
+          icon="undo-2"
+          size="sm"
+          onPress={() => void back()}
+          testID="reject-send"
+        />
       </View>
     </View>
   );
@@ -245,7 +257,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string }) {
       <View class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${pending(u) ? '' : 'opacity-80'}`}>
         <Press
           onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
-          accessibilityLabel={`对比 ${unitName(u)} 改动前后`}
+          accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
           class="flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
           testID={`compare-${u.id}`}
         >
@@ -288,7 +300,7 @@ export function TurnChanges(props: { m: Message }) {
       .replace(/[（(][^）)]*[）)]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 16) || 'Agent 的改动'
+      .slice(0, 16) || tr('review.agent_changes')
   }${m.text.length > 16 ? '…' : ''}`;
   return (
     <If when={units().length}>
@@ -296,17 +308,19 @@ export function TurnChanges(props: { m: Message }) {
         <View class="flex-row items-center gap-(--space-2)">
           <Press
             onPress={() => open.set(!open())}
-            accessibilityLabel={open() ? '收起这次的改动' : '展开这次的改动'}
-            class="flex-1 flex-row items-center gap-(--space-2) py-(--space-1)"
+            accessibilityLabel={open() ? tr('review.collapse') : tr('review.expand')}
+            class="min-w-0 flex-1 flex-row items-center gap-(--space-2) py-(--space-1)"
           >
             <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{`改了 ${units().length} 个元素`}</Text>
-            <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {waiting().length ? `${waiting().length} 个待看` : '都看过了'}
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
+              {tr('review.n_changed', { n: units().length })}
+            </Text>
+            <Text class="min-w-0 flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+              {waiting().length ? tr('review.n_waiting', { n: waiting().length }) : tr('review.all_seen')}
             </Text>
           </Press>
           <Button
-            label="对比"
+            label={tr('review.compare')}
             icon="git-compare"
             variant="text"
             size="sm"
@@ -315,7 +329,7 @@ export function TurnChanges(props: { m: Message }) {
           />
           <If when={waiting().length > 1}>
             <Button
-              label="全部接受"
+              label={tr('review.accept_all')}
               icon="check-check"
               variant="tonal"
               size="sm"

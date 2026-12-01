@@ -17,12 +17,15 @@ import type {
   UnknownMotion,
   Range,
   Segment,
+  StaggerFrom,
   Time,
   Tokens,
   TokenTree,
   Value,
 } from './types.ts';
 export type * from './types.ts';
+import { namedEase } from './eases.ts';
+export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 
 // ---------------------------------------------------------------- springs
@@ -39,6 +42,16 @@ export function spring(s: number, k: number, z: number): number {
   }
   const wd = w * Math.sqrt(1 - z * z);
   return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + ((z * w) / wd) * Math.sin(wd * s));
+}
+// A spring by feel (Apple's perceptual spring, as in SwiftUI and Anime.js spring({ bounce, duration })):
+// stiffness = (2π / dur)², damping ratio = 1 − bounce, or 1 / (1 + bounce) below zero. bounce is in (−1, 1).
+export function feltSpring(bounce: number, dur: number): { stiffness: number; damping: number } | null {
+  if (!(bounce > -1 && bounce < 1 && dur > 0)) return null;
+  return { stiffness: ((2 * Math.PI) / dur) ** 2, damping: bounce >= 0 ? 1 - bounce : 1 / (1 + bounce) };
+}
+// The same spring read back: its bounce and perceived duration (seconds), the words a person tunes by.
+export function springFeel(k: number, z: number): { bounce: number; dur: number } {
+  return { bounce: +(z <= 1 ? 1 - z : 1 / z - 1).toFixed(3), dur: +((2 * Math.PI) / Math.sqrt(k)).toFixed(3) };
 }
 // CSS cubic-bezier(x1, y1, x2, y2) at progress u (0–1): solve x(s) = u, return y(s).
 export function bezier(u: number, [x1, y1, x2, y2]: [number, number, number, number]): number {
@@ -82,7 +95,7 @@ export type CurveStats = { overshoot: number; settle: number; peak: number };
 const statsCache = new Map<string, CurveStats>();
 export function curveStats(spec: EaseSpec): CurveStats {
   if (spec.kind === 'linear') return { overshoot: 0, settle: spec.d, peak: 1 / spec.d };
-  const key = spec.kind === 'bezier' ? spec.p.join(',') + '/' + spec.d : spec.k + ':' + spec.z;
+  const key = spec.kind === 'bezier' ? spec.p.join(',') + '/' + spec.d : spec.kind === 'curve' ? spec.name + '/' + spec.d : spec.k + ':' + spec.z;
   const hit = statsCache.get(key);
   if (hit) return hit;
   const dt = 1 / 1000;
@@ -90,7 +103,7 @@ export function curveStats(spec: EaseSpec): CurveStats {
     peak = 0,
     prev = 0;
   for (let s = dt; s < spec.settle + dt; s += dt) {
-    const y = spec.kind === 'bezier' ? bezier(s / spec.d, spec.p) : spring(s, spec.k, spec.z);
+    const y = easeAt(spec, s);
     max = Math.max(max, y);
     peak = Math.max(peak, Math.abs(y - prev) / dt);
     prev = y;
@@ -98,6 +111,62 @@ export function curveStats(spec: EaseSpec): CurveStats {
   const out = { overshoot: +Math.max(0, max - 1).toFixed(4), settle: spec.settle, peak: +peak.toFixed(2) };
   statsCache.set(key, out);
   return out;
+}
+
+// ---------------------------------------------------------------- stagger
+// Start offsets (seconds) for a group, after Anime.js stagger(): each unit waits `each` per step of distance from where
+// the wave starts. Points are unit centres (an index along a line, or x, y on the frame); a grid of layers waves out in
+// rings. ease (a named curve) bends the spread: "in(2)" bunches the first ones, "out(2)" the last. seed fixes random.
+export function staggerDelays(points: [number, number][], o: { each: number; from?: StaggerFrom; ease?: string; seed?: number }): number[] {
+  const n = points.length;
+  if (!n) return [];
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const from = o.from ?? 'first';
+  let d: number[];
+  if (from === 'random') {
+    let s = Math.abs(Math.floor(o.seed ?? 1)) % 2147483646 || 1;
+    const order = points.map((_, i) => [(s = (s * 16807) % 2147483647), i]).sort((a, b) => a[0] - b[0]);
+    d = Array.from({ length: n }, () => 0);
+    order.forEach(([, i], rank) => (d[i] = rank));
+  } else {
+    const origin: [number, number] =
+      typeof from === 'number'
+        ? points[clamp(Math.round(from), 0, n - 1)]
+        : Array.isArray(from)
+          ? [box[0] + (box[2] - box[0]) * from[0], box[1] + (box[3] - box[1]) * from[1]]
+          : from === 'last'
+            ? points[n - 1]
+            : from === 'center' || from === 'edges'
+              ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+              : points[0];
+    // one step of the wave is the usual gap between neighbouring units
+    const gaps = points
+      .map((p, i) => Math.min(...points.filter((_, j) => j !== i).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) || Infinity)))
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 1;
+    d = points.map((p) => Math.hypot(p[0] - origin[0], p[1] - origin[1]) / step);
+    if (from === 'edges') {
+      const m = Math.max(...d);
+      d = d.map((x) => m - x);
+    }
+  }
+  const max = Math.max(...d);
+  const f = o.ease ? namedEase(o.ease) : null;
+  return d.map((x) => +((f && max > 0 ? f(x / max) * max : x) * o.each).toFixed(4));
+}
+
+/** Start offsets of a split text's n units: props stagger (seconds a step, default one frame at 30 fps), staggerFrom, staggerEase, staggerSeed. */
+export function unitDelays(props: Record<string, unknown>, n: number, tokens: Tokens): number[] {
+  const each = Number(resolve(props.stagger as Value, tokens)) || 1 / 30;
+  const from = props.staggerFrom as StaggerFrom | undefined;
+  if (!from && !props.staggerEase) return Array.from({ length: n }, (_, i) => i * each);
+  return staggerDelays(
+    Array.from({ length: n }, (_, i) => [i, 0]),
+    { each, from, ease: props.staggerEase as string | undefined, seed: Number(props.staggerSeed) || 1 },
+  );
 }
 
 // ---------------------------------------------------------------- tokens
@@ -111,6 +180,7 @@ export const DEFAULT_VARIANT = 'tonal-spot';
 type RawToken = { $type?: string; $value: unknown; $extensions?: { dark?: unknown; 'm3e.modes'?: Record<string, unknown> } };
 function normalise(type: string | undefined, v: any): any {
   if (type === 'spring' && v && typeof v === 'object' && 'dampingRatio' in v) return { stiffness: v.stiffness, damping: v.dampingRatio };
+  if (type === 'spring' && v && typeof v === 'object' && 'bounce' in v) return feltSpring(Number(v.bounce), Number(v.dur)) || v;
   if (type === 'dimension' && typeof v === 'string' && /^-?[\d.]+px$/.test(v)) return parseFloat(v);
   // DTCG transition: { duration: "930ms", timingFunction: [x1, y1, x2, y2] } -> { bezier, dur } in seconds
   if (type === 'transition' && v && typeof v === 'object' && Array.isArray(v.timingFunction))
@@ -386,12 +456,20 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
   const e = seg.ease || DEFAULT_EASE;
   if (typeof e === 'string' && isRef(e)) {
     const t = tokens[e.slice(1, -1)];
-    if (t && t.type === 'spring') return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
+    if (t && t.type === 'spring' && Number.isFinite(t.value.stiffness))
+      return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
     if (t && t.type === 'transition') return bezierSpec(t.value);
+    if (t && t.value && typeof t.value === 'object' && 'curve' in t.value) return curveSpec(t.value.curve, t.value.dur);
     return null;
   }
   if (typeof e === 'object' && 'bezier' in e) return bezierSpec(e);
   if (typeof e === 'object' && 'stiffness' in e) return { kind: 'spring', k: e.stiffness, z: e.damping, settle: settleTime(e.stiffness, e.damping) };
+  if (typeof e === 'object' && 'bounce' in e) {
+    const s = feltSpring(Number(e.bounce), Number(e.dur));
+    return s && { kind: 'spring', k: s.stiffness, z: s.damping, settle: settleTime(s.stiffness, s.damping) };
+  }
+  if (typeof e === 'object' && 'curve' in e) return curveSpec(e.curve, e.dur);
+  if (typeof e === 'string' && e !== 'linear') return curveSpec(e, seg.dur || 0.5);
   if (e === 'linear' || (typeof e === 'object' && 'linear' in e)) {
     const d = (typeof e === 'object' && 'linear' in e && e.linear) || seg.dur || 0.5;
     return { kind: 'linear', d, settle: d };
@@ -404,10 +482,16 @@ function bezierSpec(v: { bezier?: unknown; dur?: unknown }): EaseSpec | null {
   if (!Array.isArray(p) || p.length !== 4 || !p.every((n) => Number.isFinite(n)) || !(d > 0)) return null;
   return { kind: 'bezier', p: p as [number, number, number, number], d, settle: d };
 }
+function curveSpec(name: unknown, dur: unknown): EaseSpec | null {
+  const d = Number(dur);
+  if (typeof name !== 'string' || !namedEase(name) || !(d > 0)) return null;
+  return { kind: 'curve', name, d, settle: d };
+}
 function easeAt(spec: EaseSpec | null, s: number): number {
   if (!spec) return s >= 0 ? 1 : 0;
   if (spec.kind === 'spring') return spring(s, spec.k, spec.z);
   if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
+  if (spec.kind === 'curve') return s <= 0 ? 0 : s >= spec.d ? 1 : namedEase(spec.name)!(s / spec.d);
   return clamp(s / spec.d);
 }
 function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Value {

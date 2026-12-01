@@ -1,9 +1,19 @@
 // The MOGA logo heads the control rail: the soft-burst on its container tile, in both themes.
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the logo heads the rail (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
     await app.waitFor('id:rail-logo', { timeout: 20000 });
     const logo = app.layout('id:rail-logo')!,
       rail = app.layout('id:rail')!;

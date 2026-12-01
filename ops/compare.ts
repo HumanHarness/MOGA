@@ -92,6 +92,40 @@ export function arrival(v: number[]): { start: number; land: number } | undefine
   return { start, land };
 }
 
+/**
+ * The reference's move as an ease a layer can reuse: the channel that changes most (where the ink sits, or how much
+ * there is), from its first frame to the frame it lands, scaled to 0–1 and kept as a CSS linear() curve over the
+ * seconds it takes. Undefined when nothing moves.
+ */
+export function easeOf(st: FrameStats[], fps: number, maxStops = 16): { curve: string; dur: number } | undefined {
+  const channels = [st.map((s) => s.cx), st.map((s) => s.cy), norm(st.map((s) => s.ink)).map((x) => x / 4)];
+  const span = (v: number[]) => Math.abs(v[v.length - 1] - v[0]);
+  const v = channels.reduce((a, b) => (span(b) > span(a) ? b : a));
+  const total = span(v);
+  if (total < 0.01) return undefined;
+  // from the last frame at rest to the first frame that stays within 1 % of where it lands
+  const end = v[v.length - 1];
+  let from = v.findIndex((x) => Math.abs(x - v[0]) > 0.01 * total);
+  from = Math.max(0, from - 1);
+  let land = v.length - 1;
+  while (land > from && Math.abs(v[land - 1] - end) <= 0.01 * total) land--;
+  const seg = v.slice(from, land + 1);
+  if (seg.length < 3) return undefined;
+  const y0 = seg[0],
+    y1 = seg[seg.length - 1];
+  const n = Math.min(maxStops, seg.length);
+  const stops = Array.from({ length: n }, (_, i) => {
+    const x = (i / (n - 1)) * (seg.length - 1);
+    const lo = Math.floor(x),
+      hi = Math.min(seg.length - 1, lo + 1);
+    const y = (seg[lo] + (seg[hi] - seg[lo]) * (x - lo) - y0) / (y1 - y0);
+    return +y.toFixed(3);
+  });
+  stops[0] = 0;
+  stops[n - 1] = 1;
+  return { curve: `linear(${stops.join(', ')})`, dur: +((seg.length - 1) / fps).toFixed(3) };
+}
+
 const rms = (a: number[]) => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / Math.max(1, a.length));
 const norm = (v: number[]) => {
   const m = Math.max(...v.map(Math.abs)) || 1;
@@ -106,6 +140,8 @@ export type Comparison = {
   edge: { shapeRms: number; reference: number; candidate: number };
   position: { rms: number };
   findings: string[];
+  /** The reference's move as an ease: put it on the layer's step ({ "curve": …, "dur": … }) to move like it. */
+  referenceEase?: { curve: string; dur: number };
   rows: { f: number; reference: FrameStats; candidate: FrameStats }[];
 };
 
@@ -161,6 +197,7 @@ export function compareSeries(reference: FrameStats[], candidate: FrameStats[], 
     edge: { shapeRms: +rms(norm(re).map((x, i) => x - norm(ce)[i])).toFixed(3), reference: +sharpRef.toFixed(2), candidate: +sharpCand.toFixed(2) },
     position: { rms: +position.toFixed(3) },
     findings,
+    ...(easeOf(ref, fps) ? { referenceEase: easeOf(ref, fps) } : {}),
     rows: ref.map((s, i) => ({ f: i, reference: round(s), candidate: round(cand[i]) })),
   };
 }

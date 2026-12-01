@@ -1,0 +1,21 @@
+# The Studio's words for preset, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+preset.default:
+  en: 'Default'
+  zh: '默认'
+preset.default_body:
+  en: 'Chat, preview and timeline'
+  zh: '对话、预览和时间线'
+preset.pro:
+  en: 'Pro'
+  zh: '专业'
+preset.pro_body:
+  en: 'Plus the library: click, drag or paste to import'
+  zh: '再加上素材：点、拖或粘贴就能导入'
+preset.simple:
+  en: 'Simple'
+  zh: '简洁'
+preset.simple_body:
+  en: 'Just chat and preview, like the web version'
+  zh: '只有对话和预览，像网页版一样'
