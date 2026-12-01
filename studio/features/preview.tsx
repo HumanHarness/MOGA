@@ -681,7 +681,9 @@ export function PreviewPane() {
               when={ready()}
               else={
                 <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}</Text>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                  </Text>
                 </View>
               }
             >
