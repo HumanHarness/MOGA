@@ -19,6 +19,8 @@ import {
   hostOf,
   joinTab,
   moveTo,
+  dropSplit,
+  splitWith,
   type Dock,
 } from '../panels';
 import { Icon, type IconName } from './icon';
@@ -151,6 +153,18 @@ export function placeMenu(id: string): MenuItem[] {
       label: '放进这个面板当标签',
       submenu: others.length ? others.map((p) => ({ label: p.title, onSelect: () => joinTab(id, p.id) })) : [{ label: '没有别的面板开着', disabled: true }],
     },
+    {
+      label: '叠在这个面板上方',
+      submenu: others.length
+        ? others.map((p) => ({ label: p.title, onSelect: () => splitWith(id, p.id, 'above') }))
+        : [{ label: '没有别的面板开着', disabled: true }],
+    },
+    {
+      label: '叠在这个面板下方',
+      submenu: others.length
+        ? others.map((p) => ({ label: p.title, onSelect: () => splitWith(id, p.id, 'below') }))
+        : [{ label: '没有别的面板开着', disabled: true }],
+    },
     hostOf(id) !== id ? { label: '单独占一个位置', onSelect: () => moveTo(id, dockOf(panels().find((p) => p.id === hostOf(id))!)) } : null,
     { type: 'separator' },
     ...(['left', 'right', 'bottom'] as Dock[]).map((d) => ({ label: SIDE[d], onSelect: () => moveTo(id, d) })),
@@ -159,20 +173,37 @@ export function placeMenu(id: string): MenuItem[] {
   ].filter(Boolean) as MenuItem[];
 }
 
-// every movable panel's header, measured when a drag starts, so a drop over one can be told from a drop on a side
+// every movable panel's header and every place's body, measured when a drag starts, so a drop over a header (tabs)
+// or over a body's top or bottom half (stacked) can be told from a drop on a side
+type Rect = { id: string; x: number; y: number; w: number; h: number };
 const headers = new Map<string, ViewRef>();
-const headerRects = signal<{ id: string; x: number; y: number; w: number; h: number }[]>([]);
-async function measureHeaders() {
-  const out: { id: string; x: number; y: number; w: number; h: number }[] = [];
-  for (const [id, r] of headers) {
+const headerRects = signal<Rect[]>([]);
+/** Where a place is drawn, for a drop on its body: its id (the place's host) → its view. */
+export const bodies = new Map<string, ViewRef>();
+const bodyRects = signal<Rect[]>([]);
+async function rects(of: Map<string, ViewRef>) {
+  const out: Rect[] = [];
+  for (const [id, r] of of) {
     const m = await r.measure().catch(() => null);
-    if (m) out.push({ id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
+    if (m && m.bounds.size.width > 0) out.push({ id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
   }
-  headerRects.set(out);
+  return out;
+}
+async function measureHeaders() {
+  headerRects.set(await rects(headers));
+  bodyRects.set(await rects(bodies));
+}
+const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+/** The place whose body is under the pointer, and the half: the dragged panel would be stacked there. */
+function bodyAt(id: string, p: { x: number; y: number }) {
+  const hit = bodyRects().find((r) => inside(r, p));
+  if (!hit || hit.id === id || hostOf(hit.id) === hostOf(id)) return null;
+  const side: 'above' | 'below' = p.y < hit.y + hit.h / 2 ? 'above' : 'below';
+  return { ...hit, side, h: hit.h / 2, y: side === 'above' ? hit.y : hit.y + hit.h / 2 };
 }
 function headerAt(id: string, p: { x: number; y: number }) {
   const own = hostOf(id);
-  const hit = headerRects().find((r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
+  const hit = headerRects().find((r) => inside(r, p));
   // its own place, or a panel that is a tab of it, is no place to go
   return hit && hit.id !== own && canTab(id, hit.id) ? hit.id : null;
 }
@@ -188,17 +219,23 @@ export function dockAt(p: { x: number; y: number }): Dock | null {
 }
 function follow(at: { x: number; y: number }) {
   dragAt.set(at);
-  const onto = draggingPanel() ? headerAt(draggingPanel()!, at) : null;
+  const id = draggingPanel();
+  const onto = id ? headerAt(id, at) : null;
+  const half = id && !onto ? bodyAt(id, at) : null;
   dropOnto.set(onto);
-  dropDock.set(onto ? null : dockAt(at));
+  dropSplit.set(half);
+  dropDock.set(onto || half ? null : dockAt(at));
 }
 function dropPanel(id: string, at: { x: number; y: number }, cancelled: boolean) {
   const onto = cancelled ? null : headerAt(id, at);
+  const half = cancelled || onto ? null : bodyAt(id, at);
   draggingPanel.set(null);
   dropDock.set(null);
   dropOnto.set(null);
+  dropSplit.set(null);
   dragAt.set(null);
   if (onto) return joinTab(id, onto);
+  if (half) return splitWith(id, half.id, half.side);
   const d = cancelled ? null : dockAt(at);
   if (d) moveTo(id, d);
 }

@@ -40,3 +40,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.drag('id:handle-library', { x: -1100, y: 0 });
   }, 90000);
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`split pictures (${colorScheme})`, async () => {
+    const app = await open('./dock-shot.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    await app.waitFor('id:stage-ready', { timeout: 20000 });
+    await app.waitFor('id:panel-chat');
+    await app.keyboard.press('f11');
+    await app.waitFor('id:drop-above', { timeout: 3000 });
+    await app.screenshot(out(`split-drop-${colorScheme}`));
+    // dropped for real, off the rail: the library above the conversation
+    const from = app.layout('id:rail-library')!,
+      chat = app.layout('id:panel-chat')!;
+    await app.drag('id:rail-library', { x: chat.x + chat.width / 2 - (from.x + from.width / 2), y: chat.y + chat.height * 0.3 - (from.y + from.height / 2) });
+    await app.waitFor('id:panel-library', { timeout: 3000 });
+    expect(app.layout('id:panel-library')!.y).toBeLessThan(app.layout('id:panel-chat')!.y);
+    await app.wait(300);
+    await app.screenshot(out(`split-done-${colorScheme}`));
+    await app.drag('id:handle-library', { x: 1100, y: 0 });
+    await app.wait(300);
+    await app.drag('id:handle-library', { x: -1100, y: 0 });
+  }, 90000);

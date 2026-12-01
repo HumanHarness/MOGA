@@ -228,6 +228,14 @@ function Canvas(props: { width: number; height: number }) {
       class="absolute inset-0"
       onMouseMove={(e) => !from() && hover(e.position, k())}
       onMouseLeave={() => hovered.set(null)}
+      // two fingers sideways (or Shift + wheel) scrub through time: a swipe across the frame's width is the whole film
+      onWheel={(e) => {
+        const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
+        if (Math.abs(dx) <= Math.abs(e.delta.y) && !e.modifiers.shift) return;
+        const d = timeline()?.duration ?? 0;
+        playing.set(false);
+        playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
+      }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         playing.set(false);
@@ -252,11 +260,17 @@ function Canvas(props: { width: number; height: number }) {
       testID="inspector"
     >
       <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
+        {/* a clear fill with a solid 2 pt edge, so it reads over any frame, light or dark */}
         <View
-          class="absolute rounded-(--radius-sm) bg-primary/25"
-          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }}
+          class="absolute bg-primary/20"
+          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h, pointerEvents: 'none' }}
           testID="marquee"
-        />
+        >
+          <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+          <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+          <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+        </View>
       </If>
     </View>
   );

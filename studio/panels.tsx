@@ -47,6 +47,8 @@ const moved = signal<Record<string, Dock>>({});
 const tabbed = signal<Record<string, string>>({});
 /** The tab showing in each shared place: host id → member id. */
 const front = signal<Record<string, string>>({});
+/** A panel stacked above or below another in that one's place (a vertical split): member id → where. */
+const split = signal<Record<string, { host: string; side: 'above' | 'below' }>>({});
 void Storage.getItem('moga.layout').then((v) => {
   if (!v) return;
   try {
@@ -56,17 +58,20 @@ void Storage.getItem('moga.layout').then((v) => {
       moved?: Record<string, Dock>;
       tabbed?: Record<string, string>;
       front?: Record<string, string>;
+      split?: Record<string, { host: string; side: 'above' | 'below' }>;
     };
     if (l.shown) shown.set(l.shown);
     if (l.pins) pins.set(l.pins);
     if (l.moved) moved.set(l.moved);
     if (l.tabbed) tabbed.set(l.tabbed);
     if (l.front) front.set(l.front);
+    if (l.split) split.set(l.split);
   } catch {
     /* an older layout: the defaults */
   }
 });
-const save = () => void Storage.setItem('moga.layout', JSON.stringify({ shown: shown(), pins: pins(), moved: moved(), tabbed: tabbed(), front: front() }));
+const save = () =>
+  void Storage.setItem('moga.layout', JSON.stringify({ shown: shown(), pins: pins(), moved: moved(), tabbed: tabbed(), front: front(), split: split() }));
 
 /** The host whose place a panel is in: itself, unless it is a tab in another's. */
 export const hostOf = (id: string) => tabbed()[id] ?? id;
@@ -89,6 +94,7 @@ export const canTab = (id: string, onto: string) =>
 export function joinTab(id: string, onto: string) {
   const host = hostOf(onto);
   if (!canTab(id, onto)) return;
+  leaveSplit(id);
   const next = { ...tabbed() };
   for (const [g, h] of Object.entries(next)) if (h === id) next[g] = host;
   next[id] = host;
@@ -98,6 +104,31 @@ export function joinTab(id: string, onto: string) {
   front.set({ ...front(), [host]: id });
   shown.set({ ...shown(), [host]: true, [id]: true });
   save();
+}
+/** The place a panel's column slot belongs to: the panel a split member is stacked on, else its tab host. */
+const slotOf = (id: string) => split()[hostOf(id)]?.host ?? hostOf(id);
+/** The panels stacked above and below a place, showing. */
+export const splitOf = (host: string, side: 'above' | 'below') =>
+  panels().filter((p) => split()[p.id]?.host === host && split()[p.id]!.side === side && shown()[p.id]);
+/** Stacks a panel above or below another, sharing that one's place top and bottom. */
+export function splitWith(id: string, onto: string, side: 'above' | 'below') {
+  const host = slotOf(onto);
+  if (host === id || hostOf(onto) === hostOf(id)) return;
+  leaveTab(id);
+  const next = { ...split() };
+  for (const [m, w] of Object.entries(next)) if (w.host === id) next[m] = { ...w, host };
+  next[id] = { host, side };
+  delete next[host];
+  split.set(next);
+  pins.set(pins().filter((x) => x !== id));
+  shown.set({ ...shown(), [host]: true, [id]: true });
+  save();
+}
+function leaveSplit(id: string) {
+  if (!split()[id]) return;
+  const next = { ...split() };
+  delete next[id];
+  split.set(next);
 }
 /** Takes a panel out of a shared place, back to a place of its own. */
 function leaveTab(id: string) {
@@ -112,13 +143,19 @@ function leaveTab(id: string) {
 export const dockOf = (p: PanelDef): Dock => moved()[p.id] ?? (p.place === 'side' ? 'left' : 'bottom');
 /** The preview is a panel too, shown unless hidden; the others are hidden until opened. */
 export const PREVIEW = 'preview';
-export const isOpen = (id: string) =>
-  id === PREVIEW ? shown()[id] !== false : tabbed()[id] ? !!shown()[tabbed()[id]!] && frontOf(tabbed()[id]!) === id : !!shown()[id];
+export const isOpen = (id: string): boolean =>
+  id === PREVIEW
+    ? shown()[id] !== false
+    : tabbed()[id]
+      ? isOpen(tabbed()[id]!) && frontOf(tabbed()[id]!) === id
+      : split()[id]
+        ? !!shown()[id] && isOpen(split()[id]!.host)
+        : !!shown()[id];
 export const isPinned = (id: string) => pins().includes(id);
 /** The open panels of a dock, pinned ones first, in rail order. */
 export const inDock = (d: Dock) =>
   panels()
-    .filter((p) => dockOf(p) === d && shown()[p.id] && !tabbed()[p.id])
+    .filter((p) => dockOf(p) === d && shown()[p.id] && !tabbed()[p.id] && !split()[p.id])
     .sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
 
 /** The panels with a place on screen now (each shared place by its host). */
@@ -134,6 +171,11 @@ export function open(id: string) {
   if (tabbed()[id]) {
     front.set({ ...front(), [tabbed()[id]!]: id });
     id = tabbed()[id]!;
+  }
+  // stacked on another: show that place too
+  if (split()[id]) {
+    shown.set({ ...shown(), [id]: true });
+    id = split()[id]!.host;
   }
   const p = panels().find((x) => x.id === id);
   const next = { ...shown(), [id]: true };
@@ -158,6 +200,7 @@ export function togglePin(id: string) {
 /** Moves a panel to another dock, open there. */
 export function moveTo(id: string, d: Dock) {
   leaveTab(id);
+  leaveSplit(id);
   moved.set({ ...moved(), [id]: d });
   // it joins the panels there rather than replacing them
   if (!pins().includes(id) && inDock(d).some((p) => p.id !== id && dockOf(p) !== 'bottom')) pins.set([...pins(), id]);
@@ -176,5 +219,7 @@ export const draggingPanel = signal<string | null>(null);
 export const dropDock = signal<Dock | null>(null);
 /** The panel whose header the dragged one is over: dropped there, they share its place as tabs. */
 export const dropOnto = signal<string | null>(null);
+/** The place whose body the dragged panel is over, and which half: dropped there, it is stacked above or below. */
+export const dropSplit = signal<{ id: string; side: 'above' | 'below'; x: number; y: number; w: number; h: number } | null>(null);
 /** Where the pointer is while a panel is dragged, in the window. */
 export const dragAt = signal<{ x: number; y: number } | null>(null);

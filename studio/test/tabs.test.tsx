@@ -69,3 +69,28 @@ test('a panel dragged off the rail, and moved by a right click', async () => {
   await app.chooseMenuItem('单独占一个位置');
   await app.press('id:handle-history');
 }, 90000);
+
+test('a panel stacked above or below another, splitting its place top and bottom', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:panel-chat');
+  // the library off the rail, held over the top half of the conversation's body: that half lights
+  const from = app.layout('id:rail-library')!,
+    chat = app.layout('id:panel-chat')!;
+  await app.dragAndHold('id:rail-library', {
+    x: chat.x + chat.width / 2 - (from.x + from.width / 2),
+    y: chat.y + chat.height * 0.3 - (from.y + from.height / 2),
+  });
+  await app.waitFor('id:drop-above', { timeout: 3000 });
+  await app.drop();
+  await app.waitFor('id:panel-library');
+  const lib = app.layout('id:panel-library')!,
+    below = app.layout('id:panel-chat')!;
+  expect(lib.y).toBeLessThan(below.y);
+  expect(Math.abs(lib.x - below.x)).toBeLessThan(4);
+  // to a side of its own again
+  await app.drag('id:handle-library', { x: 1100, y: 0 });
+  await app.wait(300);
+  expect(app.layout('id:panel-library')!.x).toBeGreaterThan(900);
+  await app.drag('id:handle-library', { x: -1100, y: 0 });
+}, 90000);

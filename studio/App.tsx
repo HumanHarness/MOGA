@@ -3,10 +3,10 @@
 // Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
 // (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
 // panels.tsx, so a plugin can add one or replace a built-in.
-import { colorScheme, effect, mount, Storage, Text, View } from 'nsh';
+import { colorScheme, effect, mount, Storage, Text, View, type ViewRef } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
-import { dockAt, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
+import { bodies, dockAt, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { IconButton } from './ui/button';
 import { Icon } from './ui/icon';
 import { ChatPane } from './features/chat';
@@ -23,6 +23,8 @@ import {
   dragAt,
   draggingPanel,
   dropDock,
+  dropSplit,
+  splitOf,
   frontOf,
   inDock,
   panels,
@@ -49,7 +51,7 @@ registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place:
 registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
 registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
 
-function Framed(props: { p: PanelDef }) {
+function Place(props: { p: PanelDef }) {
   // the panels sharing this place (dropped on its header): their handles are the header's tabs, the front one shows
   const stack = () => stackOf(props.p.id);
   const shown = () => stack().find((x) => x.id === frontOf(props.p.id)) ?? props.p;
@@ -69,6 +71,53 @@ function Framed(props: { p: PanelDef }) {
       </PanelHeader>
       <PanelBody>{shown().render()}</PanelBody>
     </Panel>
+  );
+}
+
+/** A panel's place, with the panels stacked above and below it (a vertical split), each one resizable. */
+function Framed(props: { p: PanelDef }) {
+  const column = () => [...splitOf(props.p.id, 'above'), props.p, ...splitOf(props.p.id, 'below')];
+  return (
+    <If when={column().length > 1} else={<Placed p={props.p} />}>
+      <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整面板高度">
+        {column().map((x) => (
+          <ResizablePanel minSize={160} class="flex">
+            <Placed p={x} />
+          </ResizablePanel>
+        ))}
+      </ResizablePanelGroup>
+    </If>
+  );
+}
+/** One place, known by where it is drawn, so a panel dragged over its body can be stacked above or below it. */
+function Placed(props: { p: PanelDef }) {
+  return (
+    <View class="flex-1" ref={(r: ViewRef) => bodies.set(props.p.id, r)}>
+      <Place p={props.p} />
+    </View>
+  );
+}
+
+/** Where a dragged panel would be stacked: the half of a place it is over, filled in, with what will happen. */
+function SplitZone() {
+  const z = () => dropSplit();
+  const p = () => panels().find((x) => x.id === draggingPanel());
+  const over = () => panels().find((x) => x.id === z()?.id);
+  return (
+    <If when={z()}>
+      <View
+        class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/35"
+        style={{ pointerEvents: 'none', left: z()!.x, top: z()!.y, width: z()!.w, height: z()!.h }}
+        testID={`drop-${z()!.side}`}
+      >
+        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
+          <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">
+            {`松开，${p()?.title ?? ''}放在${over()?.title ?? ''}${z()!.side === 'above' ? '上方' : '下方'}`}
+          </Text>
+        </View>
+      </View>
+    </If>
   );
 }
 
@@ -223,6 +272,7 @@ function App() {
           <DropZone dock="left" />
           <DropZone dock="right" />
           <DropZone dock="bottom" />
+          <SplitZone />
           <DragChip />
         </View>
       </If>
