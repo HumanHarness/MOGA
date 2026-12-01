@@ -109,7 +109,8 @@ void Storage.getItem('moga.settings').then((v) => {
   const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
   lang.set(s.lang ?? null);
   defaultEngine.set(s.engine ?? null);
-  if (s.scheme) {
+  // a scheme no longer offered (the expressive variant) falls back to the default
+  if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
@@ -309,6 +310,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
       ...said,
     });
     await refresh();
+    refer({ kind: 'example', id: e.id });
     return e;
   }
   // in an asset's tab, the whole thing is the asset itself
@@ -326,6 +328,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
   }
   const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
   await refresh();
+  refer({ kind: 'example', id: e.id });
   return e;
 }
 
@@ -340,6 +343,7 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
     text,
   });
   await refresh();
+  refer({ kind: 'note', composition: composition(), id: n.id });
   return n;
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
@@ -427,6 +431,11 @@ export function watchSessions() {
     else watching = false;
   };
   void tick();
+}
+/** What was just said (a comment, a mark) waits in the composer as a chip, so talking about it to the agent is one
+ * send away; the conversation is not brought forward for it. */
+function refer(q: Quote) {
+  draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
 }
 /** Quote something into the composer and bring the conversation forward. */
 export function quote(q: Quote) {

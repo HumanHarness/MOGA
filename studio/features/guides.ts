@@ -20,8 +20,7 @@ export type Beat = Common &
   (
     | { do: 'point'; target: Target }
     | { do: 'press'; target: Target }
-    /** Typing into a field, one character at a time; `append` goes on after what is there (a chip a pick left). */
-    | { do: 'type'; target: Target; text: string | (() => string); append?: boolean }
+    | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
     /** A drag across `on` (where the pointer goes, in fractions of its box), run by the handlers of `via`. */
@@ -199,7 +198,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: '等 AI 改完上一条，再发下一条。', skip: () => !busy() },
         { do: 'type', target: 'composer', text: () => `把 @${picture()!.name.slice(0, 4)}`, say: '打 @，再打素材名字的开头。', open: 'chat' },
         { do: 'press', target: () => (picture() ? `option-media:${picture()!.path}` : null), say: '从列表里点它，它就成了一个标签。' },
-        { do: 'type', target: 'composer', append: true, text: use, say: '再说想怎么用它。' },
+        { do: 'type', target: 'composer', text: use, say: '再说想怎么用它。' },
         { do: 'press', target: 'send', say: '发出去。' },
         { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working },
       ],

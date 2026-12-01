@@ -1,7 +1,7 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
-import { Button as Press, TextView } from 'nsh/base';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ViewRef } from 'nsh';
+import { Button as Press, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
@@ -54,6 +54,8 @@ import {
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
+import { importBytes, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
@@ -370,18 +372,6 @@ type Option = {
   /** Something to do instead of a reference: the whole frame at the playhead goes in as a moment. */
   run?: () => void;
 };
-/** m:ss, with a tenth when either end of the stretch is not on a whole second. */
-const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
-  const m = Math.floor(t / 60);
-  const s = t - m * 60;
-  return `${m}:${tenth ? s.toFixed(1).padStart(4, '0') : String(Math.round(s)).padStart(2, '0')}`;
-};
-const span = (from?: number, to?: number) => {
-  if (from === undefined) return undefined;
-  if (to === undefined || to === from) return clock(from);
-  const tenth = [from, to].some((t) => !Number.isInteger(+t.toFixed(1)));
-  return `${clock(from, tenth)}–${clock(to, tenth)}`;
-};
 /** The file a mark is about: a reference's file name, an asset, or a composition. */
 function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
   const time = span(e.from ?? e.t, e.to);
@@ -552,32 +542,43 @@ function rank(options: Option[], query: string): Option[] {
   );
 }
 
-/** The chip a mention shows as, with an icon for its kind. */
-const REF_ICON: Record<Ref['kind'], IconName> = {
-  media: 'image',
-  composition: 'clapperboard',
-  asset: 'shapes',
-  scene: 'film',
-  track: 'layers',
-  layer: 'component',
-  example: 'quote',
-  note: 'message-square',
-  template: 'layout-template',
-  reference: 'video',
-};
-
 function Composer() {
-  const text = signal('');
-  const caret = signal(0);
+  const ed = draftEditor();
+  cleanup(() => ed.dispose());
+  // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
+  const words = signal(false);
   const skill = draftSkill;
   const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
-  // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
-  const active = computed(() => {
-    const before = text().slice(0, caret() || text().length);
-    // a path is part of an @ query (@teaser/endcard); + joins words (@cta+不好)
-    const m = /(^|\s)([@/])([^\s@]{0,48})$/.exec(before);
-    return m ? { sign: m[2], query: m[3], start: before.length - m[3].length - 1 } : null;
+  // everything that goes along, each a chip in the text
+  const drafts = computed<Draft[]>(() => [...draftQuotes().map((q) => ({ quote: q })), ...draftRefs().map((r) => ({ ref: r }))]);
+  const look = (d: Draft) => lookOf(d, untracked(examples), untracked(timeline)?.notes ?? []);
+  effect(() => {
+    const ds = drafts();
+    untracked(() => syncChips(ed, ds, look));
   });
+  // the chips at the last change: one gone from the text since was deleted there, and leaves the draft
+  let shown = new Set<string>();
+  const changed = () => {
+    const now = chipsIn(ed.getJSON());
+    const keys = new Set(now.chips.map((c) => c.key));
+    const gone = [...shown].filter((k) => !keys.has(k));
+    shown = keys;
+    words.set(now.words);
+    if (gone.length)
+      batch(() => {
+        draftQuotes.update((all) => all.filter((q) => !gone.includes(keyOf({ quote: q }))));
+        draftRefs.update((all) => all.filter((r) => !gone.includes(keyOf({ ref: r }))));
+      });
+    follow();
+  };
+  // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
+  const active = signal<{ sign: string; query: string; from: number; to: number } | null>(null);
+  const follow = () => {
+    const at = ed.suggestion('at');
+    const slash = ed.suggestion('slash');
+    const s = at?.active ? { sign: '@', st: at } : slash?.active ? { sign: '/', st: slash } : null;
+    active.set(s ? { sign: s.sign, query: s.st.query ?? '', from: s.st.range.from, to: s.st.range.to } : null);
+  };
   // the list follows the typing a moment later (a small debounce), with the best match highlighted
   const query = signal<{ sign: string; query: string } | null>(null);
   let wait: ReturnType<typeof setTimeout> | undefined;
@@ -589,7 +590,7 @@ function Composer() {
     const cur = untracked(query);
     // opening the list is at once; narrowing it waits for a pause
     if (!cur || cur.sign !== q.sign) query.set(q);
-    else wait = setTimeout(() => query.set(q), 120);
+    else if (cur.query !== q.query) wait = setTimeout(() => query.set(q), 120);
   });
   const dismissed = signal('');
   const options = computed<Option[]>(() => {
@@ -609,15 +610,20 @@ function Composer() {
     options();
     hi.set(0);
   });
+  // picking takes the typed @query out and puts the chip where it was
   const pick = (o: Option) => {
     const a = active();
     if (!a) return;
-    const end = a.start + 1 + a.query.length;
-    const token = o.skill || o.run ? '' : '@' + (o.ref?.label ?? o.label) + ' ';
-    text.set(text().slice(0, a.start) + token + text().slice(end));
+    ed.run({ command: 'chain', commands: [{ command: 'setTextSelection', pos: a.from, head: a.to }, { command: 'deleteSelection' }] });
+    if (o.ref) {
+      const ref = { ...o.ref, label: o.ref.label ?? (o.file ? (o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name) : o.label) };
+      const d = { ref };
+      if (!chipsIn(ed.getJSON()).chips.some((c) => c.key === keyOf(d))) ed.insertContent([chipOf(d, look(d)), { type: 'text', text: ' ' }]);
+      mention(ref);
+    }
     if (o.skill) skill.set(o.skill);
-    if (o.ref) mention(o.ref);
     o.run?.();
+    active.set(null);
   };
   // the highlighted row stays in sight: the list scrolls as little as it must to show it
   const rows: ViewRef[] = [];
@@ -625,15 +631,23 @@ function Composer() {
     hi.set((hi() + by + options().length) % options().length);
     rows[hi()]?.reveal({ vertical: 'nearest' });
   };
-  // while the list is open, the arrows move the highlight, Enter or Tab takes it, Escape closes the list
+  // while the list is open, the arrows move the highlight and Enter or Tab takes it: the editor hands those keys to the
+  // list (its suggestion's state counts them) only while there is a list to take them; Escape closes it there
+  effect(() => {
+    const open = options().length > 0;
+    const a = active();
+    if (!a) return;
+    untracked(() => ed.run(setSuggestionOpen(open, a.sign === '@' ? 'at' : 'slash')));
+  });
+  // the desktops hand the keys to the app's keymap first; the web's editor keeps them and counts them instead
   effect(() => {
     if (!options().length) return;
     return keymap.bind(
       {
         up: () => move(-1),
         down: () => move(1),
-        enter: () => pick(options()[hi()]),
-        tab: () => pick(options()[hi()]),
+        enter: () => pick(options()[hi()]!),
+        tab: () => pick(options()[hi()]!),
         escape: () => {
           const a = query();
           if (a) dismissed.set(`${a.sign}${a.query}`);
@@ -642,21 +656,35 @@ function Composer() {
       { when: 'always', overFocused: true },
     );
   });
+  let counted = 0;
+  ed.on('transaction', () => {
+    const st = ed.suggestion('at')?.active ? ed.suggestion('at') : ed.suggestion('slash');
+    if (!st?.active || st.keyCount === counted) return void (counted = st?.keyCount ?? 0);
+    counted = st.keyCount;
+    if (!options().length) return;
+    if (st.lastKey === 'ArrowUp') move(-1);
+    else if (st.lastKey === 'ArrowDown') move(1);
+    else if (st.lastKey === 'Enter' || st.lastKey === 'Tab') pick(options()[hi()]!);
+  });
+  const sendable = () => words() || !!skill() || drafts().length > 0;
   const submit = async () => {
-    const t = text().trim();
-    if ((!t && !skill()) || busy()) return;
+    if (!sendable() || busy()) return;
+    // the words; the chips go along as the message's quotes and references (chips alone send no words of their own)
+    const t = wordsOf(ed.getJSON());
     const s = skill();
-    text.set('');
+    shown = new Set();
+    ed.setContent('');
+    words.set(false);
     skill.set('');
-    await send(t || `/${s}`, s || undefined);
+    await send(t || (s ? `/${s}` : ''), s || undefined);
   };
-  const hasChips = () => !!(focusRef() || skill() || draftQuotes().length || draftRefs().length);
-  // @ or / from the buttons: the sign goes in at the end (after a space), which opens its list as typing it would
+  const hasChips = () => !!(focusRef() || skill());
+  // @ or / from the buttons: the sign goes in at the caret (after a space), which opens its list as typing it would
   const insert = (sign: string) => {
-    const t = text();
-    const next = t + (t && !/\s$/.test(t) ? ' ' : '') + sign;
-    text.set(next);
-    caret.set(next.length);
+    ed.focus();
+    const { end } = chipsIn(ed.getJSON());
+    const before = ed.textBetween(Math.max(0, end - 1), end);
+    ed.insertContent((before && !/\s/.test(before) ? ' ' : '') + sign);
   };
   // a library row or mark dragged here and let go becomes a reference, the same one @ makes
   const drop = () => {
@@ -665,10 +693,30 @@ function Composer() {
     mention(r);
     dragging.set(null);
   };
+  // files pasted or dropped here come into the project, and each goes along as a reference to what it became
+  const bring = async (got: Promise<Imported[]>) => {
+    for (const x of await got) {
+      if (x.kind === 'skill') skill.set(x.name);
+      else mention(refOfImport(x));
+    }
+  };
+  const over = signal(false);
   return (
-    <View class="gap-(--space-3) p-(--space-4)" onMouseUp={drop} testID="composer-area">
-      <If when={dragging()}>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{`松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}</Text>
+    <View
+      class="gap-(--space-3) p-(--space-4)"
+      onMouseUp={drop}
+      onFileDragEnter={() => over.set(true)}
+      onFileDragLeave={() => over.set(false)}
+      onFileDrop={(e) => {
+        over.set(false);
+        void bring(e.files.length ? importFiles(e.files) : importPaths(e.uris));
+      }}
+      testID="composer-area"
+    >
+      <If when={dragging() || over()}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">
+          {over() ? '松开就导入并引用' : `松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}
+        </Text>
       </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
@@ -721,12 +769,13 @@ function Composer() {
           })}
         </Scroll>
       </If>
-      {/* one rounded box is the field: what goes along, the words, then a row of @, /, the model and send */}
+      {/* one rounded box is the field: the open tab and the skill, the words with their chips, then @, /, the model and send */}
       <View
         ref={spot('composer-box')}
-        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() ? 'bg-primary-container' : 'bg-muted'}`}
+        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
         testID="composer-box"
       >
+        <Previews drafts={drafts()} />
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
             <Chip
@@ -738,28 +787,44 @@ function Composer() {
             />
           </If>
           {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
-          {draftQuotes().map((q) => (
-            <Chip
-              label={quoteLabel(q, examples(), timeline()?.notes)}
-              icon={q.kind === 'moment' ? 'scan' : 'quote'}
-              tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
-              onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
-            />
-          ))}
-          {draftRefs().map((r) => (
-            <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
-          ))}
         </View>
-        <TextField
-          value={text()}
-          onChange={text.set}
-          onSelectionChange={caret.set}
-          multiline
-          bare
-          label="给 agent 发消息"
-          placeholder="说说哪里好、哪里不好"
-          testID="composer"
-        />
+        <View
+          ref={spot('composer', undefined, {
+            value: () => ed.getText(),
+            // the guide types a message whole, a letter more each time: the chips stay in front of it
+            type: (t) => {
+              const kept = (ed.getJSON().content ?? []).flatMap((b) => (b.content ?? []).filter((n) => n.type === 'chip'));
+              const words = t ? [{ type: 'text', text: (kept.length ? ' ' : '') + t }] : [];
+              ed.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [...kept, ...words] }] });
+              changed();
+            },
+            // a key at the caret, as typed: an @ opens its list, a pick leaves its chip in the words
+            key: (ch) => {
+              ed.focus();
+              ed.insertContent(ch);
+              changed();
+            },
+          })}
+        >
+          <RichEditor
+            editor={ed}
+            placeholder="说说哪里好、哪里不好"
+            accessibilityLabel="给 agent 发消息"
+            onChange={changed}
+            onSelectionChange={follow}
+            onPasteFiles={(e) =>
+              void bring(
+                (async () => [
+                  ...(await Promise.all(e.paste.files.map((f) => importBytes(f.name, f.data)))).flat(),
+                  ...(e.paste.uris.length ? await importPaths(e.paste.uris) : []),
+                ])(),
+              )
+            }
+            class="max-h-60 min-h-10 px-(--space-2) py-(--space-2)"
+            classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
+            testID="composer"
+          />
+        </View>
         <View class="flex-row items-center gap-(--space-1)">
           <IconButton icon="at-sign" label="提到素材、组件、反馈" size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
@@ -772,15 +837,83 @@ function Composer() {
             label="回答的模型"
             testID="engine-pick"
           />
-          <If
-            when={busy()}
-            else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}
-          >
+          <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
             <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
           </If>
         </View>
       </View>
     </View>
+  );
+}
+
+/** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
+const stills = signal<Record<string, string>>({});
+const asked = new Set<string>();
+function stillOf(composition: string, t: number): string | undefined {
+  const k = `${composition}@${t.toFixed(2)}`;
+  if (!asked.has(k)) {
+    asked.add(k);
+    void op<{ file: string }[]>('still', { composition, t: [t] })
+      .then(([f]) => f && stills.update((all) => ({ ...all, [k]: f.file })))
+      .catch(() => undefined);
+  }
+  return stills()[k];
+}
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
+/** A rendered file (out/…) as the server hands it out (/files/…). */
+const outUrl = (f: string) => `${base()}/files/${f.replace(/^out\//, '')}`;
+/** What a draft looks like, when it is something to see: a mark's frame, an image, a video, a composition's frame. */
+function previewOf(d: Draft): { image?: string; video?: string } | null {
+  const comp = (name: string) => info()?.compositions.find((c) => c.name === name);
+  if ('quote' in d) {
+    const q = d.quote;
+    if (q.kind === 'example') {
+      const e = examples().find((x) => x.id === q.id);
+      return e?.still ? { image: `${base()}/${e.still}` } : null;
+    }
+    if (q.kind === 'moment' || q.kind === 'note') {
+      const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
+      const f = t !== undefined ? stillOf(q.composition, t) : undefined;
+      return f ? { image: outUrl(f) } : null;
+    }
+    return null;
+  }
+  const r = d.ref;
+  if (r.kind === 'example') {
+    const e = examples().find((x) => x.id === r.id);
+    return e?.still ? { image: `${base()}/${e.still}` } : null;
+  }
+  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: `${base()}/${r.id}` };
+  if (r.kind === 'reference') return { video: `${base()}/reference?path=${encodeURIComponent(r.id)}` };
+  if (r.kind === 'composition' && comp(r.id)) {
+    const f = stillOf(r.id, Math.min(2, (comp(r.id)?.duration ?? 4) / 2));
+    return f ? { image: outUrl(f) } : null;
+  }
+  return null;
+}
+/** Over the words, the things one can see that go along (images, videos, frames of compositions), one row that
+ * scrolls sideways when there are more than fit; the rest (an element, a skill, a file of code) is its chip alone. */
+function Previews(props: { drafts: Draft[] }) {
+  const seen = computed(() => props.drafts.map((d) => ({ d, p: previewOf(d) })).filter((x) => x.p));
+  return (
+    <If when={seen().length}>
+      <Scroll horizontal class="px-(--space-1) pt-(--space-1)" contentClass="flex-row gap-(--space-2)" testID="draft-previews">
+        {seen().map(({ d, p }) => (
+          <View
+            class="w-24 overflow-hidden rounded-(--radius) bg-surface-container-high"
+            style={{ aspectRatio: 16 / 9 }}
+            tooltip={lookOf(d, examples(), timeline()?.notes ?? []).label}
+            testID="draft-preview"
+          >
+            {p!.video ? (
+              <Video src={p!.video} muted paused class="absolute inset-0 h-full w-full" />
+            ) : (
+              <Image src={p!.image!} class="absolute inset-0 h-full w-full object-cover" />
+            )}
+          </View>
+        ))}
+      </Scroll>
+    </If>
   );
 }
 

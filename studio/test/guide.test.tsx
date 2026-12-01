@@ -77,7 +77,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:option-media:media/desk.webp', { timeout: 330000 });
     await app.screenshot(out(`onboarding-6-at-${colorScheme}`));
     // picked, it is a chip; the sentence goes on after it
-    await app.waitFor('id:draft-chips >> text:desk.webp', { timeout: 20000 });
+    await app.waitFor('id:composer >> label:引用 desk.webp', { timeout: 20000 });
     await new Promise((r) => setTimeout(r, 1500));
     await app.screenshot(out(`onboarding-6-chip-${colorScheme}`));
     await app.waitUntil(() => app.texts().some((t) => t.includes('放到结尾那一幕，铺在 logo 后面，做成淡淡的背景')), { timeout: 30000 });

@@ -234,11 +234,11 @@ async function beat(b: Beat, t: number) {
       action.set('输入');
       const s = spots.get(target!);
       const text = typeof b.text === 'function' ? b.text() : b.text;
-      const before = b.append ? (s?.value?.() ?? '') : '';
-      // about 16 characters a second, unevenly, as a person types
+      // about 16 characters a second, unevenly, as a person types (an editor that takes keys gets them one by one)
       for (let k = 1; k <= text.length; k++) {
         check(t);
-        s?.type?.(before + text.slice(0, k));
+        if (s?.key) s.key(text[k - 1]);
+        else s?.type?.(text.slice(0, k));
         await wait(reduceMotion() ? 0 : 45 + ((k * 37) % 40));
       }
       await wait(500);

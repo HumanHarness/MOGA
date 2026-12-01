@@ -27,9 +27,10 @@ export const TYPE_ROLES = [
 ];
 const pick = (role: string, mode: 'light' | 'dark', seed = 'classic-blue', variant = 'tonal-spot') =>
   color[role].$extensions?.['m3e.modes']?.[`${seed}/${variant}/${mode}`] ?? color[role].$value;
-// the schemes a person can pick in Settings: the kit's seed colours, each in its M3 variants
+// the schemes a person can pick in Settings: the kit's seed colours, each in the M3 variants that keep to the seed's own
+// hue (expressive turns its secondary to another hue, so it is left out: one colour, told apart by how light it is)
 export const SEEDS = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'];
-export const VARIANTS = ['tonal-spot', 'vibrant', 'expressive', 'fidelity'];
+export const VARIANTS = ['tonal-spot', 'vibrant', 'fidelity'];
 
 // shadcn's names (what NSH's classes and nsh/base use) → M3 roles
 const ROLES: Record<string, string> = {
@@ -64,10 +65,12 @@ const ROLES: Record<string, string> = {
   'on-primary-container': 'on-primary-container',
   'secondary-container': 'secondary-container',
   'on-secondary-container': 'on-secondary-container',
-  tertiary: 'tertiary',
-  'on-tertiary': 'on-tertiary',
-  'tertiary-container': 'tertiary-container',
-  'on-tertiary-container': 'on-tertiary-container',
+  // the Studio's accent (a notice, the guide's pointer) stays in the seed's hue: M3's tertiary is another hue, so the
+  // accent roles take the primary family's tones, set apart by lightness only
+  tertiary: 'primary',
+  'on-tertiary': 'on-primary',
+  'tertiary-container': 'primary-container',
+  'on-tertiary-container': 'on-primary-container',
   // a bad example: the error container
   bad: 'error-container',
   'bad-foreground': 'on-error-container',
