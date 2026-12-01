@@ -2374,7 +2374,7 @@ export const OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Cost comes from list_prices (a subscription such as Claude Code or Codex shows what the same tokens would cost on a key); a model with no price counts what the service reported, else nothing (unpriced).",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Each call\'s cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model\'s official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price\'s proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
@@ -2397,7 +2397,7 @@ export const OPERATIONS: Operation[] = [
     name: 'set_price',
     fr: 'FR10',
     description:
-      'Set what a model costs, in US dollars per million tokens, for the usage page and the usage operation (kept in the MOGA home, not the project). Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.',
+      "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
     input: {
       type: 'object',
       required: ['model'],

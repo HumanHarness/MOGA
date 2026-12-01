@@ -45,7 +45,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       const body = rec(await res.json().catch(() => ({})));
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
-      if (used) on({ kind: 'usage', usage: used, billing: 'key' });
+      if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
       const msg = rec(rec(body.choices?.[0]).message);
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({

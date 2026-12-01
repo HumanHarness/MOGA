@@ -166,7 +166,7 @@ The two images are contact sheets of the key frames, light theme then dark theme
     model?: string;
   };
   const used = fromCompletion(/opencode\.ai/.test(JUDGE.url) ? 'opencode-go' : new URL(JUDGE.url).hostname, body.model || JUDGE.model, body.usage);
-  if (used) recordUsage({ ...used, engine: 'judge', purpose: 'judge', billing: 'key', project: ctx.project.name });
+  if (used) recordUsage({ ...used, engine: 'judge', purpose: 'judge', billing: used.billing ?? 'key', project: ctx.project.name });
   if (!res.ok) throw new Error(`judge: ${JUDGE.model} answered ${res.status}: ${body.error?.message || JSON.stringify(body).slice(0, 300)}`);
   const v = parse(body.choices?.[0]?.message?.content || '', duration);
 

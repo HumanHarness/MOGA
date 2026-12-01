@@ -1,6 +1,7 @@
-// What a model costs (FR10): US dollars per million tokens of each kind, so the usage of every model call becomes money.
-// A built-in table of the models MOGA offers, as their makers list them, and a person's own prices on top (a model the
-// table does not know, a discount, a subscription counted as 0), kept in the MOGA home (pricing.json), never in a project.
+// What a model costs (FR10): US dollars per million tokens of each kind. A call's cost is what its service reported
+// when it reports one (usage.ts); these prices cost the rest and split every cost by kind. The built-in table is each
+// maker's official list price; `set_price` can override one (a negotiated rate, a new model) in the MOGA home
+// (pricing.json), never in a project, but nobody has to enter prices for the page to work.
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
@@ -20,6 +21,8 @@ const BUILT_IN: Record<string, Price & { note?: string }> = {
   'claude-haiku-5-5': { input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 0.5, note: 'prompts up to 100K' },
   'gpt-5.5': { input: 5, cacheRead: 0.5, output: 30 },
   'gemini-3-pro': { input: 2, output: 12 },
+  'kimi-k3': { input: 3, cacheRead: 0.3, output: 15 },
+  'glm-5.1': { input: 1.4, cacheRead: 0.26, output: 4.4 },
 };
 
 const file = () => path.join(home(), 'pricing.json');

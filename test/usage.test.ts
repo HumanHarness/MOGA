@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { fromClaudeCode, fromCodex, fromCompletion, readUsage, recordUsage, usageReport } from '../ops/usage.ts';
+import { costOfRecord, fromClaudeCode, fromCodex, fromCompletion, readUsage, recordUsage, usageReport } from '../ops/usage.ts';
 import { costOf, modelKey, priceOf } from '../ops/pricing.ts';
 import { apiTurn } from '../agent/api-chat.ts';
 import type { TurnEvent } from '../agent/turn.ts';
@@ -36,6 +36,17 @@ test('every service is read into the same kinds: input without the cache, cache 
     { provider: 'openrouter', model: 'openai/gpt-5.5', input: 400, output: 300, cacheRead: 600, cacheWrite: 0, reasoning: 100, reported: 0.012 },
   );
   assert.equal(fromCompletion('x', 'y', undefined), null);
+  // OpenCode Go on a plan charges 0 and says what the call is worth at list price
+  assert.deepEqual(
+    fromCompletion('opencode-go', 'deepseek-v4.1-flash', {
+      prompt_tokens: 32,
+      completion_tokens: 5,
+      prompt_tokens_details: { cached_tokens: 0 },
+      cost: 0,
+      opencode: { billing_source: 'go-plus', list_cost: 7.8e-6, tokens: { input: 32, output: 5, cache_read: 0, cache_write_5m: 0 } },
+    }),
+    { provider: 'opencode-go', model: 'deepseek-v4.1-flash', input: 32, output: 5, cacheRead: 0, cacheWrite: 0, reported: 7.8e-6, billing: 'subscription' },
+  );
   assert.deepEqual(
     fromClaudeCode({ 'claude-sonnet-5-5': { inputTokens: 10, outputTokens: 400, cacheReadInputTokens: 30000, cacheCreationInputTokens: 2000, costUSD: 0.02 } }),
     [{ provider: 'anthropic', model: 'claude-sonnet-5-5', input: 10, output: 400, cacheRead: 30000, cacheWrite: 2000, reported: 0.02 }],
@@ -60,14 +71,14 @@ test('a model finds its price without its provider prefix or a context tag; a pr
   assert.equal(costOf({ input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }), 14.6);
   // cache without its own price costs as input
   assert.equal(costOf({ input: 0, output: 0, cacheRead: 1e6, cacheWrite: 0 }, { input: 2, output: 12 }), 2);
-  await run('set_price', { model: 'kimi-k3', input: 0.6, output: 2.5, cacheRead: 0.15 });
+  await run('set_price', { model: 'qwen-4-max', input: 0.6, output: 2.5, cacheRead: 0.15 });
   assert.deepEqual(
-    (await run('list_prices', {})).prices.find((p: { model: string }) => p.model === 'kimi-k3'),
-    { model: 'kimi-k3', input: 0.6, output: 2.5, cacheRead: 0.15, source: 'mine' },
+    (await run('list_prices', {})).prices.find((p: { model: string }) => p.model === 'qwen-4-max'),
+    { model: 'qwen-4-max', input: 0.6, output: 2.5, cacheRead: 0.15, source: 'mine' },
   );
-  await assert.rejects(run('set_price', { model: 'kimi-k3', input: 1 }), /input and output/);
-  await run('set_price', { model: 'kimi-k3', remove: true });
-  assert.equal(priceOf('kimi-k3'), undefined);
+  await assert.rejects(run('set_price', { model: 'qwen-4-max', input: 1 }), /input and output/);
+  await run('set_price', { model: 'qwen-4-max', remove: true });
+  assert.equal(priceOf('qwen-4-max'), undefined);
 });
 
 test('an API turn reports every model call as it happens', async (t) => {
@@ -97,6 +108,24 @@ test('an API turn reports every model call as it happens', async (t) => {
     billing: 'key',
     usage: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', input: 1100, output: 100, cacheRead: 900, cacheWrite: 0 },
   });
+});
+
+test("a reported cost wins over the price, and is split by kind in the price's proportions", () => {
+  // deepseek-chat: 1M input is $0.14, 1M output $0.28, 1M cache read $0.0028; the service says half that (off-peak)
+  const r = { provider: 'deepseek', model: 'deepseek-chat', input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 0 };
+  const atPrice = costOfRecord(r);
+  assert.equal(atPrice.source, 'price');
+  assert.equal(Math.round(atPrice.cost * 1e4) / 1e4, 0.4228);
+  assert.equal(Math.round(atPrice.cacheSaved * 1e4) / 1e4, 0.1372);
+  const reported = costOfRecord({ ...r, reported: 0.2114 });
+  assert.equal(reported.source, 'reported');
+  assert.equal(reported.cost, 0.2114);
+  assert.equal(Math.round(reported.spend!.output * 1e4) / 1e4, 0.14);
+  assert.equal(Math.round(reported.spend!.cacheRead * 1e5) / 1e5, 0.0014);
+  // a model with no price: the reported cost counts, unsplit
+  const unknown = costOfRecord({ ...r, model: 'mystery', reported: 0.5 });
+  assert.deepEqual([unknown.cost, unknown.spend], [0.5, null]);
+  assert.equal(costOfRecord({ ...r, model: 'mystery' }).source, 'none');
 });
 
 test('a period: totals, a bar per day split by model, each model costed, the latest calls first', async () => {
@@ -130,6 +159,8 @@ test('a period: totals, a bar per day split by model, each model costed, the lat
   assert.equal(r.totals.unpriced, 1);
   // deepseek-chat: 1M input at 0.14, 1M output at 0.28, 1M cache read at 0.0028; sonnet: 1M input at 2
   assert.equal(Math.round(r.totals.cost * 1e4) / 1e4, 2.4228);
+  assert.equal(Math.round(r.totals.spend.input * 1e4) / 1e4, 2.14);
+  assert.equal(Math.round(r.totals.spend.cacheRead * 1e4) / 1e4, 0.0028);
   assert.deepEqual(r.series, ['claude-sonnet-5-5', 'deepseek-chat', 'my-model']);
   assert.equal(r.buckets[4]!.parts['claude-sonnet-5-5']!.cost, 2);
   assert.equal(r.buckets[6]!.parts['deepseek-chat']!.tokens, 3e6);

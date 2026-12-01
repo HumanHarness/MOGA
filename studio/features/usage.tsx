@@ -1,20 +1,20 @@
-// 用量 in Settings: what the agents' model calls used and cost (the `usage`, `list_prices` and `set_price` operations).
-// A period, its total, a stacked bar per hour, day or week split by model; each service and model with its input, cache
-// and output tokens and its cost; the price table that turns tokens into money (a person corrects or adds a price); and
-// the latest calls. Laid out like Tobs' usage page, in MOGA's own tokens.
+// 用量 in Settings: what the agents' model calls used and cost (the `usage` and `list_prices` operations). A period, its
+// cost split by kind of token (what the cache cost and saved), a stacked bar per hour, day or week split by model; each
+// service and model with its tokens and cost by kind; the official prices that cost calls whose service reports no cost;
+// and the latest calls. Laid out like Tobs' usage page, in MOGA's own tokens.
 import { signal, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Segmented } from '../ui/tabs';
-import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
-import { Button, IconButton } from '../ui/button';
+import { IconButton } from '../ui/button';
 import { BrandIcon, brandOf } from '../ui/brand';
 import { op } from '../api';
 import { t as tr } from 'nsh/i18n';
 
 type Period = 'today' | '7d' | '4w' | '12w';
 type Price = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
-type Totals = { input: number; output: number; cacheRead: number; cacheWrite: number; calls: number; cost: number; unpriced: number };
+type Kinds = { input: number; output: number; cacheRead: number; cacheWrite: number };
+type Totals = Kinds & { calls: number; cost: number; spend: Kinds & { unsplit: number }; cacheSaved: number; reported: number; unpriced: number };
 type ModelRow = Totals & { provider: string; model: string; billing: 'key' | 'subscription'; price: Price | null };
 type Call = {
   at: string;
@@ -29,6 +29,7 @@ type Call = {
   cacheRead: number;
   cacheWrite: number;
   cost: number | null;
+  costSource: 'reported' | 'price' | 'none';
 };
 export type UsageReport = {
   period: Period;
@@ -40,7 +41,7 @@ export type UsageReport = {
   models: ModelRow[];
   recent: Call[];
 };
-/** `unset`: a model with no price yet, listed so a person can give it one. */
+/** `unset`: a model used in the period with no official price in MOGA. */
 type PriceRow = Price & { model: string; source: 'built-in' | 'mine'; note?: string; unset?: boolean };
 
 const report = signal<UsageReport | null>(null);
@@ -171,7 +172,20 @@ function StackedChart(props: { r: UsageReport }) {
 }
 
 const COLUMNS = ['input', 'cacheRead', 'cacheWrite', 'output'] as const;
-/** Every service and model: its calls, its tokens by kind and what they cost. */
+/** The four kinds of cost side by side, what each came to, and what reading from the cache saved. */
+function SpendSplit(props: { t: Totals }) {
+  return (
+    <View class="flex-row flex-wrap gap-x-(--space-6) gap-y-(--space-3)" testID="usage-spend">
+      {COLUMNS.map((c) => (
+        <Figure label={tr(`usage.spend.${c}`)} value={money(props.t.spend[c])} testID={`usage-spend-${c}`} />
+      ))}
+      <Figure label={tr('usage.cache_saved')} value={money(props.t.cacheSaved)} testID="usage-cache-saved" />
+      {props.t.spend.unsplit ? <Figure label={tr('usage.spend.unsplit')} value={money(props.t.spend.unsplit)} /> : null}
+    </View>
+  );
+}
+
+/** Every service and model: its calls, and per kind of token how many and what they cost. */
 function Models(props: { r: UsageReport }) {
   return (
     <View class="gap-(--space-1)" testID="usage-models">
@@ -182,130 +196,45 @@ function Models(props: { r: UsageReport }) {
         ))}
         <Text class={`w-20 text-right ${LABEL} text-muted-foreground`}>{tr('usage.cost')}</Text>
       </View>
-      {props.r.models.map((m) => (
-        <View class="min-h-14 flex-row items-center gap-(--space-2)" testID={`usage-model-${m.model}`}>
-          <View class="flex-1 flex-row items-center gap-(--space-3)">
-            <BrandIcon brand={brandOf({ model: m.model, provider: m.provider })} size={24} />
-            <View class="flex-1">
-              <Text class={`${MEDIUM} truncate font-medium text-foreground`}>{m.model}</Text>
-              <Text class={`${SMALL} text-muted-foreground`}>
-                {tr('usage.model_line', { provider: m.provider, calls: m.calls })}
-                {m.billing === 'subscription' ? ` · ${tr('usage.subscription')}` : ''}
-              </Text>
-            </View>
-          </View>
-          {COLUMNS.map((c) => (
-            <Text class={`w-18 text-right ${SMALL} tabular-nums text-foreground`}>{count(m[c])}</Text>
-          ))}
-          <Text class={`w-20 text-right ${MEDIUM} tabular-nums font-medium ${m.unpriced ? 'text-muted-foreground' : 'text-foreground'}`}>
-            {m.unpriced === m.calls ? tr('usage.no_price') : money(m.cost)}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** One row of the price table; pressing its pen makes its four prices fields. */
-function PriceLine(props: { p: PriceRow; editing: boolean; onEdit: (on: boolean) => void }) {
-  const draft = signal<Record<(typeof COLUMNS)[number], string>>({ input: '', cacheRead: '', cacheWrite: '', output: '' });
-  const problem = signal<string | null>(null);
-  const start = () => {
-    const was = (v?: number) => (props.p.unset || v === undefined ? '' : String(v));
-    draft.set({
-      input: was(props.p.input),
-      cacheRead: was(props.p.cacheRead),
-      cacheWrite: was(props.p.cacheWrite),
-      output: was(props.p.output),
-    });
-    problem.set(null);
-    props.onEdit(true);
-  };
-  const save = async () => {
-    const d = draft();
-    const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
-    try {
-      await op('set_price', { model: props.p.model, input: num(d.input), output: num(d.output), cacheRead: num(d.cacheRead), cacheWrite: num(d.cacheWrite) });
-      props.onEdit(false);
-      await load();
-    } catch (e) {
-      problem.set((e as Error).message);
-    }
-  };
-  return (
-    <View class="gap-(--space-2)" testID={`price-${props.p.model}`}>
-      <View class="min-h-12 flex-row items-center gap-(--space-2)">
-        <View class="flex-1 flex-row items-center gap-(--space-3)">
-          <BrandIcon brand={brandOf({ model: props.p.model })} size={20} />
-          <View class="flex-1">
-            <Text class={`${MEDIUM} truncate text-foreground`}>{props.p.model}</Text>
-            {props.p.note ? <Text class={`${SMALL} text-muted-foreground`}>{props.p.note}</Text> : null}
-          </View>
-          {props.p.source === 'mine' ? <Chip label={tr('usage.price_mine')} tone="primary" size="sm" /> : null}
-        </View>
-        {COLUMNS.map((c) => (
-          <Text class={`w-18 text-right ${SMALL} tabular-nums text-foreground`}>{perMillion(props.p.unset ? undefined : props.p[c])}</Text>
-        ))}
-        <IconButton
-          icon="square-pen"
-          label={tr('usage.price_edit', { model: props.p.model })}
-          size="sm"
-          onPress={start}
-          testID={`price-edit-${props.p.model}`}
-        />
-        {props.p.source === 'mine' ? (
-          <IconButton
-            icon="undo-2"
-            label={tr('usage.price_reset', { model: props.p.model })}
-            size="sm"
-            onPress={async () => {
-              await op('set_price', { model: props.p.model, remove: true });
-              await load();
-            }}
-          />
-        ) : (
-          <View class="w-8" />
-        )}
-      </View>
-      {props.editing ? (
-        <View class="gap-(--space-2) rounded-(--radius) bg-surface-container-low p-(--space-3)">
-          <View class="flex-row gap-(--space-2)">
-            {COLUMNS.map((c) => (
+      {props.r.models.map((m) => {
+        const split = m.spend.unsplit < m.cost || m.cost === 0;
+        return (
+          <View class="min-h-14 flex-row items-center gap-(--space-2)" testID={`usage-model-${m.model}`}>
+            <View class="flex-1 flex-row items-center gap-(--space-3)">
+              <BrandIcon brand={brandOf({ model: m.model, provider: m.provider })} size={24} />
               <View class="flex-1">
-                <TextField
-                  value={draft()[c]}
-                  onChange={(v) => draft.set({ ...draft(), [c]: v })}
-                  onSubmit={() => void save()}
-                  label={tr(`usage.kind.${c}`)}
-                  placeholder={tr(`usage.kind.${c}`)}
-                  testID={`price-${c}`}
-                />
+                <Text class={`${MEDIUM} truncate font-medium text-foreground`}>{m.model}</Text>
+                <Text class={`${SMALL} text-muted-foreground`}>
+                  {tr('usage.model_line', { provider: m.provider, calls: m.calls })}
+                  {m.billing === 'subscription' ? ` · ${tr('usage.subscription')}` : ''}
+                </Text>
+              </View>
+            </View>
+            {COLUMNS.map((c) => (
+              <View class="w-18 items-end">
+                <Text class={`${SMALL} tabular-nums text-foreground`}>{count(m[c])}</Text>
+                <Text class={`${SMALL} tabular-nums text-muted-foreground`}>{m.unpriced === m.calls || !split ? '—' : money(m.spend[c])}</Text>
               </View>
             ))}
+            <Text class={`w-20 text-right ${MEDIUM} tabular-nums font-medium ${m.unpriced ? 'text-muted-foreground' : 'text-foreground'}`}>
+              {m.unpriced === m.calls ? tr('usage.no_price') : money(m.cost)}
+            </Text>
           </View>
-          <View class="flex-row items-center gap-(--space-2)">
-            <Button label={tr('usage.price_save')} size="sm" onPress={() => void save()} testID="price-save" />
-            <Button label={tr('usage.price_cancel')} size="sm" variant="text" onPress={() => props.onEdit(false)} />
-            {problem() ? <Text class={`${SMALL} text-destructive`}>{problem()}</Text> : null}
-          </View>
-        </View>
-      ) : null}
+        );
+      })}
     </View>
   );
 }
 
+/** The official prices, read only: what costs a call whose service reports no cost, and how every cost splits by kind. */
 function Prices() {
-  const editing = signal<string | null>(null);
-  const adding = signal('');
-  // a model used in the period without a price comes first: that is the row to fill in
+  // a model used in the period with no price comes first: its calls count only what its service reported
   const rows = (): PriceRow[] => {
     const known = priceList()?.prices ?? [];
     const missing = (report()?.models ?? [])
       .filter((m) => !m.price && !known.some((p) => p.model === m.model))
       .map((m) => ({ model: m.model, input: 0, output: 0, source: 'built-in' as const, note: tr('usage.price_missing'), unset: true }));
-    const extra =
-      adding().trim() && editing() === adding().trim() ? [{ model: adding().trim(), input: 0, output: 0, source: 'built-in' as const, unset: true }] : [];
-    return [...missing, ...extra, ...known];
+    return [...missing, ...known];
   };
   return (
     <View class="gap-(--space-1)" testID="usage-prices">
@@ -314,20 +243,24 @@ function Prices() {
         {COLUMNS.map((c) => (
           <Text class={`w-18 text-right ${LABEL} text-muted-foreground`}>{tr(`usage.kind.${c}`)}</Text>
         ))}
-        <View class="w-17" />
       </View>
       {rows().map((p) => (
-        <PriceLine p={p} editing={editing() === p.model} onEdit={(on) => editing.set(on ? p.model : null)} />
+        <View class="min-h-12 flex-row items-center gap-(--space-2)" testID={`price-${p.model}`}>
+          <View class="flex-1 flex-row items-center gap-(--space-3)">
+            <BrandIcon brand={brandOf({ model: p.model })} size={20} />
+            <View class="flex-1">
+              <Text class={`${MEDIUM} truncate text-foreground`}>{p.model}</Text>
+              {p.note ? <Text class={`${SMALL} text-muted-foreground`}>{p.note}</Text> : null}
+            </View>
+            {p.source === 'mine' ? <Chip label={tr('usage.price_mine')} tone="primary" size="sm" /> : null}
+          </View>
+          {COLUMNS.map((c) => (
+            <Text class={`w-18 text-right ${SMALL} tabular-nums text-foreground`}>
+              {perMillion(p.unset ? undefined : (p[c] ?? (c === 'output' ? undefined : p.input)))}
+            </Text>
+          ))}
+        </View>
       ))}
-      <TextField
-        value={adding()}
-        onChange={adding.set}
-        onSubmit={() => adding().trim() && editing.set(adding().trim())}
-        icon="plus"
-        label={tr('usage.price_add')}
-        placeholder={tr('usage.price_add_hint')}
-        testID="price-add"
-      />
     </View>
   );
 }
@@ -350,7 +283,9 @@ function Recent(props: { r: UsageReport }) {
           <Text class={`${SMALL} tabular-nums text-muted-foreground`}>
             {tr('usage.call_tokens', { input: count(c.input + c.cacheRead + c.cacheWrite), cached: count(c.cacheRead), output: count(c.output) })}
           </Text>
-          <Text class={`w-20 text-right ${SMALL} tabular-nums font-medium text-foreground`}>{c.cost === null ? '—' : money(c.cost)}</Text>
+          <Text class={`w-20 text-right ${SMALL} tabular-nums font-medium text-foreground`}>
+            {c.cost === null ? '—' : `${c.costSource === 'price' ? '≈' : ''}${money(c.cost)}`}
+          </Text>
         </View>
       ))}
     </View>
@@ -407,7 +342,13 @@ export function UsagePage() {
               <Figure label={tr('usage.tokens')} value={count(r()!.totals.input + r()!.totals.cacheRead + r()!.totals.cacheWrite + r()!.totals.output)} />
               <Figure label={tr('usage.cache_share')} value={cacheShare()} testID="usage-cache-share" />
             </View>
-            {r()!.totals.unpriced ? <Text class={`${SMALL} text-muted-foreground`}>{tr('usage.unpriced', { n: r()!.totals.unpriced })}</Text> : null}
+            {r()!.totals.calls ? <SpendSplit t={r()!.totals} /> : null}
+            {r()!.totals.calls ? (
+              <Text class={`${SMALL} text-muted-foreground`}>
+                {tr('usage.sources', { reported: r()!.totals.reported, priced: r()!.totals.calls - r()!.totals.reported - r()!.totals.unpriced })}
+                {r()!.totals.unpriced ? ` ${tr('usage.unpriced', { n: r()!.totals.unpriced })}` : ''}
+              </Text>
+            ) : null}
             {r()!.totals.calls ? <StackedChart r={r()!} /> : <Text class={`${MEDIUM} text-muted-foreground`}>{tr('usage.empty')}</Text>}
           </>
         ) : null}
@@ -421,7 +362,7 @@ export function UsagePage() {
         <Prices />
       </Card>
       {r()?.recent.length ? (
-        <Card title={tr('usage.recent')}>
+        <Card title={tr('usage.recent')} body={tr('usage.recent_body')}>
           <Recent r={r()!} />
         </Card>
       ) : null}

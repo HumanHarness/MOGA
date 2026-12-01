@@ -1,7 +1,8 @@
 // What the agents' model calls used and cost (FR10). Every call a conversation or the judge makes to a model is one line
-// in the MOGA home (usage.jsonl): when, which engine, service and model, and its tokens by kind (input, cache read,
-// cache write, output). Money is worked out when it is read, from the price table (pricing.ts), so a price a person
-// corrects later corrects the past too; a call to a model with no price falls back to what the service said it cost.
+// in the MOGA home (usage.jsonl): when, which engine, service and model, its tokens by kind (input, cache read, cache
+// write, output) and the cost the service reported, when it reports one. Money is worked out when it is read: the
+// reported cost first, else the model's official price (pricing.ts); either way it is split by kind, so what the cache
+// cost (and saved) is known. A reported cost is split in the proportions the model's price gives its kinds.
 import fs from 'node:fs';
 import path from 'node:path';
 import { home } from './projects.ts';
@@ -17,8 +18,10 @@ export type Usage = {
   cacheWrite: number;
   /** Output spent thinking (already counted in `output`). */
   reasoning?: number;
-  /** US dollars, when the service says what the call cost. */
+  /** US dollars, when the service says what the call cost (on a plan, what it would cost at list price). */
   reported?: number;
+  /** Set when the service says the call was covered by a plan (OpenCode Go), not charged per call. */
+  billing?: 'key' | 'subscription';
 };
 export type UsageRecord = Usage & {
   at: string;
@@ -77,15 +80,20 @@ export function fromCompletion(provider: string, model: string, usage: unknown):
         ? Math.max(0, prompt - cacheRead - cacheWrite)
         : prompt;
   const reasoning = n(rec(u.completion_tokens_details).reasoning_tokens);
+  // OpenCode Go: `cost` is what the plan charged (0), `opencode.list_cost` what the call is worth at list price
+  const oc = rec(u.opencode);
+  const plan = typeof oc.list_cost === 'number' && oc.list_cost >= 0;
+  const write = n(rec(oc.tokens).cache_write_5m) + n(rec(oc.tokens).cache_write_1h);
   return {
     provider,
     model,
-    input,
+    input: plan && write && !cacheWrite ? Math.max(0, input - write) : input,
     output: n(u.completion_tokens ?? u.output_tokens),
     cacheRead,
-    cacheWrite,
+    cacheWrite: cacheWrite || write,
     ...(reasoning ? { reasoning } : {}),
-    ...(typeof u.cost === 'number' && u.cost >= 0 ? { reported: u.cost } : {}),
+    ...(plan ? { reported: oc.list_cost as number } : typeof u.cost === 'number' && u.cost >= 0 ? { reported: u.cost } : {}),
+    ...(plan && oc.billing_source && oc.billing_source !== 'balance' ? { billing: 'subscription' as const } : {}),
   };
 }
 
@@ -127,15 +135,56 @@ export function fromCodex(model: string, last: unknown): Usage | null {
 export type Period = 'today' | '7d' | '4w' | '12w';
 export const PERIODS: Period[] = ['today', '7d', '4w', '12w'];
 type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
-export type Totals = Tokens & { calls: number; cost: number; unpriced: number };
-const zero = (): Totals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0, cost: 0, unpriced: 0 });
+/** US dollars by kind of token. */
+export type Spend = Tokens;
+export type Totals = Tokens & {
+  calls: number;
+  cost: number;
+  /** The cost split by kind; `unsplit` is reported cost of a model with no price to split it by. */
+  spend: Spend & { unsplit: number };
+  /** What reading from the cache saved against paying full input price for those tokens. */
+  cacheSaved: number;
+  /** Calls whose cost the service reported (the rest are costed at the official price). */
+  reported: number;
+  /** Calls with neither a reported cost nor a price: not in the cost. */
+  unpriced: number;
+};
+const zero = (): Totals => ({
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  calls: 0,
+  cost: 0,
+  spend: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, unsplit: 0 },
+  cacheSaved: 0,
+  reported: 0,
+  unpriced: 0,
+});
 
-/** What a record cost: at its model's price, else what the service reported, else nothing known. */
-export function costOfRecord(r: Usage): { cost: number; priced: boolean; price?: Price } {
+export type RecordCost = { cost: number; source: 'reported' | 'price' | 'none'; spend: Spend | null; cacheSaved: number };
+/** What a record cost: what the service reported, else at its model's official price; split by kind where a price allows. */
+export function costOfRecord(r: Usage): RecordCost {
   const p = priceOf(r.model);
-  if (p) return { cost: costOf(r, p), priced: true, price: p };
-  if (r.reported !== undefined) return { cost: r.reported, priced: true };
-  return { cost: 0, priced: false };
+  const byKind = p
+    ? {
+        input: (r.input * p.input) / 1e6,
+        output: (r.output * p.output) / 1e6,
+        cacheRead: (r.cacheRead * (p.cacheRead ?? p.input)) / 1e6,
+        cacheWrite: (r.cacheWrite * (p.cacheWrite ?? p.input)) / 1e6,
+      }
+    : null;
+  const atPrice = p ? costOf(r, p) : 0;
+  if (r.reported !== undefined) {
+    // the service's own number is the cost; the price only says how it divides
+    const k = byKind && atPrice > 0 ? r.reported / atPrice : 0;
+    const spend =
+      byKind && k ? { input: byKind.input * k, output: byKind.output * k, cacheRead: byKind.cacheRead * k, cacheWrite: byKind.cacheWrite * k } : null;
+    const saved = p && k ? ((r.cacheRead * (p.input - (p.cacheRead ?? p.input))) / 1e6) * k : 0;
+    return { cost: r.reported, source: 'reported', spend, cacheSaved: saved };
+  }
+  if (p && byKind) return { cost: atPrice, source: 'price', spend: byKind, cacheSaved: (r.cacheRead * (p.input - (p.cacheRead ?? p.input))) / 1e6 };
+  return { cost: 0, source: 'none', spend: null, cacheSaved: 0 };
 }
 const add = (t: Totals, r: Usage) => {
   const c = costOfRecord(r);
@@ -145,7 +194,11 @@ const add = (t: Totals, r: Usage) => {
   t.cacheWrite += r.cacheWrite;
   t.calls++;
   t.cost += c.cost;
-  if (!c.priced) t.unpriced++;
+  t.cacheSaved += c.cacheSaved;
+  if (c.spend) for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) t.spend[k] += c.spend[k];
+  else t.spend.unsplit += c.cost;
+  if (c.source === 'reported') t.reported++;
+  if (c.source === 'none') t.unpriced++;
 };
 
 const pad = (x: number) => String(x).padStart(2, '0');
@@ -188,7 +241,7 @@ export type UsageReport = {
   series: string[];
   buckets: { key: string; label: string; parts: Record<string, { cost: number; tokens: number }> }[];
   models: (Totals & { provider: string; model: string; billing: UsageRecord['billing']; price: Price | null })[];
-  recent: (UsageRecord & { cost: number | null })[];
+  recent: (UsageRecord & { cost: number | null; costSource: RecordCost['source'] })[];
 };
 const SERIES = 6;
 
@@ -243,7 +296,7 @@ export function usageReport(i: { period?: Period; by?: 'model' | 'provider'; rec
       .reverse()
       .map((r) => {
         const c = costOfRecord(r);
-        return { ...r, cost: c.priced ? c.cost : null };
+        return { ...r, cost: c.source === 'none' ? null : c.cost, costSource: c.source };
       }),
   };
 }
