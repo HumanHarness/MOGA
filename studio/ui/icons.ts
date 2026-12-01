@@ -15,6 +15,9 @@ import undo2 from '../icons/undo-2.svg';
 import gitCompare from '../icons/git-compare.svg';
 import messageSquarePlus from '../icons/message-square-plus.svg';
 import stickyNote from '../icons/sticky-note.svg';
+import eye from '../icons/eye.svg';
+import eyeOff from '../icons/eye-off.svg';
+import focus from '../icons/focus.svg';
 import zoomIn from '../icons/zoom-in.svg';
 import zoomOut from '../icons/zoom-out.svg';
 import type from '../icons/type.svg';
@@ -81,6 +84,9 @@ export const ICONS = {
   'git-compare': gitCompare,
   'message-square-plus': messageSquarePlus,
   'sticky-note': stickyNote,
+  eye: eye,
+  'eye-off': eyeOff,
+  focus: focus,
   'zoom-in': zoomIn,
   'zoom-out': zoomOut,
   type: type,

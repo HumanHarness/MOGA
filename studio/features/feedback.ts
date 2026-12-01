@@ -250,3 +250,15 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = signal<string | null>(null);
+/** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
+export const hiddenTracks = signal<string[]>([]);
+export const soloTracks = signal<string[]>([]);
+const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
+export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
+/** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
+export const looking = computed(() => {
+  const tl = timeline();
+  const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
+  return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
+});

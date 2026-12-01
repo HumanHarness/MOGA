@@ -52,6 +52,7 @@ import {
   pick,
   picked,
   pickLayer,
+  looking,
   toggleLayer,
   quoteSelection,
   scores,
@@ -122,7 +123,7 @@ effect(() => {
 });
 effect(() => post({ type: 'theme', theme: mode() }));
 effect(() => {
-  if (ready()) post({ type: 'solo', layer: solo() });
+  if (ready()) post({ type: 'solo', ...looking() });
 });
 effect(() => {
   if (ready()) post({ type: 'frame', t: playhead() });

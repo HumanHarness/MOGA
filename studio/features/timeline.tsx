@@ -32,7 +32,23 @@ import {
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
-import { pickComposition, pickFrame, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, toggleLayer, writing } from './feedback';
+import {
+  hiddenTracks,
+  pickComposition,
+  pickFrame,
+  pickLayer,
+  pickScene,
+  pickTrack,
+  quoteSelection,
+  seek,
+  setEnd,
+  soloTracks,
+  span,
+  toggleHidden,
+  toggleLayer,
+  toggleSolo,
+  writing,
+} from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
 const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
@@ -854,6 +870,8 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
 
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
+  // a track the preview does not show now (hidden, or others soloed) is drawn faint
+  const unseen = () => hiddenTracks().includes(t.track) || (soloTracks().length > 0 && !soloTracks().includes(t.track));
   // a block drawn over another (the same element in the same stretch, say) carries what was said about the one under it
   const covers = (a: Block, b: Block) => a.start <= b.start + 1e-6 && a.end >= b.end - 1e-6;
   const shown = (p: Block) => {
@@ -870,7 +888,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onResponderMove={brushMove}
             onResponderRelease={brushEnd}
             onResponderTerminate={brushEnd}
-            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)}`}
+            class={`absolute top-(--space-2) bottom-(--space-2) justify-center gap-(--space-1) overflow-hidden group rounded-(--radius-sm) px-(--space-3) hover:opacity-90 ${picked(p) ? 'bg-primary' : (TYPE_TINT[t.type] ?? TYPE_TINT.rect)} ${unseen() ? 'opacity-40' : ''}`}
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={`片段 ${p.layer}`}
             testID={`part-${p.scene}-${p.layer}`}
@@ -917,6 +935,46 @@ function HeaderCell(props: { title: string; icon?: IconName; row: string; onPres
     </Press>
   ) : (
     body
+  );
+}
+
+/** A track's name, and how the preview shows it: hidden, or alone (with the other soloed tracks). */
+function TrackHeader(props: { track: string; icon: IconName }) {
+  const off = () => hiddenTracks().includes(props.track);
+  const alone = () => soloTracks().includes(props.track);
+  return (
+    <View class={`${ROW.track} mb-(--space-1) flex-row items-center pr-(--space-1)`}>
+      <Press
+        onPress={() => pickTrack(props.track)}
+        selected={same(selection(), { scope: 'track', track: props.track })}
+        class="h-full flex-1 flex-row items-center gap-(--space-2) pl-(--space-4) hover:bg-accent selected:bg-secondary-container"
+        accessibilityLabel={props.track}
+        testID={`track-header-${props.track}`}
+      >
+        <Icon name={props.icon} size={16} tone="muted-foreground" />
+        <Text
+          class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${off() ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}
+        >
+          {props.track}
+        </Text>
+      </Press>
+      <IconButton
+        icon={off() ? 'eye-off' : 'eye'}
+        label={off() ? `显示 ${props.track}` : `在预览里藏起 ${props.track}`}
+        size="sm"
+        variant={off() ? 'tonal' : 'standard'}
+        onPress={() => toggleHidden(props.track)}
+        testID={`hide-${props.track}`}
+      />
+      <IconButton
+        icon="focus"
+        label={alone() ? `不再只看 ${props.track}` : `只看 ${props.track}`}
+        size="sm"
+        variant={alone() ? 'tonal' : 'standard'}
+        onPress={() => toggleSolo(props.track)}
+        testID={`solo-${props.track}`}
+      />
+    </View>
   );
 }
 
@@ -1003,14 +1061,7 @@ export function TimelinePanel() {
             <View class="flex-row">
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
                 {tl()!.tracks.map((t) => (
-                  <HeaderCell
-                    title={t.track}
-                    icon={TYPE_ICON[t.type] ?? 'box'}
-                    row={ROW.track}
-                    onPress={() => pickTrack(t.track)}
-                    selected={same(selection(), { scope: 'track', track: t.track })}
-                    testID={`track-header-${t.track}`}
-                  />
+                  <TrackHeader track={t.track} icon={TYPE_ICON[t.type] ?? 'box'} />
                 ))}
               </View>
               <View class="flex-1">
