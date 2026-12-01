@@ -168,18 +168,21 @@ function choose(cite: boolean, i = hi()) {
   (cite && it.cite ? it.cite : it.open)();
 }
 
-function Keys(props: { keys: string; label: string }) {
-  let shown = props.keys;
-  try {
-    shown = keymap.label(props.keys);
-  } catch {
-    /* shown as written */
-  }
+function Keys(props: { keys: string[]; label: string }) {
+  const label = (k: string) => {
+    try {
+      return keymap.label(k);
+    } catch {
+      return k;
+    }
+  };
   return (
     <View class="flex-row items-center gap-(--space-1)">
-      <View class="rounded-(--radius-sm) bg-surface-container-highest px-(--space-2)">
-        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{shown}</Text>
-      </View>
+      {props.keys.map((k) => (
+        <View class="rounded-(--radius-sm) bg-surface-container-highest px-(--space-2)">
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{label(k)}</Text>
+        </View>
+      ))}
       <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{props.label}</Text>
     </View>
   );
@@ -291,11 +294,11 @@ export function Palette() {
       </Scroll>
       {/* what the keys do on the highlighted row */}
       <View class="flex-row items-center gap-(--space-4) px-(--space-3) pt-(--space-1)" testID="palette-keys">
-        <Keys keys="up" label={tr('palette.move')} />
-        <Keys keys="enter" label={cur()?.cite ? tr('palette.preview') : tr('palette.open')} />
-        {cur()?.cite ? <Keys keys="shift+enter" label={tr('palette.cite')} /> : null}
+        <Keys keys={['up', 'down']} label={tr('palette.move')} />
+        <Keys keys={['enter']} label={cur()?.cite ? tr('palette.preview') : tr('palette.open')} />
+        {cur()?.cite ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
         <View class="flex-1" />
-        <Keys keys="escape" label={tr('palette.close')} />
+        <Keys keys={['escape']} label={tr('palette.close')} />
       </View>
     </Dialog>
   );

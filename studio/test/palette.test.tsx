@@ -36,11 +36,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.type('id:palette-input', 'card');
     await app.waitFor('id:palette-row-asset:botCard', { timeout: 5000 });
     await app.screenshot(out(`palette-results-${colorScheme}`));
-    await app.keyboard.press('down');
+    // cardLabel comes first; the arrows take the highlight to botCard (down past it and back up to check both ways)
+    const rows = () => app.texts().filter((t) => t === 'cardLabel' || t === 'botCard');
+    const down = rows()[0] === 'botCard' ? 0 : 1;
+    for (let i = 0; i < down + 1; i++) await app.keyboard.press('down');
     await app.keyboard.press('up');
     await app.keyboard.press('enter');
     await app.waitUntil(() => !app.shows('id:palette'), { timeout: 3000 });
-    await app.waitFor('id:tab-asset-botCard', { timeout: 5000 }).catch(() => undefined);
+    await app.waitFor('id:tab-asset-botCard', { timeout: 5000 });
+    expect(app.shows('id:tab-asset-cardLabel')).toBe(false);
     await app.screenshot(out(`palette-opened-${colorScheme}`));
 
     // Shift+Enter puts it into the message being written instead
