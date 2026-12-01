@@ -317,7 +317,7 @@ export function exportBundle(
  * from feedback with the cases they came from, its prose) and the style package it extends when that is the
  * project's own (styles/<name>/).
  */
-export function exportTaste(p: Project, dir: string, name = 'taste'): { bundle: string; presets: string[]; rules: string[]; style?: string } {
+export function exportTaste(p: Project, dir: string, name = 'taste'): { bundle: string; presets: string[]; rules: string[]; docs: string[]; style?: string } {
   const src = path.join(p.dir, 'TASTE.md');
   if (!fs.existsSync(src)) throw new Error('this project has no TASTE.md yet: there is no taste to export');
   const out = path.resolve(dir, `${name}.moga`);
@@ -326,6 +326,11 @@ export function exportTaste(p: Project, dir: string, name = 'taste'): { bundle: 
   fs.copyFileSync(src, path.join(out, 'TASTE.md'));
   const t = readTaste(p.dir);
   if (!t.style.builtin) fs.cpSync(path.join(p.dir, t.style.dir), path.join(out, 'styles', t.style.name), { recursive: true });
+  const docs = ruleDocs(p.dir);
+  for (const f of docs) {
+    fs.mkdirSync(path.join(out, 'rules'), { recursive: true });
+    fs.copyFileSync(path.join(p.dir, 'rules', f), path.join(out, 'rules', f));
+  }
   const from: Origin = { project: idOf(p.dir), projectName: p.name, name, version: head(p)?.id };
   fs.writeFileSync(path.join(out, 'moga.json'), JSON.stringify({ name: p.name, lang: p.sourceLang }, null, 2) + '\n');
   fs.writeFileSync(path.join(out, 'moga-bundle.json'), JSON.stringify({ kind: 'taste', name, from }, null, 2) + '\n');
@@ -335,14 +340,39 @@ export function exportTaste(p: Project, dir: string, name = 'taste'): { bundle: 
     bundle: out,
     presets: Object.keys(t.motion).filter((n) => !same(t.motion[n], base.motion[n])),
     rules: t.rules.filter((r) => !base.rules.some((b) => same(b, r))).map((r) => r.id),
+    docs,
     ...(t.style.builtin ? {} : { style: t.style.name }),
   };
 }
 
+/** The project's other settled rule files, rules/<name>.md, written by people beside TASTE.md. */
+function ruleDocs(dir: string): string[] {
+  const d = path.join(dir, 'rules');
+  return fs.existsSync(d)
+    ? fs
+        .readdirSync(d)
+        .filter((f) => f.endsWith('.md') && fs.statSync(path.join(d, f)).isFile())
+        .sort()
+    : [];
+}
+
 /** Brings a taste (a project's folder or a taste bundle) into `dst`: see mergeTaste. Its own style package comes too. */
-export function importTaste(src: string, dst: Project, origin: string): TasteMerge & { from: string; style?: string } {
+export function importTaste(src: string, dst: Project, origin: string): TasteMerge & { from: string; docs: string[]; style?: string } {
   const f = path.join(src, 'TASTE.md');
   if (!fs.existsSync(f)) throw new Error(`"${origin}" has no TASTE.md: there is no taste to import`);
+  // rule files: one missing here is added; one of the same name here is kept as it is
+  const docs: string[] = [];
+  const kept: string[] = [];
+  for (const d of ruleDocs(src)) {
+    const to = path.join(dst.dir, 'rules', d);
+    if (fs.existsSync(to)) {
+      if (fs.readFileSync(to, 'utf8') !== fs.readFileSync(path.join(src, 'rules', d), 'utf8')) kept.push(d);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(path.join(src, 'rules', d), to);
+    docs.push(d);
+  }
   if (path.resolve(src) === path.resolve(dst.dir)) throw new Error("that is this project's own taste");
   const t = readTaste(src);
   let style: string | undefined;
@@ -350,7 +380,9 @@ export function importTaste(src: string, dst: Project, origin: string): TasteMer
     fs.cpSync(path.join(src, t.style.dir), path.join(dst.dir, 'styles', t.style.name), { recursive: true });
     style = t.style.name;
   }
-  return { ...mergeTaste(dst.dir, fs.readFileSync(f, 'utf8'), origin), from: origin, ...(style ? { style } : {}) };
+  const r = mergeTaste(dst.dir, fs.readFileSync(f, 'utf8'), origin);
+  for (const d of kept) r.warnings.push(`rules/${d}：这里已有，和「${origin}」的不同，保留了这里的`);
+  return { ...r, from: origin, docs, ...(style ? { style } : {}) };
 }
 
 /** What a bundle holds: its kind, name and origin. */

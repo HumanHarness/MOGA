@@ -171,17 +171,23 @@ test('a taste travels: whole into a project without one, and only what is missin
     ],
   };
   await src('accept_rule', { rule });
+  // and a rule file people wrote beside TASTE.md
+  fs.mkdirSync(path.join(source.project.dir, 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(source.project.dir, 'rules/voice.md'), '# Voice\n\nSecond person, one claim per scene.\n');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-taste-'));
   const e = await src('export_item', { kind: 'taste', to: out });
   assert.equal(path.basename(e.bundle), 'taste.moga');
   assert.ok(e.rules.includes('big-headlines'));
   assert.ok(e.presets.includes('type-on'));
+  assert.deepEqual(e.docs, ['voice.md']);
 
   // a project with no taste of its own takes it whole
   const fresh = createContext((await src('new_project', { name: '没有品味的' })).dir);
   opened.push(fresh);
   const a: any = await registry.run('import_item', { bundle: e.bundle }, fresh);
   assert.equal(a.created, true);
+  assert.deepEqual(a.docs, ['voice.md']);
+  assert.ok(fs.readFileSync(path.join(fresh.project.dir, 'rules/voice.md'), 'utf8').includes('one claim per scene'));
   assert.equal(fs.readFileSync(path.join(fresh.project.dir, 'TASTE.md'), 'utf8'), fs.readFileSync(path.join(source.project.dir, 'TASTE.md'), 'utf8'));
 
   // a project with its own taste keeps what it says and gains what it lacks
@@ -191,7 +197,12 @@ test('a taste travels: whole into a project without one, and only what is missin
     path.join(own.project.dir, 'TASTE.md'),
     '---\nextends: m3-expressive\nseed: forest-green\nmotion:\n  presets:\n    caret:\n      role: progress\n      steps:\n        - { prop: opacity, from: 0, to: 1, dur: 0.5 }\n---\nOur own words.\n',
   );
+  fs.mkdirSync(path.join(own.project.dir, 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(own.project.dir, 'rules/voice.md'), '# Our voice\n');
   const b: any = await registry.run('import_item', { bundle: e.bundle, kind: 'taste' }, own);
+  assert.deepEqual(b.docs, []);
+  assert.equal(fs.readFileSync(path.join(own.project.dir, 'rules/voice.md'), 'utf8'), '# Our voice\n');
+  assert.ok(b.warnings.some((w: string) => w.includes('rules/voice.md')));
   assert.equal(b.created, false);
   assert.ok(b.rules.includes('big-headlines'));
   assert.ok(b.presets.includes('type-on'));
