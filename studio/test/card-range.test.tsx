@@ -7,7 +7,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const spanOf = (s: string) => s.match(/([\d.]+)(?: – ([\d.]+))? s$/);
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the card's range slider sets when (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
@@ -33,7 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 60000);
 
 test('the side panel holds what was said before about the picked element', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // a tap on the element's block on the timeline picks it
   await app.drag('id:part-action-cta', { x: 1 });
@@ -49,7 +49,7 @@ test('the side panel holds what was said before about the picked element', async
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`dimensions and tags are there at once; the arrow beside 发表 picks what it does (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.drag('id:part-action-cta', { x: 1 });
     await app.waitFor('id:feedback-side', { timeout: 5000 });

@@ -7,7 +7,7 @@ import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { op, type ProjectEntry } from '../api';
-import { info, switchProject, tell } from '../store';
+import { info, showLauncher, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
 
 const all = signal<ProjectEntry[]>([]);
@@ -96,6 +96,7 @@ export function ProjectsPane() {
         <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
           工程留在原来的文件夹里，这里只记着它们。点一个，这个窗口就换到那个工程。
         </Text>
+        <IconButton icon="layout-template" label="回到启动页" size="sm" onPress={showLauncher} testID="project-launcher" />
         <IconButton icon="folder-input" label="打开工程文件夹" size="sm" onPress={() => opening.set(!opening())} testID="project-open" />
         <IconButton icon="arrow-up" label="导出这个工程到工程文件夹" size="sm" onPress={() => void exportHere()} testID="project-export" />
         <IconButton icon="folder-plus" label="新建工程" size="sm" onPress={() => making.set(!making())} testID="project-new" />

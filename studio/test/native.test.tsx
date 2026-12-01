@@ -15,7 +15,7 @@ async function shot(app: App, name: string) {
 }
 
 test('launch: one window, the preview draws the composition', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage', { timeout: 20000 });
   // the stage page reports when it has loaded the composition: if it never does, the WebView or the server is at fault,
   // and if it does but the pictures show nothing, the screenshot misses the WebView
@@ -35,7 +35,7 @@ test('launch: one window, the preview draws the composition', async () => {
 }, 90000);
 
 test('every side panel opens and draws', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage', { timeout: 20000 });
   for (const [label, id, then] of [
     ['素材', 'browser', ''],
@@ -54,7 +54,7 @@ test('every side panel opens and draws', async () => {
 // dragging the playhead, as a person scrubs: the frame rate and frame costs logged meanwhile (--fps) are what
 // scripts/native-check.ts holds against this machine's baseline
 test('dragging the playhead keeps the preview smooth', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.wait(1200);
   console.log('perf drag begin');

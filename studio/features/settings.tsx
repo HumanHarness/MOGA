@@ -17,8 +17,6 @@ import {
   afterSaying,
   defaultEngine,
   dimensions,
-  setAfterSaying,
-  type AfterSaying,
   engines,
   info,
   lang,
@@ -27,7 +25,8 @@ import {
   refresh,
   saveSettings,
   scheme,
-  setMode,
+  setAfterSaying,
+  type AfterSaying,
 } from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
@@ -35,6 +34,8 @@ import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
 import { AFTER } from './feedback';
+import { AppearancePick, PresetPick } from './setup';
+import { ProviderSettings } from './providers';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -88,6 +89,7 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
 
 /** How each agent is reached: a subscription one signs in to, or an API key (and whose, when it is not the agent's maker). */
 const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
+  api: { ok: 'API key · 你自己的模型服务', missing: 'API key · 在上面选一家模型服务，填上 key' },
   claude: { ok: '订阅 · 用你的 Claude Code 登录', missing: '订阅 · 装好 Claude Code，运行一次 claude 登录' },
   codex: { ok: '订阅 · 用你的 Codex 登录', missing: '订阅 · 装好 Codex，运行 codex login' },
   deepseek: { via: 'opencode', ok: 'API key · OpenCode Go', missing: 'API key · 设置 OPENCODE_GO_API_KEY' },
@@ -212,15 +214,8 @@ function Page(props: { id: Section }) {
     case 'appearance':
       return (
         <>
-          <Row title="明暗">
-            <Segmented
-              value={mode()}
-              onChange={(m) => setMode(m)}
-              items={[
-                { value: 'light', label: '浅色' },
-                { value: 'dark', label: '深色' },
-              ]}
-            />
+          <Row title="明暗" body="跟随系统时，系统切换深浅色，MOGA 跟着变。">
+            <AppearancePick />
           </Row>
           <Row title="主题色" body="M3 Expressive 的配色：选一个颜色，整套颜色（面板、按钮、强调色）都从它生成。">
             <View class="flex-row flex-wrap gap-(--space-2)">
@@ -282,6 +277,12 @@ function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
+          <Row
+            title="模型服务"
+            body="用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。"
+          >
+            <ProviderSettings />
+          </Row>
           <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
             <Picker
               items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok, brand: engineBrand(e) }))}
@@ -396,18 +397,23 @@ function Page(props: { id: Section }) {
       );
     case 'panels':
       return (
-        <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
-          <View class="gap-(--space-2)">
-            {panels().map((p) => (
-              <View class="h-10 flex-row items-center gap-(--space-3)">
-                <Icon name={p.icon} size={18} tone="muted-foreground" />
-                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-                <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
-                {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
-              </View>
-            ))}
-          </View>
-        </Row>
+        <>
+          <Row title="布局" body="从一种布局开始：面板回到它的位置和大小。之后还能随意拖动。">
+            <PresetPick />
+          </Row>
+          <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
+            <View class="gap-(--space-2)">
+              {panels().map((p) => (
+                <View class="h-10 flex-row items-center gap-(--space-3)">
+                  <Icon name={p.icon} size={18} tone="muted-foreground" />
+                  <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
+                  <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
+                  {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
+                </View>
+              ))}
+            </View>
+          </Row>
+        </>
       );
   }
 }

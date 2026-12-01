@@ -3,7 +3,7 @@
 import { open, test } from 'nsh/test';
 
 test('held with Shift, an end moves by whole seconds', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos', storage: { 'moga.launcher': 'off' } });
   // headless draws no stage (it is a web view): the clock is enough to work the card
   await app.waitFor('id:clock', { timeout: 20000 });
   await app.type('id:clock', '6.2');

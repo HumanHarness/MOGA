@@ -61,7 +61,7 @@ export function Picker(props: {
         ) : (
           <View
             ref={at}
-            class={`h-9 flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
+            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
             {branded() && chosen() ? <BrandIcon brand={chosen()!.brand} size={18} /> : null}
             <Text

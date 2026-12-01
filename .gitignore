@@ -4,3 +4,7 @@ app/dist/
 .moga-tmp/
 *.mp4
 examples/*/history/
+web/dist/
+web/stage.html
+.wrangler/
+web/.studio/
