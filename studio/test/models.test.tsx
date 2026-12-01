@@ -1,7 +1,8 @@
 // A model service's whole list in Settings, picked by typing and the keys; and the composer's model and approval
 // buttons, which say a model's short name and fold to their marks when the chat panel is narrow.
-// nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) whose MOGA home
-// has OpenRouter set up (its catalogue answers without a key).
+// nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served on
+// 8790 whose MOGA home has OpenRouter set up with a key (any text: its catalogue answers without one, and the api engine
+// only needs one to be ready): node cli/moga.ts set_provider --provider openrouter --key <key>.
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -22,9 +23,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-agent');
     await app.waitFor('id:settings-model');
+    // the chevron opens the list (a press on the text only selects it); the footer says how many
+    await app.press('id:settings-model', { position: { x: 676, y: 20 } });
     // the service's own list, all of it, read as soon as the page opens
     await app.waitUntil(() => app.texts().some((t) => /OpenRouter 的 \d{3,} 个模型/.test(t)), { timeout: 15000 });
-    await app.press('id:settings-model-input');
     await app.wait(300);
     await app.screenshot(out(`models-open-${colorScheme}`));
     // typing narrows it; the arrows move the highlight and Return takes it
@@ -38,8 +40,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`models-keys-${colorScheme}`));
     await app.keyboard.press('enter');
     await app.wait(300);
-    expect(app.shows('label:DeepSeek')).toBe(true);
     await app.screenshot(out(`models-picked-${colorScheme}`));
+    expect(app.texts().some((t) => /OpenRouter 的 \d+ 个模型/.test(t))).toBe(false);
   }, 60000);
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -55,12 +57,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     if (!app.shows('id:engine-pick')) await app.press('id:rail-chat');
     await app.waitFor('id:engine-pick');
+    // the model service answers: its model's short name beside its maker's mark
+    await app.press('id:engine-pick');
+    await app.press('text:OpenRouter · deepseek/deepseek-v4.1-flash');
+    await app.wait(500);
+    // the panel's divider, dragged: wide enough for every word first
+    await app.drag('label:调整面板宽度', { x: 120 });
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
-    // the chat panel gets narrower with the window: the approval choice folds first, then the model
-    for (const width of [1100, 900, 760]) {
-      await app.setViewport(width, 900);
-      await app.wait(500);
-      await app.screenshot(out(`composer-${width}-${colorScheme}`));
-    }
+    expect(app.shows('text:v4.1 flash')).toBe(true);
+    expect(app.shows('text:逐项同意')).toBe(true);
+    // narrower: the approval choice folds to its icon first, then the model to its mark
+    await app.drag('label:调整面板宽度', { x: -160 });
+    await app.wait(500);
+    await app.screenshot(out(`composer-narrow-${colorScheme}`));
+    expect(app.shows('text:v4.1 flash')).toBe(true);
+    expect(app.shows('text:逐项同意')).toBe(false);
+    await app.drag('label:调整面板宽度', { x: -100 });
+    await app.wait(500);
+    await app.screenshot(out(`composer-narrowest-${colorScheme}`));
+    expect(app.shows('text:v4.1 flash')).toBe(false);
   }, 60000);

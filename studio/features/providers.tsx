@@ -112,11 +112,11 @@ export function ProviderSettings() {
     const c = current();
     return c && !list.some((m) => m.id === c) ? [{ id: c }, ...list] : list;
   };
-  const footer = () =>
+  const footer = (shown: number) =>
     loading() && !models()
       ? tr('providers.loading_models')
       : models()?.live
-        ? tr('providers.n_models', { n: models()!.models.length, name: row()?.label ?? '' })
+        ? tr('providers.n_models', { n: shown, name: row()?.label ?? '' })
         : tr('providers.suggested');
   const keyHint = () =>
     row()?.local
@@ -153,7 +153,7 @@ export function ProviderSettings() {
         label={tr('providers.model')}
         placeholder={tr('providers.search')}
         empty={tr('providers.no_match')}
-        footer={footer()}
+        footer={footer}
         testID="settings-model"
       />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">

@@ -19,18 +19,23 @@ export function Combo(props: {
   placeholder: string;
   /** What the list says while nothing matches. */
   empty: string;
-  /** Below the rows: how many there are, or that they are still coming. */
-  footer?: string;
+  /** Below the rows, given how many match what is typed: how many there are, or that they are still coming. */
+  footer?: (shown: number) => string;
   testID?: string;
 }) {
   const query = signal('');
   const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
   const chosen = () => props.items.find((i) => i.value === props.value);
   const branded = () => props.items.some((i) => i.brand);
+  // the rows the list shows: titles holding what is typed, as the combobox filters them
+  const shown = () => {
+    const q = query().trim().toLowerCase();
+    return q ? props.items.filter((i) => i.title.toLowerCase().includes(q)).length : props.items.length;
+  };
   return (
     <View ref={at}>
       <Combobox
-        items={props.items.map((i) => ({ value: i.value, title: i.detail && i.detail !== i.title ? `${i.title} ${i.detail}` : i.title }))}
+        items={props.items.map((i) => ({ value: i.value, title: i.title }))}
         value={props.value ? [props.value] : []}
         onChange={({ value }) => {
           const v = value[0];
@@ -55,7 +60,7 @@ export function Combo(props: {
         }
         popupClass="rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
         listClass="max-h-80"
-        itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-accent selected:bg-secondary disabled:opacity-40"
+        itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container selected:bg-secondary disabled:opacity-40"
         renderItem={(e) => {
           const item = props.items[e.index];
           return (
@@ -82,7 +87,7 @@ export function Combo(props: {
         footer={
           props.footer ? (
             <Text class="px-(--space-3) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {props.footer}
+              {props.footer(shown())}
             </Text>
           ) : undefined
         }

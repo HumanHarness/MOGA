@@ -76,8 +76,8 @@ const shortName = (e: Engine) => {
   return e.id === 'api' && label.includes(' · ') ? shortModelName(label.split(' · ').pop()!) : label;
 };
 /** Below these composer widths the approval choice, then the model, show their icon alone (Tobs' ICON_ONLY). */
-const APPROVAL_ICON_BELOW = 400;
-const MODEL_ICON_BELOW = 320;
+const APPROVAL_ICON_BELOW = 360;
+const MODEL_ICON_BELOW = 300;
 const TOOLS = new Set([
   'mark_example',
   'guard_example',
