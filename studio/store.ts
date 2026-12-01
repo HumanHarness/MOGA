@@ -106,7 +106,8 @@ void Storage.getItem('moga.settings').then((v) => {
   const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
   lang.set(s.lang ?? null);
   defaultEngine.set(s.engine ?? null);
-  if (s.scheme) {
+  // a scheme no longer offered (the expressive variant) falls back to the default
+  if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }

@@ -17,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`settings-${colorScheme}`));
     // a seed colour and a variant: the window's tokens change with them
     await app.press('id:scheme-forest-green');
-    await app.press('id:segment-expressive');
+    await app.press('id:segment-vibrant');
     await app.wait(500);
     await app.screenshot(out(`settings-scheme-${colorScheme}`));
     // the sections: each its own page

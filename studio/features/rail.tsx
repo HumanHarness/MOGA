@@ -74,15 +74,17 @@ export function Rail() {
         ref={spot('rail-settings', () => () => settingsOpen.set(true))}
         onPress={() => settingsOpen.set(!settingsOpen())}
         selected={settingsOpen()}
-        accessibilityLabel="设置"
+        // in Settings it says how to leave: the same place closes it (as does any switch above, or Esc)
+        accessibilityLabel={settingsOpen() ? '关闭设置' : '设置'}
+        tooltip={settingsOpen() ? '关闭设置，回到工作区（Esc）' : '设置'}
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID="rail-settings"
       >
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
-          <Icon name="settings" size={20} tone={settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+          <Icon name={settingsOpen() ? 'x' : 'settings'} size={20} tone={settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
         </View>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
-          设置
+          {settingsOpen() ? '关闭' : '设置'}
         </Text>
       </Press>
     </View>
