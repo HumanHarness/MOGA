@@ -143,6 +143,8 @@ export type Message = {
   engine?: string;
   model?: string;
   tools?: ToolCall[];
+  /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered. */
+  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The version the project was at when this reply started. */

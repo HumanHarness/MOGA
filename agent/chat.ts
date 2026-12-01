@@ -65,6 +65,8 @@ export type Message = {
   engine?: EngineId;
   model?: string;
   tools?: ToolCall[];
+  /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
+  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
@@ -82,6 +84,8 @@ export class Chats {
   private repo: string;
   // turns in flight, so a person can stop one
   private running = new Map<string, AbortController>();
+  /** What the agent asked and waits on: question id → its chat and the answer to give. */
+  private asks = new Map<string, { chat: string; reply: Message; answer: (allow: boolean) => void }>();
   // what each turn in flight has said so far, and who is listening: a stream that joins late replays it
   private live = new Map<string, { reply: string; events: TurnEvent[]; end?: Message; listeners: Set<() => void> }>();
   constructor(project: Project, repo: string) {
@@ -236,7 +240,7 @@ export class Chats {
   }
 
   system(c: Chat): string {
-    return `You are the agent inside MOGA Studio, working on the motion-graphics project "${this.project.name}". You change it only through MOGA's tools (the same operations as the moga CLI): read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
+    return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
 A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
@@ -316,10 +320,20 @@ When the person says something is good or bad, record it with mark_example (scop
           projectDir: this.project.dir,
           repo: this.repo,
           signal: abort.signal,
+          ask: (a) =>
+            new Promise<boolean>((answer) => {
+              const id = newId('q');
+              this.asks.set(id, { chat: c.id, reply, answer });
+              reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
+              abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
+              live.events.push({ kind: 'ask', ask: { id, ...a } });
+              tell();
+              flush(true);
+            }),
         },
         (e) => {
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
-          else reply.tools!.push(e.call);
+          else if (e.kind === 'tool') reply.tools!.push(e.call);
           live.events.push(e);
           tell();
           flush();
@@ -364,6 +378,11 @@ When the person says something is good or bad, record it with mark_example (scop
               writer.write({ type: 'text-start', id: tid });
               writer.write({ type: 'text-delta', id: tid, delta: e.text });
               writer.write({ type: 'text-end', id: tid });
+            } else if (e.kind === 'ask') {
+              writer.write({ type: 'data-ask', id: e.ask.id, data: e.ask });
+            } else if (e.kind === 'answered') {
+              const q = live.events.find((x): x is Extract<TurnEvent, { kind: 'ask' }> => x.kind === 'ask' && x.ask.id === e.id);
+              writer.write({ type: 'data-ask', id: e.id, data: { ...q?.ask, id: e.id, allow: e.allow } });
             } else {
               const cid = `${live.reply}-c${n++}`;
               writer.write({ type: 'tool-input-available', toolCallId: cid, toolName: e.call.name, input: e.call.input ?? {}, dynamic: true });
@@ -384,6 +403,20 @@ When the person says something is good or bad, record it with mark_example (scop
         else writer.write({ type: 'finish' });
       },
     });
+  }
+  /** The person's answer to what the agent asked: the turn goes on with it. */
+  answer(chat: string, id: string, allow: boolean) {
+    const q = this.asks.get(id);
+    if (!q || q.chat !== chat) throw new Error(`nothing asked as "${id}" in this conversation`);
+    this.asks.delete(id);
+    q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow } : x));
+    q.answer(allow);
+    const live = this.live.get(chat);
+    if (live) {
+      live.events.push({ kind: 'answered', id, allow });
+      live.listeners.forEach((f) => f());
+    }
+    return { answered: id, allow };
   }
   stop(id: string) {
     const a = this.running.get(id);

@@ -1,6 +1,8 @@
 // Agent engines (DP8): one turn of a conversation, run by a coding agent the person already pays for, or by an API model.
-// Every engine works on MOGA through the same MCP server a person's own agent would use (`moga mcp`), so an agent in
-// the Studio can do exactly what the CLI can, nothing more.
+// Every engine works on MOGA through the same MCP server a person's own agent would use (`moga mcp`). Claude Code and
+// Codex run as they are, with every tool they have and the person's own settings (their allow lists, their sandbox):
+// MOGA adds its MCP server and allows its tools, and whatever else the agent would ask the person first it asks in the
+// conversation (TurnInput.ask), going on once they answer.
 //   claude    Claude Code, through the Claude Agent SDK, on the person's Claude subscription (their `claude` login)
 //   codex     Codex, through `codex app-server`, on the person's ChatGPT subscription (their `codex` login)
 //   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), with MCP tools passed as functions
@@ -10,7 +12,13 @@ import readline from 'node:readline';
 
 export type EngineId = 'claude' | 'codex' | 'deepseek';
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
-export type TurnEvent = { kind: 'text'; text: string } | { kind: 'tool'; call: ToolCall };
+/** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit. */
+export type Ask = { id: string; tool: string; input?: unknown; title?: string };
+export type TurnEvent =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; call: ToolCall }
+  | { kind: 'ask'; ask: Ask }
+  | { kind: 'answered'; id: string; allow: boolean };
 export type TurnInput = {
   system: string;
   prompt: string;
@@ -20,6 +28,8 @@ export type TurnInput = {
   projectDir: string;
   repo: string;
   signal?: AbortSignal;
+  /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
+  ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
 };
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
 export type Engine = {
@@ -42,6 +52,14 @@ const onPath = (bin: string) => {
     return false;
   }
 };
+/** A line on what a tool call would do, for the person to say yes or no to. */
+export function describe(tool: string, input: unknown): string {
+  const x = rec(input);
+  if (Array.isArray(input)) return `${tool} ${input.join(' ')}`;
+  if (typeof input === 'string') return `${tool}: ${input}`;
+  const what = x.command ?? x.file_path ?? x.path ?? x.url ?? x.pattern ?? x.description;
+  return what ? `${tool}: ${Array.isArray(what) ? what.join(' ') : String(what)}` : tool;
+}
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 // ---------------------------------------------------------------- Claude Code (subscription)
@@ -62,10 +80,15 @@ const claude: Engine = {
         ...(i.session ? { resume: i.session } : {}),
         systemPrompt: { type: 'preset', preset: 'claude_code', append: i.system },
         mcpServers: { moga: { type: 'stdio', ...mcpCommand(i) } },
-        // MOGA's operations only: the agent edits the project through them, never by writing files itself
+        // Claude Code as the person runs it: their settings and allow lists, every tool; MOGA's own allowed besides
+        settingSources: ['user', 'project', 'local'],
         allowedTools: ['mcp__moga'],
-        disallowedTools: ['Bash', 'Edit', 'Write', 'NotebookEdit'],
-        permissionMode: 'dontAsk',
+        permissionMode: 'default',
+        // what their settings would ask them about, asked in the conversation
+        canUseTool: async (tool, input) =>
+          (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
+            ? { behavior: 'allow' as const, updatedInput: input }
+            : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' },
       },
     });
     let text = '';
@@ -147,8 +170,17 @@ const codex: Engine = {
           pending.delete(m.id);
           return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
         }
-        // the server asks before running something: MOGA's tools are allowed, nothing else
-        if (m.id !== undefined && m.method) return send({ id: m.id, result: { decision: m.method.includes('mcp') ? 'accept' : 'decline' } });
+        // the server asks before running something its policy does not allow: MOGA's tools go ahead; the rest is the person's call
+        if (m.id !== undefined && m.method) {
+          const q = rec(m.params);
+          if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
+          const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
+          const input = q.command ?? q.changes ?? q;
+          void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
+            send({ id: m.id, result: { decision: yes ? 'accept' : 'decline' } }),
+          );
+          return;
+        }
         const params = rec(m.params);
         if (m.method === 'item/completed') {
           const item = rec(params.item);
@@ -170,7 +202,8 @@ const codex: Engine = {
       (async () => {
         await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
         send({ method: 'initialized' });
-        const common = { cwd: i.projectDir, approvalPolicy: 'never', sandbox: 'read-only', developerInstructions: i.system };
+        // the person's own approval policy and sandbox (their Codex config), not MOGA's
+        const common = { cwd: i.projectDir, developerInstructions: i.system };
         const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
         thread = rec(r.thread).id ?? thread;
         await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }] });

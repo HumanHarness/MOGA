@@ -9,7 +9,7 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, op, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -40,6 +40,7 @@ import {
   quote,
   send,
   sendingTo,
+  tell,
   nextEngine,
   skills,
   stop,
@@ -239,6 +240,34 @@ function Tools(props: { tools: NonNullable<Message['tools']> }) {
   );
 }
 
+/** What the agent asked before going on (a command, an edit your settings do not allow by themselves): 允许 or 不行
+ * while it waits, then what was answered. */
+function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolean }) {
+  const a = props.a;
+  const answer = async (allow: boolean) => {
+    const c = chat();
+    if (!c) return;
+    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => tell(e.message));
+  };
+  const open = a.allow === undefined && props.running;
+  return (
+    <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container p-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-secondary-container">
+        {open ? 'Agent 想做这件事，要你点头' : a.allow ? '你允许了' : '你没有允许'}
+      </Text>
+      <Text class="font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="ask-title">
+        {a.title ?? a.tool}
+      </Text>
+      <If when={open}>
+        <View class="flex-row gap-(--space-2)">
+          <Button label="允许" icon="check" size="sm" onPress={() => void answer(true)} testID="ask-allow" />
+          <Button label="不行" icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 function Bubble(props: { m: Message }) {
   const m = props.m;
   const mine = m.role === 'user';
@@ -277,6 +306,9 @@ function Bubble(props: { m: Message }) {
         <If when={m.tools?.length}>
           <Tools tools={m.tools ?? []} />
         </If>
+        {(m.asks ?? []).map((a) => (
+          <Asked a={a} running={m.status === 'running'} />
+        ))}
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">

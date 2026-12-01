@@ -2011,6 +2011,22 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => ctx.chats.stop(i.id),
   },
   {
+    name: 'answer_agent',
+    fr: 'FR8',
+    description:
+      'Answer what the agent asked in a conversation before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit): allow or not. The turn goes on once answered.',
+    input: {
+      type: 'object',
+      required: ['chat', 'ask', 'allow'],
+      properties: {
+        chat: { type: 'string' },
+        ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
+        allow: { type: 'boolean' },
+      },
+    },
+    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow),
+  },
+  {
     name: 'rename_chat',
     fr: 'FR8',
     description: 'Give a conversation a new title.',
