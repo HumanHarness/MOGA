@@ -17,8 +17,26 @@ export type SiteStyle = {
   headings: string[];
   buttons: string[];
 };
-export type SiteCapture = { url: string; title: string; shots: Record<string, string>; style: SiteStyle };
-export type Site = { name: string; url: string; title: string; captured: string; style: SiteCapture['style']; shots: Record<string, string> };
+/** A part of the page as its own picture (the hero, a feature band, the pricing, the footer): what it says, where it starts on the page and its size. */
+export type SiteSection = { shot: string; heading: string; text: string; y: number; w: number; h: number };
+export type SiteCapture = {
+  url: string;
+  title: string;
+  shots: Record<string, string>;
+  style: SiteStyle;
+  sections?: SiteSection[];
+  full?: { w: number; h: number };
+};
+export type Site = {
+  name: string;
+  url: string;
+  title: string;
+  captured: string;
+  style: SiteCapture['style'];
+  shots: Record<string, string>;
+  sections?: SiteSection[];
+  full?: { w: number; h: number };
+};
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export const sitesDir = (project: string) => path.join(project, 'sites');
@@ -105,6 +123,8 @@ export function saveSite(project: string, name: string, c: SiteCapture): Site {
     captured: new Date().toISOString(),
     style: c.style,
     shots: Object.fromEntries(Object.entries(c.shots).map(([k, v]) => [k, path.relative(project, v)])),
+    ...(c.sections ? { sections: c.sections.map((x) => ({ ...x, shot: path.relative(project, x.shot) })) } : {}),
+    ...(c.full ? { full: c.full } : {}),
   };
   fs.writeFileSync(path.join(sitesDir(project), name, 'site.json'), JSON.stringify(site, null, 2) + '\n');
   return site;

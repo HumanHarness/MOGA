@@ -18,7 +18,7 @@ import type { Browser, Page } from 'playwright';
 import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
-import type { SiteCapture, SiteStyle } from './sites.ts';
+import type { SiteCapture, SiteSection, SiteStyle } from './sites.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
@@ -431,7 +431,9 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         const b = yield* attempt('start browser', () => this.browser());
         let style: SiteStyle | null = null;
         let title = '';
+        let full = { w: 0, h: 0 };
         const shots: Record<string, string> = {};
+        const sections: SiteSection[] = [];
         for (const theme of ['light', 'dark'] as const) {
           const ctx = yield* Effect.acquireRelease(
             attempt('open browser context', () => b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme })),
@@ -447,9 +449,19 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
             yield* attempt('full page', () => p.screenshot({ path: shots.full, fullPage: true }));
             title = yield* attempt('title', () => p.title());
             style = (yield* attempt('read style', () => p.evaluate(readSiteStyle))) as SiteStyle;
+            full = (yield* attempt('page size', () => p.evaluate(() => ({ w: innerWidth, h: document.documentElement.scrollHeight })))) as {
+              w: number;
+              h: number;
+            };
+            const parts = yield* attempt('find sections', () => p.evaluate(findSections));
+            for (const [i, { x, y, w, h, heading, text }] of parts.entries()) {
+              const shot = path.join(outDir, `section-${i + 1}.png`);
+              yield* attempt('section', () => p.screenshot({ path: shot, fullPage: true, clip: { x, y, width: w, height: h } }));
+              sections.push({ shot, heading, text, y, w, h });
+            }
           } else style!.darkVars = ((yield* attempt('read dark style', () => p.evaluate(readSiteStyle))) as SiteStyle).vars;
         }
-        return { url, title, shots, style: style! };
+        return { url, title, shots, style: style!, sections, full };
       }),
     );
   }
@@ -553,6 +565,40 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
 }
 
 // Runs in the page: the design values it uses, weighted by how much of the first screens they cover.
+// Runs in the page: the page's parts, top to bottom (the hero, each band of features, the pricing, the footer), as
+// boxes in page pixels with their heading and first words, for a promo to show one at a time. A part is a wide block
+// between 240 and 1600 px tall that holds no other part; at most 10.
+function findSections(): { x: number; y: number; w: number; h: number; heading: string; text: string }[] {
+  const wide = (r: DOMRect) => r.width >= innerWidth * 0.6 && r.height >= 240 && r.height <= 1600;
+  const all = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((e) => {
+    const cs = getComputedStyle(e);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.position !== 'fixed' && wide(e.getBoundingClientRect());
+  });
+  // the outermost wide blocks whose own children are not all wide blocks too
+  const parts = all.filter((e) => !all.some((o) => o !== e && o.contains(e)));
+  const split = (e: HTMLElement): HTMLElement[] => {
+    const kids = Array.from(e.children).filter((k) => all.includes(k as HTMLElement)) as HTMLElement[];
+    return kids.length >= 2 ? kids.flatMap(split) : [e];
+  };
+  const out = parts
+    .flatMap((e) => (e.getBoundingClientRect().height > innerHeight * 1.5 ? split(e) : [e]))
+    .map((e) => {
+      const r = e.getBoundingClientRect();
+      const h = e.querySelector('h1, h2, h3');
+      return {
+        x: Math.max(0, Math.round(r.left + scrollX)),
+        y: Math.max(0, Math.round(r.top + scrollY)),
+        w: Math.round(Math.min(r.width, innerWidth)),
+        h: Math.round(r.height),
+        heading: (h?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+        text: (e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 280),
+      };
+    })
+    .filter((p) => p.text)
+    .sort((a, b) => a.y - b.y);
+  return out.filter((p, i) => !out.slice(0, i).some((q) => p.y < q.y + q.h - 40)).slice(0, 10);
+}
+
 // Runs in the page: hides cookie and consent prompts (a box laid over the page that asks about cookies, tracking or
 // privacy and has a button to answer) so the pictures show the site, not the prompt.
 function hideConsent(): void {

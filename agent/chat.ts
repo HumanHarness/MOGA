@@ -176,6 +176,10 @@ export class Chats {
       const s = this.skills().find((x) => x.name === m.skill);
       if (!s) throw new Error(`unknown skill "/${m.skill}"`);
       parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
+    } else if (m.refs?.some((r) => r.kind === 'site')) {
+      // a website @-mentioned with no skill asks for its promo
+      const s = this.skills().find((x) => x.name === 'site-promo');
+      if (s) parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     for (const q of m.quotes ?? []) {
       if (q.kind === 'message') {
@@ -245,12 +249,20 @@ export class Chats {
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
       if (r.kind === 'site') {
-        // a website for its look: the pictures to look at, and the values it uses, so the promo is built in its style
+        // a website to make a promo of: its pictures (to look at, and to show: src is what an image layer takes), its
+        // parts with their words, and the values it uses, so the film shows what it says in its own look
         const w = getSite(this.project.dir, r.id);
         const st = w.style;
         const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
-        const shots = Object.entries(w.shots).map(([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"/>`);
-        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">${shots.join('')}
+        const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
+        const shots = Object.entries(w.shots).map(
+          ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}" src="/${esc(v)}"${size(k)}/>`,
+        );
+        const sections = (w.sections ?? []).map(
+          (x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`,
+        );
+        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
+  <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
   <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
   <fonts>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
   <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
@@ -286,7 +298,7 @@ export class Chats {
 
   system(c: Chat): string {
     return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then build the promo in its style: its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object), and carry its type, corners and the feel of its components into the assets; its own words and logo stay out unless it is the person's product.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to make a promo of (the site-promo skill): what it sells and says, shown with its own pictures (an image layer takes a <picture> or <section> src) and words; only when the message names another product does the site just lend its look. Its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object).
 ${this.codeNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;

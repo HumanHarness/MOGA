@@ -1,7 +1,7 @@
 // Stage server (DP2): what a stage page needs and nothing else.
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html (&version=<commit>: as it was then)
 //   GET /runtime/*, /core/*, bundled fonts    → static files
-//   GET /media/*                              → the project's media/ folder (screenshots, icons for image layers)
+//   GET /media/*, /sites/*                    → the project's media/ and kept sites' pictures (for image layers)
 //   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
@@ -118,9 +118,10 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const fps = Number(u.searchParams.get('fps')) || 30;
     return sendFile(res, footageFrame(project.dir, src, fps, Number(u.searchParams.get('n')) || 0));
   }
-  if (u.pathname.startsWith('/media/')) {
-    const root = path.join(project.dir, 'media');
-    const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/media/'.length))));
+  const folder = ['media', 'sites'].find((d) => u.pathname.startsWith(`/${d}/`));
+  if (folder) {
+    const root = path.join(project.dir, folder);
+    const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice(folder.length + 2))));
     return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range);
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {

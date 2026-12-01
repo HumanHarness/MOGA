@@ -114,6 +114,7 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     url: 'https://tobs.dev/',
     title: 'Tobs',
     shots: { light: path.join(dir, 'light.png'), dark: path.join(dir, 'dark.png') },
+    sections: [{ shot: path.join(dir, 'section-1.png'), heading: '持久身份', text: '每个 Bot 有自己的名字', y: 900, w: 1440, h: 600 }],
     style: {
       description: '',
       colors: [{ color: 'rgb(246, 231, 193)', share: 1, as: 'background' }],
@@ -139,7 +140,10 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     refs: [{ kind: 'site', id: 'tobs-dev' }],
   });
   assert.match(words, /<mention kind="site" name="tobs-dev" url="https:\/\/tobs.dev\/" title="Tobs">/);
-  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png"\/>/);
+  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png" src="\/sites\/tobs-dev\/light.png" w="1440" h="900"\/>/);
+  assert.match(words, /<section src="\/sites\/tobs-dev\/section-1.png" y="900" w="1440" h="600" heading="持久身份">每个 Bot 有自己的名字<\/section>/);
+  // a site @-mentioned with no skill asks for its promo
+  assert.match(words, /^<skill name="site-promo">/);
   assert.match(words, /background rgb\(246, 231, 193\) 100%/);
   assert.match(words, /\{site\.tobs-dev\.accent\} #3b5bdb \/ dark #8c9eff/);
   // its colours are tokens of the project, light and dark; a { light, dark } object is caught, not dropped silently
