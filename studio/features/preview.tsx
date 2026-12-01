@@ -851,21 +851,29 @@ function Tabs() {
     strip?.scrollTo({ x: v, animated: false });
     x.set(v);
   };
-  // the tab last brought into view. The strip is laid out again whenever an arrow shows or hides, and bringing the
-  // active tab back into view on each of those pulled a hand scroll back to it, so it happens once per tab made active
-  let shown = '';
+  // The tab in front is kept in view while the strip is laid out again (an arrow or the format chip showing or hiding
+  // changes its width), until the person scrolls it with the wheel, a swipe or an arrow; then it stays where they put
+  // it until another tab comes to the front. Re-aligning after a hand scroll pulled it back to the active tab.
+  let front = '';
+  let follow = true;
+  const byHand = (nx?: number) => {
+    follow = false;
+    if (nx !== undefined) to(nx);
+  };
   effect(() => {
-    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view once it has a place
     const i = active();
     const t = tabs()[i];
     edges.length = tabs().length;
     const box = edges[i];
     const w = view();
     content();
-    if (!t || !box || !w) return;
+    if (!t) return;
     const key = `${t.kind}:${t.name}`;
-    if (key === shown) return;
-    shown = key;
+    if (key !== front) {
+      front = key;
+      follow = true;
+    }
+    if (!follow || !box || !w) return;
     const now = untracked(x);
     if (box.x < now) to(box.x);
     else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
@@ -873,7 +881,7 @@ function Tabs() {
   return (
     <View class="flex-1 flex-row items-center gap-(--space-1)">
       <If when={x() > 1}>
-        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
+        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => byHand(x() - view() * 0.8)} testID="tabs-back" />
       </If>
       <Scroll
         horizontal
@@ -882,6 +890,7 @@ function Tabs() {
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}
         onScroll={(e) => x.set(e.offset.x)}
+        onWheel={() => byHand()}
         onLayout={(e) => view.set(e.bounds.size.width)}
       >
         <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
@@ -919,7 +928,7 @@ function Tabs() {
         </View>
       </Scroll>
       <If when={max() - x() > 1}>
-        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
+        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => byHand(x() + view() * 0.8)} testID="tabs-more" />
       </If>
       <Picker
         items={items()}
