@@ -154,9 +154,17 @@ if (command === 'keys') {
   // an earlier package of this version (another arch, an unsigned try) would be taken for this one, then uploaded
   for (const f of archives(a.version).filter((f) => f.includes(`-${target}-`))) fs.rmSync(f);
   // a Mac download each for Apple silicon and Intel (smaller than one universal app); one build elsewhere
-  for (const arch of target === 'macos' ? ['aarch64', 'x86_64'] : [undefined]) {
+  // nsh takes arm64 | x86_64 and names the archives aarch64 | x86_64
+  const builds =
+    target === 'macos'
+      ? [
+          { arch: 'arm64', file: 'aarch64' },
+          { arch: 'x86_64', file: 'x86_64' },
+        ]
+      : [{ arch: undefined, file: '' }];
+  for (const { arch, file } of builds) {
     run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
-    const archive = archives(a.version).find((f) => f.includes(`-${target}-${arch ?? ''}`));
+    const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
     if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
     if (target === 'macos' && profile) {
       if (!sign) fail('notarizing needs a Developer ID: give --sign too');
