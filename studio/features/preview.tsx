@@ -2,9 +2,25 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
-import { Button as Press, Input, Slider } from 'nsh/base';
-import { Menu, type MenuItem } from 'nsh/desktop';
+import {
+  computed,
+  effect,
+  Image,
+  platform,
+  Scroll,
+  signal,
+  Storage,
+  Text,
+  untracked,
+  View,
+  WebView,
+  type InputRef,
+  type ScrollRef,
+  type WebViewRef,
+  type JSX,
+} from 'nsh';
+import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider } from 'nsh/base';
+import { Menu } from 'nsh/desktop';
 import { Picker } from '../ui/select';
 import { Button, Hint, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
@@ -814,11 +830,37 @@ export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.t
 const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
 
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
-const tabMenu = (i: number): MenuItem[] => [
+type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
+const tabMenu = (i: number): TabMenuItem[] => [
   { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
   { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
   { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
 ];
+
+// a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
+const tabMenuOpen = signal(false);
+/** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
+function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
+  if (platform.os !== 'web') return props.children;
+  return (
+    <ContextMenu
+      class="min-w-0 shrink"
+      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+      trigger={props.children}
+      onOpenChange={(e) => tabMenuOpen.set(e.open)}
+    >
+      {props.items().map((m) => (
+        <MenuRow
+          disabled={m.disabled}
+          onSelect={m.onSelect}
+          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
+        >
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
+        </MenuRow>
+      ))}
+    </ContextMenu>
+  );
+}
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
@@ -901,21 +943,23 @@ function Tabs() {
               testID={`tab-${t.kind}-${t.name}`}
               onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
             >
-              <Press
-                onPress={() => switchTab(i)}
-                onContextMenu={(e) => void Menu.popup(tabMenu(i), e.pagePosition)}
-                selected={i === active()}
-                class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                tooltip={<Hint>{title(t)}</Hint>}
-              >
-                <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-                <Text
-                  class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+              <TabMenu items={() => tabMenu(i)}>
+                <Press
+                  onPress={() => switchTab(i)}
+                  onContextMenu={platform.os === 'web' ? undefined : (e) => void Menu.popup(tabMenu(i), e.pagePosition)}
+                  selected={i === active()}
+                  class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                  accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
+                  tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
                 >
-                  {title(t)}
-                </Text>
-              </Press>
+                  <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                  <Text
+                    class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    {title(t)}
+                  </Text>
+                </Press>
+              </TabMenu>
               <IconButton
                 icon="x"
                 label={tr('layout.close_panel', { name: title(t) })}

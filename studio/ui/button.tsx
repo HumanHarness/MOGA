@@ -66,10 +66,10 @@ export function Button(props: {
 }
 
 type IconVariant = 'standard' | 'tonal' | 'filled';
-/** The bubble an icon button names itself in. */
-export function Hint(props: { children: string }) {
+/** The bubble an icon button names itself in; `off` keeps it away (a menu is open over it). */
+export function Hint(props: { children: string; off?: boolean }) {
   return (
-    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400}>
+    <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400} disabled={props.off}>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
     </Tooltip>
   );
