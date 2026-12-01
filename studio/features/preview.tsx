@@ -87,7 +87,8 @@ const post = (m: object) => {
 };
 const ready = signal(false);
 const stageHtml = signal('');
-let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
+type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+let hitWaiter: ((r: Hit) => void) | null = null;
 type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 let pickWaiter: ((r: Picked) => void) | null = null;
 const hovered = signal<{ layer: string; box: Region } | null>(null);
@@ -115,7 +116,8 @@ function onMessage(data: string) {
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
-  else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+  else if (m.type === 'hit')
+    hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -185,24 +187,79 @@ effect(() => {
   }, 1000 / 30);
 });
 
-function hit(t: number, region: Region) {
-  return new Promise<{ scene: string; layers: string[] }>((resolve) => {
-    hitWaiter = resolve;
-    post({ type: 'hit', t, region });
-    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
-  });
+/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
+ * time: the stage answers in order, and each waits for the one before. */
+let hits: Promise<unknown> = Promise.resolve();
+function hit(t: number, region: Region, to?: number) {
+  const ask = () =>
+    new Promise<Hit>((resolve) => {
+      hitWaiter = resolve;
+      post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+      setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+    });
+  const r = hits.then(ask, ask);
+  hits = r;
+  return r;
 }
+
+/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
+ * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
+const regionNow = signal<Record<string, Region>>({});
+let unionKey = '';
+let unionWait: ReturnType<typeof setTimeout> | undefined;
+effect(() => {
+  const s = selection();
+  if (!s?.region || s.scope !== 'frame') return;
+  const from = s.from ?? s.t ?? 0,
+    to = s.to ?? from;
+  const key = `${JSON.stringify(s.region)}|${from}|${to}`;
+  if (key === unionKey || to <= from) return;
+  clearTimeout(unionWait);
+  // a pause in the dragging, then every frame of the stretch is asked once
+  unionWait = setTimeout(() => {
+    unionKey = key;
+    void hit(from, s.region!, to).then((r) => {
+      const now = selection();
+      if (!now?.region || `${JSON.stringify(now.region)}|${now.from ?? now.t ?? 0}|${now.to ?? now.from ?? now.t ?? 0}` !== key) return;
+      selection.set({
+        ...now,
+        layers: r.layers,
+        scene: now.scene ?? (r.scene || undefined),
+        label: `${tr('pick.circle')} ${regionText(now.region)}${r.layers.length ? ' · ' + r.layers.join(tr('common.list_sep')) : ''}`,
+      });
+    });
+  }, 150);
+});
+let nowAt = -1;
+effect(() => {
+  const s = selection();
+  const t = +playhead().toFixed(3);
+  if (!s?.region || s.scope !== 'frame' || playing()) return regionNow.set({});
+  const from = s.from ?? s.t ?? 0,
+    to = s.to ?? from;
+  if (t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
+  if (t === nowAt && Object.keys(untracked(regionNow)).length) return;
+  nowAt = t;
+  void hit(t, s.region).then((r) => +playhead().toFixed(3) === t && regionNow.set(r.boxes));
+});
 
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
   const s = computed(() => selection());
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   return (
-    <If when={s()?.region && Math.abs((s()!.t ?? 0) - playhead()) < 0.02}>
+    <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <View
-        class="absolute rounded-(--radius-sm) bg-primary/20"
-        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k() }}
-      />
+        class="absolute bg-primary/12"
+        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
+        testID="picked-region"
+      >
+        {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
+        <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+        <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+        <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+      </View>
     </If>
   );
 }
@@ -321,11 +378,12 @@ function Canvas(props: { width: number; height: number }) {
   );
 }
 
-function Box(p: { box: Region; name: string; strong: boolean; k: number }) {
+function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
   return (
     <View
       class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
       style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
+      testID={p.testID}
     >
       <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
@@ -348,6 +406,10 @@ function Outlines(props: { width: number }) {
       </If>
       {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
         <Box box={b} name={name} strong k={k()} />
+      ))}
+      {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
+      {Object.entries(regionNow()).map(([name, b]) => (
+        <Box box={b} name={name} strong k={k()} testID={`region-now-${name}`} />
       ))}
     </>
   );

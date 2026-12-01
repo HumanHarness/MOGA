@@ -8,7 +8,10 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
+//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene, layers, boxes } (composition pixels):
+//                                                            the layers drawn in the region at t, and where each is; with
+//                                                            `to`, every layer in it on any frame from t to to (no boxes),
+//                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
@@ -28,6 +31,8 @@ type Msg = {
   version?: string;
   theme?: 'light' | 'dark';
   t?: number;
+  /** A hit's last frame: the layers in the region on any frame from `t` to it. */
+  to?: number;
   region?: { x: number; y: number; w: number; h: number };
   x?: number;
   y?: number;
@@ -182,25 +187,45 @@ async function handle(m: Msg) {
     }
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
-    if (typeof m.t === 'number') window.renderFrame((t = m.t));
-    const k = innerWidth / window.MOGA.compiled.meta.width;
     const r = m.region;
-    const layers: string[] = [];
-    let scene = '';
-    for (const el of document.querySelectorAll<HTMLElement>('.scene')) {
-      if (el.style.display === 'none') continue;
-      scene = el.dataset.scene || scene;
-      for (const l of el.querySelectorAll<HTMLElement>('.layer')) {
-        const b = l.getBoundingClientRect();
-        if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
-        const x = b.left / k,
-          y = b.top / k,
-          w = b.width / k,
-          h = b.height / k;
-        if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) layers.push(l.dataset.layer);
+    const k = innerWidth / window.MOGA.compiled.meta.width;
+    type Box = { x: number; y: number; w: number; h: number };
+    /** The layers drawn in the region on the frame shown now, each with its box. */
+    const inRegion = () => {
+      const boxes: Record<string, Box> = {};
+      let scene = '';
+      for (const el of document.querySelectorAll<HTMLElement>('.scene')) {
+        if (el.style.display === 'none') continue;
+        scene = el.dataset.scene || scene;
+        for (const l of el.querySelectorAll<HTMLElement>('.layer')) {
+          const b = l.getBoundingClientRect();
+          if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
+          const x = b.left / k,
+            y = b.top / k,
+            w = b.width / k,
+            h = b.height / k;
+          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) boxes[l.dataset.layer] ??= { x, y, w, h };
+        }
       }
+      return { scene, boxes };
+    };
+    if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
+      // a stretch: every frame of it, then back to the frame on screen
+      const step = 1 / (window.MOGA.compiled.meta.fps || 30);
+      const seen = new Set<string>();
+      let first = '';
+      for (let at = m.t; at <= m.to + 1e-6; at += step) {
+        window.renderFrame(at);
+        const { scene, boxes } = inRegion();
+        first ||= scene;
+        for (const l of Object.keys(boxes)) seen.add(l);
+      }
+      window.renderFrame(t);
+      return reply({ type: 'hit', scene: first, layers: [...seen], boxes: {} });
     }
-    reply({ type: 'hit', scene, layers: [...new Set(layers)] });
+    if (typeof m.t === 'number') window.renderFrame((t = m.t));
+    const { scene, boxes } = inRegion();
+    reply({ type: 'hit', scene, layers: Object.keys(boxes), boxes });
   }
 }
 addEventListener('message', (e) => {

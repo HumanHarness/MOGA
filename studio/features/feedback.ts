@@ -149,7 +149,9 @@ export function setEnd(end: 'from' | 'to', t: number) {
   const cur = span();
   const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
   const ranged = next.to > next.from;
-  if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
+  // a circled region keeps its region as it stretches over time; what is in it then follows (PreviewPane)
+  if (s?.scope === 'frame' && s.region) selection.set({ ...s, t: next.from, ...next });
+  else if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
   else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
   else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(v);
