@@ -109,10 +109,13 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
     const n = ++tries;
     why.set('loading');
+    // the before side changes the element looked at alone: everything else as it is after
+    const only: Record<string, string> = props.side === 'before' && props.version !== 'now' && focused() && t.to ? { unit: focused()!, on: t.to } : {};
     const msg = {
       type: 'load',
       ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
+      ...only,
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
     };
@@ -121,7 +124,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     // as the preview does (features/preview.tsx)
     else
       void fetch(
-        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
+        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...only, ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
       )
         .then(async (r) => {
           const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
@@ -135,6 +138,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   };
   effect(() => {
     target();
+    if (props.side === 'before') focused();
     scope();
     lang();
     revision();
@@ -200,7 +204,7 @@ function Side(props: { label: string; right?: boolean }) {
   );
 }
 
-function Frames(props: { width: number; height: number }) {
+function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
@@ -208,7 +212,7 @@ function Frames(props: { width: number; height: number }) {
     <If
       when={look() !== 'side'}
       else={
-        <View class="flex-row gap-(--space-4)" testID="compare-side">
+        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             <Side label={sideLabel('before')} />
@@ -296,22 +300,25 @@ export function CompareControls() {
       <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
       <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
       <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-      <If when={look() !== 'side'}>
-        <View class="w-28">
-          <Slider
-            value={split()}
-            min={0}
-            max={1}
-            step={0.01}
-            onChange={({ value }) => split.set(value as number)}
-            accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
-            class="h-8 justify-center"
-            trackClass="h-1 rounded-(--radius-full) bg-muted"
-            rangeClass="rounded-(--radius-full) bg-primary"
-            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-          />
-        </View>
-      </If>
+      {/* the slider keeps its room in side by side too, so the chips and the list under them hold still */}
+      <View class="w-28" style={{ opacity: look() === 'side' ? 0 : 1, pointerEvents: look() === 'side' ? 'none' : 'auto' }}>
+        <If when={look() !== 'side'}>
+          <View class="w-full">
+            <Slider
+              value={split()}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={({ value }) => split.set(value as number)}
+              accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
+              class="h-8 justify-center"
+              trackClass="h-1 rounded-(--radius-full) bg-muted"
+              rangeClass="rounded-(--radius-full) bg-primary"
+              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+            />
+          </View>
+        </If>
+      </View>
       <If when={moved(unit())}>
         <Chip
           label={tr('compare.align_enter')}
@@ -346,15 +353,23 @@ export function CompareStage(props: { room: { width: number; height: number } })
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
     // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
-    const h = Math.max(80, props.room.height - 24);
-    const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
-    const k = Math.max(0, Math.min(w / aw, h / ah));
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
+    const H = Math.max(80, props.room.height - 24),
+      W = props.room.width;
+    const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
+    if (look() !== 'side') {
+      const k = fit(W, H);
+      return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
+    }
+    // side by side, or one over the other: whichever gives the two frames more room
+    const row = fit((W - 16) / 2, H),
+      col = fit(W, (H - 16) / 2);
+    const k = Math.max(row, col);
+    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
   });
   return (
     <If when={target()}>
       <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
-        <Frames width={frame().width} height={frame().height} />
+        <Frames width={frame().width} height={frame().height} stacked={frame().stacked} />
       </View>
     </If>
   );

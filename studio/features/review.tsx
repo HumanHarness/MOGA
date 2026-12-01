@@ -143,9 +143,12 @@ const why = (e: string) => {
 // ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
 // the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
 export const batches = signal<Batch[]>([]);
+/** The first answer about what waits has come (until then, an empty list says nothing). */
+export const pendingLoaded = signal(false);
 export async function loadPending() {
   const b = await op<Batch[]>('pending_changes', {}).catch(() => null);
   if (b) batches.set(b);
+  if (b) pendingLoaded.set(true);
 }
 const CLIENTS: Record<string, string> = {
   'claude-code': 'Claude Code',
@@ -317,7 +320,7 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
     await advance(props.from, props.to);
   };
   return (
-    <View class="w-96 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg" testID="reject-card">
+    <View class="gap-(--space-3) self-stretch rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3)" testID="reject-card">
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
         {tr('review.reject_title', { name: unitName(props.u) })}
       </Text>
@@ -422,16 +425,6 @@ export function TurnChanges(props: { m: Message }) {
             onPress={() => openCompare({ from: m.checkpoint!, to: to()!, title, unit: units()[0] })}
             testID={`compare-turn-${m.id}`}
           />
-          <If when={waiting().length > 1}>
-            <Button
-              label={tr('review.accept_all')}
-              icon="check-check"
-              variant="tonal"
-              size="sm"
-              onPress={() => void accept(m.checkpoint!, to()!, waiting())}
-              testID={`accept-all-${m.id}`}
-            />
-          </If>
         </View>
         <If when={open()}>
           <View class="gap-(--space-1)">

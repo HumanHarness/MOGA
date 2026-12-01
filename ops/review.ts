@@ -75,7 +75,12 @@ function assetsAt(p: Project, version: Version): Record<string, Asset> {
 }
 
 /** What the stage paints for a composition or an asset as it was in a version. */
-export function stageDocAt(p: Project, version: Version, target: { composition?: string; asset?: string; lang?: string }): Doc {
+export function stageDocAt(
+  p: Project,
+  version: Version,
+  target: { composition?: string; asset?: string; lang?: string; only?: { unit: string; on: Version } },
+): Doc {
+  if (target.only) return stageDocOnly(p, version, target.only.on, target.only.unit, target);
   if (target.asset) {
     const a = assetsAt(p, version)[target.asset];
     if (!a) throw new Error(`asset "${target.asset}" is not in version ${version}`);
@@ -84,6 +89,34 @@ export function stageDocAt(p: Project, version: Version, target: { composition?:
   const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
   if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
   return p.stageDocOf(doc, assetsAt(p, version), target.lang);
+}
+
+/** One element before, everything else after: the version `on` with only that element of the change from..on as it
+ * was at `from`. Before and after then differ in that element alone, however much else the change did. An element that
+ * is a whole file (or a file that is new or gone) is the version `from` itself. */
+function stageDocOnly(p: Project, from: Version, on: Version, id: string, target: { composition?: string; asset?: string; lang?: string }): Doc {
+  const plain = { composition: target.composition, asset: target.asset, lang: target.lang };
+  const u = changes(p, from, on).units.find((x) => x.id === id);
+  if (!u || u.fields.some((x) => x.path === '/')) return stageDocAt(p, from, plain);
+  const assets = { ...assetsAt(p, on) };
+  const file = rel('compositions', target.composition || '');
+  let doc = fileAt(p, on, file) as Doc | undefined;
+  const before = fileAt(p, from, u.file);
+  if (u.kind === 'asset' && u.asset) {
+    const a = structuredClone(assets[u.asset]) as unknown;
+    for (const x of u.fields) setAt(a, x.path, valueAt(before, x.path), before);
+    assets[u.asset] = a as Asset;
+  } else if (u.file === file && doc) {
+    doc = structuredClone(doc);
+    for (const x of u.fields) setAt(doc, x.path, valueAt(before, x.path), before);
+  } else return stageDocAt(p, on, plain);
+  if (target.asset) {
+    const a = assets[target.asset];
+    if (!a) throw new Error(`asset "${target.asset}" is not in version ${on}`);
+    return p.assetDoc(target.asset, target.lang, a);
+  }
+  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${on}`);
+  return p.stageDocOf(doc, assets, target.lang);
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -10,7 +10,21 @@ import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { Empty } from '../ui/surface';
 import type { Batch, Unit } from '../api';
-import { batches, focused, KIND_ICON, loadPending, openCompare, queue, RejectCard, rejecting, skip, sourceOf, unitState, Verdict } from './review';
+import {
+  batches,
+  focused,
+  pendingLoaded,
+  KIND_ICON,
+  loadPending,
+  openCompare,
+  queue,
+  RejectCard,
+  rejecting,
+  skip,
+  sourceOf,
+  unitState,
+  Verdict,
+} from './review';
 import { chipText, CompareControls, comparing, target, units } from './compare';
 import { when } from './history';
 import { t as tr } from 'nsh/i18n';
@@ -24,6 +38,7 @@ export function toggleReview(on = !reviewOpen()) {
 }
 let seen: Set<string> | null = null;
 effect(() => {
+  if (!pendingLoaded()) return;
   const keys = batches()
     .filter((b) => b.pending.length)
     .map((b) => `${b.from}..${b.to}`);
@@ -44,7 +59,7 @@ export function ReviewChip() {
       <Chip
         label={queue().length ? tr('inbox.waiting', { n: queue().length }) : tr('inbox.title')}
         icon="git-compare"
-        tone={queue().length ? 'primary' : 'neutral'}
+        tone={queue().length && !reviewOpen() ? 'primary' : 'neutral'}
         selected={reviewOpen()}
         onPress={() => toggleReview()}
         testID="review-chip"
@@ -105,7 +120,7 @@ function Group(props: { b: Batch }) {
       <Heading text={`${sourceOf(b)} · ${when(b.at)}`} icon="bot" />
       {b.messages.length ? (
         <Text class="line-clamp-2 tabular-nums px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          {b.messages[b.messages.length - 1]}
+          {b.messages.join(tr('inbox.then'))}
         </Text>
       ) : null}
       {b.pending.map((u) => (
@@ -119,7 +134,17 @@ function Group(props: { b: Batch }) {
  * agents changed that still waits for a look, newest batch first. */
 export function ReviewSide() {
   // the change in the compare tab has its own section: the other batches waiting come under it
-  const others = computed(() => batches().filter((b) => b.pending.length && !(comparing() && target()?.from === b.from && target()?.to === b.to)));
+  const others = computed(() => {
+    // what the compare tab shows already (its own section) is not listed twice
+    const shown = new Set(comparing() ? units().map((u) => u.id) : []);
+    return batches()
+      .map((b) => {
+        const t = target();
+        const same = !!t && (b.to === t.to || b.commits.includes(t.to));
+        return same ? { ...b, pending: b.pending.filter((u) => !shown.has(u.id)) } : b;
+      })
+      .filter((b) => b.pending.length);
+  });
   return (
     <View class="w-96 pl-(--space-3)" testID="review-side">
       <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
