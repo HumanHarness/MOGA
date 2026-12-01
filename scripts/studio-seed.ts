@@ -13,7 +13,8 @@ import * as history from '../ops/history.ts';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const flag = process.argv.indexOf('--reference');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-studio-'));
-fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+// the demo is the plain Studio: the example's plugin panel (a sample of the plugin API) stays out of it
+fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) && !s.includes(`${path.sep}plugins`) });
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 

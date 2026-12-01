@@ -533,7 +533,7 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '参考' };
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频' };
 const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video' };
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.

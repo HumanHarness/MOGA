@@ -1391,6 +1391,16 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const at = folderPath(i.folder ?? '');
       const where = filed(ctx.project);
+      const mediaOf = (type: string) =>
+        type === 'image'
+          ? ('image' as const)
+          : type === 'video'
+            ? ('video' as const)
+            : type === 'audio'
+              ? ('audio' as const)
+              : /subtitle|caption/.test(type)
+                ? ('subtitle' as const)
+                : ('motion' as const);
       const folderOf = (kind: string, name: string) => where[`${kind}:${name}`] ?? '';
       type Row = {
         kind: (typeof KINDS)[number];
@@ -1402,6 +1412,8 @@ export const OPERATIONS: Operation[] = [
         good?: number;
         bad?: number;
         verdict?: 'good' | 'bad';
+        /** What kind of 素材 it is: code that moves (motion), or imported media. */
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
         still?: string;
         clip?: string;
         gone?: boolean;
@@ -1435,6 +1447,7 @@ export const OPERATIONS: Operation[] = [
           name: a.name,
           title: a.name,
           detail: `素材 · ${a.type}${a.description ? ' · ' + a.description : ''}`,
+          media: mediaOf(a.type),
           folder: folderOf('asset', a.name),
           tags: [],
           good: a.good.length,
@@ -1445,7 +1458,9 @@ export const OPERATIONS: Operation[] = [
           kind: 'reference',
           name: r.path,
           title: r.name,
-          detail: `参考 · ${r.duration.toFixed(1)} s`,
+          // a video brought in to learn from is a video 素材 like any other: @ it to ask the agent to follow it
+          detail: `素材 · 视频 · ${r.duration.toFixed(1)} s`,
+          media: 'video',
           folder: folderOf('reference', r.path),
           tags: [],
           good: r.good.length,

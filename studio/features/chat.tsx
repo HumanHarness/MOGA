@@ -39,7 +39,6 @@ import {
   send,
   skills,
   stop,
-  templates,
   timeline,
   restoreTo,
   versions,
@@ -443,9 +442,9 @@ function mentionOptions(query: string): Option[] {
     out.push({
       key: 'reference:' + r.path,
       label: r.name,
-      detail: `参考 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      detail: `视频 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
       search: r.path,
-      group: '参考',
+      group: '素材',
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
@@ -471,15 +470,6 @@ function mentionOptions(query: string): Option[] {
         icon: 'component',
         ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
       });
-  for (const t of templates())
-    out.push({
-      key: 'template:' + t.name,
-      label: t.name,
-      detail: '模板',
-      group: '模板',
-      icon: 'layout-template',
-      ref: { kind: 'template', id: t.name, label: t.name },
-    });
   // every word must match the path, the description or the tags: "cta 不好", "teaser/endcard", "@agent"
   const words = query
     .toLowerCase()

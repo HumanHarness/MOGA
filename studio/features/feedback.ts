@@ -110,7 +110,7 @@ export const levels = computed(() => {
   out.push({
     key: 'composition',
     label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
-    detail: tl.asset ? '素材' : tl.reference ? '参考' : '整段',
+    detail: tl.asset ? '素材' : tl.reference ? '视频' : '整段',
     active: s.scope === 'composition',
     go: pickComposition,
   });

@@ -10,7 +10,7 @@ export const SCOPE: Record<Example['scope'], string> = {
   track: '轨道',
   layer: '图层',
   asset: '素材',
-  reference: '参考',
+  reference: '视频',
 };
 export const regionText = (r: Region) => `${Math.round(r.w)}×${Math.round(r.h)} @ ${Math.round(r.x)},${Math.round(r.y)}`;
 

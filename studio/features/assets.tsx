@@ -19,16 +19,12 @@ const seek = (t: number) => {
 };
 import { SCOPE, where } from './describe';
 
-function ExampleCard(props: { e: Example }) {
+/** A good / bad mark: the frame it was judged on (a stretch plays its clip as it looked then), what was said, and what
+ * to do with it. */
+export function ExampleCard(props: { e: Example }) {
   const e = props.e;
-  const naming = signal(false);
-  const name = signal('');
   const watching = signal(false);
-  const promote = async () => {
-    await op('promote_example', { id: e.id, name: name().trim() });
-    naming.set(false);
-    await refresh();
-  };
+
   return (
     <View
       class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)"
@@ -79,32 +75,12 @@ function ExampleCard(props: { e: Example }) {
                 onPress={() => send(`把这个反例变成能抓到它的规则`, 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
               />
             )
-          ) : e.promoted ? (
-            <Chip label={`已复用为 ${e.promoted.asset ?? e.promoted.template}`} icon="layout-template" />
-          ) : (
-            <Button label="存成可复用" icon="layout-template" variant="text" size="sm" onPress={() => naming.set(true)} testID="promote" />
-          )}
+          ) : null}
           <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'example', id: e.id })} />
           <If when={e.t !== undefined || e.from !== undefined}>
             <Button label="跳到" icon="play" variant="text" size="sm" onPress={() => seek(e.t ?? e.from ?? 0)} />
           </If>
         </View>
-        <If when={naming()}>
-          <View class="flex-row items-center gap-(--space-3)">
-            <View class="flex-1">
-              <TextField
-                value={name()}
-                onChange={name.set}
-                onSubmit={promote}
-                autoFocus
-                label="正例的名字"
-                placeholder="名字，比如 cardTrio"
-                testID="promote-name"
-              />
-            </View>
-            <Button label="保存" size="sm" onPress={promote} disabled={!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name())} />
-          </View>
-        </If>
       </View>
     </View>
   );
@@ -123,6 +99,7 @@ type Row = {
   good?: number;
   bad?: number;
   verdict?: 'good' | 'bad';
+  media?: Media;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
   /** A copy taken from another project. */
@@ -137,10 +114,22 @@ type Listing = {
   counts: Record<Kind, number>;
 };
 
+// what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
+// 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
+const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
+const MEDIA: { id: Media; label: string; icon: IconName }[] = [
+  { id: 'motion', label: '动效', icon: 'component' },
+  { id: 'video', label: '视频', icon: 'video' },
+  { id: 'image', label: '图片', icon: 'image' },
+  { id: 'audio', label: '音频', icon: 'mic' },
+  { id: 'subtitle', label: '字幕', icon: 'type' },
+];
+const media = signal<Media[]>([]);
 const KIND_NAME: Record<Kind, string> = {
   composition: '合成',
   asset: '素材',
-  reference: '参考',
+  reference: '素材',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -173,7 +162,8 @@ export async function browse() {
     await op<Listing>('browse', {
       folder: folder(),
       scope: scope(),
-      ...(kinds().length ? { kind: kinds() } : {}),
+      // 素材 covers the videos brought in to learn from too
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -414,9 +404,9 @@ export function AssetsPane() {
       </View>
       {/* kinds as filter chips: none picked shows every kind */}
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
-        {(['composition', 'asset', 'reference', 'template', 'skill', 'example'] as Kind[]).map((k) => (
+        {SHOWN.map((k) => (
           <Chip
-            label={`${KIND_NAME[k]} ${counts()?.[k] ?? ''}`}
+            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) : 0) || ''}`}
             icon={KIND_ICON[k]}
             selected={kinds().includes(k)}
             onPress={() => toggle(k)}
@@ -424,6 +414,20 @@ export function AssetsPane() {
           />
         ))}
       </View>
+      {/* 素材 by what it is: code that moves, or media brought in */}
+      <If when={kinds().includes('asset')}>
+        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="media">
+          {MEDIA.map((m) => (
+            <Chip
+              label={m.label}
+              icon={m.icon}
+              selected={media().includes(m.id)}
+              onPress={() => media.set(media().includes(m.id) ? media().filter((x) => x !== m.id) : [...media(), m.id])}
+              testID={`media-${m.id}`}
+            />
+          ))}
+        </View>
+      </If>
       <Crumbs />
       <If when={making()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
@@ -459,10 +463,12 @@ export function AssetsPane() {
           </Press>
         ))}
         {/* marks keep their richer card (the clip plays in place); everything else is a row */}
-        {(listing()?.items ?? []).map((r) => {
-          const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
-          return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
-        })}
+        {(listing()?.items ?? [])
+          .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
+          .map((r) => {
+            const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
+            return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
+          })}
         <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
           <Empty
             icon="folder"

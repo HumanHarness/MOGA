@@ -78,15 +78,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`assets-${colorScheme}`));
-    await app.press('id:kind-example');
-    await app.waitFor('id:browser', { timeout: 10000 });
-    await app.wait(1200);
+    await app.press('id:kind-asset');
+    await app.press('id:media-video');
+    await app.wait(800);
     await app.screenshot(out(`library-${colorScheme}`));
 
-    // a reference video as a tab, a part of its frame circled
-    await app.press('id:kind-example');
-    await app.press('label:打开参考 reference');
-    await app.waitFor('label:参考 reference', { timeout: 10000 });
+    // a video brought in to learn from, as a tab, a part of its frame circled
+    await app.press('label:打开素材 reference');
+    await app.waitFor('label:视频 reference', { timeout: 10000 });
     await app.type('id:clock', '12');
     await app.wait(1500);
     await app.drag('id:inspector', { x: 300, y: 160 });
@@ -94,10 +93,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`reference-${colorScheme}`));
     await app.press('label:取消选中');
 
-    // a project plugin's panel on the rail, then settings
-    await app.press('id:rail-marks');
-    await app.wait(2000);
-    await app.screenshot(out(`plugin-${colorScheme}`));
+    // settings
     await app.press('id:rail-settings');
     await app.waitFor('id:settings', { timeout: 5000 });
     await app.wait(600);

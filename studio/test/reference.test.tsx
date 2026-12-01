@@ -8,8 +8,8 @@ test('mark a part of a reference video', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:rail-library');
-  await app.press('label:打开参考 reference');
-  await app.waitFor('label:参考 reference', { timeout: 10000 });
+  await app.press('label:打开素材 reference');
+  await app.waitFor('label:视频 reference', { timeout: 10000 });
   await app.type('id:clock', '12');
   await app.wait(1500);
   await app.drag('id:inspector', { x: 300, y: 160 });

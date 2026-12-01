@@ -10,6 +10,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
 import { fmt, resolveNote, timeline } from '../store';
+import { ExampleCard } from './assets';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 
@@ -88,9 +89,7 @@ export function CommentsPane() {
         ))}
       </View>
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="comments">
-        {shown().map((it) => (
-          <Row it={it} fps={timeline()?.fps ?? 30} />
-        ))}
+        {shown().map((it) => (it.example ? <ExampleCard e={it.example} /> : <Row it={it} fps={timeline()?.fps ?? 30} />))}
         <If when={!shown().length}>
           <Empty
             icon="sticky-note"
