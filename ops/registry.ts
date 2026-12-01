@@ -10,20 +10,7 @@ import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import {
-  codebases,
-  checkCodebaseName,
-  cloneDir,
-  cloneRepo,
-  findCode,
-  isGitUrl,
-  nameFor,
-  readCode,
-  repoName,
-  splitCodeId,
-  summarize,
-  type Codebase,
-} from './codebases.ts';
+import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
@@ -1498,7 +1485,7 @@ export const OPERATIONS: Operation[] = [
     name: 'link_codebase',
     fr: 'FR1',
     description:
-      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and code_files / read_code read them. Returns what it holds: how many source files, the token files, how many components and styles.',
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
     mutates: true,
     input: {
       type: 'object',
@@ -1580,44 +1567,10 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'code_files',
-    fr: 'FR1',
-    description:
-      'Find source files, and folders of them, in the linked codebases. q: words that must all appear in the path (or the letters of one in order: "btn" finds Button.tsx); role: tokens (design tokens, themes, colours, tailwind config), component, style, code or doc. The look comes first: tokens, then components, then styles. Each file is { codebase, path, role, bytes }, a folder { codebase, path, folder: true, files }; "<codebase>/<path>" is how @ and read_code name it.',
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string' },
-        codebase: { type: 'string' },
-        role: { enum: ['tokens', 'component', 'style', 'code', 'doc'] },
-        limit: { type: 'integer', minimum: 1, maximum: 500, default: 30 },
-      },
-    },
-    positional: ['q'],
-    run: (ctx, i) => findCode(codebases(ctx.project.config), i),
-  },
-  {
-    name: 'read_code',
-    fr: 'FR1',
-    description:
-      'Read a source file of a linked codebase, whole or lines from..to (1-based), up to 256 KB at a time. file is "<codebase>/<path>" as code_files and @ name it. Returns the text with how many lines the file has and where it is on disk.',
-    input: {
-      type: 'object',
-      required: ['file'],
-      properties: { file: { type: 'string' }, from: { type: 'integer', minimum: 1 }, to: { type: 'integer', minimum: 1 } },
-    },
-    positional: ['file'],
-    run: (ctx, i) => {
-      const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.file);
-      if (!rel) throw new Error('name a file: "<codebase>/<path>" (code_files lists them)');
-      return readCode(codebase, rel, i.from, i.to);
-    },
-  },
-  {
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -1660,6 +1613,9 @@ export const OPERATIONS: Operation[] = [
         verdict?: 'good' | 'bad';
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
         media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code';
+        /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
+        role?: string;
+        isFolder?: boolean;
         still?: string;
         clip?: string;
         gone?: boolean;
@@ -1768,6 +1724,20 @@ export const OPERATIONS: Operation[] = [
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
         });
+      // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
+      if (i.kind?.includes('code') && (i.q ?? '').trim())
+        for (const f of findCode(codebases(ctx.project.config), { q: i.q, limit: 12 }))
+          rows.push({
+            kind: 'code',
+            name: `${f.codebase}/${f.path}`,
+            title: path.basename(f.path) + (f.folder ? '/' : ''),
+            detail: f.folder ? `文件夹 · ${f.files} 个文件` : { tokens: '设计令牌', component: '组件', style: '样式', code: '代码', doc: '文档' }[f.role],
+            media: 'code',
+            role: f.role,
+            ...(f.folder ? { isFolder: true } : {}),
+            folder: '',
+            tags: [],
+          });
       // where each composition and asset came from, and who else uses it
       const scope = i.scope ?? 'here';
       const others = scope === 'here' ? [] : exchange.otherProjects(ctx.project);
@@ -1802,7 +1772,8 @@ export const OPERATIONS: Operation[] = [
           under(r.folder) &&
           (!i.kind?.length || i.kind.includes(r.kind)) &&
           (!i.tag || r.tags.includes(i.tag)) &&
-          words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w)),
+          // code rows were matched already (fuzzy letters too)
+          (r.kind === 'code' || words.every((w: string) => `${r.name} ${r.title} ${r.detail} ${r.tags.join(' ')}`.toLowerCase().includes(w))),
       );
       // the folders right inside this one, each with everything filed below it
       const all = folders(ctx.project);

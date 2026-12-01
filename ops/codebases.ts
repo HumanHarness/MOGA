@@ -1,6 +1,6 @@
 // Codebases (DP1.3): the product's own source, linked where it is on disk (moga.json "codebases", never copied), so a
 // video can be built from the product's real components and design tokens instead of a look-alike. A person links a
-// folder once; then @ reaches any file in it, and the agent reads what it needs (code_files, read_code).
+// folder once; then @ reaches any file or folder in it, and the agent reads what it needs with its own file tools.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,9 +48,6 @@ const STYLE = new Set(['.css', '.scss', '.sass', '.less', '.styl']);
 const UI = new Set(['.tsx', '.jsx', '.vue', '.svelte', '.astro', '.swift', '.kt', '.dart']);
 /** Files past this many are not listed: a link is for a product's source, not a disk. */
 const MAX_FILES = 50_000;
-/** What read_code returns at most, and what a mention carries inline. */
-export const READ_LIMIT = 256 * 1024;
-
 export function roleOf(rel: string): CodeRole {
   const base = path.basename(rel);
   const ext = path.extname(base).toLowerCase();
@@ -175,49 +172,13 @@ export function inside(cb: Codebase, rel: string): string {
   if (f !== root && !f.startsWith(root + path.sep)) throw new Error(`"${rel}" is outside codebase ${cb.name}`);
   return f;
 }
-/** The source files under a folder of a codebase ("" is all of it). */
-export const filesUnder = (cb: Codebase, dir: string) => sourceFiles(cb.path).filter((f) => !dir || f.path.startsWith(dir.replace(/\/+$/, '') + '/'));
-/** The file a mention or read_code names, kept inside its codebase. */
-export function codeFile(cb: Codebase, rel: string): string {
-  const f = inside(cb, rel);
-  if (!fs.existsSync(f) || !fs.statSync(f).isFile()) throw new Error(`no file "${rel}" in codebase ${cb.name}`);
-  return f;
-}
-
-/** "name/some/file.tsx" (how @ and chat_send name a file) split into its codebase and its path. */
+/** "name/some/file.tsx" (how @ and chat_send name a file or folder) split into its codebase and its path. */
 export function splitCodeId(all: Codebase[], id: string): { codebase: Codebase; path: string } {
   const k = id.indexOf('/');
   const name = k < 0 ? id : id.slice(0, k);
   const cb = all.find((c) => c.name === name);
   if (!cb) throw new Error(`no codebase "${name}" (list_codebases)`);
   return { codebase: cb, path: k < 0 ? '' : id.slice(k + 1) };
-}
-
-/** Lines of a file, numbered, from line `from` to `to` (1-based, inclusive), cut at READ_LIMIT. */
-export function readCode(cb: Codebase, rel: string, from = 1, to?: number) {
-  const f = codeFile(cb, rel);
-  const all = fs.readFileSync(f, 'utf8').split('\n');
-  const start = Math.max(1, from);
-  const end = Math.min(all.length, to ?? all.length);
-  let text = '';
-  let k = start;
-  for (; k <= end; k++) {
-    const line = all[k - 1];
-    if (text.length + line.length + 1 > READ_LIMIT) break;
-    text += line + '\n';
-  }
-  const last = k - 1;
-  return {
-    codebase: cb.name,
-    path: rel,
-    file: f,
-    role: roleOf(rel),
-    lines: all.length,
-    from: start,
-    to: last,
-    ...(last < end ? { cut: `stopped at line ${last} (${READ_LIMIT / 1024} KB); read on with from=${last + 1}` } : {}),
-    text,
-  };
 }
 
 /** What a codebase holds, for a person and for the agent: how many files, and the ones that carry the look. */

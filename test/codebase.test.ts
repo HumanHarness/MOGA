@@ -51,29 +51,16 @@ test('a codebase is linked where it is, and the library lists it', async () => {
   assert.match(lib.items[0].detail, /代码库 · 6 个文件 · 2 个组件 · 1 个设计令牌文件/);
 });
 
-test('code_files finds files the way @ does: the look first, fuzzy letters too', async () => {
-  const all = await run('code_files', {});
-  assert.equal(all[0].path, 'src/theme/tokens.ts');
-  assert.equal(all[0].role, 'tokens');
-  assert.deepEqual(
-    all.slice(1, 3).map((f: { path: string }) => f.path),
-    ['src/components/Button.tsx', 'src/components/ChatList.tsx'],
-  );
-  assert.equal((await run('code_files', { q: 'btn' }))[0].path, 'src/components/Button.tsx');
-  assert.equal((await run('code_files', { q: 'components chat' }))[0].path, 'src/components/ChatList.tsx');
-  assert.deepEqual(
-    (await run('code_files', { role: 'style' })).map((f: { path: string }) => f.path),
-    ['src/styles/app.css'],
-  );
-});
-
-test('read_code reads a file and stays inside its codebase', async () => {
-  const r = await run('read_code', { file: 'tobs-web/src/components/Button.tsx', from: 2, to: 2 });
-  assert.equal(r.text, '  return <button className="rounded-full">Send</button>;\n');
-  assert.equal(r.lines, 4);
-  assert.equal(r.role, 'component');
-  await assert.rejects(run('read_code', { file: 'tobs-web/../../etc/passwd' }), /outside/);
-  await assert.rejects(run('read_code', { file: 'nope/a.ts' }), /no codebase/);
+test('@ searches files and folders through browse: the look first, fuzzy letters too', async () => {
+  const find = async (q: string) => (await run('browse', { kind: ['code'], q })).items.map((r: { name: string }) => r.name);
+  assert.deepEqual((await find('btn'))[0], 'tobs-web/src/components/Button.tsx');
+  assert.deepEqual((await find('components'))[0], 'tobs-web/src/components');
+  assert.deepEqual((await find('components chat'))[0], 'tobs-web/src/components/ChatList.tsx');
+  assert.ok((await find('theme')).includes('tobs-web/src/theme/tokens.ts'));
+  // the library itself lists no files unless asked for them
+  assert.equal((await run('browse', { q: 'button' })).items.filter((r: { kind: string }) => r.kind === 'code').length, 0);
+  // and MOGA adds no file tools: the agent reads with its own
+  assert.ok(!registry.operations.some((o: { name: string }) => o.name === 'read_code' || o.name === 'code_files'));
 });
 
 test('a mention of a code file carries the file; one of a codebase, its token files', () => {
@@ -89,9 +76,10 @@ test('a mention of a code file carries the file; one of a codebase, its token fi
     ],
   };
   const words = ctx.chats.compose(chat, m);
-  assert.match(words, /<mention kind="code" file="tobs-web\/src\/components\/Button.tsx" path="[^"]+Button.tsx" role="component" lines="4">/);
-  assert.match(words, /rounded-full/);
-  assert.match(words, /<mention kind="codebase" name="tobs-web"[^>]*>\n {2}<tokens file="tobs-web\/src\/theme\/tokens.ts"\/>/);
+  assert.match(words, /<mention kind="code" codebase="tobs-web" path="[^"]+\/src\/components\/Button.tsx" role="component"\/>/);
+  assert.match(words, /<mention kind="codebase" name="tobs-web"[^>]*>\n {2}<tokens path="[^"]+\/src\/theme\/tokens.ts"\/>/);
+  const folder = ctx.chats.compose(chat, { ...m, refs: [{ kind: 'code' as const, id: 'tobs-web/src/components' }] });
+  assert.match(folder, /<mention kind="code-folder" codebase="tobs-web" path="[^"]+\/src\/components"\/>/);
   assert.match(ctx.chats.system(chat), /product's own source is linked \(tobs-web at /);
 });
 
@@ -100,22 +88,6 @@ test('unlinking leaves the folder alone', async () => {
   assert.ok(fs.existsSync(path.join(app, 'src/components/Button.tsx')));
   assert.deepEqual(await run('list_codebases', {}), []);
   assert.doesNotMatch(ctx.chats.system(ctx.chats.create('deepseek')), /product's own source/);
-});
-
-test('@ reaches folders too, and a folder mention lists its files', async () => {
-  await run('link_codebase', { path: app, name: 'tobs-web' });
-  const hits = await run('code_files', { q: 'components' });
-  assert.deepEqual(hits[0], { codebase: 'tobs-web', path: 'src/components', role: 'code', bytes: 0, folder: true, files: 2 });
-  const words = ctx.chats.compose(ctx.chats.create('deepseek'), {
-    id: 'm2',
-    role: 'user',
-    text: '用这些组件',
-    at: '',
-    refs: [{ kind: 'code', id: 'tobs-web/src/components' }],
-  });
-  assert.match(words, /<mention kind="code-folder" folder="tobs-web\/src\/components" path="[^"]+" files="2">/);
-  assert.match(words, /<file path="tobs-web\/src\/components\/Button.tsx" role="component"\/>/);
-  await run('unlink_codebase', { name: 'tobs-web' });
 });
 
 test('a Git remote is told from a path, and named by its repository', async () => {

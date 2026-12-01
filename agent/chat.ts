@@ -12,7 +12,7 @@ import { Library, type Example } from '../ops/library.ts';
 import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
-import { codebases, filesUnder, findCode, inside, readCode, READ_LIMIT, splitCodeId, summarize } from '../ops/codebases.ts';
+import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
@@ -233,28 +233,15 @@ export class Chats {
       if (r.kind === 'codebase') {
         const c = summarize(splitCodeId(codebases(this.project.config), r.id).codebase);
         return `<${tag} kind="codebase" name="${c.name}" folder="${esc(c.path)}" files="${c.files}" components="${c.components}" styles="${c.styles}">${c.tokens
-          .map((t) => `\n  <tokens file="${esc(c.name + '/' + t)}"/>`)
+          .map((t) => `\n  <tokens path="${esc(path.join(c.path, t))}"/>`)
           .join('')}\n</${tag}>`;
       }
       if (r.kind === 'code') {
-        // the file goes along whole when it is small enough: every engine reads it the same, without a tool call
+        // a file or a folder of the product's source, where it is on disk: the agent reads it with its own tools
         const { codebase, path: rel } = splitCodeId(codebases(this.project.config), r.id);
-        if (fs.statSync(inside(codebase, rel)).isDirectory()) {
-          // a folder: what is in it, the look first, so the agent picks what to read
-          const dir = rel.replace(/\/+$/, '');
-          const all = filesUnder(codebase, dir);
-          const shown = findCode([codebase], { limit: 100_000 })
-            .filter((x) => !x.folder && (!dir || x.path.startsWith(dir + '/')))
-            .slice(0, 200);
-          return `<${tag} kind="code-folder" folder="${esc(r.id)}" path="${esc(inside(codebase, rel))}" files="${all.length}">${shown
-            .map((x) => `\n  <file path="${esc(codebase.name + '/' + x.path)}" role="${x.role}"/>`)
-            .join('')}${all.length > shown.length ? `\n  (${all.length - shown.length} more: code_files)` : ''}\n</${tag}>`;
-        }
-        const f = readCode(codebase, rel, 1, undefined);
-        const whole = !f.cut && f.text.length <= READ_LIMIT / 8;
-        return `<${tag} kind="code" file="${esc(r.id)}" path="${esc(f.file)}" role="${f.role}" lines="${f.lines}">${
-          whole ? `\n${f.text.replace(/<\/(mention|looking-at)>/g, '<\\/$1>')}` : `\n(${f.lines} lines: read it with read_code)\n`
-        }</${tag}>`;
+        const f = inside(codebase, rel);
+        const folder = fs.statSync(f).isDirectory();
+        return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
@@ -272,7 +259,7 @@ export class Chats {
   private codeNote(): string {
     const all = codebases(this.project.config);
     if (!all.length) return '';
-    return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source, not from a guess: find its design tokens and components with code_files (role tokens / component), read them with read_code (or your own file tools), carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code"> is a file the person pointed at, often with its text; a <mention kind="code-folder"> a folder, with its files listed; a <mention kind="codebase"> a whole codebase. Never change files in a codebase.`;
+    return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source, not from a guess: read its design tokens and components with your own file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code"> is a file the person pointed at, a <mention kind="code-folder"> a folder, a <mention kind="codebase"> a whole codebase (with its token files): read them first. Never change files in a codebase.`;
   }
 
   system(c: Chat): string {

@@ -107,7 +107,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -152,6 +152,7 @@ const KIND_NAME: Record<Kind, string> = {
   reference: '素材',
   media: '素材',
   codebase: '代码库',
+  code: '代码文件',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -162,6 +163,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   reference: 'video',
   media: 'image',
   codebase: 'folder-code',
+  code: 'file-code',
   template: 'layout-template',
   skill: 'slash',
   example: 'quote',

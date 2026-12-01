@@ -372,8 +372,9 @@ type Option = {
 // the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
 // which searches every file; the look comes first: tokens, components, styles)
 const codebases = signal<Codebase[]>([]);
-const codeHits = signal<CodeFile[]>([]);
-const ROLE_NAME: Record<CodeFile['role'], string> = { tokens: '设计令牌', component: '组件', style: '样式', code: '代码', doc: '文档' };
+/** A file or folder of a codebase, as browse lists it for @. */
+type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
+const codeHits = signal<CodeRow[]>([]);
 function codeOptions(query: string): Option[] {
   const words = query
     .toLowerCase()
@@ -391,16 +392,15 @@ function codeOptions(query: string): Option[] {
       ref: { kind: 'codebase' as const, id: c.name, label: c.name },
     }));
   for (const f of codeHits()) {
-    const name = f.path.split('/').pop() ?? f.path;
-    const dir = f.path.slice(0, f.path.length - name.length).replace(/\/$/, '');
+    const at = f.name.slice(0, f.name.lastIndexOf('/'));
     out.push({
-      key: `code:${f.codebase}/${f.path}`,
-      label: f.folder ? name + '/' : name,
-      detail: f.folder ? `文件夹 · ${f.files} 个文件 · ${f.codebase}${dir ? '/' + dir : ''}` : `${ROLE_NAME[f.role]} · ${f.codebase}${dir ? '/' + dir : ''}`,
+      key: 'code:' + f.name,
+      label: f.title,
+      detail: `${f.detail} · ${at}`,
       group: '代码',
-      icon: f.folder ? 'folder-code' : 'file-code',
-      search: f.path,
-      ref: { kind: 'code', id: `${f.codebase}/${f.path}`, label: f.folder ? name + '/' : name },
+      icon: f.isFolder ? 'folder-code' : 'file-code',
+      search: f.name,
+      ref: { kind: 'code', id: f.name, label: f.title },
     });
   }
   return out;
@@ -627,8 +627,8 @@ function Composer() {
     latest = at ? a!.query.trim() : '';
     if (!latest) return codeHits.set([]);
     const q = latest;
-    void op<CodeFile[]>('code_files', { q, limit: 8 }).then(
-      (hits) => latest === q && codeHits.set(hits),
+    void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
+      (r) => latest === q && codeHits.set(r.items.slice(0, 8)),
       () => codeHits.set([]),
     );
   });
