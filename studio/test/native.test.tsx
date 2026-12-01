@@ -6,6 +6,13 @@
 import { open, test } from 'nsh/test';
 
 const out = (name: string) => `../out/studio-native/${name}.png`;
+type App = Awaited<ReturnType<typeof open>>;
+/** A picture, and a log line saying where the stage sits in it, so scripts/native-check.ts looks at the stage alone. */
+async function shot(app: App, name: string) {
+  await app.screenshot(out(name));
+  const b = app.layout('id:stage');
+  if (b) console.log(`stage-box ${name}.png ${b.x} ${b.y} ${b.width} ${b.height}`);
+}
 
 test('launch: one window, the preview draws the composition', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
@@ -20,23 +27,25 @@ test('launch: one window, the preview draws the composition', async () => {
   // (the web target has no windows, so it reports none: the check is for the desktop hosts)
   const ids = app.windowIds();
   if (ids.length > 1) throw new Error(`expected one window at launch, got ${ids.length}: ${ids.join(', ')}`);
-  await app.screenshot(out('launch'));
+  await shot(app, 'launch');
   // seek into the middle of the film: the stage must draw something there (scripts/native-check.ts looks)
   await app.press('label:场景 team');
   await app.wait(1500);
-  await app.screenshot(out('stage-team'));
+  await shot(app, 'stage-team');
 }, 90000);
 
 test('every side panel opens and draws', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
   await app.waitFor('id:stage', { timeout: 20000 });
-  for (const [label, id] of [
-    ['素材', 'browser'],
-    ['历史', 'history'],
-    ['对话', 'session-list'],
+  for (const [label, id, then] of [
+    ['素材', 'browser', ''],
+    ['历史', 'history', ''],
+    ['对话', 'session-list', 'id:sessions'],
   ] as const) {
     await app.press(`label:${label}`);
-    await app.waitFor(`id:${id}`, { timeout: 10000 }).catch(() => undefined);
+    if (then) await app.press(then);
+    // a panel that does not show what it should fails here, rather than leaving a wrong picture behind
+    await app.waitFor(`id:${id}`, { timeout: 10000 });
     await app.wait(600);
     await app.screenshot(out(`panel-${id}`));
   }
