@@ -1371,7 +1371,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, templates and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -1458,6 +1458,16 @@ export const OPERATIONS: Operation[] = [
           title: t.name,
           detail: `模板 · ${t.duration.toFixed(1)} s · ${t.description}`,
           folder: folderOf('template', t.name),
+          tags: [],
+        });
+      // skills are part of the library too: what "/name" asks the agent to do, MOGA's own and the project's
+      for (const k of ctx.chats.skills())
+        rows.push({
+          kind: 'skill',
+          name: k.name,
+          title: '/' + k.name,
+          detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
+          folder: folderOf('skill', k.name),
           tags: [],
         });
       for (const e of ex)

@@ -27,6 +27,7 @@ import {
   draftQuotes,
   defaultEngine,
   draftRefs,
+  draftSkill,
   engines,
   examples,
   references,
@@ -528,7 +529,7 @@ const REF_ICON: Record<Ref['kind'], IconName> = {
 function Composer() {
   const text = signal('');
   const caret = signal(0);
-  const skill = signal('');
+  const skill = draftSkill;
   const busy = computed(() => chat()?.messages.at(-1)?.status === 'running');
   // the @ or / being typed just before the caret (Tobs: activeMentionQuery, activeSkillQuery)
   const active = computed(() => {

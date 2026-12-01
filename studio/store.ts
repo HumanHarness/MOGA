@@ -339,6 +339,8 @@ export const chats = signal<ChatSummary[]>([]);
 export const chat = signal<Chat | null>(null);
 export const draftQuotes = signal<Quote[]>([]);
 export const draftRefs = signal<Ref[]>([]);
+/** The skill (/name) the next message asks for: picked with / or from the library. */
+export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
 export const sessionsOpen = signal(false);
 /** Whether a message carries the open tab as context (on by default; the composer's tab chip turns it off). */

@@ -10,7 +10,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
-import { composition, dragging, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
+import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
 import type { Ref } from '../api';
 
 const seek = (t: number) => {
@@ -112,7 +112,7 @@ function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'template' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -142,6 +142,7 @@ const KIND_NAME: Record<Kind, string> = {
   asset: '素材',
   reference: '参考',
   template: '模板',
+  skill: '技能',
   example: '案例',
 };
 const KIND_ICON: Record<Kind, IconName> = {
@@ -149,6 +150,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   asset: 'shapes',
   reference: 'video',
   template: 'layout-template',
+  skill: 'slash',
   example: 'quote',
 };
 
@@ -193,8 +195,17 @@ const enter = (f: string) => {
 };
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
+/** Puts a row into the conversation's message: a skill as the /skill it asks for, anything else as a reference. */
+function cite(r: Row) {
+  if (r.kind === 'skill') return draftSkill.set(r.name);
+  const ref = refOf(r);
+  if (ref) mention(ref);
+}
+/** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
+const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill';
 function open(r: Row) {
   if (r.project) return void importRow(r);
+  if (!opens(r)) return cite(r);
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') openTab({ kind: r.kind, name: r.name });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
@@ -296,7 +307,11 @@ export const dragProps = (ref: () => Ref | null) => ({
   onPanEnd: () => setTimeout(() => dragging.set(null), 0),
 });
 const refOf = (r: Row): Ref | null =>
-  r.project ? null : r.kind === 'example' ? { kind: 'example', id: r.name, label: r.title } : { kind: r.kind, id: r.name, label: r.title };
+  r.project || r.kind === 'skill'
+    ? null
+    : r.kind === 'example'
+      ? { kind: 'example', id: r.name, label: r.title }
+      : { kind: r.kind, id: r.name, label: r.title };
 
 function ItemRow(props: { r: Row }) {
   const r = props.r;
@@ -361,22 +376,20 @@ function ItemRow(props: { r: Row }) {
           onPress={() => void importRow(r)}
           testID={`import-${r.kind}-${r.name}`}
         />
-      ) : r.kind === 'template' ? (
-        <IconButton
-          icon="plus"
-          label={`把模板 ${r.name} 插到播放头`}
-          size="sm"
-          onPress={async () => {
-            await op('use_template', {
-              template: r.name,
-              composition: composition(),
-              at: +playhead().toFixed(3),
-            });
-            await refresh();
-          }}
-        />
       ) : (
-        <IconButton icon="app-window" label={`打开${KIND_NAME[r.kind]} ${r.title}`} size="sm" onPress={() => open(r)} testID={`open-${r.kind}-${r.name}`} />
+        <>
+          {/* the library never edits a film itself: cite it in the conversation and say what to do with it */}
+          <IconButton
+            icon="at-sign"
+            label={`在对话里引用${KIND_NAME[r.kind]} ${r.title}`}
+            size="sm"
+            onPress={() => cite(r)}
+            testID={`cite-${r.kind}-${r.name}`}
+          />
+          {opens(r) ? (
+            <IconButton icon="app-window" label={`打开${KIND_NAME[r.kind]} ${r.title}`} size="sm" onPress={() => open(r)} testID={`open-${r.kind}-${r.name}`} />
+          ) : null}
+        </>
       )}
     </View>
   );
@@ -401,7 +414,7 @@ export function AssetsPane() {
       </View>
       {/* kinds as filter chips: none picked shows every kind */}
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
-        {(['composition', 'asset', 'reference', 'template', 'example'] as Kind[]).map((k) => (
+        {(['composition', 'asset', 'reference', 'template', 'skill', 'example'] as Kind[]).map((k) => (
           <Chip
             label={`${KIND_NAME[k]} ${counts()?.[k] ?? ''}`}
             icon={KIND_ICON[k]}
