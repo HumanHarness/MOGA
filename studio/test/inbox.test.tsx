@@ -13,8 +13,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:inbox', { timeout: 15000 });
     await app.wait(3000);
     await app.screenshot(out(`inbox-${colorScheme}`));
+    // the rest of the stack, opened
+    await app.press('id:inbox-more');
+    await app.wait(400);
+    await app.screenshot(out(`inbox-open-${colorScheme}`));
     // the newest batch, Claude Code's over MCP: its first element before and after
-    await app.press('label:看前后');
+    await app.press('label:看前后 >> nth=0');
     await app.waitFor('id:compare', { timeout: 10000 });
     await app.waitFor('id:stage-before', { timeout: 10000 });
     await app.wait(2500);

@@ -3,6 +3,7 @@
 // A card opens the batch before and after in a compare tab, where each verdict moves on to the next element waiting;
 // or it lets the whole batch stand. Setting a card aside only hides it here: the batch still waits in the history.
 import { computed, signal, Text, View } from 'nsh';
+import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import type { Batch } from '../api';
@@ -11,6 +12,8 @@ import { when } from './history';
 
 const SHOWN = 3;
 const aside = signal<string[]>([]);
+/** The stack shows the newest card only, so it hides little of the frame; opened, up to three. */
+const opened = signal(false);
 const keyOf = (b: Batch) => `${b.from}..${b.to}`;
 const shown = computed(() => batches().filter((b) => b.pending.length && !aside().includes(keyOf(b))));
 
@@ -27,7 +30,7 @@ export function openBatch(b: Batch) {
 function Card(props: { b: Batch }) {
   const b = props.b;
   return (
-    <View class="w-80 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-3) py-(--space-2) shadow-lg" testID={`inbox-${b.to}`}>
+    <View class="w-72 gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-3) py-(--space-2) shadow-lg" testID={`inbox-${b.to}`}>
       <View class="flex-row items-center gap-(--space-2)">
         <View class="h-6 w-6 items-center justify-center rounded-(--radius-full) bg-primary-container">
           <Icon name="bot" size={16} tone="on-primary-container" />
@@ -64,16 +67,27 @@ export function Inbox() {
     <If when={shown().length}>
       <View class="absolute right-(--space-3) top-(--space-3) items-end gap-(--space-2)" testID="inbox">
         {shown()
-          .slice(0, SHOWN)
+          .slice(0, opened() ? SHOWN : 1)
           .map((b) => (
             <Card b={b} />
           ))}
-        <If when={shown().length > SHOWN}>
-          <View class="rounded-(--radius-full) bg-surface-container-high px-(--space-3) py-(--space-1) shadow-lg">
+        <If when={shown().length > 1}>
+          <Press
+            onPress={() => opened.set(!opened())}
+            accessibilityLabel={opened() ? '收起' : '展开其余的'}
+            class="flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-surface-container-high px-(--space-3) py-(--space-1) shadow-lg hover:bg-accent"
+            testID="inbox-more"
+          >
             <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-foreground">
-              {`还有 ${shown().length - SHOWN} 批待看`}
+              {opened() ? '收起' : `还有 ${shown().length - 1} 批待看`}
             </Text>
-          </View>
+            <Icon name={opened() ? 'chevron-right' : 'chevron-down'} size={16} tone="muted-foreground" />
+          </Press>
+        </If>
+        <If when={opened() && shown().length > SHOWN}>
+          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+            {`另有 ${shown().length - SHOWN} 批在历史里`}
+          </Text>
         </If>
       </View>
     </If>

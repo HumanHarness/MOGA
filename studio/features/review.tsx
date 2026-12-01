@@ -134,7 +134,9 @@ export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
   return b.client ? `${CLIENTS[b.client] ?? b.client} · MCP` : '外部 Agent · MCP';
 }
 /** A changed stretch made by an agent outside MOGA's conversations: its feedback is a note it reads, not a message. */
-const outside = (from: string, to: string) => batches().some((b) => b.from === from && b.to === to && !b.by);
+const outside = (from: string, to: string) => !!batchOf(from, to) && !batchOf(from, to)!.by;
+/** The batch a stretch belongs to: the batch itself, or one of its steps opened from the history. */
+const batchOf = (from: string, to: string) => batches().find((b) => (b.from === from && b.to === to) || b.commits.includes(to));
 /** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
 export const queue = computed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
 /** After a verdict in the compare tab: on to the next element waiting, in this change first, then the next batch. */
@@ -156,7 +158,8 @@ export async function advance(from: string, to: string) {
 /** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
 export function skip(from: string, to: string, id: string | null) {
   const q = queue();
-  const k = q.findIndex((x) => x.b.from === from && x.b.to === to && x.u.id === id);
+  const mine = batchOf(from, to);
+  const k = q.findIndex((x) => x.b === mine && x.u.id === id);
   const next = q[(k + 1) % q.length];
   if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
   openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
@@ -387,7 +390,7 @@ export function TurnChanges(props: { m: Message }) {
           />
           <If when={waiting().length > 1}>
             <Button
-              label="全部接受"
+              label="全部同意"
               icon="check-check"
               variant="tonal"
               size="sm"
