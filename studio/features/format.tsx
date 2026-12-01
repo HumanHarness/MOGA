@@ -178,7 +178,7 @@ export function FormatDialog() {
       ) : null}
       <View class="gap-(--space-3)">
         <Text class={label}>{tr('format.size')}</Text>
-        <Segmented value={shape()} onChange={pickShape} items={SHAPES.map((s) => ({ value: s.value, label: s.ratio ?? tr('format.custom') }))} />
+        <Segmented value={shape()} onChange={pickShape} testID="shape" items={SHAPES.map((s) => ({ value: s.value, label: s.ratio ?? tr('format.custom') }))} />
         {shape() === 'custom' ? (
           <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
