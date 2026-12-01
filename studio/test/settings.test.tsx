@@ -5,7 +5,7 @@ import { expect, open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const)
   test(`settings over the panels, and a colour scheme of one's own (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
     await app.press('id:rail-settings');
     await app.waitFor('id:settings-screen');
@@ -20,6 +20,11 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-vibrant');
     await app.wait(500);
     await app.screenshot(out(`settings-scheme-${colorScheme}`));
+    // 通用: among others, what 发表 on a comment does unless the split button's arrow says otherwise
+    await app.press('id:settings-nav-general');
+    await app.waitFor('id:settings-after');
+    await app.wait(300);
+    await app.screenshot(out(`settings-general-${colorScheme}`));
     // the sections: each its own page
     await app.press('id:settings-nav-keys');
     await app.waitFor('id:key-play');

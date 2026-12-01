@@ -109,10 +109,17 @@ const applyScheme = (id: string) => {
   const s = (themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>)[id];
   setTheme(id === DEFAULT_SCHEME || !s ? null : { cssVars: { theme: base.cssVars.theme, light: s.light, dark: s.dark } });
 };
+/** Light, dark, or whatever the system shows (and changes to): kept on this device. */
+export type Appearance = 'light' | 'dark' | 'system';
+export const appearance = signal<Appearance>('system');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
   lang.set(s.lang ?? null);
+  if (s.appearance) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
+  }
   defaultEngine.set(s.engine ?? null);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
@@ -120,19 +127,23 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
   if (s.lang !== undefined) lang.set(s.lang);
+  if (s.appearance !== undefined) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
+  }
   if (s.engine !== undefined) defaultEngine.set(s.engine);
   if (s.scheme !== undefined) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
 }
 
-export function setMode(m: 'light' | 'dark') {
-  mode.set(m);
-  setColorScheme(m);
+/** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
+export function setMode(m: Appearance) {
+  saveSettings({ appearance: m });
 }
 
 export async function loadProject() {
@@ -343,7 +354,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
 }
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
-export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string) {
+export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string, rating: Rating = {}) {
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
@@ -351,10 +362,36 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
     ...(at.scene ? { scene: at.scene } : {}),
     ...(at.layer ? { layer: at.layer } : {}),
     text,
+    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
+    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
+    ...(rating.tags?.length ? { tags: rating.tags } : {}),
   });
   await refresh();
   refer({ kind: 'note', composition: composition(), id: n.id });
   return n;
+}
+/**
+ * What happens once a comment or a mark is said (the feedback card's split button, and Settings › 通用):
+ * - `fix`: the agent is asked to fix it at once, in a new conversation;
+ * - `chat`: it is sent into the conversation that is open (a new one if none is);
+ * - `note`: it is only kept, waiting in the composer as a chip to talk about later (the chat is not opened).
+ */
+export type AfterSaying = 'fix' | 'chat' | 'note';
+export const afterSaying = signal<AfterSaying>('note');
+void Storage.getItem('moga.after-saying').then((v) => (v === 'fix' || v === 'chat' || v === 'note') && afterSaying.set(v));
+export function setAfterSaying(v: AfterSaying) {
+  afterSaying.set(v);
+  void Storage.setItem('moga.after-saying', v);
+}
+/** Does what `afterSaying` says with what was just said (its record already waits in the composer as a chip). */
+export async function followUp(text: string, how: AfterSaying = afterSaying()) {
+  if (how === 'note') return;
+  if (how === 'fix') {
+    const ready = engines().find((e) => e.ok && e.id === sendingTo()) ?? engines().find((e) => e.ok);
+    if (ready) await newChat(ready.id);
+  }
+  openSide('chat');
+  await send(text || '按这条反馈改');
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
 export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
@@ -544,3 +581,11 @@ export async function stop() {
   const c = chat();
   if (c) await op('stop_chat', { id: c.id });
 }
+
+/** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
+ * as the tests do). It shows on every launch, and again from the projects panel. */
+export const launching = signal<boolean | null>(null);
+void Storage.getItem('moga.launcher')
+  .catch(() => null)
+  .then((v) => launching.set(v !== 'off'));
+export const showLauncher = () => launching.set(true);

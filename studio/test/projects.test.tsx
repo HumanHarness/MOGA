@@ -6,7 +6,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`projects ${colorScheme}`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-projects');
     await app.waitFor('id:projects');

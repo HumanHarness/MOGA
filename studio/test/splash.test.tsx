@@ -5,7 +5,7 @@ import { expect, open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the launch zooms through the mark (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:splash-logo', { timeout: 10000 });
     const logo = app.layout('id:splash-logo')!;
     // the tile is in the very middle of the window, where the zoom goes through

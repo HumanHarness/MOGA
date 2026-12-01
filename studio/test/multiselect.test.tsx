@@ -4,7 +4,7 @@
 import { expect, open, test } from 'nsh/test';
 
 test('pick several components with Shift', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   // the frame is a canvas: no button to start circling
   expect(app.shows('id:circle')).toBe(false);

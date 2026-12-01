@@ -13,12 +13,28 @@ import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode } from '../store';
+import {
+  afterSaying,
+  defaultEngine,
+  dimensions,
+  engines,
+  info,
+  lang,
+  loadProject,
+  mode,
+  refresh,
+  saveSettings,
+  scheme,
+  setAfterSaying,
+  type AfterSaying,
+} from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { AFTER } from './feedback';
+import { AppearancePick, PresetPick } from './setup';
 import { ProviderSettings } from './providers';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
@@ -198,15 +214,8 @@ function Page(props: { id: Section }) {
     case 'appearance':
       return (
         <>
-          <Row title="明暗">
-            <Segmented
-              value={mode()}
-              onChange={(m) => setMode(m)}
-              items={[
-                { value: 'light', label: '浅色' },
-                { value: 'dark', label: '深色' },
-              ]}
-            />
+          <Row title="明暗" body="跟随系统时，系统切换深浅色，MOGA 跟着变。">
+            <AppearancePick />
           </Row>
           <Row title="主题色" body="M3 Expressive 的配色：选一个颜色，整套颜色（面板、按钮、强调色）都从它生成。">
             <View class="flex-row flex-wrap gap-(--space-2)">
@@ -235,6 +244,16 @@ function Page(props: { id: Section }) {
               label="预览语言"
               outlined
               testID="settings-lang"
+            />
+          </Row>
+          <Row title="批注发表后" body="批注栏「发表」按钮默认做什么；按钮右边的箭头可以临时换一种。">
+            <Picker
+              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+              value={afterSaying()}
+              onChange={(v) => setAfterSaying(v as AfterSaying)}
+              label="批注发表后"
+              outlined
+              testID="settings-after"
             />
           </Row>
           <Row title="新手引导" body="6 个小任务：指针先在真的界面上做一遍，再你自己来。">
@@ -378,18 +397,23 @@ function Page(props: { id: Section }) {
       );
     case 'panels':
       return (
-        <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
-          <View class="gap-(--space-2)">
-            {panels().map((p) => (
-              <View class="h-10 flex-row items-center gap-(--space-3)">
-                <Icon name={p.icon} size={18} tone="muted-foreground" />
-                <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-                <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
-                {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
-              </View>
-            ))}
-          </View>
-        </Row>
+        <>
+          <Row title="布局" body="从一种布局开始：面板回到它的位置和大小。之后还能随意拖动。">
+            <PresetPick />
+          </Row>
+          <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
+            <View class="gap-(--space-2)">
+              {panels().map((p) => (
+                <View class="h-10 flex-row items-center gap-(--space-3)">
+                  <Icon name={p.icon} size={18} tone="muted-foreground" />
+                  <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
+                  <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
+                  {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
+                </View>
+              ))}
+            </View>
+          </Row>
+        </>
       );
   }
 }
