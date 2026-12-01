@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `ops/rule-files.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -28,7 +28,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.5** Show the same video in another language by translating only its words.
     DP1.5 Translations keyed by the source string per language, applied to readable text when a document is loaded in that language.
   - **FR1.6** Carry a look from one video to the next, and let one project depart from it on purpose.
-    DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing.
+    DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing. Beside the taste, rule files (rules/*.md) hold in words what the project has settled on; people write and edit both, and the agent and the judge read them.
   - **FR1.7** Say which motion each element uses, by name.
     DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset.
   - **FR1.8** Keep every judgement a person makes about a video, good or bad, with exactly what was judged.

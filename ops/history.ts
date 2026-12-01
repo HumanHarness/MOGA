@@ -46,6 +46,7 @@ export function tracked(p: Project): string[] {
   return [
     ...one('moga.json'),
     ...one('TASTE.md'),
+    ...inDir('rules', '.md'),
     ...inDir('compositions', '.json'),
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),

@@ -93,6 +93,16 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`reference-${colorScheme}`));
     await app.press('label:取消选中');
 
+    // the rule files: the 规则 kind in the library, and the taste open in a tab to edit
+    await app.press('id:kind-asset');
+    await app.press('id:kind-rule');
+    await app.wait(800);
+    await app.screenshot(out(`rules-${colorScheme}`));
+    await app.press('id:open-rule-TASTE');
+    await app.waitFor('id:rule-text', { timeout: 10000 });
+    await app.wait(800);
+    await app.screenshot(out(`rule-editor-${colorScheme}`));
+
     // settings
     await app.press('id:rail-settings');
     await app.waitFor('id:settings', { timeout: 5000 });

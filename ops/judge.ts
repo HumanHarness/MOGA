@@ -11,6 +11,7 @@ import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
 import { isMark, Library, type Example } from './library.ts';
 import { check, keyFrames, type VerifyContext } from './verify.ts';
+import { rulesProse } from './rule-files.ts';
 
 // read at call time, so a test (or a caller) can point the judge elsewhere
 export const judgeModel = () => ({
@@ -98,6 +99,7 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
   );
   const how = fs.readFileSync(path.join(REPO, 'judge/judge.md'), 'utf8');
   const taste = ctx.project.taste();
+  const rules = rulesProse(ctx.project.dir);
 
   const system = `${how}
 
@@ -110,7 +112,7 @@ ${taste.prose.style}
 ## The project's TASTE.md
 
 ${taste.prose.project || '(none: the style alone applies)'}
-
+${rules ? `\n## The project's rules (rules/*.md)\n\n${rules}\n` : ''}
 Answer with JSON only:
 {"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"scene":"scene id","layer":"layer id or omit","verdict":"bad"|"good","text":"bad: what to change and why; good: what works and should be kept, in one or two sentences"}]}
 Scores are the five criteria above. Give a bad note for every score below 4, at the moment it shows, and a good note for a moment that clearly works (people agree or disagree with each, so say what you see, not only what is wrong). Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;

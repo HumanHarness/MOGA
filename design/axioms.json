@@ -32,6 +32,7 @@
         "core/i18n.ts",
         "ops/project.ts",
         "ops/taste.ts",
+        "ops/rule-files.ts",
         "tokens/",
         "styles/",
         "vendor/m3e-kit/",
@@ -79,7 +80,7 @@
         {
           "id": "FR1.6",
           "fr": "Carry a look from one video to the next, and let one project depart from it on purpose.",
-          "dp": "DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing."
+          "dp": "DP1.6 Style packages (STYLE.md: values and prose, identified by a hash) that a project's TASTE.md extends and adjusts; read only, never failing. Beside the taste, rule files (rules/*.md) hold in words what the project has settled on; people write and edit both, and the agent and the judge read them."
         },
         {
           "id": "FR1.7",

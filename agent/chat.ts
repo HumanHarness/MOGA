@@ -14,6 +14,7 @@ import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
+import { listRuleFiles, readRuleFile } from '../ops/rule-files.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
@@ -46,7 +47,7 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -268,6 +269,10 @@ export class Chats {
   <buttons>${esc(st.buttons.join(' | '))}</buttons>
 </${tag}>`;
       }
+      if (r.kind === 'rule') {
+        const f = readRuleFile(this.project.dir, r.id);
+        return `<${tag} kind="rule" name="${f.name}" file="${f.file}" title="${esc(f.title)}">\n${f.text.trim()}\n</${tag}>`;
+      }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -278,6 +283,13 @@ export class Chats {
       // a mention of something since deleted still says what it was
     }
     return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
+  }
+
+  /** What the agent is told about the project's rule files: what the person settled on, to read first and follow. */
+  private rulesNote(): string {
+    const all = listRuleFiles(this.project.dir);
+    if (!all.length) return '';
+    return `The project keeps rule files the person writes and edits: ${all.map((r) => `${r.file} (${r.title}${r.description ? ': ' + r.description : ''})`).join('; ')}. They are what the person has settled on: read the ones that bear on the work (read_rule_file) before you start, and follow them. They are the person's: change one only when they ask (write_rule_file); a <mention kind="rule"> carries a rule file's text.`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */
@@ -291,6 +303,7 @@ export class Chats {
     return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
 A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then build the promo in its style: its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object), and carry its type, corners and the feel of its components into the assets; its own words and logo stay out unless it is the person's product.
 ${this.codeNote()}
+${this.rulesNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
   }

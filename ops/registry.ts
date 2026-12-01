@@ -20,6 +20,7 @@ import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFo
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
+import { checkRuleName, deleteRuleFile, listRuleFiles, readRuleFile, TASTE, writeRuleFile } from './rule-files.ts';
 import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -467,6 +468,44 @@ export const OPERATIONS: Operation[] = [
         motion: Object.fromEntries(Object.entries(t.motion).map(([k, p]) => [k, { role: p.role, description: p.description }])),
       };
     },
+  },
+  {
+    name: 'list_rule_files',
+    fr: 'FR1',
+    description:
+      "The Markdown files the project has settled on, which people write and edit: TASTE.md (named TASTE: the taste, see taste) and rules/<name>.md (the brand's voice, copy rules, what never to show, anything else that should hold for every video). Each with its title, a one-line description, size and when it changed. Read them before working, and follow them.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listRuleFiles(ctx.project.dir),
+  },
+  {
+    name: 'read_rule_file',
+    fr: 'FR1',
+    description: 'One rule file as text: TASTE for TASTE.md, else the name of rules/<name>.md.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => readRuleFile(ctx.project.dir, i.name),
+  },
+  {
+    name: 'write_rule_file',
+    fr: 'FR1',
+    mutates: true,
+    description:
+      'Write a rule file whole, making it when it is new: TASTE writes TASTE.md, any other name rules/<name>.md (letters, digits, - and _). It goes into history like any change. For TASTE.md the answer lists what the taste ignored (diagnostics), so a mistyped field is seen at once. Prefer accept_rule for a measured taste rule.',
+    input: { type: 'object', required: ['name', 'text'], properties: { name: { type: 'string' }, text: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      const f = writeRuleFile(ctx.project.dir, i.name, i.text);
+      return f.name === TASTE ? { ...f, diagnostics: ctx.project.taste().diagnostics } : f;
+    },
+  },
+  {
+    name: 'delete_rule_file',
+    fr: 'FR1',
+    mutates: true,
+    description: 'Delete a rule file (TASTE deletes TASTE.md: the style alone applies again). History keeps it; restore brings it back.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => deleteRuleFile(ctx.project.dir, i.name),
   },
   {
     name: 'list_styles',
@@ -1426,7 +1465,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; any other Markdown is a rule file (TASTE.md the taste, else rules/<name>.md). data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -1478,12 +1517,21 @@ export const OPERATIONS: Operation[] = [
             .exec(head[1])?.[1]
             ?.trim()
             .replace(/^['"]|['"]$/g, '');
+        // a skill says what it is in front matter (or is a SKILL.md); any other Markdown is a rule file the project keeps
+        const skill = named || stem.toUpperCase() === 'SKILL' || (head && /^description:/m.test(head[1]));
+        if (!skill) {
+          const rule = checkRuleName(stem.toUpperCase() === TASTE ? TASTE : stem);
+          if (listRuleFiles(ctx.project.dir).some((r) => r.name === rule) && !i.replace)
+            throw new Error(`rule file ${rule} exists already (replace=true to replace it)`);
+          const f = writeRuleFile(ctx.project.dir, rule, text);
+          return { kind: 'rule', name: f.name, path: f.file };
+        }
         const name = (named || (stem.toUpperCase() === 'SKILL' ? '' : stem)).replace(/^\//, '');
         if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
           throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
         return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
       }
-      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill or rule file (.md)`);
     },
   },
   {
@@ -1690,7 +1738,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rule files (TASTE.md and rules/*.md, which people edit) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -1829,6 +1877,16 @@ export const OPERATIONS: Operation[] = [
           title: '/' + k.name,
           detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
           folder: folderOf('skill', k.name),
+          tags: [],
+        });
+      // the Markdown the project settled on, which people edit: the taste and the rules in rules/
+      for (const r of listRuleFiles(ctx.project.dir))
+        rows.push({
+          kind: 'rule',
+          name: r.name,
+          title: r.name === TASTE ? '品味 TASTE.md' : r.title,
+          detail: `规则 · ${r.file}${r.description ? ' · ' + r.description : ''}`,
+          folder: folderOf('rule', r.name),
           tags: [],
         });
       for (const e of ex)
@@ -2287,7 +2345,22 @@ export const OPERATIONS: Operation[] = [
             required: ['kind', 'id'],
             properties: {
               kind: {
-                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+                enum: [
+                  'composition',
+                  'scene',
+                  'track',
+                  'layer',
+                  'asset',
+                  'example',
+                  'template',
+                  'note',
+                  'reference',
+                  'media',
+                  'codebase',
+                  'code',
+                  'site',
+                  'rule',
+                ],
               },
               id: { type: 'string' },
               scene: { type: 'string' },
@@ -2919,7 +2992,7 @@ export const OPERATIONS: Operation[] = [
     name: 'history',
     fr: 'FR1',
     description:
-      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, rule files (rules/*.md), translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
     input: {
       type: 'object',
       properties: {

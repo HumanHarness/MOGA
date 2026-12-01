@@ -19,6 +19,8 @@ export function TextField(props: {
   icon?: IconName;
   /** No fill of its own, for a field inside a box that is the field (the composer). */
   bare?: boolean;
+  /** A multiline field that takes the room it is given, in a fixed-width face (a file being edited). */
+  fill?: boolean;
 }) {
   const input = (
     <Input
@@ -32,12 +34,19 @@ export function TextField(props: {
       autoFocus={props.autoFocus}
       testID={props.testID}
       accessibilityLabel={props.label}
-      class={`rounded-(--radius) ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+      class={`rounded-(--radius) ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.fill ? 'flex-1 py-(--space-4) font-mono' : props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   // the guide types into a field the way a person does: through its onChange, a character at a time
   const at = spot(props.testID, undefined, { value: () => props.value, type: (t) => props.onChange(t) });
-  if (!props.icon) return at ? <View ref={at}>{input}</View> : input;
+  if (!props.icon)
+    return at ? (
+      <View ref={at} class={props.fill ? 'flex-1' : ''}>
+        {input}
+      </View>
+    ) : (
+      input
+    );
   return (
     <View ref={at} class="relative justify-center">
       {input}

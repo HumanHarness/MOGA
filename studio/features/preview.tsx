@@ -13,6 +13,7 @@ import type { Region } from '../api';
 import { base, op, WEB } from '../api';
 import {
   active,
+  activeTab,
   asset,
   closeTab,
   composition,
@@ -71,6 +72,7 @@ import {
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
 import { CompareStage, comparing } from './compare';
+import { RuleEditor } from './rules';
 
 let web: WebViewRef | null = null;
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -566,8 +568,14 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频', compare: '改动对比' };
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare' };
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '视频', compare: '改动对比', rule: '规则' };
+const KIND_ICON: Record<Tab['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  reference: 'video',
+  compare: 'git-compare',
+  rule: 'scroll-text',
+};
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
@@ -584,7 +592,9 @@ function Tabs() {
         ? (references().find((r) => r.path === t.name)?.name ?? t.name)
         : t.kind === 'compare'
           ? (t.compare?.title ?? '改动对比')
-          : t.name;
+          : t.kind === 'rule' && t.name === 'TASTE'
+            ? '品味'
+            : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -668,6 +678,8 @@ function Tabs() {
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
 const showing = computed(() => !!(composition() || asset() || reference()));
+/** A rule tab shows its file in an editor where the stage would be: nothing plays and nothing is checked there. */
+const editing = computed(() => activeTab()?.kind === 'rule');
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -821,47 +833,49 @@ export function PreviewPane() {
         class="flex-1 items-center justify-center px-(--space-7)"
         onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
       >
-        <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
-          <If when={!comparing()} else={<CompareStage room={room()} />}>
-            <View style={{ width: size().width, height: size().height }}>
-              <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                <If when={stageHtml()}>
-                  <WebView
-                    ref={(r) => (web = r)}
-                    html={stageHtml()}
-                    baseUrl={`${base()}/runtime/stage.html`}
-                    scrollable={false}
-                    onMessage={(e) => onMessage(e.data)}
-                    class="absolute inset-0"
-                    testID="stage"
-                  />
-                </If>
-                {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+        <If when={!editing()} else={<RuleEditor />}>
+          <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
+            <If when={!comparing()} else={<CompareStage room={room()} />}>
+              <View style={{ width: size().width, height: size().height }}>
+                <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                  <If when={stageHtml()}>
+                    <WebView
+                      ref={(r) => (web = r)}
+                      html={stageHtml()}
+                      baseUrl={`${base()}/runtime/stage.html`}
+                      scrollable={false}
+                      onMessage={(e) => onMessage(e.data)}
+                      class="absolute inset-0"
+                      testID="stage"
+                    />
+                  </If>
+                  {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                <If
-                  when={ready()}
-                  else={
-                    <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                        {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
-                      </Text>
-                    </View>
-                  }
-                >
-                  <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                  <If
+                    when={ready()}
+                    else={
+                      <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                          {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                        </Text>
+                      </View>
+                    }
+                  >
+                    <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                  </If>
+                  <PickedRegion width={size().width} />
+                </View>
+                <Canvas width={size().width} height={size().height} />
+                <Outlines width={size().width} />
+                <If when={selection() || writing()}>
+                  <FeedbackCard width={size().width} height={size().height} room={room()} />
                 </If>
-                <PickedRegion width={size().width} />
               </View>
-              <Canvas width={size().width} height={size().height} />
-              <Outlines width={size().width} />
-              <If when={selection() || writing()}>
-                <FeedbackCard width={size().width} height={size().height} room={room()} />
-              </If>
-            </View>
+            </If>
           </If>
         </If>
       </View>
-      <If when={showing()}>
+      <If when={showing() && !editing()}>
         <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
           <View class="flex-row items-center gap-(--space-4)">
             <IconButton

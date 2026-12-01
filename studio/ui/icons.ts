@@ -76,6 +76,8 @@ import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
 import panelsTopLeft from '../icons/panels-top-left.svg';
+import scrollText from '../icons/scroll-text.svg';
+import filePlus from '../icons/file-plus.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -155,5 +157,7 @@ export const ICONS = {
   server: server,
   'sliders-horizontal': slidersHorizontal,
   'panels-top-left': panelsTopLeft,
+  'scroll-text': scrollText,
+  'file-plus': filePlus,
 };
 export type IconName = keyof typeof ICONS;

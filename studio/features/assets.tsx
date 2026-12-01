@@ -20,6 +20,7 @@ const seek = (t: number) => {
   playhead.set(t);
 };
 import { SCOPE, where } from './describe';
+import { changed as rulesChanged, newRule } from './rules';
 import { spot } from '../ui/spot';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
@@ -107,7 +108,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -133,10 +134,10 @@ type Listing = {
   counts: Record<Kind, number>;
 };
 
-// what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
+// what a person sees: 合成, 素材, 技能 and 规则 (TASTE.md and rules/*.md, which a person edits in a tab; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
 type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
-const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
+const SHOWN: Kind[] = ['composition', 'asset', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'motion', label: '动效', icon: 'component' },
   { id: 'video', label: '视频', icon: 'video' },
@@ -159,6 +160,7 @@ const KIND_NAME: Record<Kind, string> = {
   site: '网站',
   template: '模板',
   skill: '技能',
+  rule: '规则',
   example: '案例',
 };
 const KIND_ICON: Record<Kind, IconName> = {
@@ -171,6 +173,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   site: 'globe',
   template: 'layout-template',
   skill: 'slash',
+  rule: 'scroll-text',
   example: 'quote',
 };
 
@@ -209,6 +212,7 @@ effect(() => {
   query();
   examples(); // re-read when anything is judged or changed
   templates();
+  rulesChanged();
   void browse();
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
@@ -361,7 +365,7 @@ const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind 
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
-  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference') openTab({ kind: r.kind, name: r.name });
+  if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'rule') openTab({ kind: r.kind, name: r.name });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });
@@ -393,6 +397,15 @@ async function moveRows(rows: Row[], to: string) {
 }
 /** The picked rows still listed here. */
 const pickedRows = () => (listing()?.items ?? []).filter((r) => picked().includes(keyOf(r)));
+const ruleName = signal('');
+async function makeRule() {
+  try {
+    if (await newRule(ruleName())) ruleName.set('');
+  } catch (e) {
+    tell((e as Error).message);
+  }
+  await browse();
+}
 async function makeFolder() {
   const n = newName().trim();
   if (!n) return;
@@ -609,7 +622,7 @@ export function AssetsPane() {
         </View>
         <IconButton
           icon="plus"
-          label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）"
+          label="导入：视频、图片、音频、字幕、动效（.json）、技能或规则（.md）"
           onPress={() => void importPicked().catch((e: Error) => tell(`导入没有成功：${e.message}`))}
           testID="import"
         />
@@ -651,6 +664,22 @@ export function AssetsPane() {
               testID={`media-${m.id}`}
             />
           ))}
+        </View>
+      </If>
+      {/* rule files: a new one opens at once in a tab to write in */}
+      <If when={kinds().includes('rule')}>
+        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
+          <View class="flex-1">
+            <TextField
+              value={ruleName()}
+              onChange={ruleName.set}
+              onSubmit={makeRule}
+              label="新规则文件的名字"
+              placeholder="新规则，比如 品牌口吻"
+              testID="rule-name"
+            />
+          </View>
+          <Button label="新建" icon="file-plus" size="sm" onPress={makeRule} testID="rule-create" />
         </View>
       </If>
       <Crumbs />
