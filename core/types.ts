@@ -53,7 +53,7 @@ export type Asset = {
 };
 /**
  * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
- * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
+ * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
  * typing: the text types itself out from `at` at `cps` characters a second, each character landing within a frame of

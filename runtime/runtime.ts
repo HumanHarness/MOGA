@@ -78,7 +78,7 @@ type Theme = 'light' | 'dark';
   }
 
   // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
+  // scale, fontWeight) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
   function units(text: string, by: string): string[] {
     if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
     return Array.from(text);
@@ -107,6 +107,8 @@ type Theme = 'light' | 'dark';
       span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
       const b = v('char:blur');
       span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+      // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
+      span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
       i++;
     }
   }
@@ -129,6 +131,8 @@ type Theme = 'light' | 'dark';
     sans: '',
     serif: "'Noto Serif', 'Noto Sans SC', serif",
     mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+    // M3 Expressive's own face (bundled with m3e-kit): a variable font, so fontWeight can move smoothly from 1 to 1000
+    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
   // cadenced typing (layer.typing): characters land on their own beats and fade in over a few frames; the caret is
