@@ -3,13 +3,14 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -1331,6 +1332,23 @@ export const OPERATIONS: Operation[] = [
       ctx.project.config.references = cfg.references;
       return r;
     },
+  },
+  {
+    name: 'find_media',
+    fr: 'FR1',
+    description:
+      'Look for footage, pictures, music or voice files on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
+    input: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Absolute path of the folder to search (default: the home folder)' },
+        query: { type: 'string', description: 'Words the file name or its folders must contain, e.g. "beach drone"' },
+        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
+      },
+    },
+    positional: ['query'],
+    run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
   },
   {
     name: 'import_file',

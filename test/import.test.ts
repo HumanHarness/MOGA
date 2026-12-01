@@ -51,3 +51,26 @@ test('a file comes in as what it is, and shows in the library', async () => {
   assert.ok(names.includes('asset:badge:motion'));
   assert.ok(names.some((n: string) => n.startsWith('skill:slow-down')));
 });
+
+test('find_media lists media on this computer by kind and words, newest first, ready for import_file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-find-'));
+  fs.mkdirSync(path.join(dir, 'Beach trip', 'node_modules'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Beach trip', 'drone.mp4'), 'x');
+  fs.writeFileSync(path.join(dir, 'Beach trip', 'cover.jpg'), 'x');
+  fs.writeFileSync(path.join(dir, 'Beach trip', 'node_modules', 'skip.mp4'), 'x');
+  fs.writeFileSync(path.join(dir, 'voice.mp3'), 'x');
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  const all = await run('find_media', { dir });
+  assert.deepEqual(all.map((m: any) => m.name).sort(), ['cover.jpg', 'drone.mp4', 'voice.mp3']);
+  const beach = await run('find_media', { dir, query: 'beach DRONE' });
+  assert.deepEqual(
+    beach.map((m: any) => [m.name, m.kind]),
+    [['drone.mp4', 'video']],
+  );
+  assert.ok(path.isAbsolute(beach[0].path));
+  assert.deepEqual(
+    (await run('find_media', { dir, kind: 'audio' })).map((m: any) => m.name),
+    ['voice.mp3'],
+  );
+  await assert.rejects(run('find_media', { dir: 'relative/dir' }), /absolute/);
+});

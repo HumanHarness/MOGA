@@ -2,10 +2,11 @@
 //   GET /api/stage?composition=x | ?asset=y  → { doc, tokens } for runtime/stage.html
 //   GET /runtime/*, /core/*, bundled fonts    → static files
 //   GET /media/*                              → the project's media/ folder (screenshots, icons for image layers)
+//   GET /footage?src=media/x.mp4&fps=30&n=12  → frame n of a video layer's clip, as a still
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
-import { referenceFile } from './references.ts';
+import { footageFrame, referenceFile } from './references.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -100,6 +101,14 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const known = path.isAbsolute(ref) ? (project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(ref) : true;
     if (!known) return (res.writeHead(403).end('not a linked reference'), true);
     return sendFile(res, referenceFile(project.dir, ref), req.headers.range);
+  }
+  // one frame of the clip a video layer shows (decoded once into stills; see footageFrame)
+  if (u.pathname === '/footage') {
+    const src = (u.searchParams.get('src') || '').replace(/^\//, '');
+    if (path.isAbsolute(src) && !(project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(src))
+      return (res.writeHead(403).end('not a linked video'), true);
+    const fps = Number(u.searchParams.get('fps')) || 30;
+    return sendFile(res, footageFrame(project.dir, src, fps, Number(u.searchParams.get('n')) || 0));
   }
   if (u.pathname.startsWith('/media/')) {
     const root = path.join(project.dir, 'media');

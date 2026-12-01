@@ -412,3 +412,67 @@ test('a mark on a stretch keeps it as a clip and a strip, good or bad; removing 
   await run('remove_example', { id: e.id });
   for (const x of [got.clip, got.strip, got.still]) assert.ok(!fs.existsSync(path.join(ctx.project.dir, x)));
 });
+
+test('a video layer shows its clip frame by frame, and sounds are mixed under the picture', async () => {
+  const media = path.join(ctx.project.dir, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  // a 2 s clip whose frames count up in brightness, and a tone
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=black:s=320x180:r=30:d=2',
+    '-vf',
+    "geq=lum='min(255,N*4)':cb=128:cr=128",
+    path.join(media, 'ramp.mp4'),
+  ]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', path.join(media, 'tone.wav')]);
+  const doc = {
+    version: 1,
+    meta: { width: 320, height: 180, fps: 30, theme: 'light', sounds: [{ src: 'media/tone.wav', at: 0.2, fadeIn: 0.1, volume: 0.5 }] },
+    scenes: [{ id: 'a', start: 0, end: 1, layers: [{ id: 'clip', type: 'video', props: { src: '/media/ramp.mp4', in: 0.5, x: 160, y: 90, w: 320, h: 180 } }] }],
+  };
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'footage.json'), JSON.stringify(doc));
+  const luma = (file: string, n: number) => {
+    const out = path.join(ctx.project.dir, 'out', `luma-${n}.gray`);
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      file,
+      '-vf',
+      `select=eq(n\\,${n}),scale=1:1`,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      out,
+    ]);
+    return fs.readFileSync(out)[0];
+  };
+  const clip = (n: number) => luma(path.join(media, 'ramp.mp4'), n);
+  const shown = (n: number) => luma(path.join(ctx.project.dir, 'out', 'footage.mp4'), n);
+  await run('render', { composition: 'footage' });
+  // frame 0 shows the clip's frame 15 (in: 0.5 s), frame 20 its frame 35: brightness follows the clip
+  for (const [n, k] of [
+    [0, 15],
+    [20, 35],
+  ])
+    assert.ok(Math.abs(shown(n) - clip(k)) < 6, `frame ${n} shows luma ${shown(n)}, the clip's frame ${k} is ${clip(k)}`);
+  const streams = execFileSync('ffprobe', [
+    '-v',
+    'error',
+    '-show_entries',
+    'stream=codec_type',
+    '-of',
+    'csv=p=0',
+    path.join(ctx.project.dir, 'out', 'footage.mp4'),
+  ]).toString();
+  assert.match(streams, /audio/);
+});
