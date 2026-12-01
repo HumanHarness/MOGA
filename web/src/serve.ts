@@ -6,6 +6,8 @@ import { EventEmitter } from 'events';
 import { Buffer } from 'buffer';
 import path from 'node:path';
 import { createHandler } from '../../server/http.ts';
+import { projectById } from '../../ops/projects.ts';
+import { footage, ready } from './media.ts';
 import fs, { written } from './node/fs.ts';
 import type { Context } from '../../ops/context.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
@@ -83,7 +85,35 @@ class Res extends EventEmitter {
   }
 }
 
-export function server(o: { ctx: () => Context; registry: typeof Registry; projectDir: string }) {
+/**
+ * MOGA's HTTP surface in the tab: the project it starts with, and every other one at /p/<id>/ (a project the person
+ * made or opened), each with its own handler made the first time it is asked for, as `moga serve` does.
+ */
+export function server(o: { registry: typeof Registry; projectDir: string; contextOf: (dir: string) => Context }) {
+  const main = projectServer({ ctx: () => o.contextOf(o.projectDir), registry: o.registry, projectDir: o.projectDir });
+  const open = new Map<string, ReturnType<typeof projectServer>>();
+  return function handle(w: Wire, sink: Sink, closed: AbortSignal) {
+    const m = /^\/p\/(p[0-9a-f]{10})(\/.*)?$/.exec(w.url.split('?')[0]);
+    if (!m) return main(w, sink, closed);
+    let h = open.get(m[1]);
+    if (!h) {
+      let dir: string;
+      try {
+        dir = projectById(m[1]).dir;
+      } catch (e) {
+        sink.head(404, { 'content-type': 'application/json' });
+        sink.chunk(new TextEncoder().encode(JSON.stringify({ ok: false, error: (e as Error).message })));
+        return sink.end();
+      }
+      h = projectServer({ ctx: () => o.contextOf(dir), registry: o.registry, projectDir: dir });
+      open.set(m[1], h);
+    }
+    const q = w.url.includes('?') ? w.url.slice(w.url.indexOf('?')) : '';
+    return h({ ...w, url: (m[2] || '/') + q }, sink, closed);
+  };
+}
+
+function projectServer(o: { ctx: () => Context; registry: typeof Registry; projectDir: string }) {
   let handler: ReturnType<typeof createHandler> | null = null;
   const live = new Set<Res>();
   // live updates, as the desktop server's fs.watch sends them: a project JSON file changed, or an agent pointed the
@@ -137,8 +167,25 @@ export function server(o: { ctx: () => Context; registry: typeof Registry; proje
       live.add(res);
       return;
     }
+    if (u.pathname === '/footage') {
+      // a video layer's still for one frame, decoded here (media.ts)
+      const src = (u.searchParams.get('src') ?? '').replace(/^\//, '');
+      const f = path.resolve(o.projectDir, src);
+      footage(f, Number(u.searchParams.get('fps')) || 30, Number(u.searchParams.get('n')) || 0).then(
+        (jpg) => {
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=31536000' });
+          res.end(Buffer.from(jpg));
+        },
+        (e: Error) => {
+          res.writeHead(404, { 'content-type': 'text/plain' });
+          res.end(e.message);
+        },
+      );
+      return;
+    }
     handler ??= createHandler(o.ctx().project, { registry: o.registry, ctx: o.ctx() });
-    void handler(req as never, res as never);
+    // what ffprobe reads on the desktop is read ahead here, so the operations find it
+    void ready(o.projectDir).then(() => handler!(req as never, res as never));
   };
 }
 

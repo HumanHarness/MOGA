@@ -1,7 +1,7 @@
 // The web Studio's first script (DP9). It starts MOGA in this page (the project, the registry, the HTTP surface of
 // serve.ts behind the service worker), then starts the Studio: the NSH app packaged from studio/, unchanged, which
 // talks to this origin as the desktop app talks to `moga serve`.
-import { start, context, registry } from './moga.ts';
+import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
 
@@ -9,7 +9,7 @@ type Ask = { moga: 'request'; method: string; url: string; headers: Record<strin
 
 async function run() {
   await start();
-  const handle = server({ ctx: context, registry, projectDir: PROJECT });
+  const handle = server({ registry, projectDir: PROJECT, contextOf });
   navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
     const d = e.data as Ask;
     if (d?.moga !== 'request') return;

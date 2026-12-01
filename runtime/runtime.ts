@@ -259,9 +259,11 @@ type Theme = 'light' | 'dark';
   // never captures a frame whose footage has not arrived (renderFrame returns that wait).
   let pending: Promise<void>[] = [];
   function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
-    const img = e.firstElementChild as HTMLImageElement;
     const fps = C.meta.fps;
     const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+    // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
+    if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+    const img = e.firstElementChild as HTMLImageElement;
     // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
     const src = '../footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
     img.style.objectFit = String(p.fit || 'cover');
@@ -269,6 +271,40 @@ type Theme = 'light' | 'dark';
       img.src = src;
       pending.push(img.decode().catch(() => {}));
     }
+  }
+
+  const clips = new Map<string, Promise<string>>();
+  const once = (v: HTMLVideoElement, ev: string) => new Promise<void>((r) => v.addEventListener(ev, () => r(), { once: true }));
+  function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
+    let v = e.firstElementChild as HTMLVideoElement;
+    if (v.tagName !== 'VIDEO') {
+      const nv = document.createElement('video');
+      nv.muted = true;
+      nv.playsInline = true;
+      nv.preload = 'auto';
+      nv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
+      e.replaceChild(nv, v);
+      v = nv;
+    }
+    v.style.objectFit = String(p.fit || 'cover');
+    const src = String(p.src);
+    if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
+    const el = v;
+    pending.push(
+      (async () => {
+        const url = await clips.get(src)!;
+        if (el.dataset.src !== src) {
+          el.dataset.src = src;
+          el.src = url;
+          await once(el, 'loadeddata');
+        }
+        const at = Math.min(t, Math.max(0, el.duration - 1e-3));
+        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
+          el.currentTime = at;
+          await once(el, 'seeked');
+        }
+      })().catch(() => {}),
+    );
   }
 
   const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap

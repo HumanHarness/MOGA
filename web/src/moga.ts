@@ -5,6 +5,7 @@ import { Project, REPO } from '../../ops/project.ts';
 import { Renderer } from '../../ops/render.ts';
 import { Chats } from '../../agent/chat.ts';
 import { registry } from '../../ops/registry.ts';
+import { openProject } from '../../ops/projects.ts';
 import type { Context } from '../../ops/context.ts';
 // the tab's engine module (agent/engines.ts is swapped for it in the bundle, so this is the same instance)
 import { bindEngine } from './engines.ts';
@@ -23,17 +24,31 @@ export async function start(): Promise<{ fresh: boolean }> {
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
-  const project = new Project(PROJECT);
-  ctx = {
-    project,
-    renderer: new Renderer(project),
-    chats: new Chats(project, REPO),
-    outDir: path.join(PROJECT, 'out'),
-    surface: 'http',
-    onChange: () => changed(),
-  };
-  bindEngine({ registry, ctx: () => ctx! });
+  ctx = contextOf(PROJECT);
+  // listed with the others the person makes, so the Studio's project list switches back to it (as `moga serve` does)
+  openProject(PROJECT);
+  bindEngine({ registry, ctx: (dir) => (dir ? contextOf(dir) : ctx!) });
   return r;
+}
+
+const contexts = new Map<string, Context>();
+/** A project's operation context, made the first time it is asked for: the one the tab starts with, or another
+ * the person made or opened (served at /p/<id>/, as `moga serve` serves them). */
+export function contextOf(dir: string): Context {
+  let c = contexts.get(dir);
+  if (!c) {
+    const project = new Project(dir);
+    c = {
+      project,
+      renderer: new Renderer(project),
+      chats: new Chats(project, REPO),
+      outDir: path.join(dir, 'out'),
+      surface: 'http',
+      onChange: () => changed(),
+    };
+    contexts.set(dir, c);
+  }
+  return c;
 }
 
 function changed() {

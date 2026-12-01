@@ -54,6 +54,6 @@ async function forward(e: FetchEvent, u: URL): Promise<Response> {
 sw.addEventListener('fetch', (e: FetchEvent) => {
   const u = new URL(e.request.url);
   if (u.origin !== sw.location.origin) return;
-  if (u.pathname === '/runtime/stage.html') return e.respondWith(fetch('/stage.html'));
+  if (/^(\/p\/p[0-9a-f]{10})?\/runtime\/stage\.html$/.test(u.pathname)) return e.respondWith(fetch('/stage.html'));
   if (FORWARD.some((p) => u.pathname.startsWith(p))) e.respondWith(forward(e, u));
 });

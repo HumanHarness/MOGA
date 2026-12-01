@@ -23,7 +23,7 @@ type Registry = {
   operations: { name: string; description: string; input: object }[];
   run(name: string, input: unknown, ctx: Context): Promise<unknown>;
 };
-let bound: { registry: Registry; ctx: () => Context } | null = null;
+let bound: { registry: Registry; ctx: (projectDir?: string) => Context } | null = null;
 /** MOGA in the tab hands the engine its registry and context once they exist (the registry imports this module). */
 export function bindEngine(b: typeof bound) {
   bound = b;
@@ -69,7 +69,7 @@ export const DESKTOP_ONLY = new Set([
   'set_provider',
 ]);
 
-function registryTools(): Tools {
+function registryTools(projectDir: string): Tools {
   if (!bound) throw new Error('MOGA has not started in this tab yet');
   const { registry, ctx } = bound;
   return {
@@ -78,7 +78,7 @@ function registryTools(): Tools {
     async call(name, input) {
       if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
       try {
-        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(), surface: 'mcp' })) };
+        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp' })) };
       } catch (e) {
         return { ok: false, text: (e as Error).message };
       }
@@ -114,7 +114,12 @@ const api: Engine = {
   async turn(i, on) {
     const a = active();
     if ('missing' in a) throw new Error(a.missing);
-    return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers }, registryTools(), { ...i, system: i.system + WEB_NOTE }, on);
+    return apiTurn(
+      { url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers },
+      registryTools(i.projectDir),
+      { ...i, system: i.system + WEB_NOTE },
+      on,
+    );
   },
 };
 
