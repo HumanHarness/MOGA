@@ -4,6 +4,7 @@
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, type Project, type Target } from './project.ts';
@@ -13,7 +14,7 @@ import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
-import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -50,15 +51,11 @@ export type Operation = {
 };
 
 // every good and bad case in the project, measured
+// Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
+// A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
 function allCases(ctx: Context): Case[] {
-  // the cases are what was said at a layer or a scene with a verdict: comments and findings (a mark keeps its own snapshot)
-  return ctx.project.list('compositions').flatMap((n) =>
-    casesOf(
-      ctx.project.compiled({ composition: n }),
-      n,
-      notesOf(ctx.project, n).filter((x) => !x.mark),
-    ),
-  );
+  // the cases are what was said at a layer or a scene with a verdict: comments, findings and good/bad marks alike
+  return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
 }
 
 /** Video encoders want even sides. */
@@ -1355,6 +1352,23 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'find_media',
+    fr: 'FR1',
+    description:
+      'Look for footage, pictures, music or voice files on this computer, to bring in with import_file (path). Searches a folder (default: the home folder) and its subfolders, newest first; query keeps files whose name or folder holds every word; kind keeps one kind. Each result has its absolute path, size in bytes, when it changed, and for videos and sounds their length in seconds, for videos and pictures their width and height.',
+    input: {
+      type: 'object',
+      properties: {
+        dir: { type: 'string', description: 'Absolute path of the folder to search (default: the home folder)' },
+        query: { type: 'string', description: 'Words the file name or its folders must contain, e.g. "beach drone"' },
+        kind: { type: 'string', enum: ['video', 'image', 'audio', 'subtitle'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500, default: 50 },
+      },
+    },
+    positional: ['query'],
+    run: (_ctx, i) => findMedia(i.dir || os.homedir(), { query: i.query, kind: i.kind, limit: i.limit }),
+  },
+  {
     name: 'import_file',
     fr: 'FR1',
     description:
@@ -2600,14 +2614,15 @@ export const OPERATIONS: Operation[] = [
     name: 'compare',
     fr: 'FR5',
     description:
-      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). region crops both to [x, y, w, h] fractions, e.g. around one headline.',
+      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). Name a mark on a reference (example: its id) to compare exactly the marked seconds and the circled part of the frame; or give reference, ref_t, dur and region ([x, y, w, h] fractions) by hand. t is where the copy starts in the composition (default: the same second as in the reference).',
     input: {
       type: 'object',
-      required: ['composition', 'reference', 't', 'ref_t', 'dur'],
+      required: ['composition'],
       properties: {
         composition: S.composition,
+        example: { type: 'string', description: 'A mark on a reference video (list_examples { reference }): its stretch and region are compared' },
         reference: { type: 'string', description: 'Reference video: a path in the project (media/ref.mov) or an absolute path' },
-        t: { ...S.time, description: 'Start in the composition' },
+        t: { ...S.time, description: 'Start in the composition (default: ref_t)' },
         ref_t: { type: 'number', minimum: 0, description: 'Start in the reference, seconds' },
         dur: { type: 'number', exclusiveMinimum: 0, maximum: 10, description: 'Seconds to compare' },
         region: { type: 'array', items: { type: 'number', minimum: 0, maximum: 1 }, minItems: 4, maxItems: 4 },
@@ -2617,11 +2632,24 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['composition', 'reference'],
     run: async (ctx, i) => {
+      if (i.example) {
+        const e = new Library(ctx.project).examples().find((x) => x.id === i.example);
+        if (!e) throw new Error(`no example "${i.example}"`);
+        if (!e.reference) throw new Error(`example ${e.id} is not a mark on a reference video`);
+        const ref = probeReference(ctx.project.dir, e.reference);
+        const from = e.from ?? e.t ?? 0;
+        i.reference ??= e.reference;
+        i.ref_t ??= from;
+        i.dur ??= Math.min(10, Math.max(1 / ref.fps, (e.to ?? from + 1) - from));
+        if (e.region && !i.region) i.region = [e.region.x / ref.width, e.region.y / ref.height, e.region.w / ref.width, e.region.h / ref.height];
+      }
+      if (!i.reference || i.ref_t === undefined || !i.dur) throw new Error('give example, or reference, ref_t and dur');
+      i.t ??= i.ref_t;
       const c = ctx.project.compiled(target(i));
       const fps = c.meta.fps;
       const first = toFrame(ctx, i, i.t);
       const n = Math.min(Math.round(i.dur * fps), c.frames - first);
-      const ref = path.isAbsolute(i.reference) ? i.reference : path.join(ctx.project.dir, i.reference);
+      const ref = referenceFile(ctx.project.dir, i.reference);
       const region = i.region as Region | undefined;
       const stills = await ctx.renderer.stills(
         target(i),
@@ -2636,7 +2664,10 @@ export const OPERATIONS: Operation[] = [
         ).map(measure),
         fps,
       );
-      return i.rows ? r : { ...r, rows: undefined };
+      return {
+        ...(i.example ? { example: i.example, reference: i.reference, ref_t: i.ref_t, dur: i.dur, region: i.region } : {}),
+        ...(i.rows ? r : { ...r, rows: undefined }),
+      };
     },
   },
   {
@@ -2868,6 +2899,9 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
   },
 ];
+
+/** Operations about the person's projects rather than one of them: they run before any project is picked. */
+export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 

@@ -360,12 +360,21 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
           (t, field) => snap(t, fps, bpm, { scene: s.id, layer: l.id, field }, offFrame),
           (use) => unknownMotion.push({ scene: s.id, layer: l.id, use }),
         ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
-        const { motion: _m, typing: ty, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
+        const { motion: _m, typing: ty, path: pa, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
         const typing = ty && {
           at: snap(ty.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: 'typing.at' }, offFrame) / fps,
           cps: Number(ty.cps) || TYPING_CPS,
         };
-        return { ...rest, ...(typing ? { typing } : {}), type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
+        const path = pa?.length
+          ? pa
+              .map((p, i) => ({
+                at: snap(p.at, fps, bpm, { scene: s.id, layer: l.id, field: `path[${i}].at` }, offFrame) / fps,
+                x: Number(p.x),
+                y: Number(p.y),
+              }))
+              .sort((p, q) => p.at - q.at)
+          : undefined;
+        return { ...rest, ...(typing ? { typing } : {}), ...(path ? { path } : {}), type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
       }),
     };
   });
@@ -430,7 +439,47 @@ export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?
     }
     out[prop] = resolve(v, c.tokens, theme);
   }
+  if (layer.path?.length) Object.assign(out, pathAt(layer.path, lt));
   return out;
+}
+
+// A pointer path (Layer.path), smoothed once into 240 Hz samples: a spring-mass-damper chases a target that moves to
+// each stop LEAD seconds before its time (less when stops are close), as Cap and OpenScreen smooth a recorded cursor.
+const PATH_HZ = 240,
+  PATH_SPRING = { tension: 470, friction: 70, mass: 3 },
+  PATH_LEAD = 0.55;
+const pathCache = new WeakMap<object, { t0: number; xs: Float64Array; ys: Float64Array }>();
+export function pathAt(path: { at: number; x: number; y: number }[], t: number): { x: number; y: number } {
+  let c = pathCache.get(path);
+  if (!c) {
+    const t0 = path[0].at,
+      t1 = path[path.length - 1].at + 1.5;
+    const leaves = path.map((p, i) => (i ? p.at - Math.min(PATH_LEAD, (p.at - path[i - 1].at) * 0.8) : -Infinity));
+    const n = Math.ceil((t1 - t0) * PATH_HZ) + 1,
+      dt = 1 / PATH_HZ;
+    const xs = new Float64Array(n),
+      ys = new Float64Array(n);
+    let x = path[0].x,
+      y = path[0].y,
+      vx = 0,
+      vy = 0,
+      k = 0;
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * dt;
+      while (k + 1 < path.length && t >= leaves[k + 1]) k++;
+      const { tension: K, friction: F, mass: m } = PATH_SPRING;
+      vx += ((-K * (x - path[k].x) - F * vx) / m) * dt;
+      vy += ((-K * (y - path[k].y) - F * vy) / m) * dt;
+      x += vx * dt;
+      y += vy * dt;
+      xs[i] = x;
+      ys[i] = y;
+    }
+    c = { t0, xs, ys };
+    pathCache.set(path, c);
+  }
+  const i = Math.max(0, Math.min(c.xs.length - 1, Math.round((t - c.t0) * PATH_HZ)));
+  return { x: c.xs[i], y: c.ys[i] };
 }
 
 // Which scenes are on screen at absolute time t, with their transition progress.

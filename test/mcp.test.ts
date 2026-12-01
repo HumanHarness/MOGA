@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
@@ -69,4 +70,19 @@ test('one MCP server, set up anywhere, picks a project, makes one and imports in
   } finally {
     await client.close();
   }
+});
+
+test('the CLI makes a new project from a folder that is not one', () => {
+  const nowhere = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-cli-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  const env = { ...process.env, MOGA_HOME: home };
+  const made = JSON.parse(
+    execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'new-project', 'fresh', '--dir', path.join(nowhere, 'fresh')], {
+      cwd: nowhere,
+      env,
+    }).toString(),
+  );
+  assert.ok(fs.existsSync(path.join(made.dir, 'moga.json')));
+  // an operation on one project still needs one
+  assert.throws(() => execFileSync(process.execPath, [path.join(REPO, 'cli/moga.ts'), 'info'], { cwd: nowhere, env, stdio: 'pipe' }));
 });
