@@ -100,7 +100,7 @@ export function ProjectsPane() {
   return (
     <View class="flex-1 gap-(--space-2)">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
-        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('projects.intro')}</Text>
+        <View class="flex-1" />
         <IconButton icon="layout-template" label={tr('projects.launcher')} size="sm" onPress={showLauncher} testID="project-launcher" />
         <IconButton icon="folder-input" label={tr('projects.open_folder')} size="sm" onPress={() => opening.set(!opening())} testID="project-open" />
         <IconButton icon="arrow-up" label={tr('projects.export')} size="sm" onPress={() => void exportHere()} testID="project-export" />

@@ -22,13 +22,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await libraryBesideChat(app);
     const x = app.layout('id:panel-library')!.x;
     await app.screenshot(out(`layout-right-${colorScheme}`));
-    await app.press('id:handle-library');
+    await app.rightClick('id:handle-library');
+    await app.press('id:close-library');
     await app.wait(300);
     expect(app.shows('id:panel-library')).toBe(false);
     await app.press('id:rail-library');
     await app.waitFor('id:panel-library');
     expect(Math.abs(app.layout('id:panel-library')!.x - x)).toBeLessThan(2);
-    await app.press('id:handle-library');
+    await app.rightClick('id:handle-library');
+    await app.press('id:close-library');
     const before = app.layout('id:timeline')!.height;
     await app.press('id:rail-preview');
     await app.wait(500);
