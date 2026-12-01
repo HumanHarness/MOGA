@@ -126,7 +126,7 @@ function NoteCard() {
     // on an element's block: under that track's row; on the feedback lane: under its row there
     const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
     const r = home ? rows[home.track] : undefined;
-    const y = r ? lanes + laneH() + 4 + r.y + r.h : lanes + FEED * ((n && feedRow().get(`note-${n.id}`)) ?? 0) + FEED + 4;
+    const y = r ? lanes + FEED + r.y + r.h : lanes + FEED + 4;
     return Math.max(4, Math.min(y, areaH() - cardH() - 8));
   });
   const x = computed(() => {
@@ -598,20 +598,16 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
  * Feedback on the timeline is what was said about a stretch of time: a moment or a stretch of the film. What was said
  * about one element sits on that element's block on its track, and about a scene on the scene, as a document's comments
  * sit beside their words. The icon says what it is (a comment, a finding, a thumb) and who said it (sparkles: the
- * model); the colour says which way it leans. Level of detail, as on a map: the lane is one row of chips, each at its
- * start; chips that would touch gather into one chip with their counts, and pressing it zooms in until they part.
- * Things said at the very same moment never part: pressing them opens them as a stack under the row. A stretch shows
- * how far it reaches as a thin bar under the chips, in as many bars as stretches overlap, so it never covers a chip.
+ * model); the colour says which way it leans. The lane is always one row, drawn on the same clock as the ruler and the
+ * tracks. Level of detail, as on a map: a chip sits at its start and reaches as far as its stretch, or the next chip;
+ * chips that would touch gather into one chip with their counts, and zooming in parts them. Pressing a gathered chip
+ * lists what is in it, to pick one (and offers to zoom in when that would part them).
  */
 type FeedItem = { key: string; t: number; to?: number; note?: Note; example?: Example };
 const FEED = 28 + 4; // one row of the lane: h-7 and the gap under it
 const CHIP = 22; // a chip, in pixels
-const BAR = 6; // a stretch's bar under the chips, and the gap under it
-/** Which row an opened stack put an item in, and how tall the lane is. */
-const feedRow = signal(new Map<string, number>());
-const laneH = signal(FEED - 4);
-/** The stack opened at one moment, by its first item's key. */
-const opened = signal<string | null>(null);
+/** The list a gathered chip opened: what is in it, and where (seconds) it sits. */
+const chooser = signal<{ items: FeedItem[]; t: number; parts: boolean; from: number; to: number } | null>(null);
 /** Groups of items whose chips would touch, in time order: a group of one is drawn as itself, a larger one gathered. */
 function cluster(items: FeedItem[], pps: number) {
   const groups: { items: FeedItem[]; t: number; end: number }[] = [];
@@ -623,18 +619,6 @@ function cluster(items: FeedItem[], pps: number) {
     } else groups.push({ items: [it], t: it.t, end: it.t + CHIP / pps });
   }
   return groups;
-}
-/** Bars for stretches: each in the first bar row free from where it starts. */
-function bars(items: FeedItem[]) {
-  const ends: number[] = [];
-  const row = new Map<string, number>();
-  for (const it of items.filter((x) => x.to !== undefined && x.to > x.t).sort((a, b) => a.t - b.t)) {
-    let r = ends.findIndex((e) => e <= it.t + 1e-6);
-    if (r < 0) r = ends.push(0) - 1;
-    ends[r] = it.to!;
-    row.set(it.key, r);
-  }
-  return { row, rows: ends.length };
 }
 type Kind = 'judge' | 'comment' | 'good' | 'bad';
 const KIND_ICON: Record<Kind, IconName> = { judge: 'sparkles', comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
@@ -707,60 +691,94 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
 }
 function Feedback(props: { items: FeedItem[]; pps: number }) {
   const groups = computed(() => cluster(props.items, props.pps));
-  const bar = computed(() => bars(props.items));
-  // a stack opened at a moment the items still share; it closes by itself once they part (or are gone)
-  const stack = computed(() => groups().find((g) => g.items.length > 1 && g.items[0].key === opened()) ?? null);
-  const rows = computed(() => (stack() ? stack()!.items.length : 1));
-  const height = computed(() => rows() * FEED - 4 + (bar().rows ? bar().rows * BAR + 2 : 0));
-  effect(() => {
-    feedRow.set(new Map((stack()?.items ?? []).map((it, i) => [it.key, i])));
-    laneH.set(height());
-  });
   // a chip reaches as far as its stretch, or the next chip, whichever is nearer
   const next = (g: number) => (groups()[g + 1]?.t ?? Infinity) * props.pps - 4;
-  const chip = (it: FeedItem, top: number, g: number) => {
+  const chip = (it: FeedItem, g: number) => {
     const reach = it.to !== undefined ? Math.min(it.to * props.pps, next(g)) : 0;
     const w = Math.max(CHIP, reach - it.t * props.pps);
-    return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top, height: FEED - 12 }} />;
+    return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top: 4, height: FEED - 12 }} />;
   };
   return (
-    <View>
-      <Lane row="" height={height()} testID="comments-lane" label="反馈">
-        {groups().map((g, i) => {
-          if (g.items.length === 1) return chip(g.items[0], 4, i);
-          if (stack() === g) return <View>{g.items.map((it, r) => chip(it, r * FEED + 4, i))}</View>;
-          // gathered: zoom in on them, or, said at the same moment, open them as a stack
-          const from = g.t;
-          const to = Math.max(...g.items.map((it) => it.t));
-          const together = (to - from) * 24 * (props.pps / zoom()) < CHIP;
+    <Lane row={ROW.lane} testID="comments-lane" label="反馈">
+      {groups().map((g, i) => {
+        if (g.items.length === 1) return chip(g.items[0], i);
+        const from = g.t;
+        const to = Math.max(...g.items.map((it) => it.t));
+        // would they part at the closest zoom?
+        const parts = (to - from) * 24 * (props.pps / zoom()) >= CHIP && zoom() < 24;
+        return (
+          <Cluster
+            items={g.items}
+            from={from}
+            to={to}
+            onPress={() => chooser.set({ items: g.items, t: g.t, parts, from, to })}
+            class="absolute"
+            style={{ left: g.t * props.pps, width: Math.max(CHIP, 24 + 32 * counts(g.items).length), top: 4, height: FEED - 12 }}
+            testID={`feed-cluster-${g.t.toFixed(2)}`}
+          />
+        );
+      })}
+    </Lane>
+  );
+}
+/** What a gathered chip holds, as a list under it: pick one to open it (a comment, a finding) or go to it (a mark). */
+function Chooser() {
+  const c = chooser;
+  const W = 320;
+  const x = computed(() => (c() ? Math.max(0, Math.min((c()!.t - left()) * pps(), width() - W - 8)) : 0));
+  const pick = (it: FeedItem) => {
+    chooser.set(null);
+    seek(it.t);
+    if (it.note) focused.set(it.note.id);
+  };
+  return (
+    <If when={c()}>
+      <View
+        class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2) shadow-lg"
+        style={{ top: LANE * 3 + 4, left: 160 + 4 + x(), width: W }}
+        testID="feed-chooser"
+      >
+        {c()!.items.map((it) => {
+          const n = it.note;
+          const k = kindOf(it);
           return (
-            <Cluster
-              items={g.items}
-              from={from}
-              to={to}
-              onPress={together || zoom() >= 24 ? () => opened.set(g.items[0].key) : undefined}
-              class="absolute"
-              style={{ left: g.t * props.pps, width: Math.max(CHIP, 24 + 32 * counts(g.items).length), top: 4, height: FEED - 12 }}
-              testID={`feed-cluster-${g.t.toFixed(2)}`}
-            />
+            <Press
+              onPress={() => pick(it)}
+              class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
+              accessibilityLabel={n ? `${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}` : `${k === 'good' ? '正例' : '反例'}：${it.example!.note}`}
+              testID={`choose-${it.key}`}
+            >
+              <Icon
+                name={KIND_ICON[k]}
+                size={16}
+                tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : k === 'judge' ? 'muted-foreground' : 'on-primary-container'}
+              />
+              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
+                {n ? n.text : it.example!.note}
+              </Text>
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${it.t.toFixed(2)} s`}</Text>
+            </Press>
           );
         })}
-        {props.items.map((it) =>
-          bar().row.has(it.key) ? (
-            <View
-              class={`absolute rounded-(--radius-full) ${kindOf(it) === 'good' ? 'bg-good-strong' : kindOf(it) === 'bad' || kindOf(it) === 'judge' ? 'bg-destructive' : 'bg-primary'} opacity-60`}
-              style={{
-                left: it.t * props.pps,
-                width: Math.max(4, (it.to! - it.t) * props.pps),
-                top: rows() * FEED + bar().row.get(it.key)! * BAR,
-                height: BAR - 2,
+        <View class="flex-row justify-end gap-(--space-2) pt-(--space-1)">
+          <If when={c()!.parts}>
+            <Button
+              label="放大看"
+              icon="zoom-in"
+              variant="text"
+              size="sm"
+              onPress={() => {
+                const { from, to } = c()!;
+                chooser.set(null);
+                frameStretch(from, Math.max(to, from + 0.4));
               }}
-              testID={`feed-bar-${it.key}`}
+              testID="chooser-zoom"
             />
-          ) : null,
-        )}
-      </Lane>
-    </View>
+          </If>
+          <Button label="关闭" variant="text" size="sm" onPress={() => chooser.set(null)} testID="chooser-close" />
+        </View>
+      </View>
+    </If>
   );
 }
 /** Where a good / bad mark sits on the feedback lane: its moment or stretch (a scene's sits on the scene, an element's on its block). */
@@ -966,16 +984,14 @@ export function TimelinePanel() {
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-              <View style={{ height: laneH() }} class="mb-(--space-1)">
-                <HeaderCell
-                  title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
-                  icon="message-square"
-                  row={ROW.lane}
-                  onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
-                  selected={showResolved()}
-                  testID="show-resolved"
-                />
-              </View>
+              <HeaderCell
+                title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
+                icon="message-square"
+                row={ROW.lane}
+                onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
+                selected={showResolved()}
+                testID="show-resolved"
+              />
             </View>
             <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
               <Ruler pps={pps()} d={d()} />
@@ -1030,6 +1046,7 @@ export function TimelinePanel() {
             />
           </If>
           <NoteCard />
+          <Chooser />
         </View>
       </If>
     </Panel>

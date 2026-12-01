@@ -16,16 +16,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     const card = app.layout('id:part-team-card2')!;
     await app.screenshot(out(`feed-lod-${colorScheme}`));
     expect(card.y).toBeGreaterThan(lane.y + lane.height);
-    // a stretch is a chip at its start and a bar under the row, so it covers nothing
+    // a stretch is a chip from its start to the next chip
     await app.waitFor('label:批注：标题出现太慢');
-    // a finding and a mark said at the same moment gather; they cannot part by zooming, so pressing them opens a stack
+    // a finding and a mark said at the same moment gather; zooming cannot part them, so pressing them lists them to pick
     await app.press('id:feed-cluster-2.20');
-    await app.waitFor('label:AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作', { timeout: 5000 });
-    expect(app.layout('id:comments-lane')!.height).toBeGreaterThan(60);
-    await app.screenshot(out(`feed-lod-zoomed-${colorScheme}`));
+    await app.waitFor('id:feed-chooser', { timeout: 5000 });
+    expect(app.shows('id:chooser-zoom')).toBe(false);
+    expect(app.layout('id:comments-lane')!.height).toBeLessThan(40);
     // the finding on the logo is on the logo's block
     await app.wait(400);
-    await app.screenshot(out(`feed-lod-stack-${colorScheme}`));
+    await app.screenshot(out(`feed-lod-chooser-${colorScheme}`));
+    await app.press('id:feed-chooser >> label:AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.waitFor('id:finding-agree', { timeout: 5000 });
     await app.press('label:AI 评审：结尾 logo 太小，看不清');
     await app.waitFor('id:finding-agree', { timeout: 5000 });
     await app.screenshot(out(`feed-lod-clip-${colorScheme}`));

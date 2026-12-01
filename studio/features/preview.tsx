@@ -252,7 +252,7 @@ function Canvas(props: { width: number; height: number }) {
     >
       <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
         <View
-          class="absolute rounded-(--radius-sm) border border-primary bg-primary/15"
+          class="absolute rounded-(--radius-sm) bg-primary/25"
           style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }}
           testID="marquee"
         />
