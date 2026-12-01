@@ -176,9 +176,10 @@ export async function switchProject(id: string) {
 
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
-  if (!target) return;
+  // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
+  // in the @ list at once
   const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
-    op<Timeline>('timeline', target),
+    target ? op<Timeline>('timeline', target) : Promise.resolve(null),
     op<Example[]>('list_examples', {}),
     op<Template[]>('list_templates'),
     op<Reference[]>('list_references').catch(() => [] as Reference[]),
@@ -187,9 +188,9 @@ export async function refresh() {
     op<Media[]>('list_media').catch(() => [] as Media[]),
   ]);
   batch(() => {
-    timeline.set(tl);
+    if (tl) timeline.set(tl);
     // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
-    const first = tl.scenes?.[0];
+    const first = tl?.scenes?.[0];
     if (poster && poster === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
     poster = '';
     examples.set(ex);
@@ -199,6 +200,7 @@ export async function refresh() {
     dimensions.set(dm);
     phrases.set(ph);
   });
+  if (!target) return;
   void loadVersions();
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
@@ -509,8 +511,13 @@ export async function send(text: string, skill?: string) {
     },
   );
   if (r.error) error.set(r.error);
-  // the saved conversation is the truth: read it back, with the list and what the agent changed
-  if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));
+  // the saved conversation is the truth: read it back, with the list and what the agent changed; a turn still going
+  // there (its stream went silent and was dropped) is followed until it is done
+  if (chat()?.id === id) {
+    const saved = await op<Chat>('get_chat', { id });
+    chat.set(saved);
+    if (saved.messages.at(-1)?.status === 'running') return follow(id);
+  }
   chats.set(await op<ChatSummary[]>('list_chats'));
   await refresh();
 }
