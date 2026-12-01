@@ -5,6 +5,7 @@
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
+import { BrandIcon, engineBrand, type Brand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
@@ -17,6 +18,7 @@ import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { UpdateRow } from './update';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -67,6 +69,13 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
     </View>
   );
 }
+
+/** How each agent is reached: a subscription one signs in to, or an API key (and whose, when it is not the agent's maker). */
+const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
+  claude: { ok: '订阅 · 用你的 Claude Code 登录', missing: '订阅 · 装好 Claude Code，运行一次 claude 登录' },
+  codex: { ok: '订阅 · 用你的 Codex 登录', missing: '订阅 · 装好 Codex，运行 codex login' },
+  deepseek: { via: 'opencode', ok: 'API key · OpenCode Go', missing: 'API key · 设置 OPENCODE_GO_API_KEY' },
+};
 
 function Row(props: { title: string; body?: string; children?: JSX.Element }) {
   return (
@@ -239,21 +248,46 @@ function Page(props: { id: Section }) {
               testID="settings-guide"
             />
           </Row>
+          <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+            <UpdateRow />
+          </Row>
         </>
       );
     case 'agent':
       return (
-        <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
-          <Picker
-            items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok }))}
-            value={defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null}
-            placeholder="Agent"
-            onChange={(v) => saveSettings({ engine: v as never })}
-            label="默认 Agent"
-            outlined
-            testID="settings-engine"
-          />
-        </Row>
+        <>
+          <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
+            <Picker
+              items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok, brand: engineBrand(e) }))}
+              value={defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null}
+              placeholder="Agent"
+              onChange={(v) => saveSettings({ engine: v as never })}
+              label="默认 Agent"
+              outlined
+              testID="settings-engine"
+            />
+          </Row>
+          <Row title="连接" body="Claude Code 和 Codex 用你自己的订阅登录；DeepSeek 用 OpenCode Go 的 API key。">
+            {engines().map((e) => {
+              const how = HOW[e.id];
+              return (
+                <View class="flex-row items-center gap-(--space-3)" testID={`connect-${e.id}`}>
+                  <BrandIcon brand={engineBrand(e)} size={24} />
+                  <View class="flex-1">
+                    <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{e.label}</Text>
+                    <View class="flex-row items-center gap-(--space-1)">
+                      {how?.via ? <BrandIcon brand={how.via} size={16} tone="muted-foreground" /> : null}
+                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                        {e.ok ? how?.ok : how?.missing}
+                      </Text>
+                    </View>
+                  </View>
+                  <Icon name={e.ok ? 'check' : 'circle-exclamation-point'} size={18} tone={e.ok ? 'good-strong' : 'muted-foreground'} />
+                </View>
+              );
+            })}
+          </Row>
+        </>
       );
     case 'keys':
       return (

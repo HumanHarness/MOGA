@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // MOGA CLI, generated from the operation registry: `moga <operation> [args] [--flag value]`.
 // Extra commands: `moga serve` (Studio + HTTP API) and `moga mcp` (MCP server over stdio).
-import { clipsSettled, registry, OPS } from '../ops/registry.ts';
+import { ANY_PROJECT, clipsSettled, registry, OPS } from '../ops/registry.ts';
+import { findProject } from '../ops/project.ts';
+import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
 import { openProject, projectById } from '../ops/projects.ts';
@@ -68,7 +70,9 @@ function printLint(r: CheckResult) {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];
     return (await import('../mcp/server.ts')).serveStdio(project, chat && message ? { chat, message } : undefined);
   }
-  const ctx = { ...createContext(project), surface: 'cli' as const };
+  // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
+  const free = ANY_PROJECT.has(cmd) && !project && !findProject();
+  const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(project), surface: 'cli' as const };
   if (cmd === 'serve') {
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer
     const open = new Map<string, RequestListener>();
@@ -109,6 +113,6 @@ function printLint(r: CheckResult) {
     process.exitCode = 2;
   } finally {
     await clipsSettled(); // a mark's clip renders after it is saved: let it land before the browser closes
-    await ctx.renderer.close();
+    await ctx.renderer?.close();
   }
 })();

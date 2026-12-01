@@ -6,10 +6,11 @@ import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { Picker } from '../ui/select';
+import { engineBrand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, op, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, op, type Codebase, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -54,6 +55,7 @@ import {
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { ApprovalPicker, TurnChanges } from './review';
 import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
@@ -350,6 +352,10 @@ function Bubble(props: { m: Message }) {
           </Press>
         </If>
       </View>
+      {/* each element the reply changed, to keep or take back on its own (features/review.tsx) */}
+      <If when={!mine && m.checkpoint && m.status !== 'running'}>
+        <TurnChanges m={m} />
+      </If>
     </View>
   );
 }
@@ -470,7 +476,8 @@ function mentionOptions(query: string): Option[] {
           ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
         });
   }
-  for (const t of tabs())
+  for (const t of tabs()) {
+    if (t.kind === 'compare') continue;
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
@@ -479,6 +486,7 @@ function mentionOptions(query: string): Option[] {
       icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
+  }
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
@@ -884,8 +892,9 @@ function Composer() {
           <IconButton icon="at-sign" label="提到素材、组件、反馈" size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
+          <ApprovalPicker />
           <Picker
-            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok }))}
+            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
             value={sendingTo()}
             placeholder="选模型"
             onChange={(v) => nextEngine.set(v as Engine['id'])}

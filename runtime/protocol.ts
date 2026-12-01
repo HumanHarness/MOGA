@@ -1,7 +1,8 @@
 // The stage page's window contract (DP2), shared by the renderer, the checks and the Studio preview.
 //   window.ready             resolves once the document, fonts and images are loaded
 //   window.TOTAL / FRAMES    duration in seconds / whole frames
-//   window.renderFrame(t)    paint time t (seconds); window.renderFrameIndex(n) paints frame n exactly
+//   window.renderFrame(t)    paint time t (seconds); window.renderFrameIndex(n) paints frame n exactly; both return a
+//                            promise when a video layer is still loading its frame
 //   window.MOGA              load(doc, tokens), setTheme(theme), and the compiled doc; inspect(t) once injected
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
@@ -18,8 +19,9 @@ declare global {
     ready: Promise<void>;
     TOTAL: number;
     FRAMES: number;
-    renderFrame(t: number): void;
-    renderFrameIndex(n: number): void;
+    /** Resolves once a video layer's new frame has arrived (undefined when nothing was waited for). */
+    renderFrame(t: number): Promise<void> | void;
+    renderFrameIndex(n: number): Promise<void> | void;
     MOGA: Stage;
   }
 }

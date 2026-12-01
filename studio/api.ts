@@ -166,6 +166,33 @@ export type Commit = {
   snapshot?: string;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
+/** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
+export type Place = { start: number; end: number; enter: number; at: number };
+/** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
+export type Unit = {
+  id: string;
+  file: string;
+  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  layer?: string;
+  status: 'added' | 'removed' | 'changed';
+  /** How to compare it: nothing before, nothing after, the same moment looks different, it moved in time, or both. */
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
+  before?: Place;
+  after?: Place;
+  fields: FieldChange[];
+  start?: number;
+  end?: number;
+  at?: number;
+  now: 'after' | 'before' | 'moved';
+  decision?: 'accepted' | 'rolled_back';
+  note?: string;
+  /** A layer moved here from another scene: the scene it was in. */
+  was?: { scene: string };
+};
+export type Changes = { from: string; to: string; units: Unit[] };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {

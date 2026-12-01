@@ -241,7 +241,9 @@ export function lintDoc(
       if (!m.curve) continue;
       const W = { ...L, t: m.t };
       const name = m.preset ? `${m.preset} (${m.role})` : 'hand-keyed';
-      if (m.curve.kind === 'linear' && m.role !== 'progress')
+      // a footage layer's playhead (its "in", keyed linearly to fast-forward a wait) is a clock, not a movement
+      const clock = l.type === 'video' && m.prop === 'in';
+      if (m.curve.kind === 'linear' && m.role !== 'progress' && !clock)
         add('motion/linear', W, `${name}: ${m.prop} moves at a constant speed`, 'Use a spring token, or a progress preset if it is a progress bar.');
       const allowed = EFFECT_PROPS.test(m.prop) ? 0.005 : m.role ? lim.overshoot[m.role] : Infinity;
       if (m.curve.overshoot > allowed + 1e-4)
@@ -388,7 +390,8 @@ export function lintDoc(
           );
         busy.push([seg.at, seg.at + settle]);
       });
-      if (l.idle) busy.push([0, len]);
+      // idle layers and footage (a video layer plays) keep the scene moving all the way through
+      if (l.idle || l.type === 'video') busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
       for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {

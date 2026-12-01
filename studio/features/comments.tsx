@@ -24,6 +24,13 @@ const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = [
   { kind: 'good', label: '好', icon: 'thumbs-up', tone: 'good-strong' },
   { kind: 'bad', label: '不好', icon: 'thumbs-down', tone: 'destructive' },
 ];
+/** The round badge each row leads with, as History's rows lead with who made them: a person's note, the AI's, a good or a bad. */
+const BADGE: Record<Kind, { box: string; ink: Tone }> = {
+  comment: { box: 'bg-secondary-container', ink: 'on-secondary-container' },
+  judge: { box: 'bg-primary-container', ink: 'on-primary-container' },
+  good: { box: 'bg-good', ink: 'good-foreground' },
+  bad: { box: 'bg-bad', ink: 'bad-foreground' },
+};
 const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (typeof KINDS)[number]>;
 
 const query = signal('');
@@ -126,22 +133,24 @@ function Row(props: { it: Item; fps: number }) {
     seek(it.t);
     if (it.note) focused.set(it.note.id);
   };
-  const verdict = e?.verdict ?? it.note?.verdict;
+  // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
+  const v = e?.verdict ?? it.note?.verdict;
+  const verdict = v === it.kind ? undefined : v;
   const when = e ? [SCOPE[e.scope], where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
     <Press
       onPress={go}
       selected={!!it.note && focused() === it.note.id}
-      class="flex-row gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+      class="flex-row items-start gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
       accessibilityLabel={`${k.label}：${it.text}`}
       testID={`comment-row-${it.key}`}
     >
-      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place */}
-      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
+      <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${it.open ? BADGE[it.kind].box : 'bg-surface-container-highest'}`}>
+        <Icon name={k.icon} size={16} tone={it.open ? BADGE[it.kind].ink : 'muted-foreground'} />
+      </View>
       <View class="flex-1 gap-(--space-1)">
         <View class="flex-row items-center gap-(--space-2)">
-          <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />
           <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
             {when.filter(Boolean).join(' · ')}
           </Text>
@@ -165,6 +174,9 @@ function Row(props: { it: Item; fps: number }) {
           </View>
         </If>
       </View>
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place, on the right, so the words of
+          every row start at the same edge whether or not it has something to see */}
+      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
         <IconButton icon="check" label="标为已处理" size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
       ) : null}
