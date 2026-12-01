@@ -22,6 +22,9 @@ export type Commit = {
   changes: Change[];
   tree: Record<string, string>;
   snapshot?: string;
+  /** An undo names the commit it took back; a redo, the commit it put back. */
+  undoes?: string;
+  redoes?: string;
 };
 
 const dirOf = (p: Project) => path.join(p.dir, 'history');
@@ -89,7 +92,11 @@ const diffTrees = (a: Record<string, string>, b: Record<string, string>): Change
  * Records what changed since the last commit. The first record also records where the project started (op "start"),
  * from `base` when given (the tree before the operation ran). Returns null when nothing changed.
  */
-export function record(p: Project, c: { author: Author; op: string; message: string; snapshot?: string }, base?: Record<string, string>): Commit | null {
+export function record(
+  p: Project,
+  c: { author: Author; op: string; message: string; snapshot?: string; undoes?: string; redoes?: string },
+  base?: Record<string, string>,
+): Commit | null {
   let last = head(p);
   if (!last && base)
     last = write(p, {
@@ -170,6 +177,55 @@ export function restore(p: Project, id: string, o: { before?: boolean; paths?: s
     done.push(f);
   }
   return { to: o.before ? c.parent : c.id, files: done };
+}
+
+// ---- undo and redo: one line of changes, whoever made them (the person in the Studio, an agent, an edit outside)
+/** What undo would take back and what redo would put back now, newest last. A new change empties the redo side. */
+export function stacks(p: Project): { done: Commit[]; undone: Commit[] } {
+  const all = commits(p);
+  const byId = new Map(all.map((c) => [c.id, c]));
+  const done: Commit[] = [];
+  let undone: Commit[] = [];
+  for (const c of all) {
+    if (c.undoes) {
+      const x = byId.get(c.undoes);
+      if (x && done.at(-1)?.id === x.id) undone.push(done.pop()!);
+    } else if (c.redoes) {
+      const x = byId.get(c.redoes);
+      if (x && undone.at(-1)?.id === x.id) done.push(undone.pop()!);
+    } else if (c.op !== 'start' && c.changes.length) {
+      done.push(c);
+      undone = [];
+    }
+  }
+  return { done, undone };
+}
+/** Puts each file a commit changed back to one side of it: before (undo) or after (redo), exactly. */
+function apply(p: Project, c: Commit, side: 'before' | 'after') {
+  for (const ch of c.changes) {
+    const abs = path.join(p.dir, ch.path);
+    const h = ch[side];
+    if (h) {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.copyFileSync(objFile(p, h), abs);
+    } else fs.rmSync(abs, { force: true });
+  }
+}
+/** Takes back the last change, recorded as a commit of its own (so it can be redone). */
+export function undo(p: Project, author: Author): Commit {
+  checkpoint(p);
+  const x = stacks(p).done.at(-1);
+  if (!x) throw new Error('nothing to undo');
+  apply(p, x, 'before');
+  return record(p, { author, op: 'undo', message: `撤回：${x.message}`, undoes: x.id }) ?? head(p)!;
+}
+/** Puts back the change the last undo took back. */
+export function redo(p: Project, author: Author): Commit {
+  checkpoint(p);
+  const x = stacks(p).undone.at(-1);
+  if (!x) throw new Error('nothing to redo');
+  apply(p, x, 'after');
+  return record(p, { author, op: 'redo', message: `重做：${x.message}`, redoes: x.id }) ?? head(p)!;
 }
 
 export type FieldChange = { path: string; before?: unknown; after?: unknown };

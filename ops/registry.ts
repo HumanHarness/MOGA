@@ -50,7 +50,13 @@ function allCases(ctx: Context): Case[] {
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, ctx.project.get('compositions', n).notes || []));
 }
 
+/** Video encoders want even sides. */
+function evenSides(i: { width?: number; height?: number }) {
+  for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
+}
 const S = {
+  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
+  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second: 24, 25, 30, 50 or 60' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
@@ -310,6 +316,9 @@ export const OPERATIONS: Operation[] = [
           title: c.meta.title || n,
           duration: MG.duration(c),
           scenes: c.scenes.length,
+          width: c.meta.width,
+          height: c.meta.height,
+          fps: c.meta.fps,
           openNotes: (c.doc.notes || []).filter((x) => x.status !== 'resolved').length,
         };
       }),
@@ -498,6 +507,53 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
     run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition),
+  },
+  {
+    name: 'new_composition',
+    fr: 'FR1',
+    description:
+      'Start an empty composition with its format: size in pixels (1920x1080 landscape, 1080x1920 vertical, 1080x1080 square, 3840x2160 4K) and frame rate (24, 25, 30, 50, 60). The format sets how the preview steps and what render writes. One empty scene of `duration` seconds to start from.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name', 'width', 'height', 'fps'],
+      properties: {
+        name: S.name,
+        title: { type: 'string' },
+        width: S.side,
+        height: S.side,
+        fps: S.fps,
+        duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
+        theme: { enum: ['light', 'dark'], default: 'light' },
+      },
+    },
+    positional: ['name'],
+    run: (ctx, i) => {
+      if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
+      evenSides(i);
+      const doc = mutateComposition(ctx, i.name, () => ({
+        version: 1,
+        meta: { ...(i.title ? { title: i.title } : {}), width: i.width, height: i.height, fps: i.fps, theme: i.theme ?? 'light' },
+        scenes: [{ id: 'scene-1', start: 0, end: i.duration ?? 5, layers: [] }],
+      }));
+      return { name: i.name, meta: doc.meta };
+    },
+  },
+  {
+    name: 'set_format',
+    fr: 'FR1',
+    description:
+      "Change a composition's size (width, height in pixels) or frame rate. Times stay in seconds, so scenes keep their length; frames are counted at the new rate.",
+    mutates: true,
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, width: S.side, height: S.side, fps: S.fps } },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      evenSides(i);
+      const doc = mutateComposition(ctx, i.composition, (d) => {
+        d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
+      });
+      return { composition: i.composition, meta: doc.meta };
+    },
   },
   {
     name: 'patch_composition',
@@ -2355,6 +2411,42 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['commit'],
     run: (ctx, i) => history.restore(ctx.project, i.commit, { before: i.before, paths: i.paths }),
+  },
+  {
+    name: 'undo',
+    fr: 'FR1',
+    description:
+      'Take back the last change to the project, whoever made it (the person, an agent, an edit outside MOGA): its files go back to just before it. Recorded as a commit, so redo puts it back. Undo again takes back the one before.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const c = history.undo(ctx.project, commitOf(ctx, 'undo', {}).author);
+      return { id: c.id, message: c.message, undoes: c.undoes };
+    },
+  },
+  {
+    name: 'redo',
+    fr: 'FR1',
+    description: 'Put back the change the last undo took back. A new change after an undo means there is nothing to redo.',
+    mutates: true,
+    keepsHistory: true,
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const c = history.redo(ctx.project, commitOf(ctx, 'redo', {}).author);
+      return { id: c.id, message: c.message, redoes: c.redoes };
+    },
+  },
+  {
+    name: 'undo_state',
+    fr: 'FR1',
+    description: 'What undo would take back and what redo would put back now (their messages), or null.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const { done, undone } = history.stacks(ctx.project);
+      const brief = (c?: history.Commit) => (c ? { id: c.id, message: c.message, op: c.op, author: c.author.kind } : null);
+      return { undo: brief(done.at(-1)), redo: brief(undone.at(-1)) };
+    },
   },
   {
     name: 'snapshot',
