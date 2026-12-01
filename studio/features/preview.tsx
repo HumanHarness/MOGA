@@ -17,6 +17,7 @@ import {
   composition,
   fmt,
   info,
+  lang,
   lint,
   mode,
   openTab,
@@ -24,7 +25,6 @@ import {
   playing,
   quote,
   selection,
-  setMode,
   switchTab,
   tabs,
   timeline,
@@ -34,6 +34,7 @@ import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
+import { panels, subs, toggleSub } from '../panels';
 import { draft, levels, pickLayer, quoteSelection, seek, setEnd, solo, span, spanText, submit, writing } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 
@@ -74,13 +75,15 @@ function onMessage(data: string) {
   }
 }
 function load() {
-  if (composition()) post({ type: 'load', composition: composition(), theme: mode() });
-  else if (asset()) post({ type: 'load', asset: asset(), theme: mode() });
+  const l = lang() ? { lang: lang() } : {};
+  if (composition()) post({ type: 'load', composition: composition(), theme: mode(), ...l });
+  else if (asset()) post({ type: 'load', asset: asset(), theme: mode(), ...l });
 }
 // keep the stage on the composition or asset, theme and time the app shows
 effect(() => {
   composition();
   asset();
+  lang();
   ready.set(false);
   load();
 });
@@ -449,12 +452,12 @@ function Toolbar() {
       <Tabs />
       <View class="flex-1" />
       <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
-      <IconButton
-        icon={mode() === 'dark' ? 'sun' : 'moon'}
-        label={mode() === 'dark' ? '浅色' : '深色'}
-        onPress={() => setMode(mode() === 'dark' ? 'light' : 'dark')}
-        testID="theme"
-      />
+      {/* the sub panels under the preview: each switch shows or hides one */}
+      {panels()
+        .filter((p) => p.place === 'sub')
+        .map((p) => (
+          <IconButton icon={p.icon} label={p.title} selected={!!subs()[p.id]} size="sm" onPress={() => toggleSub(p.id)} testID={`sub-${p.id}`} />
+        ))}
     </PanelHeader>
   );
 }

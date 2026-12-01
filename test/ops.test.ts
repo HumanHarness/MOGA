@@ -468,3 +468,11 @@ test('compare: frame curves give lag, arrival and softness in plain words', () =
   assert.ok(compareSeries(ref, ramp(5, 12, 9), 30).findings.some((f) => /too slow/.test(f)));
   assert.deepEqual(compareSeries(ref, ref, 30).findings, []);
 });
+
+test('a project adds Studio panels as plugins, and a refining note names what it refines', async () => {
+  const ps = await run('list_plugins', {});
+  assert.deepEqual(ps, [{ id: 'marks', title: '参考', icon: 'video', place: 'side', order: 30, url: '/plugins/marks/index.html' }]);
+  const n = await run('add_note', { composition: 'teaser', t: 5, to: 10, text: '8 秒那里有个东西太快了' });
+  const precise = await run('add_note', { composition: 'teaser', t: 7.8, to: 8.4, layer: 'cta', text: 'ctaButton 按下太快', author: 'agent', refines: n.id });
+  assert.equal(precise.refines, n.id);
+});

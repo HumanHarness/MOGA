@@ -9,6 +9,7 @@ export type Tone =
   | 'primary-foreground'
   | 'on-primary-container'
   | 'secondary-foreground'
+  | 'on-secondary-container'
   | 'good-foreground'
   | 'bad-foreground'
   | 'good-strong'

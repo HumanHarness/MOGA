@@ -1,58 +1,77 @@
-// MOGA Studio, the desktop app: the conversation and the assets on the left; the live preview on the right with the
-// timeline under it. Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header; one gap token
-// (--panel-gap) separates them and shows the window's darker tone (no lines).
-import { colorScheme, effect, mount } from 'nsh';
+// MOGA Studio, the desktop app. The Control Rail on the left switches the side panel (the conversation, the library,
+// settings, a project's plugins); the live preview fills the rest, with its sub panels (the timeline, plugins) under it.
+// Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
+// (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
+// panels.tsx, so a plugin can add one or replace a built-in.
+import { colorScheme, computed, effect, mount, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
-import { Tabs } from './ui/tabs';
 import { Panel, PanelBody, PanelHeader } from './ui/panel';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
-import { loadChats, loadProject, mode, tab } from './store';
+import { SettingsPane } from './features/settings';
+import { Rail } from './features/rail';
+import { loadPlugins } from './features/plugins';
+import { panels, registerPanel, side, subs, toggleSide, toggleSub, type PanelDef } from './panels';
+import { loadChats, loadProject, mode } from './store';
+
+registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
+registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', order: 20, render: () => <AssetsPane /> });
+registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
+registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
+
+function Framed(props: { p: PanelDef; onClose: () => void }) {
+  if (props.p.chrome === false) return props.p.render();
+  return (
+    <Panel testID={`panel-${props.p.id}`}>
+      <PanelHeader icon={props.p.icon} title={props.p.title} onClose={props.onClose}>
+        <View class="flex-1" />
+      </PanelHeader>
+      <PanelBody>{props.p.render()}</PanelBody>
+    </Panel>
+  );
+}
 
 function App() {
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
-  void loadProject().then(loadChats);
+  void loadProject().then(() => Promise.all([loadChats(), loadPlugins()]));
+  const shown = computed(() => panels().find((p) => p.place === 'side' && p.id === side()));
+  const below = computed(() => panels().filter((p) => p.place === 'sub' && subs()[p.id]));
   return (
-    <ResizablePanelGroup
-      axis="horizontal"
-      class="flex-1 gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
-      handleClass="w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
-      handleAccessibilityLabel="调整左栏宽度"
-    >
-      <ResizablePanel size={440} minSize={340} maxSize={640} class="flex">
-        <Panel>
-          <PanelHeader inset>
-            <Tabs
-              value={tab()}
-              onChange={tab.set}
-              items={[
-                { value: 'chat', label: '对话', icon: 'message-square' },
-                { value: 'assets', label: '素材', icon: 'shapes' },
-              ]}
-            />
-          </PanelHeader>
-          <PanelBody>{tab() === 'chat' ? <ChatPane /> : <AssetsPane />}</PanelBody>
-        </Panel>
-      </ResizablePanel>
-      <ResizablePanel>
-        <ResizablePanelGroup
-          axis="vertical"
-          class="flex-1 gap-(--panel-gap)"
-          handleClass="h-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
-          handleAccessibilityLabel="调整时间线高度"
-        >
-          <ResizablePanel minSize={300} class="flex">
-            <PreviewPane />
+    <View class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)">
+      <Rail />
+      <ResizablePanelGroup
+        axis="horizontal"
+        class="flex-1 gap-(--panel-gap)"
+        handleClass="w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
+        handleAccessibilityLabel="调整侧边栏宽度"
+      >
+        {shown() ? (
+          <ResizablePanel size={420} minSize={320} maxSize={640} class="flex">
+            <Framed p={shown()!} onClose={() => toggleSide(shown()!.id)} />
           </ResizablePanel>
-          <ResizablePanel size={360} minSize={180} maxSize={600} class="flex">
-            <TimelinePanel />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </ResizablePanel>
-    </ResizablePanelGroup>
+        ) : null}
+        <ResizablePanel>
+          <ResizablePanelGroup
+            axis="vertical"
+            class="flex-1 gap-(--panel-gap)"
+            handleClass="h-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
+            handleAccessibilityLabel="调整子面板高度"
+          >
+            <ResizablePanel minSize={300} class="flex">
+              <PreviewPane />
+            </ResizablePanel>
+            {below().map((p) => (
+              <ResizablePanel size={360} minSize={160} maxSize={640} class="flex">
+                <Framed p={p} onClose={() => toggleSub(p.id)} />
+              </ResizablePanel>
+            ))}
+          </ResizablePanelGroup>
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </View>
   );
 }
 

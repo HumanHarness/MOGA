@@ -93,6 +93,8 @@ const theme = {
       // panels: one gap between every panel and around them; one header height for every panel
       'panel-gap': spacing['3'].$value,
       'panel-header': spacing['10'].$value,
+      // the Control Rail: one column of switches, each an icon over a short label (M3 navigation rail)
+      'rail-width': '72px',
       ...Object.fromEntries(
         TYPE_ROLES.flatMap((r) => [
           [`type-${r}`, typescale[r].$value.fontSize],

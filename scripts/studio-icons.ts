@@ -49,6 +49,11 @@ export const ICONS = [
   'chevron-down',
   'list-video',
   'layout-template',
+  'settings',
+  'gallery-vertical-end',
+  'puzzle',
+  'panel-bottom',
+  'video',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

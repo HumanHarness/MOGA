@@ -876,6 +876,31 @@ export const OPERATIONS: Operation[] = [
   },
   // ------------------------------------------------------------------ conversations with an agent
   {
+    name: 'list_plugins',
+    fr: 'FR7',
+    description:
+      'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const root = path.join(ctx.project.dir, 'plugins');
+      if (!fs.existsSync(root)) return [];
+      return fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'plugin.json')))
+        .map((d) => {
+          const m = JSON.parse(fs.readFileSync(path.join(root, d.name, 'plugin.json'), 'utf8'));
+          return {
+            id: d.name,
+            title: m.title ?? d.name,
+            icon: m.icon ?? 'puzzle',
+            place: m.place === 'sub' ? 'sub' : 'side',
+            order: m.order ?? 50,
+            url: `/plugins/${d.name}/${m.entry ?? 'index.html'}`,
+          };
+        });
+    },
+  },
+  {
     name: 'list_engines',
     fr: 'FR8',
     description:

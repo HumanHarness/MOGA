@@ -43,6 +43,11 @@ import circleExclamationPoint from '../icons/circle-exclamation-point.svg';
 import chevronDown from '../icons/chevron-down.svg';
 import listVideo from '../icons/list-video.svg';
 import layoutTemplate from '../icons/layout-template.svg';
+import settings from '../icons/settings.svg';
+import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
+import puzzle from '../icons/puzzle.svg';
+import panelBottom from '../icons/panel-bottom.svg';
+import video from '../icons/video.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -89,5 +94,10 @@ export const ICONS = {
   'chevron-down': chevronDown,
   'list-video': listVideo,
   'layout-template': layoutTemplate,
+  settings: settings,
+  'gallery-vertical-end': galleryVerticalEnd,
+  puzzle: puzzle,
+  'panel-bottom': panelBottom,
+  video: video,
 };
 export type IconName = keyof typeof ICONS;

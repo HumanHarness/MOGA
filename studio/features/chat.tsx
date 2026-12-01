@@ -2,13 +2,12 @@
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
-import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import type { Engine, Message, Quote, Ref } from '../api';
+import type { Message, Quote, Ref } from '../api';
 import {
   chat,
   chats,
@@ -26,6 +25,7 @@ import {
   playing,
   selection,
   draftQuotes,
+  defaultEngine,
   draftRefs,
   engines,
   examples,
@@ -57,19 +57,16 @@ const TOOL_NAME: Record<string, string> = {
   judge: '模型评审',
 };
 
-const fallbackEngine = () => chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
+const fallbackEngine = () => defaultEngine() ?? chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
 
 // Like Cursor's chat: one conversation at a time with a way back to all of them, and a new one a click away.
 function Header() {
-  const engineItems = computed(() =>
-    engines().map((e) => ({ value: e.id, title: `${ENGINE_NAME[e.id] ?? e.label}${e.ok ? '' : '（未就绪）'}`, disabled: !e.ok })),
-  );
   const open = () => {
     sessionsOpen.set(true);
     watchSessions();
   };
   return (
-    <View class="h-14 flex-row items-center gap-(--space-2) px-(--space-3)">
+    <View class="h-12 flex-row items-center gap-(--space-2) px-(--space-3)">
       <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label="所有对话" onPress={open} testID="sessions" />}>
         <Text class="pl-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">所有对话</Text>
       </If>
@@ -80,15 +77,6 @@ function Header() {
           </Text>
         </If>
       </View>
-      <Picker
-        items={engineItems()}
-        value={chat()?.engine ?? engines().find((e) => e.ok)?.id ?? null}
-        placeholder="Agent"
-        onChange={(v) => newChat(v as Engine['id'])}
-        label="Agent"
-        outlined
-        testID="engine-picker"
-      />
       <IconButton icon="square-pen" label="新对话" onPress={() => newChat(fallbackEngine())} testID="new-chat" />
     </View>
   );

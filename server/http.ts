@@ -5,6 +5,7 @@
 //   POST /api/ops/<name>   body = input JSON      → { ok, result } | { ok: false, error }
 //                                                  (chat_send with stream: an AI SDK UI message stream instead)
 //   GET  /files/*                                 → the project's out/ folder
+//   GET  /plugins/<id>/*                          → a project plugin's panel page (list_plugins)
 //   GET  /library/examples/<id>.png                → the frame an example was judged on
 //   GET  /*                                       → app/dist (Studio)
 import fs from 'node:fs';
@@ -62,6 +63,12 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         } catch (e) {
           return json(res, 400, { ok: false, error: (e as Error).message });
         }
+      }
+      // project plugins: their panel pages, served from the same origin as the operations they call
+      if (u.pathname.startsWith('/plugins/')) {
+        const root = path.join(project.dir, 'plugins');
+        const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/plugins/'.length))));
+        if (f.startsWith(root + path.sep) && sendFile(res, f)) return;
       }
       // the frames judged examples were made on
       if (u.pathname.startsWith('/library/')) {

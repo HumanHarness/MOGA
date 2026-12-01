@@ -1,5 +1,5 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, setColorScheme, signal } from 'nsh';
+import { batch, setColorScheme, signal, Storage } from 'nsh';
 import {
   op,
   type Chat,
@@ -19,6 +19,7 @@ import {
   type Timeline,
 } from './api';
 import { streamTurn } from './chat-stream';
+import { openSide } from './panels';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 
@@ -37,6 +38,21 @@ export const templates = signal<Template[]>([]);
 export const lint = signal<Lint | null>(null);
 export const error = signal('');
 export const mode = signal<'light' | 'dark'>('light');
+// settings, kept on this device: the language the preview shows (null: the source language) and the agent new
+// conversations start with
+export const lang = signal<string | null>(null);
+export const defaultEngine = signal<Engine['id'] | null>(null);
+void Storage.getItem('moga.settings').then((v) => {
+  if (!v) return;
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null };
+  lang.set(s.lang ?? null);
+  defaultEngine.set(s.engine ?? null);
+});
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null }) {
+  if (s.lang !== undefined) lang.set(s.lang);
+  if (s.engine !== undefined) defaultEngine.set(s.engine);
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine() }));
+}
 
 export function setMode(m: 'light' | 'dark') {
   mode.set(m);
@@ -175,7 +191,6 @@ export async function resolveNote(id: string) {
 }
 
 // ---- conversations
-export const tab = signal<'chat' | 'assets'>('chat');
 export const engines = signal<Engine[]>([]);
 export const skills = signal<Skill[]>([]);
 export const chats = signal<ChatSummary[]>([]);
@@ -242,7 +257,7 @@ export function watchSessions() {
 /** Quote something into the composer and bring the conversation forward. */
 export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
-  tab.set('chat');
+  openSide('chat');
 }
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);

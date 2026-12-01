@@ -59,8 +59,7 @@ function Bar() {
   const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
     <View>
-      <PanelHeader>
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">时间线</Text>
+      <PanelHeader icon="panel-bottom" title="时间线">
         <Text
           class="ml-(--space-3) flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
           testID="timeline-selection"
