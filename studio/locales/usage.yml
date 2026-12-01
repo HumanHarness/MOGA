@@ -1,0 +1,132 @@
+# The Studio's words for the usage page in Settings, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+usage.bar:
+  en: '%{when}: %{value}'
+  zh: '%{when}：%{value}'
+usage.by_model:
+  en: 'By service and model'
+  zh: '按服务和模型'
+usage.by_model_body:
+  en: 'Per kind of token: how many, and below it what they cost. Claude Code, Codex and OpenCode Go run on a plan: their cost is what the same tokens cost at list price.'
+  zh: '按 token 种类列出数量，下面一行是这部分的费用。Claude Code、Codex 和 OpenCode Go 走订阅：费用是同样的 token 按官方价要付的钱。'
+usage.cache_saved:
+  en: 'Saved by the cache'
+  zh: '缓存省下'
+usage.cache_share:
+  en: 'Input from cache'
+  zh: '缓存命中'
+usage.call_tokens:
+  en: 'in %{input} (cache %{cached}) · out %{output}'
+  zh: '输入 %{input}（缓存 %{cached}）· 输出 %{output}'
+usage.calls:
+  en: 'Model calls'
+  zh: '模型调用'
+usage.cost:
+  en: 'Cost'
+  zh: '费用'
+usage.empty:
+  en: 'No model calls in this period.'
+  zh: '这段时间没有模型调用。'
+usage.focus:
+  en: '%{when} · %{value}'
+  zh: '%{when} · %{value}'
+usage.kind.cacheRead:
+  en: 'Cache read'
+  zh: '缓存读'
+usage.kind.cacheWrite:
+  en: 'Cache write'
+  zh: '缓存写'
+usage.kind.input:
+  en: 'Input'
+  zh: '输入'
+usage.kind.output:
+  en: 'Output'
+  zh: '输出'
+usage.metric.cost:
+  en: 'Cost'
+  zh: '费用'
+usage.model:
+  en: 'Model'
+  zh: '模型'
+usage.model_line:
+  en: '%{provider} · %{calls} calls'
+  zh: '%{provider} · %{calls} 次调用'
+usage.no_price:
+  en: 'No price'
+  zh: '未定价'
+usage.other:
+  en: 'Others'
+  zh: '其他'
+usage.period.12w:
+  en: '12 weeks'
+  zh: '12 周'
+usage.period.4w:
+  en: '4 weeks'
+  zh: '4 周'
+usage.period.7d:
+  en: '7 days'
+  zh: '7 天'
+usage.period.today:
+  en: 'Today'
+  zh: '今天'
+usage.price_mine:
+  en: 'Mine'
+  zh: '自定'
+usage.price_missing:
+  en: 'No official price yet; only a cost its service reports counts'
+  zh: '还没有官方价；只计服务回传的费用'
+usage.prices:
+  en: 'Official prices'
+  zh: '官方价格'
+usage.prices_body:
+  en: 'US dollars per million tokens, as each maker listed them in %{date}. They cost calls whose service reports no cost, and split every cost into input, cache and output. A cache price that is not listed is the input price.'
+  zh: '每百万 token 的美元价格，取自 %{date} 各家官方公布的价格。服务没有回传费用的调用按它计算，所有费用也按它拆成输入、缓存和输出。没列缓存价的按输入价计。'
+usage.purpose.chat:
+  en: 'Chat'
+  zh: '对话'
+usage.purpose.judge:
+  en: 'Judge'
+  zh: '评审'
+usage.recent:
+  en: 'Latest calls'
+  zh: '最近的调用'
+usage.recent_body:
+  en: '≈ is costed at the official price; the rest is the cost the service reported.'
+  zh: '≈ 表示按官方价估算，其余是服务回传的费用。'
+usage.refresh:
+  en: 'Refresh'
+  zh: '刷新'
+usage.sources:
+  en: '%{reported} calls use the cost the service reported; %{priced} are costed at official prices.'
+  zh: '%{reported} 次调用用的是服务回传的费用，%{priced} 次按官方价计算。'
+usage.spend.cacheRead:
+  en: 'Cache read cost'
+  zh: '缓存读费用'
+usage.spend.cacheWrite:
+  en: 'Cache write cost'
+  zh: '缓存写费用'
+usage.spend.input:
+  en: 'Input cost'
+  zh: '输入费用'
+usage.spend.output:
+  en: 'Output cost'
+  zh: '输出费用'
+usage.spend.unsplit:
+  en: 'Not split by kind'
+  zh: '未分项'
+usage.subscription:
+  en: 'subscription, at API prices'
+  zh: '订阅，按 API 价折算'
+usage.title:
+  en: 'AI usage'
+  zh: 'AI 用量'
+usage.tokens:
+  en: 'Tokens'
+  zh: 'Tokens'
+usage.total:
+  en: 'Cost'
+  zh: '费用'
+usage.unpriced:
+  en: ' %{n} calls have neither, and are not in the total.'
+  zh: '另有 %{n} 次既没有回传费用也没有官方价，没算进总额。'
