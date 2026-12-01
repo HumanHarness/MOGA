@@ -106,6 +106,7 @@ export type Info = {
   assets: string[];
   langs: string[];
 };
+export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };

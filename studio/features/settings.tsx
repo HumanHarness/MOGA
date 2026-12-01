@@ -235,7 +235,7 @@ function Page(props: { id: Section }) {
               testID="settings-lang"
             />
           </Row>
-          <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
+          <Row title="新手引导" body="6 个小任务：指针先在真的界面上做一遍，再你自己来。">
             <Button
               label="开始"
               icon="mouse-pointer-click"
@@ -362,6 +362,9 @@ function Page(props: { id: Section }) {
               placeholder={DEFAULT_SERVER}
               testID="settings-server"
             />
+          </Row>
+          <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+            <UpdateRow />
           </Row>
         </>
       );

@@ -14,6 +14,8 @@ export type Spot = {
   /** A field: what it holds, and the text to put in it. */
   value?: () => string;
   type?: (text: string) => void;
+  /** An editor that takes keys where its caret is (chips and an @ list follow the typing): one character more. */
+  key?: (ch: string) => void;
   /** A menu: picks one of its items by value. */
   choose?: (value: string) => void;
   drag?: Drag;
