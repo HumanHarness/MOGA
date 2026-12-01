@@ -2,10 +2,27 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
-import { Button as Press, Input, Slider } from 'nsh/base';
+import {
+  computed,
+  effect,
+  Image,
+  platform,
+  Scroll,
+  signal,
+  Storage,
+  Text,
+  untracked,
+  View,
+  WebView,
+  type InputRef,
+  type ScrollRef,
+  type WebViewRef,
+  type JSX,
+} from 'nsh';
+import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider } from 'nsh/base';
+import { Menu } from 'nsh/desktop';
 import { Picker } from '../ui/select';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
@@ -13,7 +30,9 @@ import { base, op, WEB } from '../api';
 import {
   active,
   asset,
+  closeOtherTabs,
   closeTab,
+  closeTabsRight,
   composition,
   dimensions,
   setTimeUnit,
@@ -880,6 +899,44 @@ const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', 
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
 
+// a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
+type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
+const tabMenu = (i: number): TabMenuItem[] => [
+  { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
+  { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
+  { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
+];
+
+// a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
+const tabMenuOpen = signal(false);
+// the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
+const popTabMenu = (i: number, at: { x: number; y: number }) => {
+  tabMenuOpen.set(true);
+  void Promise.resolve(Menu.popup(tabMenu(i), at)).finally(() => tabMenuOpen.set(false));
+};
+/** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
+function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
+  if (platform.os !== 'web') return props.children;
+  return (
+    <ContextMenu
+      class="min-w-0 shrink"
+      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+      trigger={props.children}
+      onOpenChange={(e) => tabMenuOpen.set(e.open)}
+    >
+      {props.items().map((m) => (
+        <MenuRow
+          disabled={m.disabled}
+          onSelect={m.onSelect}
+          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
+        >
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
+        </MenuRow>
+      ))}
+    </ContextMenu>
+  );
+}
+
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
@@ -911,12 +968,29 @@ function Tabs() {
     strip?.scrollTo({ x: v, animated: false });
     x.set(v);
   };
+  // The tab in front is kept in view while the strip is laid out again (an arrow or the format chip showing or hiding
+  // changes its width), until the person scrolls it with the wheel, a swipe or an arrow; then it stays where they put
+  // it until another tab comes to the front. Re-aligning after a hand scroll pulled it back to the active tab.
+  let front = '';
+  let follow = true;
+  const byHand = (nx?: number) => {
+    follow = false;
+    if (nx !== undefined) to(nx);
+  };
   effect(() => {
-    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view
-    const box = edges[active()];
+    const i = active();
+    const t = tabs()[i];
+    edges.length = tabs().length;
+    const box = edges[i];
     const w = view();
     content();
-    if (!box || !w) return;
+    if (!t) return;
+    const key = `${t.kind}:${t.name}`;
+    if (key !== front) {
+      front = key;
+      follow = true;
+    }
+    if (!follow || !box || !w) return;
     const now = untracked(x);
     if (box.x < now) to(box.x);
     else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
@@ -924,7 +998,7 @@ function Tabs() {
   return (
     <View class="flex-1 flex-row items-center gap-(--space-1)">
       <If when={x() > 1}>
-        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => to(x() - view() * 0.8)} testID="tabs-back" />
+        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => byHand(x() - view() * 0.8)} testID="tabs-back" />
       </If>
       <Scroll
         horizontal
@@ -933,28 +1007,34 @@ function Tabs() {
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}
         onScroll={(e) => x.set(e.offset.x)}
+        onWheel={() => byHand()}
         onLayout={(e) => view.set(e.bounds.size.width)}
       >
         <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
           {tabs().map((t, i) => (
             <View
-              class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+              // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
+              class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
               testID={`tab-${t.kind}-${t.name}`}
               onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
             >
-              <Press
-                onPress={() => switchTab(i)}
-                selected={i === active()}
-                class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-              >
-                <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-                <Text
-                  class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+              <TabMenu items={() => tabMenu(i)}>
+                <Press
+                  onPress={() => switchTab(i)}
+                  onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
+                  selected={i === active()}
+                  class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                  accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
+                  tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
                 >
-                  {title(t)}
-                </Text>
-              </Press>
+                  <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+                  <Text
+                    class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                  >
+                    {title(t)}
+                  </Text>
+                </Press>
+              </TabMenu>
               <IconButton
                 icon="x"
                 label={tr('layout.close_panel', { name: title(t) })}
@@ -967,7 +1047,7 @@ function Tabs() {
         </View>
       </Scroll>
       <If when={max() - x() > 1}>
-        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => to(x() + view() * 0.8)} testID="tabs-more" />
+        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => byHand(x() + view() * 0.8)} testID="tabs-more" />
       </If>
       <Picker
         items={items()}

@@ -315,6 +315,26 @@ export function closeTab(i: number) {
   if (wasActive) show(Math.min(i, next.length - 1));
   else if (i < active()) active.set(active() - 1);
 }
+/** Closes every tab `stay` does not keep. Tab `i` stays and comes to the front if the one in front was closed. */
+function closeTabsBut(i: number, stay: (j: number) => boolean) {
+  const t = tabs()[i];
+  if (!t) return;
+  const front = tabs()[active()];
+  const next = tabs().filter((_, j) => stay(j));
+  for (const x of tabs()) if (!next.includes(x)) views.delete(keyOf(x));
+  const k = front ? next.findIndex((x) => keyOf(x) === keyOf(front)) : -1;
+  if (k >= 0)
+    return batch(() => {
+      tabs.set(next);
+      active.set(k);
+    });
+  tabs.set(next);
+  show(next.findIndex((x) => keyOf(x) === keyOf(t)));
+}
+/** Closes every tab but tab `i`. */
+export const closeOtherTabs = (i: number) => closeTabsBut(i, (j) => j === i);
+/** Closes the tabs to the right of tab `i`. */
+export const closeTabsRight = (i: number) => closeTabsBut(i, (j) => j <= i);
 export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
