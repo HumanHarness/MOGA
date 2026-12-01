@@ -15,6 +15,11 @@ const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 after(() => ctx.renderer.close());
 
+test("the file editor is the Studio's: not an MCP tool or a CLI command", () => {
+  for (const n of ['list_rule_files', 'read_rule_file', 'write_rule_file', 'delete_rule_file'])
+    assert.equal(registry.operations.find((o) => o.name === n)?.studioOnly, true);
+});
+
 test('a rule file is written, listed, read, browsed and deleted, and history keeps it', async () => {
   const before = (await run('list_rule_files', {})) as { name: string }[];
   const voice = await run('write_rule_file', { name: '品牌口吻', text: '---\ndescription: How we talk\n---\n# 口吻\n\nShort lines, second person.' });
@@ -58,10 +63,10 @@ test('a Markdown file without skill front matter comes in as a rule file', async
   assert.equal((await run('import_file', { name: 'calm.md', data: b64('---\nname: calm\ndescription: Calm it down\n---\nSlower.') })).kind, 'skill');
 });
 
-test('the agent is told about the rule files, and an @ of one carries its text', async () => {
+test('the agent gets the rule files in its instructions, and an @ of one carries its text', async () => {
   await run('write_rule_file', { name: 'never', text: '# Never show\n\nCompetitor logos.' });
   const c = ctx.chats.create('claude');
-  assert.match(ctx.chats.system(c), /rules\/never\.md \(Never show: Competitor logos\.\)/);
+  assert.match(ctx.chats.system(c), /<rules>\n[\s\S]*### Never show \(rules\/never\.md\)\n\n# Never show\n\nCompetitor logos\./);
   const words = ctx.chats.compose(c, { id: 'm', role: 'user', text: 'go', at: '', refs: [{ kind: 'rule', id: 'never' }] });
   assert.match(words, /<mention kind="rule" name="never" file="rules\/never.md"[^>]*>\n# Never show/);
 });

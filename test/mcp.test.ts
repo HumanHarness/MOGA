@@ -20,7 +20,7 @@ test('MCP exposes every operation with its schema', async () => {
   );
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...registry.operations.map((o) => o.name)].sort());
+    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...registry.operations.filter((o) => !o.studioOnly).map((o) => o.name)].sort());
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });

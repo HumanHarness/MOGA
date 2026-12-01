@@ -49,6 +49,9 @@ export type Operation = {
   mutates?: boolean;
   /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
   keepsHistory?: boolean;
+  /** A person's editor in the Studio, over HTTP only: plain file editing, which agents do with their own file tools, so
+   * it is neither an MCP tool nor a CLI command. */
+  studioOnly?: boolean;
   run: (ctx: Context, i: In) => unknown;
   validate?: ValidateFunction;
 };
@@ -472,14 +475,16 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_rule_files',
     fr: 'FR1',
+    studioOnly: true,
     description:
-      "The Markdown files the project has settled on, which people write and edit: TASTE.md (named TASTE: the taste, see taste) and rules/<name>.md (the brand's voice, copy rules, what never to show, anything else that should hold for every video). Each with its title, a one-line description, size and when it changed. Read them before working, and follow them.",
+      "The Markdown files the project has settled on, which people write and edit: TASTE.md (named TASTE: the taste, see taste) and rules/<name>.md (the brand's voice, copy rules, what never to show, anything else that should hold for every video). Each with its title, a one-line description, size and when it changed. The Studio's list; agents read the files with their own tools.",
     input: { type: 'object', properties: {} },
     run: (ctx) => listRuleFiles(ctx.project.dir),
   },
   {
     name: 'read_rule_file',
     fr: 'FR1',
+    studioOnly: true,
     description: 'One rule file as text: TASTE for TASTE.md, else the name of rules/<name>.md.',
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
     positional: ['name'],
@@ -488,9 +493,10 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'write_rule_file',
     fr: 'FR1',
+    studioOnly: true,
     mutates: true,
     description:
-      'Write a rule file whole, making it when it is new: TASTE writes TASTE.md, any other name rules/<name>.md (letters, digits, - and _). It goes into history like any change. For TASTE.md the answer lists what the taste ignored (diagnostics), so a mistyped field is seen at once. Prefer accept_rule for a measured taste rule.',
+      "Write a rule file whole, making it when it is new: TASTE writes TASTE.md, any other name rules/<name>.md (letters, digits, - and _). It goes into history like any change. For TASTE.md the answer lists what the taste ignored (diagnostics), so a mistyped field is seen at once. The Studio's editor; agents edit the files with their own tools.",
     input: { type: 'object', required: ['name', 'text'], properties: { name: { type: 'string' }, text: { type: 'string' } } },
     positional: ['name'],
     run: (ctx, i) => {
@@ -501,6 +507,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'delete_rule_file',
     fr: 'FR1',
+    studioOnly: true,
     mutates: true,
     description: 'Delete a rule file (TASTE deletes TASTE.md: the style alone applies again). History keeps it; restore brings it back.',
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },

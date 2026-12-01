@@ -32,8 +32,8 @@ effect(() => {
   void op<RuleFile & { text: string }>('read_rule_file', { name }).then(
     (f) => {
       if (open() !== name) return;
-      saved.set(f);
       text.set(drafts.get(name) ?? f.text);
+      saved.set(f);
     },
     (e: Error) => {
       saved.set(null);
@@ -41,12 +41,14 @@ effect(() => {
     },
   );
 });
-effect(() => {
+/** What is typed: kept as a draft of its file until it is saved or matches the file again. */
+function edit(v: string) {
+  text.set(v);
   const f = saved();
   if (!f) return;
-  if (text() === f.text) drafts.delete(f.name);
-  else drafts.set(f.name, text());
-});
+  if (v === f.text) drafts.delete(f.name);
+  else drafts.set(f.name, v);
+}
 
 /** Saves the open rule file (⌘S); for TASTE.md, says what the taste ignored. */
 export async function saveRule() {
@@ -115,7 +117,7 @@ export function RuleEditor() {
           <Button label="取消" variant="text" size="sm" onPress={() => confirming.set(false)} testID="rule-delete-cancel" />
           <Button label="确定删除" icon="trash" variant="danger" size="sm" onPress={() => void remove()} testID="rule-delete-confirm" />
         </If>
-        <Button label="还原" icon="undo-2" variant="text" size="sm" onPress={() => saved() && text.set(saved()!.text ?? '')} testID="rule-revert" />
+        <Button label="还原" icon="undo-2" variant="text" size="sm" onPress={() => saved() && edit(saved()!.text ?? '')} testID="rule-revert" />
         <Button label={busy() ? '保存中' : '保存'} icon="check" size="sm" onPress={() => void saveRule()} testID="rule-save" />
       </View>
       <If when={diagnostics().length}>
@@ -126,7 +128,7 @@ export function RuleEditor() {
           ))}
         </View>
       </If>
-      <TextField value={text()} onChange={text.set} multiline fill label={`编辑 ${saved()?.file ?? ''}`} testID="rule-text" />
+      <TextField value={text()} onChange={edit} multiline fill label={`编辑 ${saved()?.file ?? ''}`} testID="rule-text" />
     </View>
   );
 }

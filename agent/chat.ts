@@ -14,7 +14,7 @@ import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
-import { listRuleFiles, readRuleFile } from '../ops/rule-files.ts';
+import { readRuleFile, rulesProse } from '../ops/rule-files.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
@@ -287,9 +287,12 @@ export class Chats {
 
   /** What the agent is told about the project's rule files: what the person settled on, to read first and follow. */
   private rulesNote(): string {
-    const all = listRuleFiles(this.project.dir);
-    if (!all.length) return '';
-    return `The project keeps rule files the person writes and edits: ${all.map((r) => `${r.file} (${r.title}${r.description ? ': ' + r.description : ''})`).join('; ')}. They are what the person has settled on: read the ones that bear on the work (read_rule_file) before you start, and follow them. They are the person's: change one only when they ask (write_rule_file); a <mention kind="rule"> carries a rule file's text.`;
+    const rules = rulesProse(this.project.dir);
+    if (!rules) return '';
+    return `The project's rule files (rules/*.md in ${this.project.dir}) say in words what the person has settled on; follow them in everything you make. They are the person's: change one only when they ask, by editing the file. TASTE.md is the taste (the taste tool reads it).
+<rules>
+${rules.length > 12000 ? rules.slice(0, 12000) + '\n… (cut here: read the rest of the files yourself)' : rules}
+</rules>`;
   }
 
   /** What the agent is told about the product's codebases, when the project links any. */

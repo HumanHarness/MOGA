@@ -49,7 +49,7 @@ function help(name?: string) {
     return;
   }
   console.log('moga <operation> [args] [--flag value] [--input <json>] [--project <dir>] [--json]\n');
-  for (const o of registry.operations) console.log(`  ${o.name.replace(/_/g, '-').padEnd(18)} ${o.description.split('. ')[0]}`);
+  for (const o of registry.operations.filter((x) => !x.studioOnly)) console.log(`  ${o.name.replace(/_/g, '-').padEnd(18)} ${o.description.split('. ')[0]}`);
   console.log(
     `  ${'serve'.padEnd(18)} Studio + HTTP API (POST /api/ops/<name>)\n  ${'mcp'.padEnd(18)} MCP server over stdio, one tool per operation\n\nmoga help <operation> for its flags.`,
   );
@@ -93,7 +93,8 @@ function printLint(r: CheckResult) {
     console.log(`MOGA → http://127.0.0.1:${port}/  (${ctx.project.dir})`);
     return;
   }
-  const op = OPS[cmd];
+  // a person's file editor in the Studio is not a command: edit the file itself
+  const op = OPS[cmd]?.studioOnly ? undefined : OPS[cmd];
   if (!op) {
     help();
     process.exitCode = 2;

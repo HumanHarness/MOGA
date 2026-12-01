@@ -39,12 +39,15 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [
       USE_PROJECT,
-      ...registry.operations.map((o) => ({
-        name: o.name,
-        description: o.description,
-        inputSchema: o.input,
-        annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
-      })),
+      // a person's file editor in the Studio is not a tool: agents edit files with their own
+      ...registry.operations
+        .filter((o) => !o.studioOnly)
+        .map((o) => ({
+          name: o.name,
+          description: o.description,
+          inputSchema: o.input,
+          annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
+        })),
     ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -57,6 +60,7 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
         projects.openProject(entry.dir);
         return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }, null, 2) }] };
       }
+      if (OPS[name]?.studioOnly) throw new Error(`${name} is the Studio's file editor, not a tool: edit the file with your own tools`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
       // the project operations read no project of their own
       const result = await registry.run(name, args || {}, { ...(ctx ?? ({} as Context)), surface: 'mcp' });

@@ -28,6 +28,7 @@ export const REF_ICON: Record<Ref['kind'], IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
+  rule: 'scroll-text',
 };
 
 /** m:ss, with a tenth when either end of the stretch is not on a whole second. */
