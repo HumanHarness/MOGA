@@ -31,6 +31,7 @@ import {
   draftRefs,
   draftSkill,
   prefill,
+  asking,
   engines,
   examples,
   references,
@@ -56,7 +57,7 @@ import {
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 
@@ -754,6 +755,7 @@ function Composer() {
     const t = wordsOf(ed.getJSON());
     const s = skill();
     shown = new Set();
+    asking.set(null);
     ed.setContent('');
     words.set(false);
     skill.set('');
@@ -776,7 +778,9 @@ function Composer() {
   };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
-    for (const x of await got) {
+    const all = await got;
+    if (all.length) asking.set(null);
+    for (const x of all) {
       if (x.kind === 'skill') skill.set(x.name);
       else mention(refOfImport(x));
     }
@@ -798,6 +802,29 @@ function Composer() {
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">
           {over() ? '松开就导入并引用' : `松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}
         </Text>
+      </If>
+      {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
+          project's media and goes along as a chip, as a drop anywhere on the composer does */}
+      <If when={asking()}>
+        <View
+          class={`items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-4) ${over() ? 'bg-primary-container' : 'bg-surface-container-high'}`}
+          testID="composer-drop-zone"
+        >
+          <View class="absolute right-(--space-1) top-(--space-1)">
+            <IconButton icon="x" label="不用了" size="sm" onPress={() => asking.set(null)} testID="drop-zone-close" />
+          </View>
+          <Icon name="folder-input" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
+          <Text class="text-center text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+            {`把${asking()}拖到这里`}
+          </Text>
+          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            文件会放进这个工程的素材里，并在消息里引用。
+          </Text>
+          <View class="flex-row gap-(--space-2)">
+            <Button label="选择文件" icon="folder-open" variant="tonal" size="sm" onPress={() => void bring(importPicked())} testID="drop-zone-pick" />
+            <Button label="从工程里 @" icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
+          </View>
+        </View>
       </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">

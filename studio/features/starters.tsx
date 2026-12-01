@@ -1,12 +1,13 @@
 // Ways to begin, on the chat panel while a conversation is empty (as NotebookLM lays out its starting points): each one
-// either hands the composer the start of a message (the person finishes it: a link, an @ of their pictures) or does the
+// either hands the composer the start of a message (the person finishes it: a link, their own files dropped or picked,
+// which come into the project and go along as chips) or does the
 // first step itself (opens the sample project, starts the tour). The work after that is an ordinary conversation, so
 // the agent does it with the same operations as from the CLI or MCP.
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { spot } from '../ui/spot';
-import { info, prefill } from '../store';
+import { asking, info, prefill } from '../store';
 import { openSample, SAMPLE_NAME, startGuide } from './guide';
 
 type Starter = {
@@ -39,16 +40,22 @@ export const STARTERS: Starter[] = [
     icon: 'image',
     look: SECONDARY,
     title: '用我的素材做一支片子',
-    body: '@ 几张图片、一段视频或音乐，AI 把它们排成一支片子。',
-    run: () => prefill.set('用这些素材做一支 15 秒的短片，配上音乐 @'),
+    body: '拖进几张图片、一段视频或音乐，AI 把它们排成一支片子。',
+    run: () => {
+      prefill.set('用这些素材做一支 15 秒的短片，配上音乐：');
+      asking.set('图片、视频或音乐');
+    },
   },
   {
     id: 'reference',
     icon: 'video',
     look: TERTIARY,
     title: '照着参考视频做',
-    body: '@ 一支喜欢的片子，学它的节奏、转场和镜头运动。',
-    run: () => prefill.set('照着这支参考视频的节奏和转场，做一支同样感觉的片子 @'),
+    body: '拖进一支喜欢的片子，学它的节奏、转场和镜头运动。',
+    run: () => {
+      prefill.set('照着这支参考视频的节奏和转场，做一支同样感觉的片子：');
+      asking.set('参考视频');
+    },
   },
   {
     id: 'sample',
