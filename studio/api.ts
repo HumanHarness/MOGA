@@ -163,6 +163,25 @@ export type Commit = {
   snapshot?: string;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
+/** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
+export type Unit = {
+  id: string;
+  file: string;
+  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  layer?: string;
+  status: 'added' | 'removed' | 'changed';
+  fields: FieldChange[];
+  start?: number;
+  end?: number;
+  at?: number;
+  now: 'after' | 'before' | 'moved';
+  decision?: 'accepted' | 'rolled_back';
+  note?: string;
+};
+export type Changes = { from: string; to: string; units: Unit[] };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {

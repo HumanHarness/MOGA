@@ -43,7 +43,8 @@
         "ops/history.ts",
         "ops/trail.ts",
         "ops/projects.ts",
-        "ops/exchange.ts"
+        "ops/exchange.ts",
+        "ops/review.ts"
       ],
       "dependsOn": [],
       "children": [
@@ -86,6 +87,11 @@
           "id": "FR1.8",
           "fr": "Keep every judgement a person makes about a video, good or bad, with exactly what was judged.",
           "dp": "DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element."
+        },
+        {
+          "id": "FR1.9",
+          "fr": "Let a person keep or take back each part of a change on its own, after seeing it before and after.",
+          "dp": "DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage."
         }
       ]
     },

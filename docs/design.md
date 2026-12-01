@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -33,6 +33,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP1.7 Motion presets from the style: named steps with a role, used by layers and expanded into keyframes that remember their preset.
   - **FR1.8** Keep every judgement a person makes about a video, good or bad, with exactly what was judged.
     DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element.
+  - **FR1.9** Let a person keep or take back each part of a change on its own, after seeing it before and after.
+    DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.

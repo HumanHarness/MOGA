@@ -53,6 +53,7 @@ import {
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { TurnChanges } from './review';
 import { quoteSelection } from './feedback';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
@@ -347,6 +348,10 @@ function Bubble(props: { m: Message }) {
           </Press>
         </If>
       </View>
+      {/* each element the reply changed, to keep or take back on its own (features/review.tsx) */}
+      <If when={!mine && m.checkpoint && m.status !== 'running'}>
+        <TurnChanges m={m} />
+      </If>
     </View>
   );
 }
