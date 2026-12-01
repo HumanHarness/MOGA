@@ -164,7 +164,7 @@ export type Commit = {
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
-export type Place = { start: number; end: number; in: number; at: number };
+export type Place = { start: number; end: number; enter: number; at: number };
 /** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
 export type Unit = {
   id: string;

@@ -15,7 +15,7 @@ import { MG, type Project } from './project.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
 export type Version = string;
-export type Place = { start: number; end: number; in: number; at: number };
+export type Place = { start: number; end: number; enter: number; at: number };
 export type Unit = {
   /** Stable within a from..to range: c:<composition>/<scene>/<layer>, c:<composition>/<scene>, c:<composition>, a:<asset>, f:<file>. */
   id: string;
@@ -137,7 +137,7 @@ function placeOf(p: Project, version: Version, u: Unit): Place | undefined {
     const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
     const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
     const r = (x: number) => +x.toFixed(3);
-    return { start: r(s.start), end: r(s.end), in: r(enter), at: r(Math.max(s.start, landed)) };
+    return { start: r(s.start), end: r(s.end), enter: r(enter), at: r(Math.max(s.start, landed)) };
   } catch {
     return undefined;
   }
@@ -159,7 +159,7 @@ function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
   if (u.status !== 'changed') return u.status;
   const paths = u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
   const moved =
-    !!before && !!after && (Math.abs(before.in - after.in) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
+    !!before && !!after && (Math.abs(before.enter - after.enter) > 0.001 || Math.abs(before.start - after.start) > 0.001 || Math.abs(before.end - after.end) > 0.001);
   const retimed = moved || paths.some((x) => TIMING.test(x));
   const restyled = paths.some((x) => !TIMING.test(x));
   return retimed && restyled ? 'both' : retimed ? 'retimed' : 'restyled';

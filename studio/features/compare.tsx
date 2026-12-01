@@ -52,7 +52,7 @@ effect(() => {
 /** How much earlier or later the before side plays than the after side. */
 const delta = computed(() => {
   const u = unit();
-  return align() === 'element' && moved(u) ? u!.before!.in - u!.after!.in : 0;
+  return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
 });
 const clock = (t: number) => {
   const m = Math.floor(t / 60);
@@ -243,7 +243,7 @@ const short = (v: unknown) => {
 function chipText(u: Unit) {
   if (u.change === 'added') return `${unitName(u)} · 新增`;
   if (u.change === 'removed') return `${unitName(u)} · 删除`;
-  if (moved(u) && Math.abs(u.before!.in - u.after!.in) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.in)} → ${clock(u.after!.in)}`;
+  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
   return f ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}` : `${unitName(u)} · ${unitWhat(u)}`;
 }
@@ -313,10 +313,10 @@ function Strip() {
                 {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
               </Press>
               {/* moved in time: where it came in before, faint, on the same row */}
-              {moved(u) && Math.abs(u.before!.in - u.after!.in) > 0.001 ? (
+              {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
                 <View
                   class="absolute top-0 bottom-0 justify-center rounded-(--radius-sm) bg-surface-container-highest px-(--space-2) opacity-70"
-                  style={{ left: Math.max(0, Math.min((u.before!.in / d()) * width(), width() - 72)), width: 72, pointerEvents: 'none' }}
+                  style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 72)), width: 72, pointerEvents: 'none' }}
                 >
                   <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">原来</Text>
                 </View>
