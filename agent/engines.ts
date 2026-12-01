@@ -11,7 +11,16 @@ import readline from 'node:readline';
 export type EngineId = 'claude' | 'codex' | 'deepseek';
 export type ToolCall = { name: string; input?: unknown; ok?: boolean };
 export type TurnEvent = { kind: 'text'; text: string } | { kind: 'tool'; call: ToolCall };
-export type TurnInput = { system: string; prompt: string; session?: string; conversation: string; projectDir: string; repo: string; signal?: AbortSignal };
+export type TurnInput = {
+  system: string;
+  prompt: string;
+  session?: string;
+  conversation: string;
+  turn?: string;
+  projectDir: string;
+  repo: string;
+  signal?: AbortSignal;
+};
 export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
 export type Engine = {
   id: EngineId;
@@ -20,7 +29,11 @@ export type Engine = {
   turn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult>;
 };
 
-const mcpCommand = (i: TurnInput) => ({ command: process.execPath, args: [path.join(i.repo, 'cli/moga.ts'), 'mcp', '--project', i.projectDir] });
+// --by: the commits the agent makes say which conversation turn made them
+const mcpCommand = (i: TurnInput) => ({
+  command: process.execPath,
+  args: [path.join(i.repo, 'cli/moga.ts'), 'mcp', '--project', i.projectDir, ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : [])],
+});
 const onPath = (bin: string) => {
   try {
     execFileSync(process.platform === 'win32' ? 'where' : 'which', [bin], { stdio: 'ignore' });

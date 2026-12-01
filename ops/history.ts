@@ -1,0 +1,210 @@
+// Version history (FR1): every change to what a video is made of (compositions, assets, templates, the taste,
+// translations, moga.json) is a commit, so a person or an agent can see what changed, compare versions and go back.
+// Kept in history/:
+//   objects/<sha256>   each version of a file, stored once by its content
+//   commits.jsonl      one commit per line, oldest first: who, which operation, what changed, and the whole tree
+// Going back (restore) writes the old files and is itself a commit, so nothing is ever lost. Moving to SQLite keeps
+// these operations and turns the two files into tables.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Project } from './project.ts';
+
+export type Author = { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+export type Change = { path: string; before: string | null; after: string | null };
+export type Commit = {
+  id: string;
+  parent: string | null;
+  at: string;
+  author: Author;
+  op: string;
+  message: string;
+  changes: Change[];
+  tree: Record<string, string>;
+  snapshot?: string;
+};
+
+const dirOf = (p: Project) => path.join(p.dir, 'history');
+const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
+const objFile = (p: Project, h: string) => path.join(dirOf(p), 'objects', h);
+
+/** The files history keeps, relative to the project. */
+export function tracked(p: Project): string[] {
+  const inDir = (d: string, ext: string) => {
+    const abs = path.join(p.dir, d);
+    return fs.existsSync(abs)
+      ? fs
+          .readdirSync(abs)
+          .filter((f) => f.endsWith(ext))
+          .map((f) => `${d}/${f}`)
+      : [];
+  };
+  const one = (f: string) => (fs.existsSync(path.join(p.dir, f)) ? [f] : []);
+  return [
+    ...one('moga.json'),
+    ...one('TASTE.md'),
+    ...inDir('compositions', '.json'),
+    ...inDir('assets', '.json'),
+    ...inDir('library/templates', '.json'),
+    ...inDir('locales', '.json'),
+  ].sort();
+}
+
+const hash = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+function treeNow(p: Project) {
+  const tree: Record<string, string> = {};
+  const bodies = new Map<string, Buffer>();
+  for (const f of tracked(p)) {
+    const b = fs.readFileSync(path.join(p.dir, f));
+    const h = hash(b);
+    tree[f] = h;
+    bodies.set(h, b);
+  }
+  return { tree, bodies };
+}
+
+export function commits(p: Project): Commit[] {
+  return fs.existsSync(logFile(p))
+    ? fs
+        .readFileSync(logFile(p), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+    : [];
+}
+export const head = (p: Project): Commit | null => commits(p).at(-1) ?? null;
+export function get(p: Project, id: string): Commit {
+  const c = commits(p).find((x) => x.id === id || x.id.startsWith(id));
+  if (!c) throw new Error(`commit "${id}" not found (history lists them)`);
+  return c;
+}
+
+const diffTrees = (a: Record<string, string>, b: Record<string, string>): Change[] =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .sort()
+    .filter((f) => a[f] !== b[f])
+    .map((f) => ({ path: f, before: a[f] ?? null, after: b[f] ?? null }));
+
+/**
+ * Records what changed since the last commit. The first record also records where the project started (op "start"),
+ * from `base` when given (the tree before the operation ran). Returns null when nothing changed.
+ */
+export function record(p: Project, c: { author: Author; op: string; message: string; snapshot?: string }, base?: Record<string, string>): Commit | null {
+  let last = head(p);
+  if (!last && base)
+    last = write(p, {
+      id: newId(),
+      parent: null,
+      at: new Date().toISOString(),
+      author: { kind: 'person' },
+      op: 'start',
+      message: '开始记录',
+      changes: [],
+      tree: base,
+    });
+  const { tree, bodies } = treeNow(p);
+  const changes = diffTrees(last?.tree ?? {}, tree);
+  if (!changes.length && !c.snapshot) return null;
+  for (const [h, b] of bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
+  return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
+}
+const newId = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+function write(p: Project, c: Commit): Commit {
+  fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
+  fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
+  return c;
+}
+
+/**
+ * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
+ * the person), then the operation's own change is recorded under its author.
+ */
+export async function around<T>(p: Project, c: { author: Author; op: string; message: string }, run: () => T | Promise<T>): Promise<T> {
+  const base = treeNow(p);
+  // the very first change in a project: what was there before is where history starts
+  if (!head(p)) {
+    fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
+    for (const [h, b] of base.bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
+  } else record(p, { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' });
+  const out = await run();
+  record(p, c, base.tree);
+  return out;
+}
+
+/** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts. */
+export function checkpoint(p: Project): string {
+  const c = record(
+    p,
+    head(p) ? { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' } : { author: { kind: 'person' }, op: 'start', message: '开始记录' },
+  );
+  return (c ?? head(p))!.id;
+}
+
+/** A file as it was in a commit: parsed JSON, or text for TASTE.md. */
+export function show(p: Project, id: string, file: string): unknown {
+  const h = get(p, id).tree[file];
+  if (!h) throw new Error(`"${file}" is not in commit ${id}`);
+  const text = fs.readFileSync(objFile(p, h), 'utf8');
+  return file.endsWith('.json') ? JSON.parse(text) : text;
+}
+
+/** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */
+export function restore(p: Project, id: string, o: { before?: boolean; paths?: string[] } = {}) {
+  const c = get(p, id);
+  const to = o.before ? (c.parent ? get(p, c.parent).tree : {}) : c.tree;
+  const now = treeNow(p).tree;
+  const files = o.paths ?? [...new Set([...Object.keys(now), ...Object.keys(to)])];
+  const done: string[] = [];
+  for (const f of files) {
+    if (now[f] === to[f]) continue;
+    const abs = path.join(p.dir, f);
+    if (to[f]) {
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.copyFileSync(objFile(p, to[f]), abs);
+    } else fs.rmSync(abs, { force: true });
+    done.push(f);
+  }
+  return { to: o.before ? c.parent : c.id, files: done };
+}
+
+export type FieldChange = { path: string; before?: unknown; after?: unknown };
+/** What changed inside a JSON document, field by field (arrays of items with ids are matched by id). */
+export function fieldDiff(a: unknown, b: unknown, at = ''): FieldChange[] {
+  if (JSON.stringify(a) === JSON.stringify(b)) return [];
+  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  const byId = (x: unknown): x is { id: string }[] => Array.isArray(x) && x.every((y) => obj(y) && typeof y.id === 'string');
+  if (byId(a) && byId(b)) {
+    const ids = [...new Set([...a.map((x) => x.id), ...b.map((x) => x.id)])];
+    return ids.flatMap((id) =>
+      fieldDiff(
+        a.find((x) => x.id === id),
+        b.find((x) => x.id === id),
+        `${at}/${id}`,
+      ),
+    );
+  }
+  if (obj(a) && obj(b)) return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => fieldDiff(a[k], b[k], `${at}/${k}`));
+  return [{ path: at || '/', ...(a === undefined ? {} : { before: a }), ...(b === undefined ? {} : { after: b }) }];
+}
+
+/** What changed between two commits (`to` defaults to now), file by file, and field by field for JSON. */
+export function diff(p: Project, from: string, to?: string, file?: string) {
+  const a = get(p, from).tree;
+  const b = to ? get(p, to).tree : treeNow(p).tree;
+  const read = (h: string | undefined, f: string) => {
+    if (!h) return undefined;
+    const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
+    return f.endsWith('.json') ? JSON.parse(text) : text;
+  };
+  return {
+    from,
+    to: to ?? 'now',
+    files: diffTrees(a, b)
+      .filter((c) => !file || c.path === file)
+      .map((c) => ({
+        path: c.path,
+        status: !c.before ? 'added' : !c.after ? 'removed' : 'changed',
+        changes: c.path.endsWith('.json') ? fieldDiff(read(c.before ?? undefined, c.path), read(c.after ?? undefined, c.path)) : [],
+      })),
+  };
+}

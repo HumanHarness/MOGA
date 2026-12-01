@@ -38,7 +38,8 @@
         "ops/library.ts",
         "ops/references.ts",
         "ops/ratings.ts",
-        "ops/organize.ts"
+        "ops/organize.ts",
+        "ops/history.ts"
       ],
       "dependsOn": [],
       "children": [

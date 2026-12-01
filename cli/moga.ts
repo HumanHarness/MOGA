@@ -62,7 +62,10 @@ function printLint(r: CheckResult) {
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
   const project = typeof flags.project === 'string' ? flags.project : undefined;
-  if (cmd === 'mcp') return (await import('../mcp/server.ts')).serveStdio(project);
+  if (cmd === 'mcp') {
+    const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];
+    return (await import('../mcp/server.ts')).serveStdio(project, chat && message ? { chat, message } : undefined);
+  }
   const ctx = { ...createContext(project), surface: 'cli' as const };
   if (cmd === 'serve') {
     const srv = await listen(createHandler(ctx.project, { registry, ctx }), +(flags.port || 8790));

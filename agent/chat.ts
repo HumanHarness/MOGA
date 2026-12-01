@@ -9,6 +9,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
+import * as versions from '../ops/history.ts';
 import { probeReference } from '../ops/references.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
@@ -66,6 +67,8 @@ export type Message = {
   tools?: ToolCall[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The version the project was at when this reply started: going back to before the reply restores it. */
+  checkpoint?: string;
 };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
@@ -277,7 +280,16 @@ When the person says something is good or bad, record it with mark_example (scop
             .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
             .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
             .join('\n');
-    const reply: Message = { id: newId('m'), role: 'agent', text: '', at: now(), engine: c.engine, tools: [], status: 'running' };
+    const reply: Message = {
+      id: newId('m'),
+      role: 'agent',
+      text: '',
+      at: now(),
+      engine: c.engine,
+      tools: [],
+      status: 'running',
+      checkpoint: versions.checkpoint(this.project),
+    };
     if (!c.messages.length && c.title === '新对话') c.title = i.text.slice(0, 24) || (i.skill ? '/' + i.skill : c.title);
     c.messages.push(user, reply);
     this.save(c);
@@ -299,6 +311,7 @@ When the person says something is good or bad, record it with mark_example (scop
           prompt: history ? `${history}\n\n${prompt}` : prompt,
           session: c.session,
           conversation: c.id,
+          turn: reply.id,
           projectDir: this.project.dir,
           repo: this.repo,
           signal: abort.signal,

@@ -41,8 +41,8 @@ export function createMcpServer(ctx: Context) {
   return server;
 }
 
-export async function serveStdio(projectDir?: string) {
-  const ctx = createContext(projectDir);
+export async function serveStdio(projectDir?: string, by?: Context['by']) {
+  const ctx: Context = { ...createContext(projectDir), ...(by ? { by } : {}) };
   const server = createMcpServer(ctx);
   await server.connect(new StdioServerTransport());
   const bye = async () => {

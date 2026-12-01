@@ -19,6 +19,7 @@ import { casesOf, distill, features, regressions, type Case } from '../core/tast
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
+import * as history from './history.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -34,6 +35,8 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
+  keepsHistory?: boolean;
   run: (ctx: Context, i: In) => unknown;
   validate?: ValidateFunction;
 };
@@ -2068,9 +2071,87 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
   },
+  {
+    name: 'history',
+    fr: 'FR1',
+    description:
+      'The version history, newest first: every change to compositions, assets, templates, TASTE.md, translations and moga.json is a commit with its author (person, or agent with the conversation turn), the operation, a message and the files it changed. path= only commits that changed that file; snapshots=true only named snapshots. Use it to see what you changed, then diff, show or restore.',
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'A file, e.g. compositions/teaser.json or assets/botCard.json' },
+        snapshots: { type: 'boolean', default: false },
+        limit: { type: 'integer', minimum: 1, default: 50 },
+      },
+    },
+    run: (ctx, i) =>
+      history
+        .commits(ctx.project)
+        .reverse()
+        .filter((c) => (!i.path || c.changes.some((x) => x.path === i.path)) && (!i.snapshots || c.snapshot))
+        .slice(0, i.limit)
+        .map(({ tree: _t, ...c }) => c),
+  },
+  {
+    name: 'diff',
+    fr: 'FR1',
+    description:
+      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (scenes, layers and other items with ids are matched by id, so a path reads /scenes/intro/layers/headline/props/y).',
+    input: { type: 'object', required: ['from'], properties: { from: { type: 'string' }, to: { type: 'string' }, path: { type: 'string' } } },
+    positional: ['from', 'to'],
+    run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
+  },
+  {
+    name: 'show',
+    fr: 'FR1',
+    description: 'A file as it was in a commit (a composition or asset as JSON, TASTE.md as text).',
+    input: { type: 'object', required: ['commit', 'path'], properties: { commit: { type: 'string' }, path: { type: 'string' } } },
+    positional: ['commit', 'path'],
+    run: (ctx, i) => history.show(ctx.project, i.commit, i.path),
+  },
+  {
+    name: 'restore',
+    fr: 'FR1',
+    description:
+      'Go back to a version: the files become what they were in that commit (before=true: what they were just before it, undoing it and everything after, as going back to before a message). paths= only those files. Nothing is lost: the restore is a commit of its own, and restoring its parent undoes it.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['commit'],
+      properties: { commit: { type: 'string' }, before: { type: 'boolean', default: false }, paths: { type: 'array', items: { type: 'string' } } },
+    },
+    positional: ['commit'],
+    run: (ctx, i) => history.restore(ctx.project, i.commit, { before: i.before, paths: i.paths }),
+  },
+  {
+    name: 'snapshot',
+    fr: 'FR1',
+    description: 'Name the current version (e.g. "给客户的第一版"), so it is easy to find and go back to.',
+    keepsHistory: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 } } },
+    positional: ['name'],
+    run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
+  },
 ];
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
+
+// every change can say why in one line, kept in the history
+for (const o of OPERATIONS)
+  if (o.mutates && !o.keepsHistory) o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+/** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
+function commitOf(ctx: Context, op: string, i: In) {
+  const what = i.name ?? i.composition ?? i.asset ?? i.template ?? i.commit ?? '';
+  return {
+    author: {
+      kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
+      ...(ctx.surface ? { surface: ctx.surface } : {}),
+      ...(ctx.by ? { by: ctx.by } : {}),
+    },
+    op,
+    message: i.message || [op, what].filter(Boolean).join(' '),
+  };
+}
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
@@ -2083,7 +2164,7 @@ export const registry = {
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
-    const result = await op.run(ctx, i);
+    const result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, commitOf(ctx, name, i), () => op.run(ctx, i)) : await op.run(ctx, i);
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
   },
