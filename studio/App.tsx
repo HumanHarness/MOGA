@@ -17,6 +17,7 @@ import { ProjectsPane } from './features/projects';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
+import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import {
@@ -216,6 +217,7 @@ function Bottom() {
 function App() {
   bindShortcuts();
   followProject();
+  watchForUpdates();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   // the window comes back on the project it was on last; one the server no longer has falls back to the one it started with
   void Storage.getItem('moga.project')

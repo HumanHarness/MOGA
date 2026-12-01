@@ -13,6 +13,7 @@ import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refr
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+import { UpdateRow } from './update';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -226,6 +227,9 @@ export function SettingsPane() {
           placeholder={DEFAULT_SERVER}
           testID="settings-server"
         />
+      </Row>
+      <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+        <UpdateRow />
       </Row>
       <Row title="面板" body="左边竖栏切换侧边面板；预览上方切换下面的子面板。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
         <View class="gap-(--space-2)">

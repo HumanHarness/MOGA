@@ -14,6 +14,7 @@
     "studio": "cd studio && nsh run --port 8795",
     "studio:native": "mkdir -p out/studio-native && cd studio && nsh test --target ${NSH_TARGET:-macos} $([ \"${NSH_TARGET:-macos}\" = web ] || echo --fps) -v test/native.test.tsx 2>&1 | tee ../out/studio-native/run.log; cd .. && node scripts/native-check.ts",
     "bench": "node scripts/bench.ts",
+    "studio:release": "node scripts/studio-release.ts",
     "studio:shots": "cd studio && nsh test --target web test/shots.test.tsx",
     "dev": "vite --config app/vite.config.ts",
     "build": "vite build --config app/vite.config.ts",

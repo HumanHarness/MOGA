@@ -40,6 +40,7 @@ Layout: a Control Rail at the left edge switches the side panel (conversation, l
   - Every panel is `ui/panel`'s `Panel` + `PanelHeader` (icon + label, fixed `--panel-header` height) + `PanelBody`: a rounded block set apart by one gap (`--panel-gap`) that shows the window's darker tone; rows and controls inside a panel are not boxed.
 - Signals drive everything: a prop that follows a signal must be read in the markup (`() => props.x`), not copied into a `const` at the top of the component.
 - Every control a test or an agent presses has a `testID`.
+- Updates (ADR 0008): the Studio updates itself through `nsh/updater` (`studio/features/update.tsx`) from the source in `studio/nsh.json` `"updater"`. Release with `node scripts/studio-release.ts` (`keys` once, then `package` on each OS, `upload`, `publish`); raise `version` and `build` first. Never commit a `.secret`.
 - Run it: `pnpm serve`, then `pnpm studio` (`nsh run`). Type check: `nsh check studio` (or `node_modules/.bin/tsc -p studio` once `.nsh/` types exist). Light and dark pictures: `pnpm studio:shots` (`nsh test --target web`, against a running `moga serve` with a project that has a chat, examples and a template); they land in `out/studio-nsh/`.
 
 ## Axiomatic design (the spec for every feature)
