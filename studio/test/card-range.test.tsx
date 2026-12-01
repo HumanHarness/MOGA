@@ -31,3 +31,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`card-range-${colorScheme}`));
   }, 60000);
+
+test('the side panel holds what was said before about the picked element', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  await app.waitFor('id:stage-ready', { timeout: 20000 });
+  // a tap on the element's block on the timeline picks it
+  await app.drag('id:part-action-cta', { x: 1 });
+  await app.waitFor('id:feedback-side', { timeout: 5000 });
+  await app.waitFor('id:feedback-thread', { timeout: 5000 });
+  // the picture keeps its room: the side sits right of it
+  const side = app.layout('id:feedback-side')!,
+    frame = app.layout('id:stage-frame')!;
+  expect(frame.x + frame.width <= side.x).toBe(true);
+  await app.wait(300);
+  await app.screenshot(out('feedback-side-light'));
+}, 60000);

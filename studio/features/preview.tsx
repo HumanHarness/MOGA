@@ -2,12 +2,11 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { computed, effect, Scroll, signal, Storage, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
-import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op } from '../api';
@@ -36,6 +35,7 @@ import {
   tabs,
   timeline,
   type Tab,
+  listedAsNote,
   revision,
   refresh,
 } from '../store';
@@ -419,49 +419,115 @@ function RangeBar() {
         {handle('to')}
       </View>
       <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
-        {dragging()
-          ? mode() === 'seconds'
-            ? '按整秒'
-            : mode() === 'fine'
-              ? '微调 · 按帧'
-              : '按帧'
-          : '拖动按帧 · 按住 Shift 按秒 · 按住 Option 微调 · ←→ 逐帧后按 I / O 定起止'}
+        {dragging() ? (mode() === 'seconds' ? '按整秒' : mode() === 'fine' ? '微调 · 按帧' : '按帧') : '拖动按帧 · Shift 按秒 · Option 微调 · ←→ 后按 I / O'}
       </Text>
     </View>
   );
 }
 
-function FeedbackCard(props: { width: number; height: number; room: { width: number; height: number } }) {
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const W = 380;
-  const measured = signal(150);
-  // beside the picked component when there is room in the pane (so it never covers it), else below or above it
-  const pos = computed(() => {
-    const H = measured();
-    const padX = Math.max(0, (props.room.width - props.width) / 2) + 16;
-    const padY = Math.max(0, (props.room.height - props.height) / 2);
-    const minX = -padX + 8,
-      maxX = props.width + padX - W - 8,
-      minY = -padY + 8,
-      maxY = props.height + padY - H - 8;
-    const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
-    const clampX = (x: number) => Math.max(minX, Math.min(maxX, x));
-    const b = selection()?.box;
-    if (!b) return { left: clampX(12), top: clampY(props.height - H - 12) };
-    const x = b.x * k(),
-      y = b.y * k(),
-      w = b.w * k(),
-      h = b.h * k();
-    if (x + w + 12 <= maxX) return { left: x + w + 12, top: clampY(y) };
-    if (x - W - 12 >= minX) return { left: x - W - 12, top: clampY(y) };
-    if (y + h + 12 <= maxY) return { left: clampX(x), top: y + h + 12 };
-    return { left: clampX(x), top: Math.max(minY, y - H - 12) };
+/** What is said about the picked part sits beside the preview, never over it: a side panel of the preview's own (not
+ * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
+ * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
+ * to its moment. */
+const sideWidth = signal(380);
+void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(300, Math.min(640, +v || 380))));
+function FeedbackSide() {
+  let x0 = 0;
+  let w0 = 0;
+  return (
+    <View class="flex-row" style={{ width: sideWidth() }} testID="feedback-side">
+      {/* its edge: drag it to make the side wider or narrower */}
+      <View
+        class="w-3 items-center justify-center hover:bg-accent"
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          x0 = e.pageX;
+          w0 = sideWidth();
+        }}
+        onResponderMove={(e) => sideWidth.set(Math.max(300, Math.min(640, w0 - (e.pageX - x0))))}
+        onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
+        accessibilityLabel="拖动调整批注栏宽度"
+        testID="feedback-side-edge"
+      >
+        <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
+      </View>
+      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
+        <Scroll class="flex-1" contentClass="gap-(--space-4) p-(--space-3)">
+          <FeedbackCard />
+          <Thread />
+        </Scroll>
+      </View>
+    </View>
+  );
+}
+
+/** What was said before about the picked elements (or scene), as one thread under the card. */
+function Thread() {
+  const said = computed(() => {
+    const s = selection();
+    const tl = timeline();
+    if (!s || !tl) return [];
+    const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
+    const at = (s.from ?? s.t ?? playhead()) as number;
+    const about = (layer?: string, layers?: string[], scene?: string) =>
+      names.size ? !!((layer && names.has(layer)) || layers?.some((l) => names.has(l))) : !!scene && scene === s.scene;
+    const rows = [
+      ...tl.notes
+        .filter((n) => listedAsNote(n) && about(n.layer, undefined, n.scene))
+        .map((n) => ({
+          key: 'n' + n.id,
+          t: n.t,
+          text: n.text,
+          who: n.author === 'judge' ? 'AI 评审' : '批注',
+          verdict: n.verdict,
+          open: n.status !== 'resolved',
+        })),
+      ...tl.examples
+        .filter((e) => about(e.layer, e.layers, e.scene))
+        .map((e) => ({
+          key: 'e' + e.id,
+          t: e.t ?? e.from ?? 0,
+          text: e.note || (e.verdict === 'good' ? '好' : '不好'),
+          who: e.verdict === 'good' ? '好' : '不好',
+          verdict: e.verdict,
+          open: true,
+        })),
+    ];
+    return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
   });
+  return (
+    <If when={said().length}>
+      <View class="gap-(--space-2)" testID="feedback-thread">
+        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{`之前说过的 · ${said().length}`}</Text>
+        {said().map((r) => (
+          <Press
+            onPress={() => seek(r.t)}
+            class="flex-row items-start gap-(--space-2) rounded-(--radius) px-(--space-2) py-(--space-1) hover:bg-accent"
+            accessibilityLabel={`${r.who}：${r.text}`}
+          >
+            <Icon
+              name={r.verdict === 'good' ? 'thumbs-up' : r.verdict === 'bad' ? 'thumbs-down' : r.who === 'AI 评审' ? 'sparkles' : 'message-square'}
+              size={16}
+              tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
+            />
+            <View class="flex-1">
+              <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+                {r.text}
+              </Text>
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
+            </View>
+          </Press>
+        ))}
+      </View>
+    </If>
+  );
+}
+
+function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View class="absolute" style={{ left: pos().left, top: pos().top, width: W }} onLayout={(e) => measured.set(e.bounds.size.height)} testID="feedback-card">
-      {/* it grows into place on a spring, its own view only */}
-      <Enter from="grow" class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg">
+    <View class="gap-(--space-3)" testID="feedback-card">
+      <View class="gap-(--space-3)">
         <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
           {levels().map((l, i) => (
             <>
@@ -591,7 +657,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
             </View>
           </If>
         </If>
-      </Enter>
+      </View>
     </View>
   );
 }
@@ -916,81 +982,86 @@ export function PreviewPane() {
     <Panel testID="panel-preview">
       <Toolbar />
       <CopyNote />
-      <View
-        class="flex-1 items-center justify-center px-(--space-7)"
-        onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
-      >
-        <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
-          <If when={!comparing()} else={<CompareStage room={room()} />}>
-            <View style={{ width: size().width, height: size().height }}>
-              <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
-                <If when={stageHtml()}>
-                  <WebView
-                    ref={(r) => (web = r)}
-                    html={stageHtml()}
-                    baseUrl={`${base()}/runtime/stage.html`}
-                    scrollable={false}
-                    onMessage={(e) => onMessage(e.data)}
-                    class="absolute inset-0"
-                    testID="stage"
-                  />
-                </If>
-                {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+      <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
+        <View class="flex-1">
+          <View
+            class="flex-1 items-center justify-center px-(--space-7)"
+            onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+          >
+            <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
+              <If when={!comparing()} else={<CompareStage room={room()} />}>
+                <View style={{ width: size().width, height: size().height }}>
+                  <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+                    <If when={stageHtml()}>
+                      <WebView
+                        ref={(r) => (web = r)}
+                        html={stageHtml()}
+                        baseUrl={`${base()}/runtime/stage.html`}
+                        scrollable={false}
+                        onMessage={(e) => onMessage(e.data)}
+                        class="absolute inset-0"
+                        testID="stage"
+                      />
+                    </If>
+                    {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                <If
-                  when={ready()}
-                  else={
-                    <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                        {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
-                      </Text>
-                    </View>
-                  }
-                >
-                  <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
-                </If>
-                <PickedRegion width={size().width} />
-              </View>
-              <Canvas width={size().width} height={size().height} />
-              <Outlines width={size().width} />
-              <If when={selection() || writing()}>
-                <FeedbackCard width={size().width} height={size().height} room={room()} />
+                    <If
+                      when={ready()}
+                      else={
+                        <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                            {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                          </Text>
+                        </View>
+                      }
+                    >
+                      <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+                    </If>
+                    <PickedRegion width={size().width} />
+                  </View>
+                  <Canvas width={size().width} height={size().height} />
+                  <Outlines width={size().width} />
+                </View>
               </If>
+            </If>
+          </View>
+          <If when={showing()}>
+            <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+              <View class="flex-row items-center gap-(--space-4)">
+                <IconButton
+                  icon={playing() ? 'pause' : 'play'}
+                  label={playing() ? '暂停' : '播放'}
+                  variant="filled"
+                  onPress={() => playing.set(!playing())}
+                  testID="play"
+                />
+                <View class="flex-1">
+                  <Slider
+                    value={playhead()}
+                    min={0}
+                    max={Math.max(d() - 1 / 30, 0.01)}
+                    step={1 / 30}
+                    onChange={({ value }) => {
+                      playing.set(false);
+                      playhead.set(value as number);
+                    }}
+                    accessibilityLabel="时间"
+                    class="h-8 justify-center"
+                    trackClass="h-1 rounded-(--radius-full) bg-muted"
+                    rangeClass="rounded-(--radius-full) bg-primary"
+                    thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+                  />
+                </View>
+                <Clock jump={jump()} onJump={jump.set} />
+              </View>
             </View>
           </If>
+        </View>
+        {/* what is said about the picked part, beside the picture so it never covers it */}
+        <If when={showing() && !comparing() && (selection() || writing())}>
+          <FeedbackSide />
         </If>
       </View>
-      <If when={showing()}>
-        <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-          <View class="flex-row items-center gap-(--space-4)">
-            <IconButton
-              icon={playing() ? 'pause' : 'play'}
-              label={playing() ? '暂停' : '播放'}
-              variant="filled"
-              onPress={() => playing.set(!playing())}
-              testID="play"
-            />
-            <View class="flex-1">
-              <Slider
-                value={playhead()}
-                min={0}
-                max={Math.max(d() - 1 / 30, 0.01)}
-                step={1 / 30}
-                onChange={({ value }) => {
-                  playing.set(false);
-                  playhead.set(value as number);
-                }}
-                accessibilityLabel="时间"
-                class="h-8 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-primary"
-                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-              />
-            </View>
-            <Clock jump={jump()} onJump={jump.set} />
-          </View>
-        </View>
-      </If>
     </Panel>
   );
 }
