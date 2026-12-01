@@ -59,7 +59,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): meta.sounds over the range
     const sounds = (project.compiled(tg).meta.sounds ?? []) as Sound[];
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
-    const audioCodec = mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
+    const audioCodec =
+      mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
     const audio = mix && audioCodec ? new AudioBufferSource({ codec: audioCodec, bitrate: 192_000 }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
