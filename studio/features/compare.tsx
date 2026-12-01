@@ -11,7 +11,7 @@ import { base, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, focused, leaf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
+import { changes, focused, leaf, momentOf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -21,6 +21,7 @@ const units = computed(() => {
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 });
 const unit = computed(() => units().find((u) => u.id === focused()) ?? null);
+const state = computed(() => (unit() ? unitState(unit()!) : null));
 
 type Look = 'side' | 'wipe' | 'onion';
 const look = signal<Look>('side');
@@ -62,9 +63,10 @@ const clock = (t: number) => {
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
   const name = side === 'before' ? '改动前' : '改动后';
-  if (u?.change === 'added' && side === 'before') return `${name} · 还没有 ${unitName(u)}`;
-  if (u?.change === 'removed' && side === 'after') return `${name} · ${unitName(u)} 已删掉`;
-  return `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
+  const at = `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
+  if (u?.change === 'added' && side === 'before') return `${at} · 还没有 ${unitName(u)}`;
+  if (u?.change === 'removed' && side === 'after') return `${at} · ${unitName(u)} 已删掉`;
+  return at;
 };
 
 const html = signal('');
@@ -163,10 +165,10 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
 function Side(props: { label: string; right?: boolean }) {
   return (
     <View
-      class={`absolute top-(--space-2) ${props.right ? 'right-(--space-2)' : 'left-(--space-2)'} rounded-(--radius-sm) bg-inverse-surface/80 px-(--space-2) py-(--space-1)`}
+      class={`absolute top-(--space-2) ${props.right ? 'right-(--space-2)' : 'left-(--space-2)'} rounded-(--radius-sm) bg-foreground px-(--space-2) py-(--space-1)`}
       style={{ pointerEvents: 'none' }}
     >
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-inverse-on-surface">{props.label}</Text>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-background">{props.label}</Text>
     </View>
   );
 }
@@ -206,7 +208,9 @@ function Frames(props: { width: number; height: number }) {
               <Stage version={target()!.from} testID="stage-before" delta={delta()} />
             </View>
           </View>
-          <View class="absolute top-0 w-0.5 bg-primary" style={{ left: Math.round(w * split()) - 1, height: h, pointerEvents: 'none' }} />
+          {/* a light core in a dark sleeve: seen on a frame of any colour */}
+          <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w * split()) - 2, height: h, pointerEvents: 'none' }} />
+          <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w * split()) - 1, height: h, pointerEvents: 'none' }} />
           <View
             class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary"
             style={{ left: Math.round(w * split()) - 16, top: h - 40, pointerEvents: 'none' }}
@@ -234,8 +238,13 @@ function Frames(props: { width: number; height: number }) {
 }
 
 const STRIP_ROW = 28;
-const short = (v: unknown) => {
+/** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
+const short = (v: unknown): string => {
   if (v === undefined) return '无';
+  const named = (x: unknown) => (x && typeof x === 'object' && 'use' in x ? String((x as { use: unknown }).use) : null);
+  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join('、');
+  if (named(v)) return named(v)!;
+  if (v && typeof v === 'object') return Array.isArray(v) ? `${v.length} 项` : '…';
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 14 ? s.slice(0, 13) + '…' : s;
 };
@@ -245,7 +254,10 @@ function chipText(u: Unit) {
   if (u.change === 'removed') return `${unitName(u)} · 删除`;
   if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
-  return f ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}` : `${unitName(u)} · ${unitWhat(u)}`;
+  // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice
+  return f && short(f.before) !== short(f.after)
+    ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
+    : `${unitName(u)} · ${u.change === 'restyled' ? '改了样子' : u.change === 'both' ? '改了样子和时间' : unitWhat(u)}`;
 }
 const chipIcon = (u: Unit) => (u.change === 'added' ? 'plus' : u.change === 'removed' ? 'trash' : u.change === 'restyled' ? 'sliders-horizontal' : 'clock');
 const CHIP_MIN = 200;
@@ -299,7 +311,7 @@ function Strip() {
                   focused.set(u.id);
                   rejecting.set(false);
                   playing.set(false);
-                  if (u.at !== undefined) playhead.set(u.at);
+                  playhead.set(momentOf(u));
                 }}
                 accessibilityLabel={`看 ${chipText(u)}`}
                 class={`absolute top-0 bottom-0 flex-row items-center gap-(--space-1) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(u)}`}
@@ -312,16 +324,13 @@ function Strip() {
                 </Text>
                 {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
               </Press>
-              {/* moved in time: where it came in before, faint, on the same row */}
+              {/* moved in time: a thin mark under the chip where it came in before */}
               {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
                 <View
-                  class="absolute top-0 bottom-0 justify-center rounded-(--radius-sm) bg-surface-container-highest px-(--space-2) opacity-70"
-                  style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 72)), width: 72, pointerEvents: 'none' }}
-                >
-                  <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">原来</Text>
-                </View>
+                  class="absolute bottom-0 h-1 rounded-(--radius-sm) bg-muted-foreground"
+                  style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)), width: 24, pointerEvents: 'none' }}
+                />
               ) : null}
-              <View class="absolute top-0 bottom-0 w-0.5 bg-foreground/60" style={{ left: (playhead() / d()) * width(), pointerEvents: 'none' }} />
             </View>
           );
         })}
@@ -358,17 +367,20 @@ function Controls() {
         <Chip label="同一时刻" icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
       </If>
       <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
-      <If when={unit() && (unit()!.kind === 'layer' || unit()!.kind === 'asset')}>
+      <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
         <Chip label="只看它" icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
       </If>
       <If when={target()?.asset}>
         <Chip label="素材单独看" icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
       <View class="flex-1" />
-      <If when={unit()}>
-        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(unit()!)}</Text>
-        {unitState(unit()!) ? <Chip label={unitState(unit()!)!.label} icon={unitState(unit()!)!.icon} tone={unitState(unit()!)!.tone} size="sm" /> : null}
-        <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled />
+      <If when={unit() && target()}>
+        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
+          {unit() ? unitName(unit()!) : ''}
+        </Text>
+        {/* the element can go between two reads while the tab switches to another change: never read it as there */}
+        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+        {unit() && target() ? <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled /> : null}
       </If>
     </View>
   );
@@ -397,7 +409,7 @@ export function CompareStage(props: { room: { width: number; height: number } })
         <If when={rejecting() && unit()}>
           {/* not agreeing: the reason pops over the controls, by the buttons */}
           <View class="absolute right-0" style={{ bottom: 48 }}>
-            <RejectCard from={target()!.from} to={target()!.to} u={unit()!} />
+            {unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}
           </View>
         </If>
       </View>

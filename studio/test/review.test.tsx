@@ -19,6 +19,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:compare-c:teaser/endcard/logo');
     await app.waitFor('id:compare', { timeout: 10000 });
     await app.waitFor('id:stage-before', { timeout: 10000 });
+    await app.press('id:look-side');
     await app.wait(2500);
     await app.screenshot(out(`review-side-${colorScheme}`));
     await app.press('id:look-wipe');

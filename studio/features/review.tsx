@@ -57,6 +57,11 @@ const pending = (u: Unit) => !u.decision && u.now === 'after';
 export type CompareTarget = { from: string; to: string; title: string; unit?: Unit; composition?: string; asset?: string };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
+/** Where to stop on an element: moved in time, in the middle of its entrance (landed, both sides look alike); else landed. */
+export function momentOf(u: Unit) {
+  if ((u.change === 'retimed' || u.change === 'both') && u.after) return u.after.enter + Math.max(0, u.after.at - u.after.enter) * 0.4;
+  return u.at ?? 0;
+}
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
 export function openCompare(c: CompareTarget) {
   const u = c.unit;
@@ -69,7 +74,7 @@ export function openCompare(c: CompareTarget) {
   rejecting.set(false);
   if (u?.at !== undefined) {
     playing.set(false);
-    playhead.set(u.at);
+    playhead.set(momentOf(u));
   }
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
@@ -81,7 +86,7 @@ export function openCompare(c: CompareTarget) {
       focused.set(first.id);
       if (first.at !== undefined) {
         playing.set(false);
-        playhead.set(first.at);
+        playhead.set(momentOf(first));
       }
     });
 }
@@ -212,7 +217,6 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
         onChange={text.set}
         onSubmit={() => void back()}
         autoFocus
-        multiline
         label="为什么不同意"
         placeholder="说说哪里不对（可不写）。写了会发给 Agent 照着重改"
         testID="reject-reason"
@@ -271,7 +275,13 @@ export function TurnChanges(props: { m: Message }) {
   effect(() => {
     if (autoApprove() && m.status === 'done' && waiting().length) void accept(m.checkpoint!, to()!, waiting());
   });
-  const title = `${m.text.replace(/\s+/g, ' ').slice(0, 16) || 'Agent 的改动'}${m.text.length > 16 ? '…' : ''}`;
+  const title = `${
+    m.text
+      .replace(/[（(][^）)]*[）)]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 16) || 'Agent 的改动'
+  }${m.text.length > 16 ? '…' : ''}`;
   return (
     <If when={units().length}>
       <View class="w-full gap-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID={`turn-changes-${m.id}`}>
