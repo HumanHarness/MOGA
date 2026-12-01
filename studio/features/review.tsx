@@ -84,6 +84,15 @@ export function openCompare(c: CompareTarget) {
     });
 }
 
+/** An error's own words, out of the server's JSON when it came wrapped in it. */
+const why = (e: string) => {
+  try {
+    return (JSON.parse(e) as { error?: string }).error ?? e;
+  } catch {
+    return e;
+  }
+};
+
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
   await Promise.all([loadChanges(from, to), refresh(), loadVersions()]);
@@ -111,7 +120,7 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
   error.set('');
   await send(`我把 ${names} 退回了：${feedback}\n请按这条反馈重新改它，其他的保持不变。`);
   // the reason is kept as a note either way; say plainly when the agent did not get it
-  if (error()) tell(`退回了 ${names}，原因记成了批注，但没能发给 Agent：${error()}`);
+  if (error()) tell(`退回了 ${names}，原因记成了批注，但没能发给 Agent：${why(error())}`);
   else tell(`退回了 ${names}，已经告诉 Agent`);
 }
 
