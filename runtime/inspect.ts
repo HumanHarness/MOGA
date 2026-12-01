@@ -3,6 +3,7 @@
 // Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
 import { layerProps, scenesAt, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
 import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
+import { pressAt } from '../core/lint.ts';
 import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -98,6 +99,9 @@ function spacing(placed: Placed[], px: number): Issue[] {
       }
       const ix = Math.min(a.box.x + a.box.w, b.box.x + b.box.w) - Math.max(a.box.x, b.box.x);
       const iy = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
+      // a badge pinned on a layer sits on it by design (layout/badge checks how far it hangs off);
+      // so does a pointer over the layer it clicks
+      if (a.l.on === b.l.id || b.l.on === a.l.id || a.l.clicks === b.l.id || b.l.clicks === a.l.id) continue;
       const allowed = (k: 'overlap' | 'crowded') => a.l.allow?.[k] || b.l.allow?.[k];
       if (ix > 2 && iy > 2) {
         // text on text has its own rule
@@ -148,7 +152,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
       const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
         texts: { id: string; box: Box }[] = [],
-        placed: Placed[] = [];
+        placed: Placed[] = [],
+        boxes = new Map<string, { box: Box; still: boolean; seen: boolean; text: number }>();
       for (const l of scene.layers) {
         const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] [data-layer="${l.id}"]`);
         if (!e || e.style.display === 'none') continue;
@@ -156,6 +161,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
         // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
         if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
         const p = layerProps(l, lt, C, theme);
+        // a split line whose first character has not arrived is not on screen yet, whatever the layer's opacity
+        if (l.props.split && Number(p['char:opacity'] ?? 1) < 0.1) continue;
         const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
         if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))
           out.push({
@@ -193,8 +200,12 @@ function spacing(placed: Placed[], px: number): Issue[] {
         }
         if (l.type === 'rect' && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
         const still = !moving(l, lt, C);
+
         const runs = (l.type === 'text' || l.type === 'component') && still && p.opacity > 0.9 ? textRuns(e, toBox, k, H / 1080) : [];
         if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && still) placed.push({ l, box, runs, where });
+        // largest text it shows, at 1080p: a text layer's own size, or the biggest run inside a component
+        const textSize = l.type === 'text' ? ((Number(p.fontSize) || 0) * (Number(p.scale) || 1)) / (H / 1080) : Math.max(0, ...runs.map((r) => r.size));
+        boxes.set(l.id, { box, still, seen: p.opacity > 0.5 && box.w > 1 && box.h > 1, text: textSize });
         const smallest = runs.reduce<Run | null>((m, r) => (!m || r.size < m.size ? r : m), null);
         if (smallest && smallest.size < SIZE_WARN - 0.5)
           out.push({
@@ -237,6 +248,70 @@ function spacing(placed: Placed[], px: number): Issue[] {
         }
       }
       out.push(...spacing(placed, H / 1080));
+      // a frame that passes every rule can still be mostly empty with small type (L-19); a layer still breathing counts
+      const shown = [...boxes.values()].filter((q) => q.seen);
+      if (shown.length && lt > (scene.transition?.dur || 0)) {
+        const x0 = Math.max(0, Math.min(...shown.map((q) => q.box.x))),
+          y0 = Math.max(0, Math.min(...shown.map((q) => q.box.y))),
+          x1 = Math.min(W, Math.max(...shown.map((q) => q.box.x + q.box.w))),
+          y1 = Math.min(H, Math.max(...shown.map((q) => q.box.y + q.box.h)));
+        const fill = (Math.max(0, x1 - x0) * Math.max(0, y1 - y0)) / (W * H);
+        const biggest = Math.max(0, ...shown.map((q) => q.text));
+        if (fill < 0.2 && biggest < 72)
+          out.push({
+            rule: 'layout/frame-fill',
+            severity: 'review',
+            scene: scene.id,
+            t: +t.toFixed(3),
+            message: `what is on screen covers ${(fill * 100).toFixed(0)} % of the frame and its largest text is ${biggest.toFixed(0)}px`,
+            fix: 'Bring the subject closer (scale it up, or push the camera in) so it fills the frame, or give the shot a headline of 72px or more.',
+          });
+      }
+      for (const l of scene.layers) {
+        const me = boxes.get(l.id);
+        if (!me) continue;
+        const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
+        // the pointer's hotspot on the frame its target is pressed (L-2)
+        const target = l.clicks ? scene.layers.find((x) => x.id === l.clicks) : undefined;
+        const pressed = target ? pressAt(target) : null;
+        if (target && pressed !== null && Math.abs(lt - pressed) < 0.5 / C.meta.fps) {
+          const [fx, fy] = l.hotspot || [0, 0];
+          const hx = me.box.x + fx * me.box.w,
+            hy = me.box.y + fy * me.box.h;
+          const tb = boxes.get(target.id)?.box;
+          const dx = tb ? Math.max(tb.x - hx, 0, hx - (tb.x + tb.w)) : Infinity,
+            dy = tb ? Math.max(tb.y - hy, 0, hy - (tb.y + tb.h)) : Infinity;
+          if (!tb || dx > 0 || dy > 0)
+            out.push({
+              rule: 'interaction/cursor-target',
+              severity: 'error',
+              ...where,
+              message: tb
+                ? `presses ${Math.round(Math.hypot(dx, dy))}px outside "${target.id}" (hotspot ${hx.toFixed(0)},${hy.toFixed(0)})`
+                : `"${target.id}" is not on screen when it is pressed`,
+              fix: tb
+                ? `Land the pointer at ${(tb.x + tb.w / 2).toFixed(0)},${(tb.y + tb.h / 2).toFixed(0)} (the target's centre) before the press, or set its hotspot.`
+                : 'Show the target before the press.',
+            });
+        }
+        // a badge pinned on a layer hangs off it by at most half its own size (L-6)
+        const base = l.on ? boxes.get(l.on) : undefined;
+        if (base && me.still && base.still) {
+          const b = base.box,
+            m = me.box;
+          const over = Math.max(b.x - m.x, m.x + m.w - (b.x + b.w), b.y - m.y, m.y + m.h - (b.y + b.h));
+          const limit = Math.max(m.w, m.h) / 2;
+          if (over > limit + 1)
+            out.push({
+              rule: 'layout/badge',
+              severity: 'warn',
+              ...where,
+              box: m,
+              message: `hangs ${Math.round(over)}px off "${l.on}" (at most ${Math.round(limit)}px, half its size)`,
+              fix: `Centre it on ${l.on}'s corner or edge: its centre inside ${l.on}'s box.`,
+            });
+        }
+      }
     }
     return out;
   };

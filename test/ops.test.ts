@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
+import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
 
 const ctx = createContext(tmpProject());
 // results are checked by value here, so they are typed loosely
@@ -179,7 +180,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
   assert.equal(y.peakSpeed, Math.round(24 * 8.26));
   const presets = await run('list_motion', { role: 'emphasis' });
-  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'press', 'shift']); // focus comes from examples/tobs/TASTE.md
+  assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
 });
 
@@ -275,4 +276,195 @@ test('a scene camera compiles like a layer: defaults, keyframes, and the motion 
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
+});
+
+test('benchmark lessons as rules: product name, typing cadence, early transitions, scheme backgrounds, pointer targets', async () => {
+  const MG = await import('../core/core.ts');
+  // typing lands each character within a frame of its beat, never before the one ahead of it
+  const at = MG.typeTimes('hello world', { at: 0.5, cps: 10 }, 30);
+  at.forEach((t, i) => {
+    assert.ok(Math.abs(t - (0.5 + i / 10)) <= 1 / 30 + 1e-9);
+    if (i) assert.ok(t >= at[i - 1]);
+  });
+  assert.deepEqual(MG.typeTimes('hello world', { at: 0.5, cps: 10 }, 30), at);
+
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  ctx.project.config.forbiddenNames = ['Poke'];
+  const action = doc.scenes.find((s: any) => s.id === 'action');
+  const ask = action.layers.find((l: any) => l.id === 'ask');
+  const lint = async () => {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    return (await run('lint', { composition: 'teaser', render: false })).issues as any[];
+  };
+  const has = (issues: any[], rule: string, layer?: string) => issues.some((x) => x.rule === rule && (!layer || x.layer === layer));
+  try {
+    // someone else's name, even run into Chinese
+    ask.props.text = '认识Poke，你的小队';
+    assert.ok(has(await lint(), 'copy/product-name', 'ask'));
+    ask.props.text = '认识 Tobs，你的小队';
+    // a 30-character sweep keyed over 0.3 s reads as a paste; cadenced typing at a person's pace does not
+    ask.props.split = undefined;
+    ask.motion = [];
+    ask.anim = [{ prop: 'typed', from: 0, to: 1, at: 0.4, ease: { linear: 0.3 } }];
+    assert.ok(has(await lint(), 'text/typing-speed', 'ask'));
+    delete ask.anim;
+    ask.typing = { at: '12f', cps: 40 };
+    assert.ok(has(await lint(), 'text/typing-speed', 'ask'));
+    ask.typing.cps = 14;
+    let r = await lint();
+    assert.ok(!has(r, 'text/typing-speed') && !has(r, 'motion/unsettled', 'ask'));
+    // still typing when the scene ends
+    ask.typing.at = 2.2;
+    assert.ok(has(await lint(), 'motion/unsettled', 'ask'));
+    delete ask.typing;
+    // the zoom out of the scene starts while its headline is still landing
+    ask.props.split = 'char';
+    ask.motion = [{ use: 'chars-rise', at: 1.9 }];
+    assert.ok(has(await lint(), 'continuity/early-transition', 'ask'));
+    ask.motion = [{ use: 'chars-rise', at: 0.2 }];
+    // a raw near miss of a surface, and a text colour as a ground
+    action.background = '#fdf8fd';
+    r = await lint();
+    assert.ok(r.some((x) => x.rule === 'token/surface' && /near miss/.test(x.message)));
+    action.background = '{md.sys.color.on-surface}';
+    assert.ok(has(await lint(), 'token/surface'));
+    action.background = '{md.sys.color.surface-container}';
+    assert.ok(!has(await lint(), 'token/surface'));
+    // a pointer must click something in its scene that presses
+    action.layers.push({ id: 'pointer', type: 'rect', props: { x: 972, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'ask' });
+    assert.ok((await lint()).some((x) => x.rule === 'interaction/cursor-target' && /never presses/.test(x.message)));
+    action.layers.at(-1).clicks = 'cta';
+    assert.ok(!has(await lint(), 'interaction/cursor-target'));
+    // a hand-pressed control (squish) counts as a press too
+    action.layers.at(-1).clicks = 'ask';
+    ask.motion = [
+      { use: 'chars-rise', at: 0.2 },
+      { use: 'squish', at: 1.4 },
+    ];
+    assert.ok(!has(await lint(), 'interaction/cursor-target'));
+  } finally {
+    delete ctx.project.config.forbiddenNames;
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('a blur too faint to see is flagged for review', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  ask.anim = [{ prop: 'blur', from: 2, to: 0, at: 0.6, ease: '{md.sys.motion.spring.standard.effects.default}' }];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    let r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/weak-blur' && x.layer === 'ask'));
+    ask.anim[0].from = 12;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!r.issues.some((x: any) => x.rule === 'motion/weak-blur'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('a press that morphs the shape back and forth is flagged (L-5)', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  const ease = '{md.sys.motion.spring.standard.spatial.fast}';
+  ask.anim = [
+    { prop: 'radius', from: 28, to: 12, at: 0.6, ease },
+    { prop: 'radius', to: 28, at: 0.9, ease },
+  ];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    let r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.layer === 'ask'));
+    ask.anim[1].at = 2;
+    await run('put_composition', { name: 'teaser', composition: doc });
+    r = await run('lint', { composition: 'teaser', render: false });
+    assert.ok(!r.issues.some((x: any) => x.rule === 'motion/shape-morph'));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('taste from feedback: good and bad notes become a proposed rule, accepted into TASTE.md, linted and kept honest', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const tasteFile = path.join(ctx.project.dir, 'TASTE.md');
+  const tasteKeep = fs.readFileSync(tasteFile, 'utf8');
+  try {
+    // the person keeps the calm letter-by-letter headlines and rejects the bouncy cards and button
+    for (const [layer, t, verdict, text] of [
+      ['card1', 3.2, 'bad', 'card bounces too much'],
+      ['cta', 6, 'bad', 'button pops like a toy'],
+      ['headline', 0.8, 'good', 'calm, letter by letter'],
+      ['ask', 5.8, 'good', 'nice'],
+      ['logo', 8.6, 'good', 'clean'],
+    ] as const)
+      await run('add_note', { composition: 'teaser', t, layer, text, verdict });
+    const measured = await run('features', { composition: 'teaser', scene: 'action', layer: 'cta' });
+    assert.equal(measured[0].features['enter.preset'], 'pop');
+    const cases = await run('cases', {});
+    assert.equal(cases.filter((x: any) => x.verdict === 'bad').length, 2);
+
+    const { proposals } = await run('distill', {});
+    assert.ok(proposals.length > 0);
+    // every proposal separates the cases it came from
+    const MG = await import('../core/taste-rules.ts');
+    for (const p of proposals) assert.deepEqual(MG.regressions(p.rule), []);
+    const pick = proposals.find((p: any) => p.rule.feature === 'enter.overshoot') || proposals[0];
+    await run('accept_rule', { rule: { ...pick.rule, id: 'calm-entrances' } });
+    const taste = await run('taste', {});
+    assert.ok(taste.rules.some((r: any) => r.id === 'calm-entrances'));
+    assert.match(fs.readFileSync(tasteFile, 'utf8'), /# Tobs/); // the prose is kept
+
+    // the rule now fires on the rejected layers in the composition, not on the kept ones
+    const r = await run('lint', { composition: 'teaser', render: false });
+    const hits = r.issues.filter((x: any) => x.rule === 'taste/calm-entrances').map((x: any) => x.layer);
+    assert.ok(hits.includes('cta') && !hits.includes('headline'));
+
+    // a rule that contradicts its cases is refused; one edited by hand past them is a regression
+    const loose = {
+      ...pick.rule,
+      id: 'too-loose',
+      ...(pick.rule.max !== undefined ? { max: 1e9 } : pick.rule.min !== undefined ? { min: -1e9 } : { not: ['nothing'] }),
+    };
+    await assert.rejects(run('accept_rule', { rule: loose }), /contradicts its own cases/);
+    assert.ok(MG.regressions(loose).some((m) => /no longer breaks it/.test(m)));
+    // a rule can be scoped by another feature: learned on headlines, it leaves small labels alone
+    const scoped = {
+      id: 'x',
+      feature: 'text.split',
+      not: ['none'],
+      where: { type: 'text' as const, feature: 'text.size', min: 48 },
+      severity: 'warn' as const,
+    };
+    assert.equal(MG.inScope(scoped, { 'text.size': 120 }), true);
+    assert.equal(MG.inScope(scoped, { 'text.size': 28 }), false);
+  } finally {
+    fs.writeFileSync(tasteFile, tasteKeep);
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('compare: frame curves give lag, arrival and softness in plain words', () => {
+  const ramp = (start: number, frames: number, sharpFrom: number): FrameStats[] =>
+    Array.from({ length: 30 }, (_, f) => {
+      const u = Math.min(1, Math.max(0, (f - start) / frames));
+      return { ink: 0.1 * u, cx: 0.5, cy: 0.5, edge: 0.1 * u * (f >= sharpFrom ? 20 : 4) };
+    });
+  assert.deepEqual(arrival(ramp(5, 4, 0).map((s) => s.ink)), { start: 6, land: 9 });
+  // the reference blurs in from frame 5 over 4 frames; the candidate does the same 3 frames later and sharp
+  const ref = ramp(5, 4, 9);
+  const r = compareSeries(ref, ramp(8, 4, 0), 30);
+  assert.equal(r.lag, 3);
+  assert.ok(r.findings.some((f) => /3 frames \(100 ms\) late/.test(f)));
+  assert.ok(r.findings.some((f) => /arrives sharp where the reference arrives blurred/.test(f)));
+  // slow: the candidate takes 12 frames
+  assert.ok(compareSeries(ref, ramp(5, 12, 9), 30).findings.some((f) => /too slow/.test(f)));
+  assert.deepEqual(compareSeries(ref, ref, 30).findings, []);
 });

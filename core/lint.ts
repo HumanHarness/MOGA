@@ -1,6 +1,6 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
-import { isRef, isColor, easeSpec, curveStats, resolve, BASE_LIMITS } from './core.ts';
+import { isRef, isColor, easeSpec, curveStats, resolve, typeTimes, BASE_LIMITS } from './core.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -33,9 +33,41 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'motion/too-fast': { sev: 'warn', doc: 'An edge moves faster than the speed limit; it strobes at video frame rates and the eye cannot follow it.' },
   'motion/block-text': {
     sev: 'review',
-    doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-rise or chars-focus.',
+    doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-in, chars-rise or chars-focus.',
   },
   'motion/early': { sev: 'warn', doc: 'A layer starts moving in the first half of the transition into its scene, before the eye has landed on the new shot.' },
+  'continuity/early-transition': {
+    sev: 'warn',
+    doc: 'The transition out of a scene starts while its last entrance is still landing (less than 0.4 s after it settles), so the cut shows up before the shot has been seen.',
+  },
+  'copy/product-name': {
+    sev: 'error',
+    doc: "A string names a placeholder or another product's brand instead of the project's product (moga.json forbiddenNames).",
+  },
+  'text/typing-speed': {
+    sev: 'warn',
+    doc: 'Typing runs outside 10–25 characters a second: slower drags, faster reads as a paste. Use "typing": { "at", "cps" } for a human cadence.',
+  },
+  'interaction/cursor-target': {
+    sev: 'error',
+    doc: "A pointer (clicks) must press a layer in its scene that presses (attr:pressed or a press preset), with its hotspot inside that layer's box at the press.",
+  },
+  'layout/badge': {
+    sev: 'warn',
+    doc: 'A layer pinned to another (on) hangs off it by more than half its own size, or names a layer that is not in the scene.',
+  },
+  'token/surface': {
+    sev: 'warn',
+    doc: "A scene background is not one of the product's fill colours ({md.sys.color.surface*}, containers, key colours), e.g. a raw hex that nearly matches one.",
+  },
+  'motion/weak-blur': {
+    sev: 'review',
+    doc: 'A blur move peaks under 4 px (at 1080p): too little to read as a blur at all. The reference defocuses characters by about 10 px and shots by about 40 px.',
+  },
+  'motion/shape-morph': {
+    sev: 'warn',
+    doc: 'A shape grows and shrinks its corner radius within a second (L-5). A press is a state layer plus a squish; the shape stays put.',
+  },
   'motion/stagger': { sev: 'warn', doc: 'Two layers enter together. Overlapping action: start entrances one after another.' },
   'motion/exit-slower': { sev: 'warn', doc: 'A layer leaves more slowly than it arrived. Exits are quicker than entrances.' },
   'text/reading-time': { sev: 'warn', doc: 'Text is not on screen long enough to be read.' },
@@ -44,6 +76,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/collision': {
     sev: 'error',
     doc: 'Two visible layers at rest partly overlap (neither contains the other). Overlap while either is moving is not checked.',
+  },
+  'layout/frame-fill': {
+    sev: 'review',
+    doc: 'At rest, everything on screen covers under a fifth of the frame and no text reaches 72 px: a mostly empty shot. Bring the subject closer.',
   },
   'layout/crowded': { sev: 'warn', doc: 'Two visible layers at rest sit side by side less than 8 px apart (at 1080p).' },
   'text/too-small': {
@@ -145,7 +181,30 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
     });
 }
 
-export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Components; limits?: MotionLimits } = {}): Issue[] {
+/** When a layer that a pointer clicks is pressed: its first press segment's start (scene-local), or null. */
+export function pressAt(l: CompiledLayer): number | null {
+  // a component's pressed state, or any preset named for a press (press, squish, a project's own press-*)
+  const ps = l.anim.filter((g) => (g.prop === 'attr:pressed' && Number(g.to) > 0) || /press|squish/.test(g.preset || '')).map((g) => g.at);
+  return ps.length ? Math.min(...ps) : null;
+}
+// fill roles a scene can sit on: surfaces, containers and the key colours themselves (not on-*, outline or shadow)
+const SURFACE = /^md\.sys\.color\.(?!on-|outline|shadow|scrim)[a-z-]+$/;
+const rgb = (h: string) => {
+  const x = h.length === 4 ? h.replace(/[0-9a-f]/gi, '$&$&').slice(1) : h.slice(1);
+  return [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16));
+};
+// every string a layer shows or carries: props (attrs, label lists) and keyframed values
+function strings(v: unknown, out: string[] = []): string[] {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, out));
+  return out;
+}
+
+export function lintDoc(
+  c: Compiled,
+  opts: { maxHold?: number; components?: Components; limits?: MotionLimits; product?: { name?: string; forbiddenNames?: string[] } } = {},
+): Issue[] {
   const maxHold = opts.maxHold || 3;
   const lim = opts.limits || BASE_LIMITS;
   const issues: Issue[] = [];
@@ -240,6 +299,58 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
     const busy: [number, number][] = [];
+    // the product's own surfaces, not a near miss (L-7)
+    const bgv = s.background ?? c.meta.background;
+    if (bgv !== undefined) {
+      const ref = isRef(bgv) ? String(bgv).slice(1, -1) : null;
+      // a project's own colour tokens are its product's colours; only the scheme's text and line roles are wrong here
+      if (ref && c.tokens[ref] && ref.startsWith('md.sys.color.') && !SURFACE.test(ref))
+        add(
+          'token/surface',
+          W,
+          `background {${ref}} is not a fill colour of the scheme`,
+          'Use {md.sys.color.surface}, a surface-container or a key colour token.',
+        );
+      else if (isColor(bgv)) {
+        const [r, g, b] = rgb(bgv);
+        let best: [string, number] | null = null;
+        for (const k of Object.keys(c.tokens).filter((k) => SURFACE.test(k))) {
+          const v = resolve(`{${k}}`, c.tokens, c.meta.theme);
+          if (!isColor(v)) continue;
+          const [r2, g2, b2] = rgb(v);
+          const d = Math.hypot(r - r2, g - g2, b - b2);
+          if (!best || d < best[1]) best = [k, d];
+        }
+        if (best)
+          add(
+            'token/surface',
+            W,
+            best[1] < 24 ? `background ${bgv} is a near miss of {${best[0]}}` : `background ${bgv} is not one of the product's surfaces`,
+            `Use {${best[0]}}${best[1] < 24 ? '' : ', or the surface token the shot is meant to sit on'}.`,
+          );
+      }
+    }
+    // the transition out of this scene: the shot's last entrance must have landed first (L-14)
+    const next = c.scenes[i + 1];
+    if (next?.transition && next.transition.type !== 'cut') {
+      let land = -Infinity,
+        who = '';
+      for (const l of s.layers)
+        for (const g of l.anim) {
+          if (g.role !== 'enter') continue;
+          const e = easeSpec(g, c.tokens);
+          const end = g.at + (e ? e.settle : 0) + (g.prop.startsWith('char:') ? unitTail(l, c) : 0);
+          if (end > land) [land, who] = [end, l.id];
+        }
+      if (land > len - 0.4 + 1e-3)
+        add(
+          'continuity/early-transition',
+          { scene: s.id, layer: who, t: +(s.start + Math.min(land, len)).toFixed(3) },
+          `${who} lands at ${land.toFixed(2)}s, ${Math.max(0, len - land).toFixed(2)}s before the ${next.transition.type} out at ${len.toFixed(2)}s`,
+          `Start ${who} earlier, or end the scene at ${(land + 0.4).toFixed(2)}s or later.`,
+        );
+    }
+    const ids = new Set(s.layers.map((l) => l.id));
     // the camera's moves are audited like a layer's (speed of the frame edge, settle, hand-keyed)
     [...s.layers, ...(s.camera ? [s.camera] : [])].forEach((l) => {
       const L = { scene: s.id, layer: l.id };
@@ -267,6 +378,97 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
       });
       if (l.idle) busy.push([0, len]);
       auditMotion(l, s.start, L);
+      // a blur too faint to see (L-17)
+      for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {
+        const peak = Math.max(Number(resolve(g.from, c.tokens)) || 0, Number(resolve(g.to, c.tokens)) || 0) / (c.meta.height / 1080);
+        if (peak > 0 && peak < 4)
+          add(
+            'motion/weak-blur',
+            { ...L, t: +(s.start + g.at).toFixed(3) },
+            `${g.preset || 'hand-keyed'}: ${g.prop} peaks at ${peak.toFixed(1)}px, which reads as no blur`,
+            'Blur characters by about 10 px and whole shots by about 40 px, or drop the blur.',
+          );
+      }
+      // a shape that morphs back and forth (L-5)
+      {
+        let r = Number(resolve(l.props?.radius, c.tokens)) || 0;
+        let last: { at: number; sign: number } | undefined;
+        for (const g of l.anim.filter((g) => g.prop === 'radius').sort((a, b) => a.at - b.at)) {
+          const from = g.from === undefined ? r : Number(resolve(g.from, c.tokens)) || 0;
+          const to = Number(resolve(g.to, c.tokens)) || 0;
+          r = to;
+          const sign = Math.sign(to - from);
+          if (!sign) continue;
+          if (last && last.sign !== sign && g.at - last.at < 1)
+            add(
+              'motion/shape-morph',
+              { ...L, t: +(s.start + g.at).toFixed(3) },
+              `radius turns back ${((g.at - last.at) * 1000).toFixed(0)} ms after it changed`,
+              'Keep the shape; show the press with the press or squish preset.',
+            );
+          last = { at: g.at, sign };
+        }
+      }
+      // the product's name, not a placeholder or someone else's (L-1)
+      for (const bad of opts.product?.forbiddenNames || []) {
+        const re = new RegExp(`(^|[^A-Za-z0-9])${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^A-Za-z0-9])`, 'iu');
+        // file paths (an avatar's src) are not read by the viewer
+        const hit = strings([l.props, l.anim.map((g) => [g.from, g.to])]).find(
+          (x) => !isRef(x) && !/^(\/|\.\/|data:)|\.(svg|png|jpe?g|webp|gif|mp4|webm)$/i.test(x) && re.test(x),
+        );
+        if (hit)
+          add('copy/product-name', L, `"${hit.slice(0, 32)}" names ${bad}`, `Say ${opts.product?.name || "the project's product"} instead, in every language.`);
+      }
+      // typing at a person's pace (L-3)
+      if (l.type === 'text') {
+        const text = String(resolve(l.props.text, c.tokens) ?? '');
+        const n = Array.from(text).length;
+        if (l.typing) {
+          const at = typeTimes(text, l.typing, c.meta.fps);
+          const end = (at[n - 1] ?? l.typing.at) + 3 / c.meta.fps;
+          busy.push([l.typing.at, end]);
+          if (l.typing.cps < 10 || l.typing.cps > 25)
+            add(
+              'text/typing-speed',
+              { ...L, t: +(s.start + l.typing.at).toFixed(3) },
+              `types at ${l.typing.cps} characters a second`,
+              'Use a cps between 10 and 25 (14 is a calm typist).',
+            );
+          if (end > len + 1e-3)
+            add(
+              'motion/unsettled',
+              { ...L, t: +(s.start + l.typing.at).toFixed(3) },
+              `typing ends at ${end.toFixed(2)}s, scene is ${len.toFixed(2)}s`,
+              `Start it by ${(len - (end - l.typing.at)).toFixed(2)}s, raise cps, or lengthen the scene.`,
+            );
+        }
+        for (const g of l.anim.filter((g) => g.prop === 'typed')) {
+          const e = easeSpec(g, c.tokens);
+          const span = Math.abs(Number(g.to) - Number(g.from ?? 0)) * n;
+          const d = e ? (e.kind === 'spring' ? e.settle : e.d) : 0;
+          const cps = d > 0 ? span / d : Infinity;
+          if (span >= 4 && (cps < 10 || cps > 25))
+            add(
+              'text/typing-speed',
+              { ...L, t: +(s.start + g.at).toFixed(3) },
+              `types ${Math.round(span)} characters in ${d.toFixed(2)}s (${cps === Infinity ? '∞' : cps.toFixed(0)} a second)`,
+              `Use "typing": { "at": ${g.at.toFixed(2)}, "cps": 14 } instead of keying typed.`,
+            );
+        }
+      }
+      // a pointer presses a layer that presses (L-2); the hotspot is checked on the rendered frame
+      if (l.clicks) {
+        const t = s.layers.find((x) => x.id === l.clicks);
+        if (!t) add('interaction/cursor-target', L, `clicks "${l.clicks}", which is not in this scene`, 'Name a layer of this scene.');
+        else if (pressAt(t) === null)
+          add(
+            'interaction/cursor-target',
+            L,
+            `clicks "${l.clicks}", which never presses`,
+            `Give ${l.clicks} a press (motion: [{ use: "press", at }]) when the pointer lands on it.`,
+          );
+      }
+      if (l.on && !ids.has(l.on)) add('layout/badge', L, `is pinned on "${l.on}", which is not in this scene`, 'Name a layer of this scene.');
       // a headline entering as one block (L-11): the eye reads a line that arrives letter by letter, not one that slides
       const enters = l.anim.filter((g) => g.role === 'enter' && /^(opacity|y|scale)$/.test(g.prop));
       const text = l.type === 'text' ? String(resolve(l.props.text, c.tokens) ?? '') : '';
@@ -281,7 +483,7 @@ export function lintDoc(c: Compiled, opts: { maxHold?: number; components?: Comp
           'motion/block-text',
           { ...L, t: +(s.start + Math.min(...enters.map((g) => g.at))).toFixed(3) },
           `"${text.slice(0, 24)}" enters as one block (${[...new Set(enters.map((g) => g.preset || 'hand-keyed'))].join(', ')})`,
-          'Split it ("split": "char", or "word" for Latin) and use chars-rise or chars-focus.',
+          'Split it ("split": "char", or "word" for Latin) and use chars-in, chars-rise or chars-focus.',
         );
       // moving while the cut into the scene is still happening (L-12): the eye has not landed yet
       const tin = i > 0 && s.transition && s.transition.type !== 'cut' ? s.transition.dur || 0 : 0;

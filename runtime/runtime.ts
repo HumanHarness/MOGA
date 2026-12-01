@@ -4,7 +4,7 @@
 // Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS } from '../core/core.ts';
+import { compile, layerProps, scenesAt, duration, clamp, resolve, MOTION_DEFAULTS, typeTimes, TYPE_FADE_FRAMES } from '../core/core.ts';
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
@@ -131,6 +131,48 @@ type Theme = 'light' | 'dark';
     mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
   };
 
+  // cadenced typing (layer.typing): characters land on their own beats and fade in over a few frames; the caret is
+  // solid while typing and blinks once it waits. hold: true keeps the untyped rest's space.
+  function paintTyping(e: LayerEl, l: CompiledLayer, p: Record<string, any>, full: string, lt: number) {
+    const fps = C.meta.fps;
+    const g = graphemes(full);
+    const at = typeTimes(full, l.typing!, fps);
+    e.replaceChildren();
+    let solid = '';
+    const flush = () => {
+      if (solid) e.appendChild(document.createTextNode(solid));
+      solid = '';
+    };
+    let shown = 0;
+    g.forEach((ch, i) => {
+      const a = clamp(((lt - at[i]) * fps) / TYPE_FADE_FRAMES);
+      if (lt < at[i]) return;
+      shown = i + 1;
+      if (a >= 1) solid += ch;
+      else {
+        flush();
+        const s = document.createElement('span');
+        s.textContent = ch;
+        s.style.opacity = String(Math.max(a, 0.15));
+        e.appendChild(s);
+      }
+    });
+    flush();
+    const typing = shown > 0 && lt < at[g.length - 1] + 2 / fps;
+    if (p.caret) {
+      const c = document.createElement('span');
+      c.className = 'caret';
+      c.style.opacity = typing || Math.floor(lt * 2) % 2 === 0 ? '1' : '0';
+      e.appendChild(c);
+    }
+    if (p.hold === true && shown < g.length) {
+      const rest = document.createElement('span');
+      rest.style.visibility = 'hidden';
+      rest.textContent = g.slice(shown).join('');
+      e.appendChild(rest);
+    }
+  }
+
   function paintLayer(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
     const bob = l.idle ? Math.sin(lt * Math.PI * 2 * 0.3 + l.id.length) * 6 : 0;
     const w = p.w || 0,
@@ -150,7 +192,8 @@ type Theme = 'light' | 'dark';
       // caret: solid while typing, blinking (0.5 s on, 0.5 s off) while it waits
       const caretOn = p.caret && (typing || Math.floor(lt * 2) % 2 === 0);
       // a split line enters unit by unit; typing (typed, caret) writes it out instead
-      if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
+      if (l.typing) paintTyping(e, l, p, full, lt);
+      else if (p.split && !p.caret && p.typed === undefined) paintUnits(e, l, full, lt);
       else if (p.caret || p.typed !== undefined) {
         // a line types out from its alignment (a centred line grows from the centre); "hold": true keeps the untyped
         // rest's space instead, so the typed part never moves
@@ -168,7 +211,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(rest);
         }
       } else e.textContent = full;
-      if (!p.split || p.caret || p.typed !== undefined) (e as LayerEl & { _units?: string })._units = undefined;
+      if (!p.split || p.caret || p.typed !== undefined || l.typing) (e as LayerEl & { _units?: string })._units = undefined;
       e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
       e.style.fontFamily = FONTS[String(p.font || 'sans')] || '';
       e.style.fontSize = p.fontSize + 'px';
@@ -193,6 +236,8 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
+
   function renderFrame(t: number) {
     lastT = t;
     const live = scenesAt(C, t);
@@ -215,14 +260,45 @@ type Theme = 'light' | 'dark';
       }
       if (outType === 'push') tr += `translateX(${-ko * W * 0.35}px)`;
       if (outType === 'zoom') tr += `scale(${1 + 0.12 * ko})`;
-      // blur swap: the next scene comes into focus over this one as it defocuses
-      let blur = 0;
-      if (inType === 'blur') {
-        blur = (1 - ki) * 28;
-        op = ki;
+      // blur swap, measured from the reference (EVAL L-17): the outgoing shot defocuses on an ease-in to about 40 px
+      // and washes out by 45 % of the window; after a beat of empty ground the next shot arrives from a 40 px blur,
+      // drifting in from the right, sharpens fast and keeps a faint softness that clears last
+      let blur = 0,
+        drift = 0;
+      if (outType === 'blur') {
+        const u = clamp(pout / 0.45);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
+        op = 1 - clamp((pout - 0.2) / 0.25);
       }
-      if (outType === 'blur') blur = ko * 28;
-      se.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+      if (inType === 'blur') {
+        const u = clamp((pin - 0.55) / 0.45);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * Math.pow(1 - u, 3);
+        op = clamp(u / 0.3);
+        drift = Math.pow(1 - u, 3) * W * 0.04;
+      }
+      // ink, measured from the reference (EVAL L-18): the outgoing shot defocuses and burns out to white on an
+      // ease-in over 60 % of the window; after a white beat the next shot pulls back from 1.8x in about 4 frames,
+      // already sharp. Whatever drifts after that belongs to the scene's camera.
+      let glow = 0,
+        pull = 1;
+      if (outType === 'ink') {
+        const u = clamp(pout / 0.6);
+        blur = ((BLUR_SWAP * C.meta.height) / 1080) * u * u;
+        glow = u * u * u;
+      }
+      if (inType === 'ink') {
+        const u = clamp((pin - 0.75) / 0.25);
+        op = clamp(u / 0.3);
+        pull = 1 + 0.8 * Math.pow(1 - u, 3);
+      }
+      if (pull !== 1) tr += `scale(${pull.toFixed(4)})`;
+      // the swap blurs and drifts what is in the shot, not its ground, so the frame edge never shows
+      const swap = inType === 'blur' || outType === 'blur' || outType === 'ink';
+      // burning out to white: contrast pulls every pixel to mid-grey, brightness lifts it to white, dark grounds included
+      se.style.filter =
+        (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
+        (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
+      worldEls.get(scene.id)!.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
       // iris: the next scene opens in a circle from the centre (radius to the far corner)
       se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
       se.style.transform = tr;
@@ -232,9 +308,9 @@ type Theme = 'light' | 'dark';
         : resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const cam = cameraAt(scene, lt);
       // the camera puts world point (x, y) at the frame centre, zoomed
-      worldEls.get(scene.id)!.style.transform = cam
-        ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)`
-        : '';
+      worldEls.get(scene.id)!.style.transform =
+        (drift ? `translateX(${drift}px) ` : '') +
+        (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
       for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
     });
   }

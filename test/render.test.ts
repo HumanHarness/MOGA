@@ -105,6 +105,81 @@ test('component text is read too: size floor, text laid on a component, contrast
   assert.equal((await issues()).length, 0);
 });
 
+test('a pointer presses inside its target; a badge stays on its avatar; an empty frame is noticed', async () => {
+  const original = structuredClone(await run('get_composition', { name: 'teaser' }));
+  const issues = async (rule: string) => (await run('lint', { composition: 'teaser' })).issues.filter((x: any) => x.rule === rule);
+  const action = '/scenes/2';
+  // the press lands 300 px left of the button
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'test', path: `${action}/layers/1/id`, value: 'cta' },
+      {
+        op: 'add',
+        path: `${action}/layers/-`,
+        value: { id: 'pointer', type: 'rect', props: { x: 672, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'cta' },
+      },
+    ],
+  });
+  const miss = await issues('interaction/cursor-target');
+  assert.equal(miss.length, 1);
+  assert.match(miss[0].message, /outside "cta"/);
+  // its tip on the button: no miss, and resting on the button is not a collision
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${action}/layers/2/props/x`, value: 972 }] });
+  assert.equal((await issues('interaction/cursor-target')).length, 0);
+  assert.equal((await issues('layout/collision')).length, 0);
+  // a badge on the corner of a card is fine; one hanging well off it is not
+  const team = '/scenes/1';
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'test', path: `${team}/layers/0/id`, value: 'card1' },
+      {
+        op: 'add',
+        path: `${team}/layers/-`,
+        value: { id: 'badge', type: 'rect', props: { x: 0, y: 0, w: 40, h: 40, radius: 20, fill: '{md.sys.color.primary}' }, on: 'card1', idle: true },
+      },
+    ],
+  });
+  // botCard is 420 × 520; the badge drifts with the card (idle), as it would if it were part of it
+  const c1 = original.scenes[1].layers[0].props;
+  const corner = { x: c1.x + 210, y: c1.y - 260 };
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      { op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x },
+      { op: 'replace', path: `${team}/layers/6/props/y`, value: corner.y },
+    ],
+  });
+  assert.equal((await issues('layout/badge')).length, 0);
+  assert.equal((await issues('layout/collision')).length, 0);
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x + 60 }] });
+  assert.equal((await issues('layout/badge')).length, 1);
+  await run('put_composition', { name: 'teaser', composition: original });
+  // the intro with a small headline: a mostly empty frame that every other rule passes
+  await run('set_props', { composition: 'teaser', scene: 'intro', layer: 'headline', props: { fontSize: 44 } });
+  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.scene === 'intro'));
+  await run('put_composition', { name: 'teaser', composition: original });
+});
+
+test('an ink transition burns the outgoing shot out to white, then the next one lands', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  doc.scenes.find((s: any) => s.id === 'team').transition = { type: 'ink', dur: 0.5 };
+  const luma = (f: string) =>
+    execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, f), '-vf', 'format=gray,scale=1:1', '-f', 'rawvideo', '-'])[0];
+  try {
+    await run('put_composition', { name: 'teaser', composition: doc });
+    // dark theme, so the burn-out shows against a dark ground: before, mid-window, after
+    const [before, mid, landed] = await run('still', { composition: 'teaser', t: [2.6, 2.967, 3.4], theme: 'dark' });
+    const [b, m, a] = [luma(before.file), luma(mid.file), luma(landed.file)];
+    assert.ok(m > b + 80, `mid-window ${m} should be far brighter than before ${b}`);
+    assert.ok(a < m - 80, `after ${a} should be back from white ${m}`);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
 test('still renders PNGs headlessly for compositions and assets', async () => {
   const s = await run('still', { composition: 'teaser', t: [4.4] });
   assert.match(s[0].file, /\.png$/);
@@ -157,6 +232,18 @@ test('preview renders one scene small and fast, with a strip of frames', async (
 test('render of a range is frame-exact and full size', async () => {
   const r = await run('render', { composition: 'teaser', from: '4b', to: '100f' });
   assert.deepEqual(probe(r.out), { w: 1920, h: 1080, frames: 20 });
+});
+
+test('compare: a render matches its own composition; a shifted one is called late', async () => {
+  // the teaser's opening rendered to footage stands in for the reference
+  const r = await run('render', { composition: 'teaser', from: 0, to: 1.5 });
+  const same = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0, dur: 1.5 });
+  assert.equal(same.lag, 0);
+  assert.deepEqual(same.findings, []);
+  // against footage 6 frames further on, the composition is 6 frames late
+  const late = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0.2, dur: 1.2 });
+  assert.equal(late.lag, 6);
+  assert.ok(late.findings.includes('the candidate is 6 frames (200 ms) late'));
 });
 
 test('stills name frames, and seconds, frames and beats hit the same frame', async () => {

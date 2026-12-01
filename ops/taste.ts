@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
-import type { MotionLimits, MotionPreset, MotionRole, TokenTree } from '../core/types.ts';
+import { parseDocument } from 'yaml';
+import type { MotionLimits, MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
 
 export const DEFAULT_STYLE = 'm3-expressive';
 const ROLES: MotionRole[] = ['enter', 'exit', 'emphasis', 'hold', 'progress'];
@@ -25,6 +26,7 @@ type Front = {
   tokens?: TokenTree;
   maxHold?: number;
   motion?: { presets?: Record<string, unknown>; limits?: Record<string, unknown> };
+  rules?: unknown;
 };
 export type StyleInfo = { name: string; version: number; description: string; hash: string; builtin: boolean; dir: string };
 export type Taste = {
@@ -39,6 +41,8 @@ export type Taste = {
   maxHold: number;
   motion: Record<string, MotionPreset>;
   limits: MotionLimits;
+  /** Taste rules: the style's, then the project's (same id replaces). */
+  rules: TasteRule[];
   /** What the style and the project are going for, in words. The judge reads these. */
   prose: { style: string; project: string };
   diagnostics: string[];
@@ -145,6 +149,77 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
   return out;
 }
 
+const SEVERITIES = ['error', 'warn', 'review'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'component'];
+/** One taste rule from YAML, or the reason it is not one. */
+export function checkRule(r: any): TasteRule | string {
+  if (!r || typeof r !== 'object') return 'not a map';
+  if (typeof r.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(r.id)) return 'id: lowercase letters, digits and -';
+  if (typeof r.feature !== 'string' || !r.feature) return 'feature: a feature name (distill lists them)';
+  const n = (k: string) => r[k] === undefined || num(r[k], () => true);
+  const names = (k: string) => r[k] === undefined || (Array.isArray(r[k]) && r[k].every((x: unknown) => typeof x === 'string'));
+  if (!n('max') || !n('min')) return 'max/min: numbers';
+  if (!names('not') || !names('only')) return 'not/only: lists of names';
+  if (r.max === undefined && r.min === undefined && !r.not && !r.only) return 'needs max, min, not or only';
+  if (r.severity !== undefined && !SEVERITIES.includes(r.severity)) return `severity: ${SEVERITIES.join(', ')}`;
+  if (r.where?.type !== undefined && !LAYER_TYPES.includes(r.where.type)) return `where.type: ${LAYER_TYPES.join(', ')}`;
+  return {
+    id: r.id,
+    feature: r.feature,
+    ...(r.max !== undefined ? { max: r.max } : {}),
+    ...(r.min !== undefined ? { min: r.min } : {}),
+    ...(r.not ? { not: r.not } : {}),
+    ...(r.only ? { only: r.only } : {}),
+    ...(r.where && (r.where.type || r.where.feature)
+      ? {
+          where: {
+            ...(r.where.type ? { type: r.where.type } : {}),
+            ...(typeof r.where.feature === 'string' ? { feature: r.where.feature } : {}),
+            ...(num(r.where.min, () => true) ? { min: r.where.min } : {}),
+            ...(num(r.where.max, () => true) ? { max: r.where.max } : {}),
+          },
+        }
+      : {}),
+    severity: r.severity || 'warn',
+    ...(r.because ? { because: String(r.because) } : {}),
+    ...(Array.isArray(r.cases)
+      ? {
+          cases: r.cases
+            .filter((k: any) => k && typeof k.id === 'string' && (k.verdict === 'good' || k.verdict === 'bad') && ['number', 'string'].includes(typeof k.value))
+            .map((k: any) => ({ id: k.id, verdict: k.verdict, value: k.value })),
+        }
+      : {}),
+  };
+}
+function rules(raw: unknown, where: string, diag: string[]): TasteRule[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    diag.push(`${where}: rules is not a list`);
+    return [];
+  }
+  return raw.flatMap((r, i) => {
+    const ok = checkRule(r);
+    if (typeof ok === 'string') {
+      diag.push(`${where}: rule ${r?.id ?? i} dropped (${ok})`);
+      return [];
+    }
+    return [ok];
+  });
+}
+
+/** Add a rule to TASTE.md (or replace the one with its id), keeping the rest of the file as written. */
+export function writeRule(projectDir: string, rule: TasteRule): void {
+  const file = path.join(projectDir, 'TASTE.md');
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : `---\nextends: ${DEFAULT_STYLE}\n---\n`;
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n?[\s\S]*)$/.exec(text);
+  const doc = parseDocument(m ? m[1] : '');
+  const list = ((doc.toJS() || {}).rules || []) as TasteRule[];
+  const next = [...list.filter((r) => r.id !== rule.id), rule];
+  doc.set('rules', doc.createNode(next, { flow: false }));
+  const front = String(doc).trimEnd();
+  fs.writeFileSync(file, `---\n${front}\n---${m ? m[2] : '\n' + text}`);
+}
+
 /** The project's merged taste: its style, then TASTE.md over it. */
 export function readTaste(projectDir: string): Taste {
   const diag: string[] = [];
@@ -198,6 +273,10 @@ export function readTaste(projectDir: string): Taste {
     maxHold: hold(own.front.maxHold, 'TASTE.md', hold(st.front.maxHold, sw, 3)),
     motion: { ...presets(st.front.motion?.presets, sw, diag), ...presets(own.front.motion?.presets, 'TASTE.md', diag) },
     limits: limits(limits(BASE_LIMITS, st.front.motion?.limits, sw, diag, true), own.front.motion?.limits, 'TASTE.md', diag, true),
+    rules: [
+      ...rules(st.front.rules, sw, diag).filter((r) => !((own.front.rules as any[]) || []).some((o) => o?.id === r.id)),
+      ...rules(own.front.rules, 'TASTE.md', diag),
+    ],
     prose: { style: st.prose, project: own.prose },
     diagnostics: diag,
   };

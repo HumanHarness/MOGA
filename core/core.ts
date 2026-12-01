@@ -197,6 +197,22 @@ export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'cha
 export const CAMERA_ID = '@camera';
 const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0 });
 
+// ---------------------------------------------------------------- typing
+// Typing that reads as a person: a steady rate, each character landing up to a frame early or late (the same
+// jitter on every render), never before the one ahead of it. EX-2 in the benchmark; replaces a linear sweep.
+export const TYPING_CPS = 14;
+/** Scene-local time each grapheme of `text` appears at. */
+export function typeTimes(text: string, typing: { at: number; cps: number }, fps: number): number[] {
+  const out: number[] = [];
+  Array.from(text).forEach((_, i) => {
+    const jitter = (((i * 7919) % 3) - 1) / fps;
+    out.push(Math.max(out[i - 1] ?? -Infinity, typing.at + i / typing.cps + (i ? jitter : 0)));
+  });
+  return out;
+}
+/** Frames a typed character takes to fade in. */
+export const TYPE_FADE_FRAMES = 3;
+
 // ---------------------------------------------------------------- time
 // Frame-accurate time. A time in a document is seconds (2.667), frames ("80f") or beats ("4b", needs meta.bpm).
 // compile() turns every time into a whole frame number and keeps seconds only as frame / fps, so every scene
@@ -344,8 +360,12 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
           (t, field) => snap(t, fps, bpm, { scene: s.id, layer: l.id, field }, offFrame),
           (use) => unknownMotion.push({ scene: s.id, layer: l.id, use }),
         ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
-        const { motion: _m, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
-        return { ...rest, type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
+        const { motion: _m, typing: ty, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
+        const typing = ty && {
+          at: snap(ty.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: 'typing.at' }, offFrame) / fps,
+          cps: Number(ty.cps) || TYPING_CPS,
+        };
+        return { ...rest, ...(typing ? { typing } : {}), type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
       }),
     };
   });

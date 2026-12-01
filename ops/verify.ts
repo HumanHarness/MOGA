@@ -3,7 +3,8 @@
 // so the stage itself never carries lint code.
 import fs from 'node:fs';
 import path from 'node:path';
-import { lintDoc, RULES, type Issue } from '../core/lint.ts';
+import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
+import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
@@ -81,7 +82,14 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
   const taste = ctx.project.taste();
-  let issues = lintDoc(c, { components: ctx.project.components(), maxHold: taste.maxHold, limits: taste.limits });
+  let issues = lintDoc(c, {
+    components: ctx.project.components(),
+    maxHold: taste.maxHold,
+    limits: taste.limits,
+    product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
+  });
+  // the person's own rules, from TASTE.md
+  issues.push(...checkRules(c, taste.rules));
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
@@ -101,6 +109,13 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   if (i.render !== false) {
     const fps = c.meta.fps;
     const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
+    // the frame a pointer presses its target, where interaction/cursor-target looks at the hotspot
+    for (const s of c.scenes)
+      for (const l of s.layers) {
+        const t = l.clicks ? s.layers.find((x) => x.id === l.clicks) : undefined;
+        const at = t ? pressAt(t) : null;
+        if (at !== null) ts.push(s.start + at);
+      }
     const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
     for (const theme of ['light', 'dark'] as const)
       for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
@@ -175,17 +190,29 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       issues: l.issues,
       visualDiffs: diffs,
       sheets,
-      openNotes: tg.composition ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved') : [],
+      // a "good" case is a keeper, not something to fix
+      openNotes: tg.composition
+        ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved' && n.verdict !== 'good')
+        : [],
     });
   }
   const failed = results.filter((r) => r.errors || r.visualDiffs.length);
-  const report = { verdict: failed.length ? 'fail' : 'pass', review: results.some((r) => r.openNotes.length) ? 'open-notes' : 'ready-for-human', results };
+  // each taste rule still says what its good and bad cases said when it was accepted
+  const rules = ctx.project.taste().rules;
+  const tasteRegressions = rules.flatMap((r) => regressions(r).map((m) => `${r.id}: ${m}`));
+  const report = {
+    verdict: failed.length || tasteRegressions.length ? 'fail' : 'pass',
+    review: results.some((r) => r.openNotes.length) ? 'open-notes' : 'ready-for-human',
+    taste: { rules: rules.length, regressions: tasteRegressions },
+    results,
+  };
   fs.mkdirSync(ciDir, { recursive: true });
   fs.writeFileSync(path.join(ciDir, 'report.json'), JSON.stringify(report, null, 2));
   return {
     verdict: report.verdict,
     review: report.review,
     report: rel(ctx, path.join(ciDir, 'report.json')),
+    taste: report.taste,
     summary: results.map((r) => ({
       target: (r.target.asset ? 'asset ' + r.target.asset : r.target.composition) + (r.target.lang ? ` (${r.target.lang})` : ''),
       errors: r.errors,
