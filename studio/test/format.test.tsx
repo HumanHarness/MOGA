@@ -14,7 +14,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });

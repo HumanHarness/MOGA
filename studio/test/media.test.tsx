@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:rail-library', { timeout: 20000 });
     await app.press('id:rail-library');
