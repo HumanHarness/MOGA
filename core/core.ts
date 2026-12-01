@@ -265,7 +265,7 @@ const LAYER_DEFAULTS = { x: 960, y: 540, w: 0, h: 0, opacity: 1, scale: 1, rotat
 export const MOTION_DEFAULTS: Record<string, number> = { 'char:opacity': 1, 'char:y': 0, 'char:blur': 0, 'char:scale': 1, letterSpacing: 0 };
 /** Camera at rest: centred on the frame, no zoom, everything in focus. */
 export const CAMERA_ID = '@camera';
-const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0 });
+const cameraDefaults = (w: number, h: number) => ({ x: w / 2, y: h / 2, zoom: 1, focus: 0, aperture: 0, motionBlur: 0 });
 
 // ---------------------------------------------------------------- typing
 // Typing that reads as a person: a steady rate, each character landing up to a frame early or late (the same

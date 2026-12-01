@@ -77,6 +77,8 @@ export type Asset = {
  * code layers draw themselves: src is a module in the project's code/ folder ("/code/rings.js") whose default export
  * setup(el, { w, h, props }) builds into el (a canvas, a Three.js renderer: `import * as THREE from 'three'`) and returns
  * draw(t, props), called every frame with the scene time; draw must depend only on t and props, so frames repeat.
+ * Anime.js is there too (`import { createTimeline, createSpring, stagger } from 'animejs'`): build the timeline
+ * with autoplay: false and call tl.seek(t * 1000) in draw, so its springs and staggers land on the frame's time.
  * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang
  * off it by at most half its own size.
  */
@@ -110,6 +112,8 @@ export type Typing = { at?: Time; cps?: number };
 /**
  * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
  * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
+ * motionBlur: px of blur per 1000 px/s of screen speed above 900 px/s while the camera moves (0: none; 4–8 reads as a whip pan).
+ * Move it between stops on a spring by feel ({ "bounce": 0.15, "dur": 0.55 }) so each stop swings a little past and settles.
  * Keyframed like a layer (anim, motion).
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };

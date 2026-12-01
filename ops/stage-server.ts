@@ -37,7 +37,7 @@ const MIME: Record<string, string> = {
   '.mkv': 'video/x-matroska',
   '.woff': 'font/woff',
 };
-const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/vendor/m3e-kit/'];
+const STATIC = ['/runtime/', '/core/', '/node_modules/@fontsource/', '/node_modules/three/', '/node_modules/animejs/', '/vendor/m3e-kit/'];
 
 // The stage page loads core/ and runtime/ TypeScript as ES modules; types are stripped on the way out
 // (no build step). Cached by mtime.

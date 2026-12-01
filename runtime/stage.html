@@ -124,7 +124,13 @@
     <div id="stage"></div>
     <!-- code layers import Three.js by its bare name -->
     <script type="importmap">
-      { "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }
+      {
+        "imports": {
+          "three": "../node_modules/three/build/three.module.js",
+          "three/addons/": "../node_modules/three/examples/jsm/",
+          "animejs": "../node_modules/animejs/dist/modules/index.js"
+        }
+      }
     </script>
     <script type="module" src="../vendor/m3e-kit/m3e-elements.js"></script>
     <script type="module" src="runtime.ts"></script>

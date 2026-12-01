@@ -755,3 +755,29 @@ test('add_sound puts an imported file under the video and refuses one that is no
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('a scene with a code layer renders again when its module or media change, and its camera can blur with speed', async () => {
+  const MG = await import('../core/core.ts');
+  const { frameKeys } = await import('../ops/render.ts');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-code-'));
+  fs.mkdirSync(path.join(dir, 'code'));
+  fs.writeFileSync(path.join(dir, 'code', 'a.js'), 'export default () => () => {};');
+  const doc = {
+    meta: { width: 320, height: 180, fps: 30 },
+    scenes: [
+      { id: 'drawn', start: 0, end: 1, camera: { props: { motionBlur: 4 } }, layers: [{ id: 'k', type: 'code', props: { src: '/code/a.js' } }] },
+      { id: 'plain', start: 1, end: 2, layers: [{ id: 'r', type: 'rect', props: { w: 10, h: 10 } }] },
+    ],
+  };
+  const c = MG.compile(doc as any, {} as any);
+  const keys = () => frameKeys(c, [5, 40], { scale: 1, quality: 90, dir });
+  const before = keys();
+  fs.writeFileSync(path.join(dir, 'code', 'a.js'), 'export default () => () => { /* changed */ };');
+  const after = keys();
+  assert.notEqual(after[0], before[0]); // the drawn scene's frame
+  assert.equal(after[1], before[1]); // a scene without code keeps its frames
+  assert.equal(MG.layerProps(c.scenes[0].camera!, 0, c, 'light').motionBlur, 4);
+});

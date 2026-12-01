@@ -176,6 +176,19 @@ type Theme = 'light' | 'dark';
     const p = layerProps(scene.camera, lt, C, theme);
     return { x: +p.x, y: +p.y, zoom: +p.zoom || 1, focus: +p.focus || 0, aperture: +p.aperture || 0 };
   }
+  function cameraBlur(scene: CompiledScene, lt: number): number {
+    const c1 = cameraAt(scene, lt);
+    if (!c1) return 0;
+    const k = Number(layerProps(scene.camera!, lt, C, theme).motionBlur) || 0;
+    if (!k) return 0;
+    const dt = 1 / C.meta.fps;
+    const c0 = cameraAt(scene, Math.max(0, lt - dt))!;
+    // screen speed: the pan as the frame sees it, plus the frame's corners moving under a zoom
+    const pan = Math.hypot(c1.x - c0.x, c1.y - c0.y) * c1.zoom;
+    const zoom = (Math.abs(Math.log(c1.zoom / c0.zoom)) * Math.hypot(C.meta.width, C.meta.height)) / 2;
+    const v = (pan + zoom) / dt;
+    return Math.min(16, (k * Math.max(0, v - 900)) / 1000);
+  }
   // the characters of a text typed so far (typed: 0–1), by grapheme so CJK and emoji never split
   const graphemes = (t: string) => Array.from(t);
   function typedText(text: string, typed: unknown): string {
@@ -590,7 +603,10 @@ type Theme = 'light' | 'dark';
       se.style.filter =
         (blur > 0.05 && !swap ? `blur(${blur.toFixed(2)}px)` : '') +
         (glow > 0.001 ? ` contrast(${(1 - glow).toFixed(3)}) brightness(${(1 + glow).toFixed(3)})` : '');
-      worldEls.get(scene.id)!.style.filter = blur > 0.05 && swap ? `blur(${blur.toFixed(2)}px)` : '';
+      // motionBlur: a fast camera smears the world, motionBlur px per 1000 px/s of screen speed above 900 px/s
+      const camBlur = cameraBlur(scene, lt);
+      const worldBlur = (blur > 0.05 && swap ? blur : 0) + camBlur;
+      worldEls.get(scene.id)!.style.filter = worldBlur > 0.05 ? `blur(${worldBlur.toFixed(2)}px)` : '';
       // iris: the next scene opens in a circle from the centre (radius to the far corner)
       se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
       se.style.transform = tr;

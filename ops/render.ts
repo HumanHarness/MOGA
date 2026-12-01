@@ -91,6 +91,23 @@ const footageStamp = (dir: string | undefined, s: CompiledScene) =>
       return st ? `${st.size}-${Math.round(st.mtimeMs)}` : '';
     });
 
+// A code layer runs the project's own modules (code/, and whatever they import or fetch from media/), so a scene
+// with one keys on those folders' files too: editing a module renders its frames again.
+function folderStamp(dir: string | undefined): string {
+  if (!dir) return '';
+  const out: string[] = [];
+  for (const sub of ['code', 'media']) {
+    const root = path.join(dir, sub);
+    if (!fs.existsSync(root)) continue;
+    for (const f of fs.readdirSync(root, { recursive: true }) as string[]) {
+      const st = fs.statSync(path.join(root, f));
+      if (st.isFile()) out.push(`${sub}/${f}:${st.size}-${Math.round(st.mtimeMs)}`);
+    }
+  }
+  return sha1(out.sort());
+}
+const codeStamp = (s: CompiledScene, stamp: () => string) => (s.layers.some((l) => l.type === 'code') ? stamp() : '');
+
 // The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, as AAC.
 function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number) {
   const inputs: string[] = [];
@@ -151,7 +168,9 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     scale: o.scale,
     quality: o.quality,
   });
-  const sceneHashes = new Map(c.scenes.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s)])]));
+  let folders: string | undefined;
+  const stamp = () => (folders ??= folderStamp(o.dir));
+  const sceneHashes = new Map(c.scenes.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s), codeStamp(s, stamp)])]));
   return frames.map((n) =>
     sha1([
       global,

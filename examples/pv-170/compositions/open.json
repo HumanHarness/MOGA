@@ -1,0 +1,288 @@
+{
+  "meta": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "sounds": [
+      {
+        "src": "media/score.mp3",
+        "at": 0,
+        "volume": 1
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "start": 0,
+      "end": 9.533,
+      "background": "#121317",
+      "layers": [
+        {
+          "id": "intro",
+          "type": "code",
+          "bleed": true,
+          "props": {
+            "src": "/code/intro.js",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "start": 9.533,
+      "end": 11.8,
+      "background": "#ebe9e6",
+      "layers": [
+        {
+          "id": "cover",
+          "type": "code",
+          "bleed": true,
+          "props": {
+            "src": "/code/cover.js",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "sessions",
+      "start": 11.8,
+      "end": 17.333,
+      "background": "#ebe9e6",
+      "layers": [
+        {
+          "id": "sessions",
+          "type": "code",
+          "bleed": true,
+          "props": {
+            "src": "/code/sessions.js",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "title",
+      "start": 17.333,
+      "end": 25.1,
+      "background": "#000000",
+      "layers": [
+        {
+          "id": "title",
+          "type": "code",
+          "bleed": true,
+          "props": {
+            "src": "/code/title.js",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "bento",
+      "start": 25.1,
+      "end": 38.3,
+      "background": "#ebe9e6",
+      "camera": {
+        "props": {
+          "x": 960,
+          "y": 540,
+          "zoom": 1,
+          "motionBlur": 2.5
+        },
+        "anim": [
+          {
+            "prop": "x",
+            "to": 525,
+            "at": 1.9,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 476,
+            "at": 1.9,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 1.55,
+            "at": 1.9,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "x",
+            "to": 1177.5,
+            "at": 3.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 332.5,
+            "at": 3.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 2.14,
+            "at": 3.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "x",
+            "to": 1177.5,
+            "at": 5.83,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 620.5,
+            "at": 5.83,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 2.14,
+            "at": 5.83,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "x",
+            "to": 1612.5,
+            "at": 7.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 478,
+            "at": 7.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 1.57,
+            "at": 7.87,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "x",
+            "to": 960,
+            "at": 9.8,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 907.5,
+            "at": 9.8,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 1.76,
+            "at": 9.8,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "x",
+            "to": 306.5,
+            "at": 11.77,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "y",
+            "to": 907.5,
+            "at": 11.77,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          },
+          {
+            "prop": "zoom",
+            "to": 2.2,
+            "at": 11.77,
+            "ease": {
+              "bounce": 0.12,
+              "dur": 0.5
+            }
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "bento",
+          "type": "code",
+          "bleed": true,
+          "props": {
+            "src": "/code/bento.js",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          }
+        }
+      ]
+    }
+  ]
+}
