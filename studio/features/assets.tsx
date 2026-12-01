@@ -267,7 +267,8 @@ export async function importPaths(uris: string[]): Promise<Imported[]> {
   await browse();
   return got;
 }
-async function importPicked() {
+/** Files picked from the computer come into the project; what each became. */
+export async function importPicked(): Promise<Imported[]> {
   const files = await Files.pickFiles({
     multiple: true,
     filters: [
@@ -301,7 +302,7 @@ async function importPicked() {
       },
     ],
   });
-  if (files.length) await importFiles(files);
+  return files.length ? importFiles(files) : [];
 }
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.

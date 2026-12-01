@@ -9,6 +9,7 @@ import {
   type Commit,
   type ChatSummary,
   type Engine,
+  type Media,
   type Reference,
   type Example,
   type Info,
@@ -68,6 +69,8 @@ export const examples = signal<Example[]>([]);
 export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
 export const templates = signal<Template[]>([]);
 export const references = signal<Reference[]>([]);
+/** The pictures, sounds and subtitles under media/, for @ by name. */
+export const media = signal<Media[]>([]);
 export const lint = signal<Lint | null>(null);
 /** The version history, newest first. */
 export const versions = signal<Commit[]>([]);
@@ -174,13 +177,14 @@ export async function switchProject(id: string) {
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   if (!target) return;
-  const [tl, ex, tp, rf, dm, ph] = await Promise.all([
+  const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
     op<Timeline>('timeline', target),
     op<Example[]>('list_examples', {}),
     op<Template[]>('list_templates'),
     op<Reference[]>('list_references').catch(() => [] as Reference[]),
     op<Dimension[]>('list_dimensions').catch(() => [] as Dimension[]),
     op<Phrase[]>('list_phrases', { limit: 200 }).catch(() => [] as Phrase[]),
+    op<Media[]>('list_media').catch(() => [] as Media[]),
   ]);
   batch(() => {
     timeline.set(tl);
@@ -191,6 +195,7 @@ export async function refresh() {
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
+    media.set(md);
     dimensions.set(dm);
     phrases.set(ph);
   });
@@ -379,6 +384,8 @@ export const draftRefs = signal<Ref[]>([]);
 /** Words to put in the composer from elsewhere (a starter card): it takes them, at the end of what is there, and clears
  * this. With a trailing @ or /, its list opens as typing it would. */
 export const prefill = signal<string | null>(null);
+/** What a starter asks the person to bring (素材, 参考视频): the composer shows a place to drop or pick files for it. */
+export const asking = signal<string | null>(null);
 /** The skill (/name) the next message asks for: picked with / or from the library. */
 export const draftSkill = signal('');
 /** The list of sessions is showing instead of one conversation. */
