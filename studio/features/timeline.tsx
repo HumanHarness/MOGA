@@ -6,7 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, effect, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { computed, effect, Scroll, signal, Text, View, type JSX, type PinchEvent, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -343,6 +343,20 @@ export function zoomTo(z: number) {
   zoom.set(next);
   left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
 }
+/** A wheel over the ruler and the lanes: up and down zoom about the playhead (a touchpad's two fingers too), sideways
+ * (or with Shift) moves along the film. */
+function wheel(e: WheelEvent) {
+  const d = timeline()?.duration || 1;
+  const k = e.deltaMode === 'lines' ? 16 : 1;
+  const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
+  if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) {
+    left.set(Math.max(0, Math.min(d - d / zoom(), left() + (dx * k) / pps())));
+    return;
+  }
+  zoomTo(zoom() * Math.exp((-e.delta.y * k) / 200));
+}
+/** A touchpad pinch anywhere on the timeline zooms about the playhead. */
+const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
 export function frameStretch(from: number, to: number) {
   const d = timeline()?.duration || 1;
@@ -921,9 +935,9 @@ export function TimelinePanel() {
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        <View class="relative flex-1" onLayout={(e) => areaH.set(e.bounds.size.height)}>
-          {/* the ruler family stays put; the tracks scroll under it */}
-          <View class="flex-row">
+        <View class="relative flex-1" onLayout={(e) => areaH.set(e.bounds.size.height)} onPinch={pinch}>
+          {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
+          <View class="flex-row" onWheel={wheel}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
               <Press
                 onPress={() => {
