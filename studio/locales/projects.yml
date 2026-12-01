@@ -1,0 +1,51 @@
+# The Studio's words for projects, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+projects.add_folder_first:
+  en: 'Add a project folder in Settings first'
+  zh: '先在设置里加一个工程文件夹'
+projects.current:
+  en: 'Current project %{name}'
+  zh: '当前工程 %{name}'
+projects.export:
+  en: 'Export this project to the project folder'
+  zh: '导出这个工程到工程文件夹'
+projects.exported:
+  en: 'Exported to %{dir}'
+  zh: '导出到 %{dir}'
+projects.folder:
+  en: 'Project folder'
+  zh: '工程文件夹'
+projects.folder_placeholder:
+  en: 'Path of a folder with a moga.json'
+  zh: '有 moga.json 的文件夹的路径'
+projects.found:
+  en: 'In an indexed folder · %{dir}'
+  zh: '在索引的文件夹里 · %{dir}'
+projects.in_use:
+  en: 'Open in this window · %{dir}'
+  zh: '这个窗口正在用 · %{dir}'
+projects.intro:
+  en: 'Projects stay in their own folders; this list only remembers them. Press one to switch this window to it.'
+  zh: '工程留在原来的文件夹里，这里只记着它们。点一个，这个窗口就换到那个工程。'
+projects.missing:
+  en: 'Folder is gone: %{dir}'
+  zh: '文件夹不见了：%{dir}'
+projects.name:
+  en: 'Project name'
+  zh: '工程的名字'
+projects.name_placeholder:
+  en: 'e.g. Spring launch'
+  zh: '比如：春季发布会'
+projects.new:
+  en: 'New project'
+  zh: '新建工程'
+projects.open:
+  en: 'Open'
+  zh: '打开'
+projects.open_folder:
+  en: 'Open a project folder'
+  zh: '打开工程文件夹'
+projects.open_one:
+  en: 'Open project %{name}'
+  zh: '打开工程 %{name}'

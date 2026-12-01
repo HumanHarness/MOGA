@@ -2,11 +2,14 @@
 // nsh test --target web test/site-shots.test.tsx, against the seeded demo with a site added (add_site).
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/codebase/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`site (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:composer', { timeout: 20000 });
     await app.wait(1500);
     await app.type('id:composer', '照这个官网的风格做一个 15 秒宣传片 @tobs-s');

@@ -13,12 +13,13 @@ import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode } from '../store';
+import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode, uiLang } from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { t as tr } from 'nsh/i18n';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -43,7 +44,7 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
                 if (!why) props.onEdit(false);
               }}
               autoFocus
-              label={`${props.a.label} 的快捷键`}
+              label={tr('settings.key_of', { action: props.a.label })}
               placeholder={keysOf(props.a)}
               testID={`key-input-${props.a.id}`}
             />
@@ -54,7 +55,7 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
               typed.set('');
               props.onEdit(true);
             }}
-            accessibilityLabel={`改 ${props.a.label} 的快捷键，现在是 ${shown(keysOf(props.a)) ?? keysOf(props.a)}`}
+            accessibilityLabel={tr('settings.key_change', { action: props.a.label, keys: shown(keysOf(props.a)) ?? keysOf(props.a) })}
             class="h-8 min-w-12 items-center justify-center rounded-(--radius-sm) bg-muted px-(--space-3) hover:bg-accent"
             testID={`key-edit-${props.a.id}`}
           >
@@ -63,7 +64,11 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
             </Text>
           </Press>
         )}
-        {mine() ? <IconButton icon="undo-2" label={`${props.a.label} 恢复默认`} size="sm" onPress={() => setKeys(props.a.id, '')} /> : <View class="w-8" />}
+        {mine() ? (
+          <IconButton icon="undo-2" label={tr('settings.key_reset', { action: props.a.label })} size="sm" onPress={() => setKeys(props.a.id, '')} />
+        ) : (
+          <View class="w-8" />
+        )}
       </View>
       {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
     </View>
@@ -72,9 +77,29 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
 
 /** How each agent is reached: a subscription one signs in to, or an API key (and whose, when it is not the agent's maker). */
 const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
-  claude: { ok: '订阅 · 用你的 Claude Code 登录', missing: '订阅 · 装好 Claude Code，运行一次 claude 登录' },
-  codex: { ok: '订阅 · 用你的 Codex 登录', missing: '订阅 · 装好 Codex，运行 codex login' },
-  deepseek: { via: 'opencode', ok: 'API key · OpenCode Go', missing: 'API key · 设置 OPENCODE_GO_API_KEY' },
+  claude: {
+    get ok() {
+      return tr('settings.how.claude_ok');
+    },
+    get missing() {
+      return tr('settings.how.claude_missing');
+    },
+  },
+  codex: {
+    get ok() {
+      return tr('settings.how.codex_ok');
+    },
+    get missing() {
+      return tr('settings.how.codex_missing');
+    },
+  },
+  deepseek: {
+    via: 'opencode',
+    ok: 'API key · OpenCode Go',
+    get missing() {
+      return tr('settings.how.deepseek_missing');
+    },
+  },
 };
 
 function Row(props: { title: string; body?: string; children?: JSX.Element }) {
@@ -115,7 +140,7 @@ function Folders() {
           <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{f}</Text>
           <IconButton
             icon="x"
-            label={`不再索引 ${f}`}
+            label={tr('settings.unindex', { folder: f })}
             size="sm"
             onPress={async () => indexed.set(await op<string[]>('index_folder', { dir: f, remove: true }))}
             testID={`unindex-${f}`}
@@ -127,8 +152,8 @@ function Folders() {
         onChange={draft.set}
         onSubmit={() => void add()}
         icon="folder-plus"
-        label="要索引的文件夹"
-        placeholder="文件夹的路径，比如 ~/Dropbox/MOGA，回车添加"
+        label={tr('settings.folder')}
+        placeholder={tr('settings.folder_hint')}
         testID="settings-folder"
       />
       <If when={problem()}>
@@ -141,28 +166,36 @@ function Folders() {
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
 type Section = 'appearance' | 'general' | 'agent' | 'keys' | 'rating' | 'projects' | 'panels';
-const SECTIONS: { id: Section; title: string; icon: IconName }[] = [
-  { id: 'appearance', title: '外观', icon: 'palette' },
-  { id: 'general', title: '通用', icon: 'sliders-horizontal' },
-  { id: 'agent', title: 'Agent', icon: 'bot' },
-  { id: 'keys', title: '快捷键', icon: 'keyboard' },
-  { id: 'rating', title: '评价维度', icon: 'star' },
-  { id: 'projects', title: '工程与服务器', icon: 'server' },
-  { id: 'panels', title: '面板', icon: 'panels-top-left' },
+const SECTION_ICONS: [Section, IconName][] = [
+  ['appearance', 'palette'],
+  ['general', 'sliders-horizontal'],
+  ['agent', 'bot'],
+  ['keys', 'keyboard'],
+  ['rating', 'star'],
+  ['projects', 'server'],
+  ['panels', 'panels-top-left'],
 ];
+const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
+  id,
+  icon,
+  get title() {
+    return tr(`settings.section.${id}`);
+  },
+}));
 export const section = signal<Section>('appearance');
 
-const SEEDS: { id: string; title: string }[] = [
-  { id: 'classic-blue', title: '经典蓝' },
-  { id: 'mist-purple', title: '雾紫' },
-  { id: 'forest-green', title: '森林绿' },
-  { id: 'warm-amber', title: '暖琥珀' },
-];
-const VARIANTS: { value: string; label: string }[] = [
-  { value: 'tonal-spot', label: '柔和' },
-  { value: 'vibrant', label: '鲜艳' },
-  { value: 'fidelity', label: '还原' },
-];
+const SEEDS: { id: string; title: string }[] = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'].map((id) => ({
+  id,
+  get title() {
+    return tr(`settings.seed.${id}`);
+  },
+}));
+const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
+  value,
+  get label() {
+    return tr(`settings.variant.${value}`);
+  },
+}));
 const SCHEMES = themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>;
 
 /** A seed colour to pick: its primary over its container in the variant chosen, one hue told apart by lightness. */
@@ -175,7 +208,7 @@ function Swatch(props: { seed: string; title: string }) {
     <Press
       onPress={() => saveSettings({ scheme: id() })}
       selected={on()}
-      accessibilityLabel={`主题色 ${props.title}`}
+      accessibilityLabel={tr('settings.seed_label', { name: props.title })}
       class={`group items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-3) hover:bg-accent ${on() ? 'bg-secondary-container' : ''}`}
       testID={`scheme-${props.seed}`}
     >
@@ -196,24 +229,24 @@ function Page(props: { id: Section }) {
     case 'appearance':
       return (
         <>
-          <Row title="明暗">
+          <Row title={tr('settings.mode')}>
             <Segmented
               value={mode()}
               onChange={(m) => setMode(m)}
               items={[
-                { value: 'light', label: '浅色' },
-                { value: 'dark', label: '深色' },
+                { value: 'light', label: tr('settings.light') },
+                { value: 'dark', label: tr('settings.dark') },
               ]}
             />
           </Row>
-          <Row title="主题色" body="M3 Expressive 的配色：选一个颜色，整套颜色（面板、按钮、强调色）都从它生成。">
+          <Row title={tr('settings.seed')} body={tr('settings.seed_body')}>
             <View class="flex-row flex-wrap gap-(--space-2)">
               {SEEDS.map((x) => (
                 <Swatch seed={x.id} title={x.title} />
               ))}
             </View>
           </Row>
-          <Row title="配色方式" body="同一个颜色的几种浓淡：柔和最安静，鲜艳更饱和，还原最贴近原色。">
+          <Row title={tr('settings.variant')} body={tr('settings.variant_body')}>
             <Segmented
               value={scheme().split('/')[1] ?? 'tonal-spot'}
               onChange={(v) => saveSettings({ scheme: `${scheme().split('/')[0]}/${v}` })}
@@ -225,19 +258,33 @@ function Page(props: { id: Section }) {
     case 'general':
       return (
         <>
-          <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
+          <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
             <Picker
-              items={[{ value: '', title: '源语言' }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
+              items={[
+                { value: '', title: tr('settings.ui_lang_device') },
+                { value: 'en', title: 'English' },
+                { value: 'zh-CN', title: '简体中文' },
+              ]}
+              value={uiLang() ?? ''}
+              onChange={(v) => saveSettings({ ui: v || null })}
+              label={tr('settings.ui_lang')}
+              outlined
+              testID="settings-ui-lang"
+            />
+          </Row>
+          <Row title={tr('settings.lang')} body={tr('settings.lang_body')}>
+            <Picker
+              items={[{ value: '', title: tr('settings.lang_source') }, ...(info()?.langs ?? []).map((l) => ({ value: l, title: l }))]}
               value={lang() ?? ''}
               onChange={(v) => saveSettings({ lang: v || null })}
-              label="预览语言"
+              label={tr('settings.lang')}
               outlined
               testID="settings-lang"
             />
           </Row>
-          <Row title="新手引导" body="6 个小任务：指针先在真的界面上做一遍，再你自己来。">
+          <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>
             <Button
-              label="开始"
+              label={tr('settings.start')}
               icon="mouse-pointer-click"
               variant="tonal"
               size="sm"
@@ -248,7 +295,7 @@ function Page(props: { id: Section }) {
               testID="settings-guide"
             />
           </Row>
-          <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+          <Row title={tr('settings.update')} body={tr('settings.update_body')}>
             <UpdateRow />
           </Row>
         </>
@@ -256,18 +303,23 @@ function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
-          <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
+          <Row title={tr('settings.engine')} body={tr('settings.engine_body')}>
             <Picker
-              items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok, brand: engineBrand(e) }))}
+              items={engines().map((e) => ({
+                value: e.id,
+                title: e.ok ? e.label : tr('settings.unavailable', { name: e.label }),
+                disabled: !e.ok,
+                brand: engineBrand(e),
+              }))}
               value={defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null}
               placeholder="Agent"
               onChange={(v) => saveSettings({ engine: v as never })}
-              label="默认 Agent"
+              label={tr('settings.engine')}
               outlined
               testID="settings-engine"
             />
           </Row>
-          <Row title="连接" body="Claude Code 和 Codex 用你自己的订阅登录；DeepSeek 用 OpenCode Go 的 API key。">
+          <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>
             {engines().map((e) => {
               const how = HOW[e.id];
               return (
@@ -291,10 +343,7 @@ function Page(props: { id: Section }) {
       );
     case 'keys':
       return (
-        <Row
-          title="快捷键"
-          body="在聚焦的窗口里生效，输入框里打字时不生效。点按键改成自己的，写法如 space、shift+right、mod+k（mod 是 Mac 的 ⌘、其他系统的 Ctrl），回车确认。"
-        >
+        <Row title={tr('settings.section.keys')} body={tr('settings.keys_body')}>
           <View class="gap-(--space-1)">
             {ACTIONS.map((a) => (
               <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
@@ -304,17 +353,17 @@ function Page(props: { id: Section }) {
       );
     case 'rating':
       return (
-        <Row title="评价维度" body="整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。">
+        <Row title={tr('settings.section.rating')} body={tr('settings.rating_body')}>
           <View class="gap-(--space-2)">
             {dimensions().map((d) => (
               <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
                 <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {d.scored ? `${d.scored} 条 · 平均 ${d.mean}` : '还没打过分'}
+                  {d.scored ? tr('settings.scored', { n: d.scored, mean: d.mean }) : tr('settings.unscored')}
                 </Text>
                 <IconButton
                   icon="x"
-                  label={`删除维度 ${d.name}`}
+                  label={tr('settings.remove_dimension', { name: d.name })}
                   size="sm"
                   onPress={async () => {
                     await op('remove_dimension', { id: d.id });
@@ -333,8 +382,8 @@ function Page(props: { id: Section }) {
                 dimension.set('');
                 await refresh();
               }}
-              label="新维度"
-              placeholder="例如 可读性、节奏、品牌感，回车添加"
+              label={tr('settings.new_dimension')}
+              placeholder={tr('settings.new_dimension_hint')}
               testID="settings-dimension"
             />
           </View>
@@ -343,13 +392,10 @@ function Page(props: { id: Section }) {
     case 'projects':
       return (
         <>
-          <Row
-            title="工程文件夹"
-            body="放工程的文件夹（同步盘、共享盘）。里面的工程会出现在「工程」里，不用先打开；导出的工程也放到第一个文件夹里，换台电脑接着做。"
-          >
+          <Row title={tr('settings.folders')} body={tr('settings.folders_body')}>
             <Folders />
           </Row>
-          <Row title="服务器" body={`MOGA 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
+          <Row title={tr('settings.server')} body={tr('settings.server_body', { server: DEFAULT_SERVER })}>
             <TextField
               value={address()}
               onChange={address.set}
@@ -358,26 +404,28 @@ function Page(props: { id: Section }) {
                 void Storage.setItem('moga.server', server());
                 void loadProject();
               }}
-              label="服务器地址"
+              label={tr('settings.server_address')}
               placeholder={DEFAULT_SERVER}
               testID="settings-server"
             />
           </Row>
-          <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
+          <Row title={tr('settings.update')} body={tr('settings.update_body')}>
             <UpdateRow />
           </Row>
         </>
       );
     case 'panels':
       return (
-        <Row title="面板" body="左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。">
+        <Row title={tr('settings.section.panels')} body={tr('settings.panels_body')}>
           <View class="gap-(--space-2)">
             {panels().map((p) => (
               <View class="h-10 flex-row items-center gap-(--space-3)">
                 <Icon name={p.icon} size={18} tone="muted-foreground" />
                 <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{p.title}</Text>
-                <Chip label={p.source === 'plugin' ? '插件' : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
-                {p.place === 'sub' ? <Chip label={subs()[p.id] ? '显示' : '隐藏'} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} /> : null}
+                <Chip label={p.source === 'plugin' ? tr('settings.plugin') : 'MOGA'} tone={p.source === 'plugin' ? 'primary' : 'neutral'} />
+                {p.place === 'sub' ? (
+                  <Chip label={subs()[p.id] ? tr('settings.shown') : tr('settings.hidden')} selected={!!subs()[p.id]} onPress={() => toggleSub(p.id)} />
+                ) : null}
               </View>
             ))}
           </View>
@@ -397,8 +445,8 @@ export function SettingsScreen() {
     <View class="absolute inset-0 flex-row overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID="settings-screen">
       <View class="w-64 gap-(--space-1) p-(--space-3)" testID="settings-nav">
         <View class="flex-row items-center gap-(--space-1) pb-(--space-3) pt-(--space-1)">
-          <IconButton icon="chevron-left" label="返回工作区" onPress={() => settingsOpen.set(false)} testID="settings-close" />
-          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">设置</Text>
+          <IconButton icon="chevron-left" label={tr('settings.back')} onPress={() => settingsOpen.set(false)} testID="settings-close" />
+          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">{tr('settings.title')}</Text>
         </View>
         {SECTIONS.map((x) => (
           <Press

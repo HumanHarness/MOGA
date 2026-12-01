@@ -8,7 +8,8 @@ import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { asking, info, prefill } from '../store';
-import { openSample, SAMPLE_NAME, startGuide } from './guide';
+import { isSample, openSample, startGuide } from './guide';
+import { t as tr } from 'nsh/i18n';
 
 type Starter = {
   id: string;
@@ -31,47 +32,67 @@ export const STARTERS: Starter[] = [
     id: 'site',
     icon: 'globe',
     look: PRIMARY,
-    title: '把网页做成宣传片',
-    body: '贴一个网址，AI 照着它的配色、字体和文案做一支短片。',
-    run: () => prefill.set('把这个网页做成一支 15 秒的宣传片：'),
+    get title() {
+      return tr('starter.site.title');
+    },
+    get body() {
+      return tr('starter.site.body');
+    },
+    run: () => prefill.set(tr('starter.site.prefill')),
   },
   {
     id: 'assets',
     icon: 'image',
     look: SECONDARY,
-    title: '用我的素材做一支片子',
-    body: '拖进几张图片、一段视频或音乐，AI 把它们排成一支片子。',
+    get title() {
+      return tr('starter.assets.title');
+    },
+    get body() {
+      return tr('starter.assets.body');
+    },
     run: () => {
-      prefill.set('用这些素材做一支 15 秒的短片，配上音乐：');
-      asking.set('图片、视频或音乐');
+      prefill.set(tr('starter.assets.prefill'));
+      asking.set(tr('starter.assets.asking'));
     },
   },
   {
     id: 'reference',
     icon: 'video',
     look: TERTIARY,
-    title: '照着参考视频做',
-    body: '拖进一支喜欢的片子，学它的节奏、转场和镜头运动。',
+    get title() {
+      return tr('starter.reference.title');
+    },
+    get body() {
+      return tr('starter.reference.body');
+    },
     run: () => {
-      prefill.set('照着这支参考视频的节奏和转场，做一支同样感觉的片子：');
-      asking.set('参考视频');
+      prefill.set(tr('starter.reference.prefill'));
+      asking.set(tr('starter.reference.asking'));
     },
   },
   {
     id: 'sample',
     icon: 'clapperboard',
     look: SECONDARY,
-    title: '打开样例工程',
-    body: 'MOGA 自己的宣传片，有图片、视频和音乐，随便改。',
+    get title() {
+      return tr('starter.sample.title');
+    },
+    get body() {
+      return tr('starter.sample.body');
+    },
     run: () => void openSample(),
-    hidden: () => info()?.name === SAMPLE_NAME,
+    hidden: () => isSample(info()?.name),
   },
   {
     id: 'tour',
     icon: 'mouse-pointer-click',
     look: PRIMARY,
-    title: '跟着新手引导走一遍',
-    body: '6 个小任务，指针先在真的界面上做一遍，再你来。',
+    get title() {
+      return tr('starter.tour.title');
+    },
+    get body() {
+      return tr('starter.tour.body');
+    },
     run: () => startGuide(),
   },
 ];
@@ -83,7 +104,7 @@ function Card(props: { s: Starter }) {
       ref={spot(`starter-${s.id}`, () => s.run)}
       onPress={s.run}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container p-(--space-3) hover:bg-surface-container-highest"
-      accessibilityLabel={`${s.title}：${s.body}`}
+      accessibilityLabel={tr('comments.row', { kind: s.title, text: s.body })}
       testID={`starter-${s.id}`}
     >
       <View class={`h-10 w-10 items-center justify-center rounded-(--radius-full) ${s.look.bg}`}>
@@ -102,7 +123,7 @@ function Card(props: { s: Starter }) {
 export function Starters() {
   return (
     <View class="gap-(--space-2)" testID="starters">
-      <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">从这里开始</Text>
+      <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{tr('starter.heading')}</Text>
       {STARTERS.filter((s) => !s.hidden?.()).map((s) => (
         <Card s={s} />
       ))}

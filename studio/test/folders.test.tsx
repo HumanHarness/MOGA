@@ -2,10 +2,13 @@
 // copy of this project there. Run against a freshly seeded demo, with /tmp/moga-shared-test made empty first.
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('index a folder and export the project into it', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'light', network: 'live' });
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-settings');
   await app.press('id:settings-nav-projects');

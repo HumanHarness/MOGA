@@ -28,6 +28,7 @@ import {
 } from './api';
 import { streamTurn } from './chat-stream';
 import { openSide } from './panels';
+import { setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 /** A time as a timestamp: m:ss.cc (0:04.97). */
@@ -102,6 +103,8 @@ export const mode = signal<'light' | 'dark'>('light');
 // conversations start with
 export const lang = signal<string | null>(null);
 export const defaultEngine = signal<Engine['id'] | null>(null);
+/** The language Studio itself shows (a BCP 47 tag), or null to follow the device's. */
+export const uiLang = signal<string | null>(null);
 /** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
@@ -111,8 +114,10 @@ const applyScheme = (id: string) => {
 };
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
+  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string };
   lang.set(s.lang ?? null);
+  uiLang.set(s.ui ?? null);
+  if (s.ui) setLocale(s.ui);
   defaultEngine.set(s.engine ?? null);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
@@ -120,14 +125,18 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
+export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
   if (s.lang !== undefined) lang.set(s.lang);
+  if (s.ui !== undefined) {
+    uiLang.set(s.ui);
+    setLocale(s.ui);
+  }
   if (s.engine !== undefined) defaultEngine.set(s.engine);
   if (s.scheme !== undefined) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme() }));
 }
 
 export function setMode(m: 'light' | 'dark') {
@@ -483,7 +492,7 @@ export async function send(text: string, skill?: string) {
   const to = sendingTo();
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
-    if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
+    if (!ready) throw new Error(tr('chat.no_agent'));
     await newChat(ready.id);
     c = chat()!;
   }

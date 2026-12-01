@@ -32,7 +32,9 @@ export const panels = signal<PanelDef[]>([]);
 
 /** Adds a panel, or replaces the one with the same id. */
 export function registerPanel(def: PanelDef) {
-  panels.update((all) => [...all.filter((p) => p.id !== def.id), { source: 'moga' as const, ...def }].sort((a, b) => a.order - b.order));
+  // copy the descriptors, not the values: a built-in's title is a getter that follows the language
+  const own = Object.defineProperties({ source: 'moga' as const }, Object.getOwnPropertyDescriptors(def)) as PanelDef;
+  panels.update((all) => [...all.filter((p) => p.id !== def.id), own].sort((a, b) => a.order - b.order));
 }
 export function unregisterPanel(id: string) {
   panels.update((all) => all.filter((p) => p.id !== id));

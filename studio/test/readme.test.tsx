@@ -1,0 +1,220 @@
+// The README's Studio pictures: one per feature, in English and Chinese, light and dark, on the web target.
+// Each language runs against its own seeded project (see "Desktop app" in AGENTS.md):
+//   node scripts/studio-seed.ts --lang en   then   node cli/moga.ts serve --project <dir> --port 8791
+//   node scripts/studio-seed.ts             then   node cli/moga.ts serve --project <dir> --port 8790
+//   nsh test --target web test/readme.test.tsx            (or --filter "readme en" for one language)
+// Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
+import { open, test, type App } from 'nsh/test';
+
+const LANGS = {
+  en: {
+    server: 'http://127.0.0.1:8791',
+    ui: 'en',
+    preview: 'en',
+    chat: 'The button wobbles when it is pressed here; it looks shaky',
+    judge: 'AI review: The title holds too long and the last half second is dead; start the next move earlier',
+    asset: 'Asset · ctaButton',
+    composition: 'Composition Tobs teaser',
+    feedback: 'Squashes its shape when pressed',
+    version: 'End logo up to 200, readable now',
+    reason: 'Too big, it covers the tagline under it',
+    deselect: 'Clear selection',
+  },
+  zh: {
+    server: 'http://127.0.0.1:8790',
+    ui: 'zh-CN',
+    preview: null,
+    chat: '这里按钮按下的时候形状来回变形，看着很晃',
+    judge: 'AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作',
+    asset: '素材 · ctaButton',
+    composition: '合成 Tobs teaser',
+    feedback: '按下时形状来回变形',
+    version: '结尾 logo 放大到 200，看得清',
+    reason: '太大了，压住了下面的标语',
+    deselect: '取消选中',
+  },
+} as const;
+type Lang = keyof typeof LANGS;
+
+const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<string, string> = {}) => {
+  const L = LANGS[lang];
+  const app = await open('../App.tsx', {
+    width: 1440,
+    height: 900,
+    colorScheme,
+    network: 'live',
+    storage: {
+      'moga.server': L.server,
+      'moga.onboarded': '1',
+      'moga.settings': JSON.stringify({ ui: L.ui, lang: L.preview }),
+      ...storage,
+    },
+  });
+  await app.waitFor('id:stage-ready', { timeout: 30000 });
+  return app;
+};
+const shot = (app: App, feature: string, lang: Lang, scheme: string, settle = 800) =>
+  app.wait(settle).then(() => app.screenshot(`../out/readme/${feature}-${lang}-${scheme}.png`));
+/** The conversation that has the agent's reply and its changes. */
+const openChat = async (app: App, lang: Lang) => {
+  if (!app.shows('id:sessions')) await app.press('id:rail-chat');
+  await app.press('id:sessions');
+  await app.press(`label:${lang === 'en' ? 'Open chat' : '打开对话'} ${LANGS[lang].chat}`);
+  await app.waitFor('id:messages', { timeout: 15000 });
+};
+
+for (const lang of ['en', 'zh'] as const)
+  for (const scheme of ['light', 'dark'] as const) {
+    const L = LANGS[lang];
+    const name = (s: string) => `readme ${lang} ${scheme} ${s}`;
+
+    test(
+      name('workspace'),
+      async () => {
+        const app = await start(lang, scheme);
+        await openChat(app, lang);
+        await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
+        await shot(app, 'workspace', lang, scheme, 2500);
+
+        // every conversation, and back
+        await app.press('id:sessions');
+        await app.waitFor('id:session-list', { timeout: 5000 });
+        await shot(app, 'sessions', lang, scheme, 600);
+        await app.press(`label:${lang === 'en' ? 'Open chat' : '打开对话'} ${L.chat}`);
+
+        // @ in the composer: what is on screen, open tabs, feedback, assets
+        await app.type('id:composer', '@');
+        await app.waitFor('id:suggestions', { timeout: 5000 });
+        await shot(app, 'mention', lang, scheme, 500);
+        await app.type('id:composer', '');
+
+        // a new conversation: ways to begin
+        await app.press('id:new-chat');
+        await app.waitFor('id:starters', { timeout: 5000 });
+        await shot(app, 'starters', lang, scheme, 600);
+      },
+      120000,
+    );
+
+    test(
+      name('review'),
+      async () => {
+        const app = await start(lang, scheme);
+        await openChat(app, lang);
+        await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
+        await app.press('id:compare-c:teaser/endcard/logo');
+        await app.waitFor('id:stage-before', { timeout: 15000 });
+        await app.press('id:look-side');
+        await shot(app, 'compare', lang, scheme, 2000);
+        await app.press('id:look-wipe');
+        await shot(app, 'compare-wipe', lang, scheme, 1500);
+        await app.press('id:look-side');
+        await app.press('id:focus-reject-c:teaser/endcard/logo');
+        await app.type('id:reject-reason', L.reason);
+        await shot(app, 'review', lang, scheme, 800);
+      },
+      120000,
+    );
+
+    test(
+      name('preview'),
+      async () => {
+        const app = await start(lang, scheme);
+        await openChat(app, lang);
+        // a scene on the timeline, then an element picked on the preview inside it, then judged
+        await app.press('id:scene-action');
+        await app.wait(800);
+        await app.drag('id:inspector', { x: 0 });
+        await shot(app, 'pick', lang, scheme, 1500);
+        await app.drag('id:range-to', { x: -60 });
+        await app.press('id:card-bad');
+        await app.type('id:feedback-draft', L.feedback);
+        await shot(app, 'feedback', lang, scheme, 600);
+        await app.press('id:solo');
+        await shot(app, 'solo', lang, scheme, 1200);
+        await app.press('id:solo');
+
+        // the comments on a stretch gather on their lane; one opens on the frame
+        await app.press(`label:${L.deselect}`);
+        await app.press('id:feed-cluster-2.20');
+        await app.press(`label:${L.judge}`);
+        await shot(app, 'comments-timeline', lang, scheme, 1500);
+
+        // a region circled on the frame
+        await app.drag('id:inspector', { x: 220, y: 120 });
+        await shot(app, 'circle', lang, scheme, 600);
+        await app.press(`label:${L.deselect}`);
+
+        // one asset on its own tab, next to the composition
+        await app.press('id:open-tab');
+        await app.press(`text:${L.asset}`);
+        await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
+        await app.drag('id:inspector', { x: 0 });
+        await shot(app, 'asset-tab', lang, scheme, 1500);
+        await app.press(`label:${L.composition}`);
+
+        // the frame size and rate
+        await app.press('id:format-chip');
+        await app.waitFor('id:format-dialog');
+        await shot(app, 'format', lang, scheme, 500);
+      },
+      120000,
+    );
+
+    test(
+      name('panels'),
+      async () => {
+        const app = await start(lang, scheme);
+        await openChat(app, lang);
+        await app.press('id:rail-library');
+        await app.waitFor('id:browser', { timeout: 10000 });
+        await shot(app, 'library', lang, scheme, 800);
+        await app.press('id:kind-asset');
+        await app.press('id:media-video');
+        await shot(app, 'library-media', lang, scheme, 800);
+
+        await app.press('id:rail-comments');
+        await app.waitFor('id:comments');
+        await shot(app, 'comments', lang, scheme, 800);
+
+        await app.press('id:rail-history');
+        await app.waitFor('id:history', { timeout: 10000 });
+        await app.press(`text:${L.version}`);
+        await app.waitFor('id:version-restore', { timeout: 5000 });
+        await shot(app, 'history', lang, scheme, 800);
+
+        await app.press('id:rail-projects');
+        await app.waitFor('id:projects');
+        await shot(app, 'projects', lang, scheme, 800);
+      },
+      120000,
+    );
+
+    test(
+      name('settings'),
+      async () => {
+        const app = await start(lang, scheme);
+        await openChat(app, lang);
+        await app.press('id:rail-settings');
+        await app.waitFor('id:settings-screen', { timeout: 5000 });
+        await shot(app, 'settings', lang, scheme, 600);
+        await app.press('id:settings-nav-general');
+        await shot(app, 'settings-general', lang, scheme, 600);
+        await app.press('id:settings-nav-agent');
+        await shot(app, 'settings-agent', lang, scheme, 600);
+        await app.press('id:settings-nav-keys');
+        await shot(app, 'settings-keys', lang, scheme, 600);
+        await app.press('id:settings-nav-rating');
+        await shot(app, 'settings-rating', lang, scheme, 600);
+        await app.press('id:settings-nav-panels');
+        await shot(app, 'settings-panels', lang, scheme, 600);
+
+        // the onboarding, offered from Settings
+        await app.press('id:settings-nav-general');
+        await app.press('id:settings-guide');
+        await app.waitFor('id:guide-intro');
+        await shot(app, 'guide', lang, scheme, 800);
+      },
+      120000,
+    );
+  }

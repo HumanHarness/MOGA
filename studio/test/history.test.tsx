@@ -2,10 +2,13 @@
 // nsh test --target web test/history.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('see what the agent changed and go back (light)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'light', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   await app.press('label:历史');
@@ -29,7 +32,7 @@ test('see what the agent changed and go back (light)', async () => {
 }, 60000);
 
 test('the whole project and a named version (dark)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   await app.press('label:历史');
@@ -44,7 +47,7 @@ test('the whole project and a named version (dark)', async () => {
 }, 60000);
 
 test('a comment is a thread: what the agent changed, and the person says fixed or not yet (light)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'light', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   // the logo comment waits for the person's look
@@ -65,7 +68,7 @@ test('a comment is a thread: what the agent changed, and the person says fixed o
 }, 60000);
 
 test('an accepted fix says what it keeps (dark)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   // settled comments leave the track, like resolved comments in a document, until asked for

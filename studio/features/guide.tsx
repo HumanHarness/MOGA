@@ -24,6 +24,7 @@ import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline } from '../store';
 import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
+import { t as tr } from 'nsh/i18n';
 
 type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
 type Run = { tasks: Task[]; i: number; phase: Phase; done: boolean[]; auto: boolean };
@@ -91,22 +92,25 @@ export function endGuide() {
 export async function firstRun() {
   if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
   void Storage.setItem(DONE_KEY, 'offered');
-  tell('第一次用 MOGA？打开样例工程，跟着指针做 6 个小任务', { label: '开始', run: () => startGuide() });
+  tell(tr('guide.offer'), { label: tr('settings.start'), run: () => startGuide() });
 }
 
-export const SAMPLE_NAME = 'MOGA 样例工程';
+/** The sample project's name, in the language Studio shows; either name is the sample. */
+export const sampleName = () => tr('guide.sample_name');
+const SAMPLE_NAMES = new Set(['MOGA sample project', 'MOGA 样例工程']);
+export const isSample = (name?: string) => !!name && SAMPLE_NAMES.has(name);
 const opening = signal(false);
 /** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and
  * nothing of the person's own is touched. True once it is open and its timeline is in. */
 export async function openSample(): Promise<boolean> {
   opening.set(true);
   try {
-    const p = await op<{ id: string }>('new_project', { name: SAMPLE_NAME, sample: true });
+    const p = await op<{ id: string }>('new_project', { name: sampleName(), sample: true });
     await switchProject(p.id);
     for (let k = 0; k < 100 && !(info()?.id === p.id && timeline()); k++) await wait(100);
     return true;
   } catch (e) {
-    tell(`样例工程没打开：${(e as Error).message}`);
+    tell(tr('guide.sample_failed', { why: (e as Error).message }));
     return false;
   } finally {
     opening.set(false);
@@ -223,7 +227,7 @@ async function beat(b: Beat, t: number) {
       break;
     }
     case 'press': {
-      action.set('点击');
+      action.set(tr('guide.act.click'));
       await glide(centre(r!).x, centre(r!).y);
       await wait(160);
       check(t);
@@ -233,10 +237,10 @@ async function beat(b: Beat, t: number) {
       break;
     }
     case 'type': {
-      action.set('点击');
+      action.set(tr('guide.act.click'));
       await glide(centre(r!).x, centre(r!).y);
       await pressDown();
-      action.set('输入');
+      action.set(tr('guide.act.type'));
       const s = spots.get(target!);
       const text = typeof b.text === 'function' ? b.text() : b.text;
       // about 16 characters a second, unevenly, as a person types (an editor that takes keys gets them one by one)
@@ -251,10 +255,10 @@ async function beat(b: Beat, t: number) {
     }
     case 'choose': {
       const item = typeof b.item === 'function' ? b.item() : b.item;
-      action.set('点击');
+      action.set(tr('guide.act.click'));
       await glide(centre(r!).x, centre(r!).y);
       await pressDown();
-      action.set(`选「${item}」`);
+      action.set(tr('guide.act.choose', { item }));
       await wait(700);
       check(t);
       spots.get(target!)?.choose?.(typeof b.value === 'function' ? b.value() : b.value);
@@ -269,13 +273,13 @@ async function beat(b: Beat, t: number) {
       // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
       const a = { x: at(vr, b.from).x, y: at(r!, b.from).y };
       const z = { x: at(vr, b.to).x, y: at(r!, b.to).y };
-      action.set('按住');
+      action.set(tr('guide.act.hold'));
       await glide(a.x, a.y);
       await pressDown(true);
       h.grant(point(a, vr));
-      action.set('拖动');
+      action.set(tr('guide.act.drag'));
       await glide(z.x, z.y, (x, y) => h.move(point({ x, y }, vr)));
-      action.set('松开');
+      action.set(tr('guide.act.release'));
       await wait(200);
       h.release(point(z, vr));
       await letGo();
@@ -288,9 +292,9 @@ async function beat(b: Beat, t: number) {
       const c = centre(r!);
       put(width + 40, c.y - 40);
       carrying.set(b.file);
-      action.set('拖进来');
+      action.set(tr('guide.act.drag_in'));
       await glide(c.x, c.y);
-      action.set('松开');
+      action.set(tr('guide.act.release'));
       await wait(250);
       check(t);
       carrying.set(null);
@@ -363,7 +367,7 @@ function finish(t: number) {
   if (t !== token_ || !guide()) return;
   const g = guide()!;
   guide.set({ ...g, phase: 'done', done: g.done.map((d, i) => d || i === g.i) });
-  caption.set('做到了');
+  caption.set(() => tr('guide.did_it'));
   box.set(null);
   action.set(null);
   setTimeout(() => t === token_ && advance(), g.auto ? 900 : 1400);
@@ -451,7 +455,7 @@ function Stepper() {
         <Step k={k} i={i} />
       ))}
       <View class="w-(--space-2)" />
-      <Button label="跳过引导" variant="text" size="sm" onPress={endGuide} testID="guide-skip" />
+      <Button label={tr('guide.skip_all')} variant="text" size="sm" onPress={endGuide} testID="guide-skip" />
     </View>
   );
 }
@@ -463,7 +467,7 @@ function Step(props: { k: Task; i: number }) {
     <View
       onPress={() => goTo(props.i)}
       role="button"
-      accessibilityLabel={`第 ${props.i + 1} 步 ${props.k.title}`}
+      accessibilityLabel={tr('guide.step', { n: props.i + 1, title: props.k.title })}
       class={`h-8 flex-row items-center gap-(--space-3) rounded-(--radius-full) ${now() ? 'bg-tertiary-container pl-(--space-1) pr-(--space-4)' : 'px-(--space-1)'}`}
       testID={`guide-step-${props.k.id}`}
     >
@@ -521,15 +525,15 @@ function Caption() {
         </View>
         <If when={g().phase === 'yours'}>
           <View class="flex-row items-center gap-(--space-1)">
-            <Button label="再看一遍" variant="text" size="sm" onPress={() => goTo(g().i)} testID="guide-replay" />
-            <Button label="跳过这步" variant="tonal" size="sm" onPress={skip} testID="guide-next" />
+            <Button label={tr('guide.replay')} variant="text" size="sm" onPress={() => goTo(g().i)} testID="guide-replay" />
+            <Button label={tr('guide.skip_step')} variant="tonal" size="sm" onPress={skip} testID="guide-next" />
           </View>
         </If>
         <If when={g().phase === 'demo'}>
-          <Button label="跳过这步" variant="text" size="sm" onPress={skip} testID="guide-skip-step" />
+          <Button label={tr('guide.skip_step')} variant="text" size="sm" onPress={skip} testID="guide-skip-step" />
         </If>
         <If when={g().phase === 'blocked'}>
-          <Button label="下一步" size="sm" onPress={skip} testID="guide-next" />
+          <Button label={tr('guide.next')} size="sm" onPress={skip} testID="guide-next" />
         </If>
       </View>
     </>
@@ -547,25 +551,25 @@ function Card(props: { last: boolean }) {
             <Image src={cookie} style={{ position: 'absolute', width: 56, height: 56, tintColor: token('tertiary') }} />
             <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
           </View>
-          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{props.last ? '都会了' : ONBOARDING.title}</Text>
+          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
+            {props.last ? tr('guide.all_done') : ONBOARDING.title}
+          </Text>
           <Text class={`${body} tabular-nums text-muted-foreground`}>
-            {props.last
-              ? `${g().done.filter(Boolean).length} 个任务完成。想再看哪一步，在「设置」里点「新手引导」。`
-              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、给反馈、和 AI 对话、@ 一个素材让 AI 用上它。每个任务先看指针在真的界面上做一遍，再你自己来。建议在样例工程里做：里面有一支短片、图片、视频和音乐，随便改，你自己的工程不会动。`}
+            {props.last ? tr('guide.finished', { n: g().done.filter(Boolean).length }) : tr('guide.intro', { n: g().tasks.length })}
           </Text>
           <View class="flex-row justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (
-              <Button label="完成" onPress={endGuide} testID="guide-finish" />
+              <Button label={tr('guide.finish')} onPress={endGuide} testID="guide-finish" />
             ) : (
               <>
-                <Button label="以后再说" variant="text" onPress={endGuide} testID="guide-later" />
-                <If when={info()?.name !== SAMPLE_NAME}>
-                  <Button label="在这个工程里" variant="tonal" disabled={opening()} onPress={() => void playTask()} testID="guide-start-here" />
+                <Button label={tr('guide.later')} variant="text" onPress={endGuide} testID="guide-later" />
+                <If when={!isSample(info()?.name)}>
+                  <Button label={tr('guide.here')} variant="tonal" disabled={opening()} onPress={() => void playTask()} testID="guide-start-here" />
                 </If>
                 <Button
-                  label={info()?.name === SAMPLE_NAME ? '开始' : '打开样例工程'}
+                  label={isSample(info()?.name) ? tr('settings.start') : tr('guide.open_sample')}
                   disabled={opening()}
-                  onPress={() => void (info()?.name === SAMPLE_NAME ? playTask() : withSample())}
+                  onPress={() => void (isSample(info()?.name) ? playTask() : withSample())}
                   testID="guide-start"
                 />
               </>

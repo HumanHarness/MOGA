@@ -62,26 +62,31 @@ import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, 
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
+import { t as tr } from 'nsh/i18n';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
-const TOOL_NAME: Record<string, string> = {
-  mark_example: '记录例子',
-  guard_example: '守护反例',
-  promote_example: '复用正例',
-  use_template: '插入模板',
-  set_props: '改属性',
-  new_composition: '新建合成',
-  set_format: '改画幅帧率',
-  undo: '撤回',
-  redo: '重做',
-  set_motion: '改动效',
-  patch_composition: '改文档',
-  lint: '检查',
-  check_examples: '查反例',
-  still: '看画面',
-  preview: '预览',
-  judge: '模型评审',
-};
+const TOOLS = new Set([
+  'mark_example',
+  'guard_example',
+  'promote_example',
+  'use_template',
+  'set_props',
+  'new_composition',
+  'set_format',
+  'undo',
+  'redo',
+  'set_motion',
+  'patch_composition',
+  'lint',
+  'check_examples',
+  'still',
+  'preview',
+  'judge',
+]);
+const toolName = (name: string) => (TOOLS.has(name) ? tr(`tool.${name}`) : name);
+
+/** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
+const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
 
 const fallbackEngine = () => defaultEngine() ?? chat()?.engine ?? engines().find((e) => e.ok)?.id ?? 'deepseek';
 
@@ -93,27 +98,27 @@ function Header() {
   };
   return (
     <View class="h-12 flex-row items-center gap-(--space-2) px-(--space-3)">
-      <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label="所有对话" onPress={open} testID="sessions" />}>
-        <Text class="pl-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">所有对话</Text>
+      <If when={sessionsOpen()} else={<IconButton icon="chevron-left" label={tr('chat.all')} onPress={open} testID="sessions" />}>
+        <Text class="pl-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">{tr('chat.all')}</Text>
       </If>
       <View class="flex-1">
         <If when={!sessionsOpen()}>
           <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground" testID="chat-title">
-            {chat()?.title ?? '新对话'}
+            {titleOf(chat()?.title)}
           </Text>
         </If>
       </View>
-      <IconButton icon="square-pen" label="新对话" onPress={() => newChat(fallbackEngine())} testID="new-chat" />
+      <IconButton icon="square-pen" label={tr('chat.new')} onPress={() => newChat(fallbackEngine())} testID="new-chat" />
     </View>
   );
 }
 
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (s < 60) return '刚刚';
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  return `${Math.floor(s / 86400)} 天前`;
+  if (s < 60) return tr('time.just_now');
+  if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
+  return tr('time.days_ago', { n: Math.floor(s / 86400) });
 };
 
 /** Every conversation, newest first, searchable; the ones an agent is still answering say so. */
@@ -127,9 +132,9 @@ function Sessions() {
   });
   return (
     <View class="flex-1 gap-(--space-3) px-(--space-4) pb-(--space-4)">
-      <TextField value={query()} onChange={query.set} label="搜索对话" placeholder="搜索对话" icon="search" testID="session-search" />
+      <TextField value={query()} onChange={query.set} label={tr('chat.search')} placeholder={tr('chat.search')} icon="search" testID="session-search" />
       <Scroll class="flex-1" contentClass="gap-(--space-2)" testID="session-list">
-        <If when={shown().length} else={<Empty icon="message-square" title="还没有对话" body="点右上角开一个新对话。" />}>
+        <If when={shown().length} else={<Empty icon="message-square" title={tr('chat.none')} body={tr('chat.none_body')} />}>
           {shown().map((c) => (
             <View
               class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${c.id === chat()?.id ? 'bg-secondary-container' : 'hover:bg-surface-container'}`}
@@ -138,7 +143,7 @@ function Sessions() {
               <Press
                 onPress={() => openChat(c.id)}
                 class="flex-1 flex-row items-start gap-(--space-4) py-(--space-3) pl-(--space-4)"
-                accessibilityLabel={`打开对话 ${c.title}`}
+                accessibilityLabel={tr('chat.open', { title: titleOf(c.title) })}
               >
                 <View class="pt-(--space-2)">
                   <Dot tone={c.status === 'running' ? 'primary' : c.status === 'error' ? 'bad' : 'muted'} />
@@ -147,7 +152,9 @@ function Sessions() {
                   <If
                     when={renaming() === c.id}
                     else={
-                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
+                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+                        {titleOf(c.title)}
+                      </Text>
                     }
                   >
                     <TextField
@@ -158,26 +165,26 @@ function Sessions() {
                         await renameChat(c.id, title());
                         renaming.set(null);
                       }}
-                      label="对话名字"
+                      label={tr('chat.name')}
                       testID="session-title"
                     />
                   </If>
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                    {c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}
+                    {c.status === 'running' ? tr('chat.answering') : c.preview || tr('chat.no_messages')}
                   </Text>
-                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${tr('chat.count', { n: c.count })} · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton
                 icon="type"
-                label={`重命名 ${c.title}`}
+                label={tr('chat.rename', { title: titleOf(c.title) })}
                 size="sm"
                 onPress={() => {
                   title.set(c.title);
                   renaming.set(c.id);
                 }}
               />
-              <IconButton icon="trash" label={`删除 ${c.title}`} size="sm" onPress={() => deleteChat(c.id)} />
+              <IconButton icon="trash" label={tr('chat.delete', { title: titleOf(c.title) })} size="sm" onPress={() => deleteChat(c.id)} />
             </View>
           ))}
         </If>
@@ -213,7 +220,7 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
     </View>
   );
   return q.kind === 'moment' ? (
-    <Press onPress={() => revisit(q)} accessibilityLabel={`回到 ${text}`} class="rounded-(--radius-sm) active:opacity-80" testID="quote-moment">
+    <Press onPress={() => revisit(q)} accessibilityLabel={tr('chat.revisit', { text })} class="rounded-(--radius-sm) active:opacity-80" testID="quote-moment">
       {card}
     </Press>
   ) : (
@@ -243,7 +250,7 @@ function Tools(props: { tools: NonNullable<Message['tools']> }) {
       {[...used].map(([name, u]) => (
         <Text
           class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}
-        >{`${TOOL_NAME[name] ?? name}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
+        >{`${toolName(name)}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
       ))}
     </View>
   );
@@ -262,15 +269,15 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
   return (
     <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container p-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
       <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-secondary-container">
-        {open ? 'Agent 想做这件事，要你点头' : a.allow ? '你允许了' : '你没有允许'}
+        {open ? tr('chat.ask') : a.allow ? tr('chat.allowed') : tr('chat.denied')}
       </Text>
       <Text class="font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="ask-title">
         {a.title ?? a.tool}
       </Text>
       <If when={open}>
         <View class="flex-row gap-(--space-2)">
-          <Button label="允许" icon="check" size="sm" onPress={() => void answer(true)} testID="ask-allow" />
-          <Button label="不行" icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
+          <Button label={tr('chat.allow')} icon="check" size="sm" onPress={() => void answer(true)} testID="ask-allow" />
+          <Button label={tr('chat.deny')} icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
         </View>
       </If>
     </View>
@@ -290,7 +297,10 @@ function Bubble(props: { m: Message }) {
           <View class="flex-row flex-wrap gap-(--space-2)">
             {m.skill ? <Chip label={`/${m.skill}`} icon="slash" tone="primary" /> : null}
             {(m.refs ?? []).map((r) => (
-              <Chip label={r.focus ? `正在看 ${tabTitle(r.kind, r.id)}` : (r.label ?? r.id)} icon={r.focus ? 'app-window' : REF_ICON[r.kind]} />
+              <Chip
+                label={r.focus ? tr('chat.looking_at', { name: tabTitle(r.kind, r.id) }) : (r.label ?? r.id)}
+                icon={r.focus ? 'app-window' : REF_ICON[r.kind]}
+              />
             ))}
           </View>
         </If>
@@ -307,7 +317,7 @@ function Bubble(props: { m: Message }) {
           )}
         </If>
         <If when={m.status === 'running' && !m.text}>
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">正在看画面和文档…</Text>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
         </If>
         <If when={m.error}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
@@ -321,36 +331,36 @@ function Bubble(props: { m: Message }) {
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {mine ? '我' : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
+          {mine ? tr('chat.me') : `${ENGINE_NAME[m.engine ?? ''] ?? 'Agent'}${m.model ? ' · ' + m.model : ''}`}
         </Text>
         <Press
           onPress={() => quote({ kind: 'message', message: m.id, excerpt: m.text.slice(0, 120) })}
-          accessibilityLabel="引用这条消息"
+          accessibilityLabel={tr('chat.quote_message')}
           class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
         >
-          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">引用</Text>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">{tr('chat.quote')}</Text>
         </Press>
         <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
           <Press
             onPress={async () => {
               const back = undo()[m.id];
               if (back) {
-                await restoreTo(back, false, '撤销回退');
+                await restoreTo(back, false, tr('chat.undo_revert'));
                 const { [m.id]: _, ...rest } = undo();
                 undo.set(rest);
               } else {
                 const now = versions()[0]?.id;
-                await restoreTo(m.checkpoint!, false, `回到 Agent 这条回复之前：${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}`);
+                await restoreTo(m.checkpoint!, false, tr('chat.revert_message', { text: `${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}` }));
                 if (now) undo.set({ ...undo(), [m.id]: now });
               }
             }}
-            accessibilityLabel={undo()[m.id] ? '撤销回退，回到回退之前' : '回到这条回复之前：撤销它改的东西'}
+            accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
             class="flex-row items-center gap-(--space-1) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
             testID={`before-${m.id}`}
           >
             <Icon name="undo-2" size={16} tone="primary" />
             <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary">
-              {undo()[m.id] ? '撤销回退' : '回到这条之前'}
+              {undo()[m.id] ? tr('chat.undo_revert') : tr('chat.revert')}
             </Text>
           </Press>
         </If>
@@ -399,8 +409,8 @@ function codeOptions(query: string): Option[] {
     .map((c) => ({
       key: 'codebase:' + c.name,
       label: c.name,
-      detail: `代码库 · ${c.files} 个文件`,
-      group: '代码',
+      detail: tr('chat.codebase_detail', { n: c.files }),
+      group: tr('chat.g.code'),
       icon: 'folder-code' as const,
       search: c.path,
       ref: { kind: 'codebase' as const, id: c.name, label: c.name },
@@ -410,8 +420,8 @@ function codeOptions(query: string): Option[] {
       out.push({
         key: 'site:' + w.name,
         label: w.name,
-        detail: `网站 · ${w.title || w.url}`,
-        group: '素材',
+        detail: tr('chat.site_detail', { title: w.title || w.url }),
+        group: tr('chat.g.assets'),
         icon: 'globe',
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
@@ -422,7 +432,7 @@ function codeOptions(query: string): Option[] {
       key: 'code:' + f.name,
       label: f.title,
       detail: `${f.detail} · ${at}`,
-      group: '代码',
+      group: tr('chat.g.code'),
       icon: f.isFolder ? 'folder-code' : 'file-code',
       search: f.name,
       ref: { kind: 'code', id: f.name, label: f.title },
@@ -450,9 +460,9 @@ function mentionOptions(query: string): Option[] {
     const sc = tl.scenes.find((s) => t >= s.start && t < s.end) ?? tl.scenes.at(-1);
     out.push({
       key: 'now:frame',
-      label: '整个画面',
+      label: tr('chat.whole_frame'),
       detail: `${tl.composition} · ${t.toFixed(2)} s`,
-      group: '此刻',
+      group: tr('chat.g.now'),
       icon: 'scan',
       search: '画面 frame 当前 现在',
       run: () => quoteSelection(null),
@@ -461,19 +471,19 @@ function mentionOptions(query: string): Option[] {
       out.push({
         key: 'now:scene:' + sc.id,
         label: sc.id,
-        detail: `场景 · ${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s`,
-        group: '此刻',
+        detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
+        group: tr('chat.g.now'),
         icon: 'film',
         search: '场景 scene',
         ref: { kind: 'scene', id: sc.id, label: sc.id },
       });
-    for (const tr of tl.tracks)
-      for (const p of tr.parts.filter((x) => t >= x.start && t < x.end))
+    for (const track of tl.tracks)
+      for (const p of track.parts.filter((x) => t >= x.start && t < x.end))
         out.push({
           key: `now:layer:${p.scene}/${p.layer}`,
           label: p.layer,
-          detail: `组件 · ${p.scene} · 画面里`,
-          group: '此刻',
+          detail: tr('chat.layer_now', { scene: p.scene }),
+          group: tr('chat.g.now'),
           icon: 'component',
           search: '组件 element layer',
           ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
@@ -484,8 +494,8 @@ function mentionOptions(query: string): Option[] {
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
-      detail: t.kind === 'composition' ? '合成' : '素材',
-      group: '打开的标签',
+      detail: t.kind === 'composition' ? tr('chat.composition') : tr('chat.asset'),
+      group: tr('chat.g.tabs'),
       icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
@@ -497,7 +507,7 @@ function mentionOptions(query: string): Option[] {
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
-      group: '反馈',
+      group: tr('chat.g.feedback'),
       icon: 'message-square',
       ref: { kind: 'note', id: n.id, composition: tl?.composition ?? undefined, label: n.text.slice(0, 18) },
     });
@@ -510,7 +520,7 @@ function mentionOptions(query: string): Option[] {
       file: fileOf(e),
       verdict: e.verdict,
       thumb: e.still ? `${base()}/${e.still}` : undefined,
-      group: '反馈',
+      group: tr('chat.g.feedback'),
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
         e.verdict === 'good' ? 'good 好 正例' : 'bad 不好 反例',
@@ -531,9 +541,9 @@ function mentionOptions(query: string): Option[] {
     out.push({
       key: 'reference:' + r.path,
       label: r.name,
-      detail: `视频 · ${clock(r.duration)}${r.good.length ? ` · 好 ${r.good.length}` : ''}${r.bad.length ? ` · 不好 ${r.bad.length}` : ''}`,
+      detail: `${tr('chat.video')} · ${clock(r.duration)}${r.good.length ? ` · ${tr('chat.good_n', { n: r.good.length })}` : ''}${r.bad.length ? ` · ${tr('chat.bad_n', { n: r.bad.length })}` : ''}`,
       search: r.path,
-      group: '素材',
+      group: tr('chat.g.assets'),
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
@@ -542,21 +552,21 @@ function mentionOptions(query: string): Option[] {
     out.push({
       key: 'media:' + m.path,
       label: m.name,
-      detail: { image: '图片', audio: '音频', subtitle: '字幕' }[m.kind],
+      detail: tr(`chat.media.${m.kind}`),
       search: m.path,
-      group: '素材',
+      group: tr('chat.g.assets'),
       icon: 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
-      out.push({ key: 'asset:' + a, label: a, detail: '素材', group: '素材', icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
+      out.push({ key: 'asset:' + a, label: a, detail: tr('chat.asset'), group: tr('chat.g.assets'), icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
   for (const s of tl?.scenes ?? [])
     out.push({
       key: 'scene:' + s.id,
       label: s.id,
-      detail: `场景 · ${s.start.toFixed(1)}–${s.end.toFixed(1)} s`,
-      group: '画面里',
+      detail: tr('chat.scene_detail', { span: `${s.start.toFixed(1)}–${s.end.toFixed(1)} s` }),
+      group: tr('chat.g.in_frame'),
       icon: 'film',
       ref: { kind: 'scene', id: s.id, label: s.id },
     });
@@ -565,8 +575,8 @@ function mentionOptions(query: string): Option[] {
       out.push({
         key: `layer:${p.scene}/${p.layer}`,
         label: p.layer,
-        detail: `组件 · ${p.scene}`,
-        group: '画面里',
+        detail: tr('chat.layer_detail', { scene: p.scene }),
+        group: tr('chat.g.in_frame'),
         icon: 'component',
         ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
       });
@@ -690,7 +700,14 @@ function Composer() {
       return rank(
         skills()
           .filter((s) => `${s.name} ${s.description}`.toLowerCase().includes(a.query.toLowerCase()))
-          .map((s) => ({ key: 'skill:' + s.name, label: '/' + s.name, detail: s.description, group: '技能', icon: 'slash' as const, skill: s.name })),
+          .map((s) => ({
+            key: 'skill:' + s.name,
+            label: '/' + s.name,
+            detail: s.description,
+            group: tr('chat.g.skills'),
+            icon: 'slash' as const,
+            skill: s.name,
+          })),
         a.query,
       );
     return mentionOptions(a.query);
@@ -808,7 +825,7 @@ function Composer() {
     >
       <If when={dragging() || over()}>
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">
-          {over() ? '松开就导入并引用' : `松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}
+          {over() ? tr('chat.drop_import') : tr('chat.drop_ref', { name: dragging()?.label ?? dragging()?.id ?? '' })}
         </Text>
       </If>
       {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
@@ -819,18 +836,23 @@ function Composer() {
           testID="composer-drop-zone"
         >
           <View class="absolute right-(--space-1) top-(--space-1)">
-            <IconButton icon="x" label="不用了" size="sm" onPress={() => asking.set(null)} testID="drop-zone-close" />
+            <IconButton icon="x" label={tr('chat.drop_zone_close')} size="sm" onPress={() => asking.set(null)} testID="drop-zone-close" />
           </View>
           <Icon name="folder-input" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
           <Text class="text-center text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-            {`把${asking()}拖到这里`}
+            {tr('chat.drop_zone', { what: asking() ?? '' })}
           </Text>
-          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            文件会放进这个工程的素材里，并在消息里引用。
-          </Text>
+          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('chat.drop_zone_body')}</Text>
           <View class="flex-row gap-(--space-2)">
-            <Button label="选择文件" icon="folder-open" variant="tonal" size="sm" onPress={() => void bring(importPicked())} testID="drop-zone-pick" />
-            <Button label="从工程里 @" icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
+            <Button
+              label={tr('chat.drop_zone_pick')}
+              icon="folder-open"
+              variant="tonal"
+              size="sm"
+              onPress={() => void bring(importPicked())}
+              testID="drop-zone-pick"
+            />
+            <Button label={tr('chat.drop_zone_at')} icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
           </View>
         </View>
       </If>
@@ -895,7 +917,11 @@ function Composer() {
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
             <Chip
-              label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
+              label={
+                withTab()
+                  ? tr('chat.looking_at', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+                  : tr('chat.not_including', { name: tabTitle(focusRef()!.kind, focusRef()!.id) })
+              }
               icon="app-window"
               selected={withTab()}
               onPress={() => withTab.set(!withTab())}
@@ -924,8 +950,8 @@ function Composer() {
         >
           <RichEditor
             editor={ed}
-            placeholder="说说哪里好、哪里不好"
-            accessibilityLabel="给 agent 发消息"
+            placeholder={tr('chat.placeholder')}
+            accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
             onPasteFiles={(e) =>
@@ -942,20 +968,20 @@ function Composer() {
           />
         </View>
         <View class="flex-row items-center gap-(--space-1)">
-          <IconButton icon="at-sign" label="提到素材、组件、反馈" size="sm" onPress={() => insert('@')} testID="composer-at" />
-          <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
+          <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
+          <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <ApprovalPicker />
           <Picker
             items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
             value={sendingTo()}
-            placeholder="选模型"
+            placeholder={tr('chat.pick_model')}
             onChange={(v) => nextEngine.set(v as Engine['id'])}
-            label="回答的模型"
+            label={tr('chat.model')}
             testID="engine-pick"
           />
-          <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
-            <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
+          <If when={busy()} else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
+            <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />
           </If>
         </View>
       </View>
@@ -1043,11 +1069,7 @@ export function ChatPane() {
           when={chat()?.messages.length}
           else={
             <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)" testID="chat-empty">
-              <Empty
-                icon="message-square"
-                title="和 agent 一起改片子"
-                body="在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。"
-              />
+              <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
               <Starters />
             </Scroll>
           }

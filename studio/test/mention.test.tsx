@@ -2,11 +2,14 @@
 // element) and what was said. nsh test --target web test/mention.test.tsx, against the seeded demo.
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`@ shows where feedback sits (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:composer', { timeout: 15000 });
     await app.wait(1500);
     await app.type('id:composer', '@反');

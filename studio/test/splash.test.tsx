@@ -2,10 +2,13 @@
 // window zooms through the soft-burst into the app.
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 for (const colorScheme of ['light', 'dark'] as const)
   test(`the launch zooms through the mark (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:splash-logo', { timeout: 10000 });
     const logo = app.layout('id:splash-logo')!;
     // the tile is in the very middle of the window, where the zoom goes through

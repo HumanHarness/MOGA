@@ -19,6 +19,7 @@ import {
   timeline,
   type Selection,
 } from '../store';
+import { t as tr } from 'nsh/i18n';
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -40,7 +41,7 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     layer,
     ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
     ...(box ? { box } : {}),
-    label: `组件 ${layer}`,
+    label: tr('pick.layer', { name: layer }),
   });
 }
 /** Shift-click: adds a component to what is picked, or takes it out. Several components share one stretch, from the
@@ -66,27 +67,32 @@ export function toggleLayer(scene: string, layer: string, box?: Region) {
     layers,
     ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
     ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes } : {}),
-    label: `组件 ${layers.join('、')}`,
+    label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
-  selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: `场景 ${scene}` });
+  selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: tr('pick.scene', { name: scene }) });
 }
 export function pickTrack(track: string) {
   const t = timeline()?.tracks.find((x) => x.track === track);
   const from = t ? Math.min(...t.parts.map((p) => p.start)) : undefined;
   const to = t ? Math.max(...t.parts.map((p) => p.end)) : undefined;
-  selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: `素材 ${track}` });
+  selection.set({ scope: 'track', track, ...(from !== undefined ? { from, to } : {}), label: tr('pick.track', { name: track }) });
 }
 export function pickComposition() {
   const d = timeline()?.duration ?? 0;
-  selection.set({ scope: 'composition', from: 0, to: d, label: composition() ? `整段 ${composition()}` : `素材 ${asset()}` });
+  selection.set({
+    scope: 'composition',
+    from: 0,
+    to: d,
+    label: composition() ? tr('pick.composition', { name: composition() }) : tr('pick.track', { name: asset() }),
+  });
 }
 
 /** The whole frame at the playhead, of whatever the open tab shows: what a comment from the timeline's header is about. */
 export function pickFrame(t = playhead()) {
-  selection.set({ scope: 'frame', t: +t.toFixed(3), label: '画面' });
+  selection.set({ scope: 'frame', t: +t.toFixed(3), label: tr('scope.frame') });
 }
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
@@ -97,20 +103,27 @@ export const levels = computed(() => {
   const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
   // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
   if (s.scope === 'frame' && !s.region)
-    out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: '画面', active: true, go: () => pickFrame(s.t) });
-  if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: '一段', active: true, go: () => {} });
+    out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: tr('scope.frame'), active: true, go: () => pickFrame(s.t) });
+  if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: tr('pick.range'), active: true, go: () => {} });
   // several components picked together: one level naming them all
   if (s.scope === 'layer' && s.layers && s.layers.length > 1)
-    out.push({ key: 'layers', label: s.layers.join('、'), detail: `${s.layers.length} 个组件`, active: true, go: () => {} });
+    out.push({
+      key: 'layers',
+      label: s.layers.join(tr('common.list_sep')),
+      detail: tr('pick.n_components', { n: s.layers.length }),
+      active: true,
+      go: () => {},
+    });
   const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
-  if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
-  if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });
-  if (s.scene) out.push({ key: 'scene', label: s.scene, detail: '场景', active: s.scope === 'scene', go: () => pickScene(s.scene!) });
+  if (layer && s.scene)
+    out.push({ key: 'layer', label: layer, detail: tr('pick.component'), active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
+  if (track && track !== layer) out.push({ key: 'track', label: track, detail: tr('scope.asset'), active: s.scope === 'track', go: () => pickTrack(track) });
+  if (s.scene) out.push({ key: 'scene', label: s.scene, detail: tr('scope.scene'), active: s.scope === 'scene', go: () => pickScene(s.scene!) });
   out.push({
     key: 'composition',
     label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
-    detail: tl.asset ? '素材' : tl.reference ? '视频' : '整段',
+    detail: tl.asset ? tr('scope.asset') : tl.reference ? tr('scope.reference') : tr('scope.composition'),
     active: s.scope === 'composition',
     go: pickComposition,
   });
@@ -133,8 +146,8 @@ export function setEnd(end: 'from' | 'to', t: number) {
   const next = end === 'from' ? { from: Math.min(v, cur.to), to: cur.to } : { from: cur.from, to: Math.max(v, cur.from) };
   const ranged = next.to > next.from;
   if (s && s.scope !== 'frame') selection.set({ ...s, ...next });
-  else if (ranged) selection.set({ scope: 'range', ...next, label: '一段' });
-  else selection.set({ scope: 'frame', t: next.from, label: '画面' });
+  else if (ranged) selection.set({ scope: 'range', ...next, label: tr('pick.range') });
+  else selection.set({ scope: 'frame', t: next.from, label: tr('scope.frame') });
   seek(v);
 }
 /** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
@@ -144,7 +157,7 @@ export const spanText = computed(() => {
   const tl = timeline();
   const p = s?.scope === 'layer' && s.scene && s.layer && tl ? partOf(tl, s.scene, s.layer) : undefined;
   if (!p || (from <= p.start + 1e-3 && to >= p.end - 1e-3)) return secs(from, to);
-  return `${s!.layer} ${secs(from - p.start, to - p.start)} · 片中 ${secs(from, to)}`;
+  return `${s!.layer} ${secs(from - p.start, to - p.start)} · ${tr('pick.in_film')} ${secs(from, to)}`;
 });
 
 // ---- saying something about it

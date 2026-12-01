@@ -1,0 +1,204 @@
+# The Studio's words for settings, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+settings.back:
+  en: 'Back to workspace'
+  zh: '返回工作区'
+settings.connect:
+  en: 'Connections'
+  zh: '连接'
+settings.connect_body:
+  en: 'Claude Code and Codex sign in with your own subscription; DeepSeek uses an OpenCode Go API key.'
+  zh: 'Claude Code 和 Codex 用你自己的订阅登录；DeepSeek 用 OpenCode Go 的 API key。'
+settings.dark:
+  en: 'Dark'
+  zh: '深色'
+settings.engine:
+  en: 'Default agent'
+  zh: '默认 Agent'
+settings.engine_body:
+  en: 'New chats use it. Existing chats keep their agent.'
+  zh: '新对话用它。已有的对话保持原来的 Agent。'
+settings.folder:
+  en: 'Folder to index'
+  zh: '要索引的文件夹'
+settings.folder_hint:
+  en: 'Folder path, like ~/Dropbox/MOGA, Enter to add'
+  zh: '文件夹的路径，比如 ~/Dropbox/MOGA，回车添加'
+settings.folders:
+  en: 'Project folders'
+  zh: '工程文件夹'
+settings.folders_body:
+  en: 'Folders that hold projects (synced or shared drives). Projects in them show up in Projects without opening them first; exported projects go to the first folder, so you can pick up on another computer.'
+  zh: '放工程的文件夹（同步盘、共享盘）。里面的工程会出现在「工程」里，不用先打开；导出的工程也放到第一个文件夹里，换台电脑接着做。'
+settings.guide:
+  en: 'Onboarding'
+  zh: '新手引导'
+settings.guide_body:
+  en: '6 small tasks: the pointer does each one in the real interface first, then you do it.'
+  zh: '6 个小任务：指针先在真的界面上做一遍，再你自己来。'
+settings.hidden:
+  en: 'Hidden'
+  zh: '隐藏'
+settings.how.claude_missing:
+  en: 'Subscription · install Claude Code and run claude once to sign in'
+  zh: '订阅 · 装好 Claude Code，运行一次 claude 登录'
+settings.how.claude_ok:
+  en: 'Subscription · signed in with your Claude Code'
+  zh: '订阅 · 用你的 Claude Code 登录'
+settings.how.codex_missing:
+  en: 'Subscription · install Codex and run codex login'
+  zh: '订阅 · 装好 Codex，运行 codex login'
+settings.how.codex_ok:
+  en: 'Subscription · signed in with your Codex'
+  zh: '订阅 · 用你的 Codex 登录'
+settings.how.deepseek_missing:
+  en: 'API key · set OPENCODE_GO_API_KEY'
+  zh: 'API key · 设置 OPENCODE_GO_API_KEY'
+settings.key_change:
+  en: 'Change the shortcut for %{action}, now %{keys}'
+  zh: '改 %{action} 的快捷键，现在是 %{keys}'
+settings.key_of:
+  en: 'Shortcut for %{action}'
+  zh: '%{action} 的快捷键'
+settings.key_reset:
+  en: 'Reset %{action} to default'
+  zh: '%{action} 恢复默认'
+settings.keys_body:
+  en: 'They work in the focused window, not while typing in a field. Click a key to set your own, written like space, shift+right, mod+k (mod is ⌘ on Mac, Ctrl elsewhere), then press Enter.'
+  zh: '在聚焦的窗口里生效，输入框里打字时不生效。点按键改成自己的，写法如 space、shift+right、mod+k（mod 是 Mac 的 ⌘、其他系统的 Ctrl），回车确认。'
+settings.lang:
+  en: 'Preview language'
+  zh: '预览语言'
+settings.lang_body:
+  en: 'Which language the text in the frame shows in. Translations live in the project locales/.'
+  zh: '画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。'
+settings.lang_source:
+  en: 'Source language'
+  zh: '源语言'
+settings.light:
+  en: 'Light'
+  zh: '浅色'
+settings.mode:
+  en: 'Light or dark'
+  zh: '明暗'
+settings.new_dimension:
+  en: 'New dimension'
+  zh: '新维度'
+settings.new_dimension_hint:
+  en: 'For example Readability, Pacing, On-brand, Enter to add'
+  zh: '例如 可读性、节奏、品牌感，回车添加'
+settings.panels_body:
+  en: 'Switch panels from the left rail and drag them anywhere. Add your own panels in the project plugins/; one with the same name replaces the built-in MOGA panel.'
+  zh: '左边竖栏切换面板，拖动可以放到任何位置。工程的 plugins/ 里可以加自己的面板，同名的会替换 MOGA 自带的。'
+settings.plugin:
+  en: 'Plugin'
+  zh: '插件'
+settings.rating_body:
+  en: 'Scoring dimensions shared by the whole library. Every good or bad mark can be scored 1 to 5 on them, and the library can filter by score.'
+  zh: '整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。'
+settings.remove_dimension:
+  en: 'Remove dimension %{name}'
+  zh: '删除维度 %{name}'
+settings.scored:
+  en: '%{n} scored · average %{mean}'
+  zh: '%{n} 条 · 平均 %{mean}'
+settings.section.agent:
+  en: 'Agent'
+  zh: 'Agent'
+settings.section.appearance:
+  en: 'Appearance'
+  zh: '外观'
+settings.section.general:
+  en: 'General'
+  zh: '通用'
+settings.section.keys:
+  en: 'Shortcuts'
+  zh: '快捷键'
+settings.section.panels:
+  en: 'Panels'
+  zh: '面板'
+settings.section.projects:
+  en: 'Projects & server'
+  zh: '工程与服务器'
+settings.section.rating:
+  en: 'Rating dimensions'
+  zh: '评价维度'
+settings.seed:
+  en: 'Theme colour'
+  zh: '主题色'
+settings.seed.classic-blue:
+  en: 'Classic blue'
+  zh: '经典蓝'
+settings.seed.forest-green:
+  en: 'Forest green'
+  zh: '森林绿'
+settings.seed.mist-purple:
+  en: 'Mist purple'
+  zh: '雾紫'
+settings.seed.warm-amber:
+  en: 'Warm amber'
+  zh: '暖琥珀'
+settings.seed_body:
+  en: 'M3 Expressive colours: pick one, and the whole palette (panels, buttons, accents) is made from it.'
+  zh: 'M3 Expressive 的配色：选一个颜色，整套颜色（面板、按钮、强调色）都从它生成。'
+settings.seed_label:
+  en: 'Theme colour %{name}'
+  zh: '主题色 %{name}'
+settings.server:
+  en: 'Server'
+  zh: '服务器'
+settings.server_address:
+  en: 'Server address'
+  zh: '服务器地址'
+settings.server_body:
+  en: 'MOGA reads and writes projects through it (moga serve). Default %{server}'
+  zh: 'MOGA 通过它读写工程（moga serve）。默认 %{server}'
+settings.shown:
+  en: 'Shown'
+  zh: '显示'
+settings.start:
+  en: 'Start'
+  zh: '开始'
+settings.title:
+  en: 'Settings'
+  zh: '设置'
+settings.ui_lang:
+  en: 'Language'
+  zh: '界面语言'
+settings.ui_lang_body:
+  en: 'The language MOGA Studio itself shows. By default it follows your device.'
+  zh: 'MOGA Studio 自己的界面用哪种语言。默认跟随设备。'
+settings.ui_lang_device:
+  en: 'Follow device'
+  zh: '跟随设备'
+settings.unavailable:
+  en: '%{name} (unavailable)'
+  zh: '%{name}（不可用）'
+settings.unindex:
+  en: 'Stop indexing %{folder}'
+  zh: '不再索引 %{folder}'
+settings.unscored:
+  en: 'Not scored yet'
+  zh: '还没打过分'
+settings.update:
+  en: 'Version & updates'
+  zh: '版本与更新'
+settings.update_body:
+  en: 'Checks for a new version in the background at launch and every 6 hours after, and asks before installing; with automatic updates on, it installs when you quit.'
+  zh: '启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。'
+settings.variant:
+  en: 'Colour style'
+  zh: '配色方式'
+settings.variant.fidelity:
+  en: 'Faithful'
+  zh: '还原'
+settings.variant.tonal-spot:
+  en: 'Soft'
+  zh: '柔和'
+settings.variant.vibrant:
+  en: 'Vibrant'
+  zh: '鲜艳'
+settings.variant_body:
+  en: 'How strong the same colour is: Soft is the calmest, Vibrant more saturated, Faithful closest to the original.'
+  zh: '同一个颜色的几种浓淡：柔和最安静，鲜艳更饱和，还原最贴近原色。'

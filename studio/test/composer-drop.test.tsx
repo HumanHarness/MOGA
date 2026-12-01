@@ -3,12 +3,15 @@
 // against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const chips = 'id:composer >> id:draft-chip';
 /** A file to drop: the studio's own mark. */
 const MARK = new URL('../art/moga-mark.svg', import.meta.url).href.replace(/^asset:/, 'file://');
 
 test('a file dropped on the composer is imported and referenced', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, network: 'live', platform: 'macos' });
   await app.waitFor('id:composer', { timeout: 20000 });
   await app.dropFiles('id:composer-area', [MARK]);
   await app.waitUntil(() => app.count(chips) === 1, { timeout: 10000 });

@@ -2,8 +2,11 @@
 // nsh test --target web test/stream.test.tsx
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 test('a reply streams in: the operations the agent runs show before its answer', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme: 'light', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:new-chat');
   await app.type('id:composer', '用 layers_at 看一下 6.2 秒画面上有哪些组件，一句话告诉我。不要改任何东西。');

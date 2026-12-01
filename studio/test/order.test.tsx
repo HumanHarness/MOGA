@@ -2,12 +2,15 @@
 // moves it among the layers of every scene it is in.
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const y = (app: Awaited<ReturnType<typeof open>>, track: string) => app.layout(`id:track-header-${track}`)!.y;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`layer order ${colorScheme}`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('id:order-title');
     // to the bottom first: its row is the lowest of the intro's

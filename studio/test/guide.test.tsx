@@ -4,6 +4,9 @@
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 type App = Awaited<ReturnType<typeof open>>;
 const TITLES: Record<string, string> = {
@@ -22,7 +25,14 @@ async function turn(app: App, id: string, timeout = 30000) {
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`onboarding: watch each task, then do one yourself (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.onboarded': '1' } });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+    });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-general');

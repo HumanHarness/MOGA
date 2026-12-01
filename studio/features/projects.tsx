@@ -9,6 +9,7 @@ import { Icon } from '../ui/icon';
 import { op, type ProjectEntry } from '../api';
 import { info, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
+import { t as tr } from 'nsh/i18n';
 
 const all = signal<ProjectEntry[]>([]);
 const making = signal(false);
@@ -38,7 +39,7 @@ function Row(props: { p: ProjectEntry }) {
       selected={here()}
       disabled={p.missing}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-      accessibilityLabel={`${here() ? '当前工程' : '打开工程'} ${p.name}`}
+      accessibilityLabel={here() ? tr('projects.current', { name: p.name }) : tr('projects.open_one', { name: p.name })}
       testID={`project-${p.id}`}
     >
       <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
@@ -47,7 +48,13 @@ function Row(props: { p: ProjectEntry }) {
       <View class="flex-1 gap-(--space-1)">
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{p.name}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-          {p.missing ? `文件夹不见了：${p.dir}` : here() ? `这个窗口正在用 · ${p.dir}` : p.found ? `在索引的文件夹里 · ${p.dir}` : p.dir}
+          {p.missing
+            ? tr('projects.missing', { dir: p.dir })
+            : here()
+              ? tr('projects.in_use', { dir: p.dir })
+              : p.found
+                ? tr('projects.found', { dir: p.dir })
+                : p.dir}
         </Text>
       </View>
     </Press>
@@ -71,10 +78,10 @@ export function ProjectsPane() {
   const exportHere = async () => {
     try {
       const e = await op<ProjectEntry>('export_project', {});
-      tell(`导出到 ${e.dir}`);
+      tell(tr('projects.exported', { dir: e.dir }));
       await load();
     } catch (e) {
-      tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? '先在设置里加一个工程文件夹' : (e as Error).message);
+      tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message);
     }
   };
   const openDir = async () => {
@@ -93,12 +100,10 @@ export function ProjectsPane() {
   return (
     <View class="flex-1 gap-(--space-2)">
       <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
-        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-          工程留在原来的文件夹里，这里只记着它们。点一个，这个窗口就换到那个工程。
-        </Text>
-        <IconButton icon="folder-input" label="打开工程文件夹" size="sm" onPress={() => opening.set(!opening())} testID="project-open" />
-        <IconButton icon="arrow-up" label="导出这个工程到工程文件夹" size="sm" onPress={() => void exportHere()} testID="project-export" />
-        <IconButton icon="folder-plus" label="新建工程" size="sm" onPress={() => making.set(!making())} testID="project-new" />
+        <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('projects.intro')}</Text>
+        <IconButton icon="folder-input" label={tr('projects.open_folder')} size="sm" onPress={() => opening.set(!opening())} testID="project-open" />
+        <IconButton icon="arrow-up" label={tr('projects.export')} size="sm" onPress={() => void exportHere()} testID="project-export" />
+        <IconButton icon="folder-plus" label={tr('projects.new')} size="sm" onPress={() => making.set(!making())} testID="project-new" />
       </View>
       <If when={opening()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
@@ -108,12 +113,12 @@ export function ProjectsPane() {
               onChange={openPath.set}
               onSubmit={() => void openDir()}
               autoFocus
-              label="工程文件夹"
-              placeholder="有 moga.json 的文件夹的路径"
+              label={tr('projects.folder')}
+              placeholder={tr('projects.folder_placeholder')}
               testID="project-path"
             />
           </View>
-          <Button label="打开" size="sm" onPress={() => void openDir()} testID="project-open-go" />
+          <Button label={tr('projects.open')} size="sm" onPress={() => void openDir()} testID="project-open-go" />
         </View>
       </If>
       <If when={making()}>
@@ -125,12 +130,12 @@ export function ProjectsPane() {
                 onChange={newName.set}
                 onSubmit={() => void create()}
                 autoFocus
-                label="工程的名字"
-                placeholder="比如：春季发布会"
+                label={tr('projects.name')}
+                placeholder={tr('projects.name_placeholder')}
                 testID="project-name"
               />
             </View>
-            <Button label="新建" size="sm" onPress={() => void create()} testID="project-create" />
+            <Button label={tr('format.create')} size="sm" onPress={() => void create()} testID="project-create" />
           </View>
           <If when={problem()}>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>

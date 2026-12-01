@@ -2,11 +2,14 @@
 // nsh test --target web test/rating.test.tsx (against the demo project: node scripts/studio-seed.ts)
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`score a mark and reuse a phrase (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.drag('id:inspector', { x: 260, y: 140 });
     await app.wait(600);
