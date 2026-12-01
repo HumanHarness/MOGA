@@ -637,15 +637,7 @@ const counts = (items: FeedItem[]) => {
   return (['bad', 'judge', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
 };
 /** Several things said at once, as one chip: what kinds and how many. Pressing it frames them. */
-function Cluster(props: {
-  items: FeedItem[];
-  from: number;
-  to: number;
-  class: string;
-  style: Record<string, number>;
-  testID: string;
-  onPress?: () => void;
-}) {
+function Cluster(props: { items: FeedItem[]; from: number; to: number; class: string; style: Record<string, number>; testID: string; onPress?: () => void }) {
   return (
     <Press
       onPress={props.onPress ?? (() => frameStretch(props.from, Math.max(props.to, props.from + 0.4)))}
@@ -682,9 +674,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         testID={`note-${n.id}`}
       >
         <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
-        {props.w > 60 ? (
-          <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text>
-        ) : null}
+        {props.w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
       </Press>
     );
   }
@@ -751,7 +741,12 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
           bar().row.has(it.key) ? (
             <View
               class={`absolute rounded-(--radius-full) ${kindOf(it) === 'good' ? 'bg-good-strong' : kindOf(it) === 'bad' || kindOf(it) === 'judge' ? 'bg-destructive' : 'bg-primary'} opacity-60`}
-              style={{ left: it.t * props.pps, width: Math.max(4, (it.to! - it.t) * props.pps), top: rows() * FEED + bar().row.get(it.key)! * BAR, height: BAR - 2 }}
+              style={{
+                left: it.t * props.pps,
+                width: Math.max(4, (it.to! - it.t) * props.pps),
+                top: rows() * FEED + bar().row.get(it.key)! * BAR,
+                height: BAR - 2,
+              }}
               testID={`feed-bar-${it.key}`}
             />
           ) : null,

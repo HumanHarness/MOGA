@@ -122,9 +122,13 @@ function Row(props: { it: Item; fps: number }) {
         <Icon name={k.icon} size={16} tone={it.open ? k.tone : 'muted-foreground'} />
       </View>
       <View class="flex-1 gap-(--space-1)">
-        <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>{it.text}</Text>
+        <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+          {it.text}
+        </Text>
         <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {[`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where, it.open ? '' : '已处理'].filter(Boolean).join(' · ')}
+          {[`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where, it.open ? '' : '已处理']
+            .filter(Boolean)
+            .join(' · ')}
         </Text>
       </View>
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
