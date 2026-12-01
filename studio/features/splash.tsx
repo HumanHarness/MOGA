@@ -23,7 +23,11 @@ type Phase = 'loading' | 'settling' | 'zoom' | 'done';
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
   const z = signal(0);
+  /** How far through the zoom, in time: the mark fades into the hole over its first part. */
+  const zt = signal(0);
   const shown = signal(false);
+  const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
+  void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
   const timers: ReturnType<typeof setTimeout>[] = [];
   cleanup(() => timers.forEach(clearTimeout));
   timers.push(setTimeout(() => shown.set(true), MIN));
@@ -31,6 +35,8 @@ export function Splash() {
     if (phase() !== 'loading' || !loaded() || !shown()) return;
     // the indicator morphs back to the soft-burst, then the zoom
     phase.set('settling');
+    // the wordmark goes while the mark settles, so the zoom starts from the tile alone
+    void word.play({ keyframes: { opacity: [1, 0] }, duration: 300, easing: 'easeOut' });
     timers.push(setTimeout(() => phase.set('zoom'), 500));
   });
   effect(() => {
@@ -40,14 +46,13 @@ export function Splash() {
       if (start < 0) start = now;
       const t = Math.min(1, (now - start) / ZOOM);
       // accelerating in, as a camera pushing through
+      zt.set(t);
       z.set(t * t * t);
       if (t < 1) requestAnimationFrame(step);
       else phase.set('done');
     };
     requestAnimationFrame(step);
   });
-  const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
-  void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
 
   return (
     <If when={phase() !== 'done'}>
@@ -81,6 +86,18 @@ export function Splash() {
               cx.closePath();
               cx.fillStyle = token('primary-container') as string;
               cx.fill('evenodd');
+              // the mark the loading showed melts into the hole, instead of the hole cutting in at once
+              const fade = 1 - Math.min(1, zt() / 0.35);
+              if (fade > 0) {
+                cx.beginPath();
+                cx.moveTo(mx + BURST[0]! * m, my + BURST[1]! * m);
+                for (let k = 2; k < BURST.length; k += 2) cx.lineTo(mx + BURST[k]! * m, my + BURST[k + 1]! * m);
+                cx.closePath();
+                cx.globalAlpha = fade;
+                cx.fillStyle = token('primary') as string;
+                cx.fill();
+                cx.globalAlpha = 1;
+              }
             }}
           />
         ) : (

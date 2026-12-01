@@ -65,7 +65,7 @@ function bootTile(): string {
   for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
   const vars = (t: 'light' | 'dark') =>
     `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
-  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div>`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div>`;
 }
 
 function studioPage(): Plugin {

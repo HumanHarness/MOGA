@@ -38,8 +38,26 @@ async function run() {
   // the Studio's own start script, named by the packaged page
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
-  // the launch animation has taken over from the tile shown while the Studio loaded (vite.config.ts bootTile)
-  setTimeout(() => document.getElementById('moga-boot')?.remove(), 4000);
+  handOver();
+}
+
+/** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn
+ * its own tile in the same place, so nothing blinks between them; asked for less motion there is no animation, and the
+ * Studio itself takes over. */
+function handOver() {
+  const boot = document.getElementById('moga-boot');
+  if (!boot) return;
+  const drawn = () => document.querySelector('[data-testid="splash-logo"] canvas, [data-testid="splash-logo"]');
+  const done = () => {
+    obs.disconnect();
+    clearTimeout(late);
+    // two frames: the splash's mark is a canvas, painted on the frame after it is laid out
+    requestAnimationFrame(() => requestAnimationFrame(() => boot.remove()));
+  };
+  const obs = new MutationObserver(() => drawn() && done());
+  const late = setTimeout(done, 6000);
+  if (drawn()) done();
+  else obs.observe(document.body, { childList: true, subtree: true });
 }
 
 run().catch((e: Error) => {

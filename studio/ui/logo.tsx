@@ -15,6 +15,8 @@ const MORPH = 450;
 const SPIN = 140;
 /** The soft-burst has ten lobes: at rest it sits at a multiple of this. */
 const REST = 36;
+/** How much larger than the mark its canvas is. */
+const BLEED = 1.5;
 
 /** M3E's spatial spring, as an easing over a fixed time: a quick rise and a small settle past the end. */
 const springy = (t: number) => (t >= 1 ? 1 : 1 - Math.exp(-6 * t) * Math.cos(7 * t));
@@ -92,20 +94,22 @@ export function LogoMark(props: {
   });
 
   return (
+    // the canvas is larger than the mark: a shape turned or springing past its size is drawn whole, not cut at the edge
     <Canvas
-      style={{ width: props.size, height: props.size }}
+      style={{ width: props.size * BLEED, height: props.size * BLEED, margin: (-props.size * (BLEED - 1)) / 2 }}
       testID={props.testID}
       draw={(cx, size) => {
         const p = shape();
-        const w = size.width;
-        cx.clearRect(0, 0, w, size.height);
+        const w = size.width / BLEED;
+        const h = size.height / BLEED;
+        cx.clearRect(0, 0, size.width, size.height);
         cx.save();
-        cx.translate(w / 2, size.height / 2);
+        cx.translate(size.width / 2, size.height / 2);
         cx.rotate((angle() * Math.PI) / 180);
-        cx.translate(-w / 2, -size.height / 2);
+        cx.translate(-w / 2, -h / 2);
         cx.beginPath();
-        cx.moveTo(p[0]! * w, p[1]! * size.height);
-        for (let k = 2; k < p.length; k += 2) cx.lineTo(p[k]! * w, p[k + 1]! * size.height);
+        cx.moveTo(p[0]! * w, p[1]! * h);
+        for (let k = 2; k < p.length; k += 2) cx.lineTo(p[k]! * w, p[k + 1]! * h);
         cx.closePath();
         cx.fillStyle = token(props.tone ?? 'primary') as string;
         cx.fill();
