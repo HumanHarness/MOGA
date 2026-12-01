@@ -213,10 +213,10 @@ function Frames(props: { width: number; height: number }) {
           <View class="absolute top-0 w-1 bg-foreground" style={{ left: Math.round(w() * split()) - 2, height: h(), pointerEvents: 'none' }} />
           <View class="absolute top-0 w-0.5 bg-background" style={{ left: Math.round(w() * split()) - 1, height: h(), pointerEvents: 'none' }} />
           <View
-            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-foreground"
+            class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-surface-container-highest"
             style={{ left: Math.round(w() * split()) - 16, top: h() - 40, pointerEvents: 'none' }}
           >
-            <Icon name="git-compare" size={16} tone="background" />
+            <Icon name="git-compare" size={16} tone="foreground" />
           </View>
           {/* drag anywhere on the frame to move the wipe */}
           <View
@@ -328,7 +328,7 @@ function Strip() {
               {/* moved in time: a thin mark under the chip where it came in before */}
               {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
                 <View
-                  class="absolute bottom-0 h-1 rounded-(--radius-sm) bg-foreground"
+                  class={`absolute bottom-0 h-1 rounded-(--radius-sm) ${u.id === focused() ? 'bg-primary-foreground' : 'bg-foreground'}`}
                   style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)), width: 24, pointerEvents: 'none' }}
                 />
               ) : null}
