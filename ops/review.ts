@@ -133,10 +133,8 @@ function placeOf(p: Project, version: Version, u: Unit, scene = u.scene): Place 
     const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
     if (u.layer && !l) return undefined;
     const steps = (l?.anim ?? []).map((a) => a.at);
-    // when it comes in: its first step, never before its scene has finished coming in (a push or wipe into the scene
-    // keeps the frame on the scene before)
-    const into = s.transition && s.transition.type !== 'cut' && c.scenes.indexOf(s) > 0 ? s.transition.dur || 0 : 0;
-    const enter = s.start + Math.max(into, steps.length ? Math.min(...steps) : 0);
+    // when it comes in: its first step (never before its scene)
+    const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
     // where its entrance has landed: the latest step that starts in the first part of the scene, plus a beat
     const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
     const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
