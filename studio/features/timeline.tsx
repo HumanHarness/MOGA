@@ -453,7 +453,6 @@ function Lane(props: {
           />
         </If>
         {props.children}
-        <View class="absolute top-0 bottom-0 w-px bg-destructive" style={{ left: playhead() * pps() }} />
       </View>
     </View>
   );
@@ -783,6 +782,14 @@ export function TimelinePanel() {
                 testID="timeline-scroll"
               />
             </View>
+          </If>
+          {/* the playhead: one line over every lane and the gaps between them, like a clock hand */}
+          <If when={playhead() >= left() && (playhead() - left()) * pps() <= width()}>
+            <View
+              class="absolute top-0 bottom-0 w-px bg-destructive"
+              style={{ left: 160 + 2 + (playhead() - left()) * pps(), pointerEvents: 'none' }}
+              testID="playhead-line"
+            />
           </If>
           <NoteCard />
         </View>

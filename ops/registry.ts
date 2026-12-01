@@ -21,6 +21,7 @@ import { compareSeries, imageFrames, measure, videoFrames, type Region } from '.
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
+import * as projects from './projects.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -2162,6 +2163,30 @@ export const OPERATIONS: Operation[] = [
     positional: ['composition'],
     mutates: true,
     run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
+  },
+  {
+    name: 'list_projects',
+    fr: 'FR1',
+    description:
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+    input: { type: 'object', properties: {} },
+    run: () => projects.listProjects(),
+  },
+  {
+    name: 'open_project',
+    fr: 'FR1',
+    description: 'Remember a project folder (one with moga.json) and mark it opened now; returns its id.',
+    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
+    positional: ['dir'],
+    run: (_ctx, i) => projects.openProject(i.dir),
+  },
+  {
+    name: 'new_project',
+    fr: 'FR1',
+    description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => projects.newProject(i.name, i.dir),
   },
   {
     name: 'history',
