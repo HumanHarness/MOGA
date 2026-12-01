@@ -14,7 +14,7 @@ export async function op<T>(name: string, input: object = {}): Promise<T> {
 
 // ---- what the operations return (see ops/registry.ts)
 export type Region = { x: number; y: number; w: number; h: number };
-export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset';
+export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
 export type Example = {
   id: string;
   verdict: 'good' | 'bad';
@@ -57,6 +57,7 @@ export type Timeline = {
   /** The composition this timeline is of, or null for an asset seen on its own. */
   composition: string | null;
   asset: string | null;
+  reference?: string | null;
   duration: number;
   fps: number;
   width: number;

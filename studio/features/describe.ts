@@ -10,6 +10,7 @@ export const SCOPE: Record<Example['scope'], string> = {
   track: '轨道',
   layer: '图层',
   asset: '素材',
+  reference: '参考',
 };
 export const regionText = (r: Region) => `${Math.round(r.w)}×${Math.round(r.h)} @ ${Math.round(r.x)},${Math.round(r.y)}`;
 
@@ -29,6 +30,8 @@ export function where(e: Example): string {
       return `${e.scene}/${e.layer}`;
     case 'asset':
       return e.asset ?? '';
+    case 'reference':
+      return e.address ?? e.reference ?? '';
   }
 }
 

@@ -1,6 +1,7 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
 //   → { type: "load", composition | asset, lang?, theme? }   ← { type: "loaded", duration, fps, width, height }
+//   → { type: "load", reference }                          a reference video instead of the stage (its own pixels)
 //   → { type: "frame", t }                                   paints time t
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
@@ -14,6 +15,7 @@ type Msg = {
   type: string;
   composition?: string;
   asset?: string;
+  reference?: string;
   lang?: string;
   theme?: 'light' | 'dark';
   t?: number;
@@ -52,8 +54,42 @@ function applySolo() {
   for (const l of document.querySelectorAll<HTMLElement>('.layer')) l.style.visibility = solo && l.dataset.layer !== solo ? 'hidden' : '';
 }
 
+// a reference video, shown in place of the stage: frames are its own, picking finds no layers
+let video: HTMLVideoElement | null = null;
+function showVideo(on: boolean) {
+  const stage = document.getElementById('stage');
+  if (stage) stage.style.visibility = on ? 'hidden' : '';
+  if (!on && video) {
+    video.remove();
+    video = null;
+  }
+}
+async function loadReference(ref: string) {
+  showVideo(true);
+  video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
+  video.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
+  document.body.appendChild(video);
+  await new Promise<void>((ok, fail) => {
+    video!.onloadedmetadata = () => ok();
+    video!.onerror = () => fail(new Error('cannot play ' + ref));
+    video!.src = '/reference?path=' + encodeURIComponent(ref);
+  });
+  video.currentTime = Math.min(t, video.duration);
+  reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
+}
+
 async function handle(m: Msg) {
+  if (m.type === 'load' && m.reference) return loadReference(m.reference);
+  if (video && m.type === 'frame' && typeof m.t === 'number') {
+    t = m.t;
+    video.currentTime = Math.min(t, video.duration || t);
+    return;
+  }
+  if (video && (m.type === 'pick' || m.type === 'hit'))
+    return reply(m.type === 'pick' ? { type: 'pick', hover: !!m.hover, scene: '', layers: [] } : { type: 'hit', scene: '', layers: [] });
+  if (video && m.type !== 'load') return;
   if (m.type === 'load') {
+    showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
     const { doc, tokens } = await fetch('/api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };

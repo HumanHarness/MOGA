@@ -54,8 +54,8 @@ export const levels = computed(() => {
   if (s.scene) out.push({ key: 'scene', label: s.scene, detail: '场景', active: s.scope === 'scene', go: () => pickScene(s.scene!) });
   out.push({
     key: 'composition',
-    label: tl.composition ?? tl.asset ?? '',
-    detail: tl.asset ? '素材' : '整段',
+    label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
+    detail: tl.asset ? '素材' : tl.reference ? '参考' : '整段',
     active: s.scope === 'composition',
     go: pickComposition,
   });

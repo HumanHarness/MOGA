@@ -1,0 +1,24 @@
+// A reference video opened as a tab: one track of pixels; a stretch and a part of its frame marked good.
+// nsh test --target web test/reference.test.tsx (against the demo project: node scripts/studio-seed.ts)
+import { open, test } from 'nsh/test';
+
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+test('mark a part of a reference video', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  await app.waitFor('id:stage', { timeout: 15000 });
+  await app.press('id:rail-library');
+  await app.press('label:打开参考 reference');
+  await app.waitFor('label:参考 reference', { timeout: 10000 });
+  await app.type('id:clock', '12');
+  await app.wait(1500);
+  await app.press('id:circle');
+  await app.drag('id:circle-area', { x: 300, y: 160 });
+  await app.wait(800);
+  await app.screenshot(out('reference-circle'));
+  await app.press('id:card-good');
+  await app.type('id:feedback-draft', '@agent 这里卡片进场的节奏可以照着做');
+  await app.press('id:feedback-submit');
+  await app.wait(1500);
+  await app.screenshot(out('reference-marked'));
+}, 90000);

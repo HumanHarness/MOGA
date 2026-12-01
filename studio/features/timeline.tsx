@@ -273,6 +273,7 @@ function Verdicts(props: { tl: Timeline; pps: number }) {
   const span = (e: Example): Span | null => {
     if (e.scope === 'frame') return { t: e.t ?? 0 };
     if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
+    if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
     if (e.scope === 'scene') {
       const s = props.tl.scenes.find((x) => x.id === e.scene);
       return s ? { t: s.start, to: s.end } : null;

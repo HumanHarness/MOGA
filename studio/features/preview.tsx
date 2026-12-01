@@ -18,6 +18,8 @@ import {
   fmt,
   info,
   lang,
+  reference,
+  references,
   lint,
   mode,
   openTab,
@@ -31,7 +33,7 @@ import {
   type Tab,
 } from '../store';
 import { regionText } from './describe';
-import { Icon } from '../ui/icon';
+import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
 import { panels, subs, toggleSub } from '../panels';
@@ -76,13 +78,15 @@ function onMessage(data: string) {
 }
 function load() {
   const l = lang() ? { lang: lang() } : {};
-  if (composition()) post({ type: 'load', composition: composition(), theme: mode(), ...l });
+  if (reference()) post({ type: 'load', reference: reference() });
+  else if (composition()) post({ type: 'load', composition: composition(), theme: mode(), ...l });
   else if (asset()) post({ type: 'load', asset: asset(), theme: mode(), ...l });
 }
 // keep the stage on the composition or asset, theme and time the app shows
 effect(() => {
   composition();
   asset();
+  reference();
   lang();
   ready.set(false);
   load();
@@ -392,13 +396,22 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
   );
 }
 
+const KIND_NAME: Record<Tab['kind'], string> = { composition: '合成', asset: '素材', reference: '参考' };
+const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video' };
+
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
+    ...references().map((r) => ({ value: `reference:${r.path}`, title: `参考 · ${r.name}` })),
   ]);
-  const title = (t: Tab) => (t.kind === 'composition' ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name) : t.name);
+  const title = (t: Tab) =>
+    t.kind === 'composition'
+      ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
+      : t.kind === 'reference'
+        ? (references().find((r) => r.path === t.name)?.name ?? t.name)
+        : t.name;
   return (
     <Scroll horizontal class="flex-1">
       <View class="flex-row items-center gap-(--space-2)">
@@ -411,9 +424,9 @@ function Tabs() {
               onPress={() => switchTab(i)}
               selected={i === active()}
               class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-              accessibilityLabel={`${t.kind === 'composition' ? '合成' : '素材'} ${title(t)}`}
+              accessibilityLabel={`${KIND_NAME[t.kind]} ${title(t)}`}
             >
-              <Icon name={t.kind === 'composition' ? 'clapperboard' : 'shapes'} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
+              <Icon name={KIND_ICON[t.kind]} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
               <Text
                 class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
               >
@@ -431,7 +444,7 @@ function Tabs() {
             const [kind, ...rest] = v.split(':');
             openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
           }}
-          label="打开合成或素材"
+          label="打开合成、素材或参考"
           testID="open-tab"
         />
       </View>
@@ -451,7 +464,10 @@ function Toolbar() {
     <PanelHeader>
       <Tabs />
       <View class="flex-1" />
-      <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
+      {/* a reference is pixels: nothing to check */}
+      <If when={!reference()}>
+        <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
+      </If>
       {/* the sub panels under the preview: each switch shows or hides one */}
       {panels()
         .filter((p) => p.place === 'sub')

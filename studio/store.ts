@@ -26,13 +26,15 @@ export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
-export type Tab = { kind: 'composition' | 'asset'; name: string };
+export type Tab = { kind: 'composition' | 'asset' | 'reference'; name: string };
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
 /** The composition on screen ('' when the tab shows an asset). */
 export const composition = signal('');
 /** The asset on screen, on its own ('' when the tab shows a composition). */
 export const asset = signal('');
+/** The reference video on screen, by its path ('' otherwise). */
+export const reference = signal('');
 export const timeline = signal<Timeline | null>(null);
 export const examples = signal<Example[]>([]);
 export const templates = signal<Template[]>([]);
@@ -75,7 +77,7 @@ export async function loadProject() {
   }
 }
 export async function refresh() {
-  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : null;
+  const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   if (!target) return;
   const [tl, ex, tp, rf] = await Promise.all([
     op<Timeline>('timeline', target),
@@ -89,6 +91,8 @@ export async function refresh() {
     templates.set(tp);
     references.set(rf);
   });
+  // a reference is pixels: nothing to lint
+  if (reference()) return lint.set(null);
   op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
 }
 
@@ -111,6 +115,7 @@ function show(i: number) {
     lint.set(null);
     composition.set(t.kind === 'composition' ? t.name : '');
     asset.set(t.kind === 'asset' ? t.name : '');
+    reference.set(t.kind === 'reference' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -140,6 +145,7 @@ export function closeTab(i: number) {
     return batch(() => {
       composition.set('');
       asset.set('');
+      reference.set('');
       timeline.set(null);
       selection.set(null);
     });
@@ -172,6 +178,21 @@ export const circling = signal(false);
 
 export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string) {
   const { label: _l, box: _b, ...where } = s;
+  // on a reference: which seconds and which part of its frame
+  if (reference()) {
+    const from = where.from ?? where.t ?? playhead();
+    const to = where.to !== undefined && where.to > from ? where.to : undefined;
+    const e = await op<Example>('mark_example', {
+      scope: 'reference',
+      reference: reference(),
+      ...(to !== undefined ? { from: +from.toFixed(3), to: +to.toFixed(3) } : { t: +from.toFixed(3) }),
+      ...(where.region ? { region: where.region } : {}),
+      verdict,
+      note,
+    });
+    await refresh();
+    return e;
+  }
   // in an asset's tab, the whole thing is the asset itself
   const target = composition() ? { composition: composition() } : { asset: asset() };
   const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
