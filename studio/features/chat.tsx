@@ -1233,8 +1233,8 @@ function Messages() {
         </View>
       </Scroll>
       <If when={!follow() && end() - y() >= AT_END}>
-        {/* a row of its own just above the composer, on the right, a gap apart from it */}
-        <View class="absolute right-(--space-5) bottom-(--space-2)">
+        {/* a row of its own between the list and the composer, on the right, a gap apart from the composer */}
+        <View class="flex-row justify-end px-(--space-5) pt-(--space-2) pb-(--space-2)">
           <Button label={tr('chat.to_end')} icon="chevron-down" variant="tonal" size="sm" onPress={toEnd} testID="to-end" />
         </View>
       </If>
