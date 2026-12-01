@@ -33,6 +33,8 @@ import {
   draftSkill,
   prefill,
   asking,
+  citing,
+  paletteOpen,
   engines,
   examples,
   references,
@@ -663,6 +665,26 @@ function Composer() {
     const s = at?.active ? { sign: '@', st: at } : slash?.active ? { sign: '/', st: slash } : null;
     active.set(s ? { sign: s.sign, query: s.st.query ?? '', from: s.st.range.from, to: s.st.range.to } : null);
   };
+  // the palette's Shift+Enter: at the caret when the composer had the focus as the palette opened, else at the end;
+  // the composer keeps the focus either way, to type on
+  let hadFocus = false;
+  effect(() => {
+    if (paletteOpen()) hadFocus = untracked(() => ed.isFocused);
+  });
+  effect(() => {
+    const ref = citing();
+    if (!ref) return;
+    untracked(() => {
+      citing.set(null);
+      ed.focus();
+      if (!hadFocus) ed.run({ command: 'setTextSelection', pos: chipsIn(ed.getJSON()).end });
+      hadFocus = false;
+      const d = { ref };
+      if (!chipsIn(ed.getJSON()).chips.some((c) => c.key === keyOf(d))) ed.insertContent([chipOf(d, look(d)), { type: 'text', text: ' ' }]);
+      mention(ref);
+      changed();
+    });
+  });
   // the list follows the typing a moment later (a small debounce), with the best match highlighted
   const query = signal<{ sign: string; query: string } | null>(null);
   let wait: ReturnType<typeof setTimeout> | undefined;

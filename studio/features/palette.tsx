@@ -10,7 +10,7 @@ import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Ref } from '../api';
-import { mention, openTab, paletteOpen, tell } from '../store';
+import { citing, openTab, paletteOpen, sessionsOpen, tell } from '../store';
 import { open as showPanel, panels, PREVIEW } from '../panels';
 import { section, SECTIONS, settingsOpen } from './settings';
 import { windowSize } from '../ui/panel';
@@ -98,9 +98,10 @@ function openHit(h: Hit) {
 }
 function citeHit(h: Hit) {
   const ref: Ref = { kind: h.kind, id: h.id, label: h.title };
-  mention(ref);
   settingsOpen.set(false);
+  sessionsOpen.set(false);
   showPanel('chat');
+  citing.set(ref);
   tell(tr('palette.cited', { title: h.title }));
 }
 
