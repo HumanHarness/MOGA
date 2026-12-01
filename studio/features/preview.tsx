@@ -343,6 +343,8 @@ function Outlines(props: { width: number }) {
  * by frames; held with Shift, by whole seconds; held with Option (Alt), eight times finer, still by frames. From a
  * moment, the drag's direction says which end it pulls out; a press on the track moves the nearer end there. The
  * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
+/** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
+const GAP = 8;
 function RangeBar() {
   const width = signal(0);
   const fps = () => timeline()?.fps || 30;
@@ -360,7 +362,7 @@ function RangeBar() {
   const done = () => dragging.set(null);
   const handle = (end: 'from' | 'to') => (
     <View
-      class="absolute top-0 bottom-0 w-6 -ml-(--space-3) items-center justify-center"
+      class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
       style={{ left: x(span()[end]) }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
@@ -382,7 +384,7 @@ function RangeBar() {
       accessibilityLabel={`${end === 'from' ? '开始' : '结束'} ${stamp(span()[end])}，左右拖动；按住 Shift 按秒，按住 Option 微调`}
       testID={`card-range-${end}`}
     >
-      <View class={`h-7 rounded-(--radius-full) ${dragging() === end ? 'bg-foreground' : 'bg-primary'}`} style={{ width: dragging() === end ? 2 : 4 }} />
+      <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
     </View>
   );
   // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
@@ -403,6 +405,24 @@ function RangeBar() {
     );
   };
   const both = () => span().from === span().to;
+  /** A stretch of track from a to b (px): active between the handles, else inactive with the elements' time inside. */
+  const seg = (a: number, b: number, active: boolean) => {
+    const w = b - a;
+    if (w <= 0) return null;
+    const outerL = a <= 0,
+      outerR = b >= width();
+    const l = life();
+    return (
+      <View
+        class={`absolute h-4 overflow-hidden ${outerL ? 'rounded-l-(--radius-full)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-full)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        style={{ left: a, width: w }}
+      >
+        {!active && l ? (
+          <View class="absolute top-0 bottom-0 bg-secondary-container" style={{ left: x(l.start) - a, width: Math.max(2, x(l.end) - x(l.start)) }} />
+        ) : null}
+      </View>
+    );
+  };
   return (
     <View class="gap-(--space-1)">
       <View class="h-6">
@@ -410,7 +430,7 @@ function RangeBar() {
         <If when={!both()}>{label('to')}</If>
       </View>
       <View
-        class="h-8 justify-center"
+        class="h-11 justify-center"
         onLayout={(e) => width.set(e.bounds.size.width)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
@@ -421,15 +441,12 @@ function RangeBar() {
         accessibilityLabel="这条反馈的时间段"
         testID="card-range"
       >
-        {/* the inactive track, the picked elements' time on it, then the active stretch between the handles */}
-        <View class="h-4 rounded-(--radius-full) bg-surface-container-highest" />
-        <If when={life()}>
-          <View
-            class="absolute h-4 rounded-(--radius-full) bg-secondary-container"
-            style={{ left: x(life()!.start), width: Math.max(4, x(life()!.end) - x(life()!.start)) }}
-          />
-        </If>
-        <View class="absolute h-4 rounded-(--radius-full) bg-primary" style={{ left: x(span().from), width: Math.max(4, x(span().to) - x(span().from)) }} />
+        {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
+            sits exactly on its time. Outer ends are round, the ends at a handle nearly square; the picked elements'
+            time shows inside the inactive track */}
+        {seg(0, x(span().from) - GAP, false)}
+        <If when={!both()}>{seg(x(span().from) + GAP, x(span().to) - GAP, true)}</If>
+        {seg(x(span().to) + GAP, width(), false)}
         {handle('from')}
         {handle('to')}
       </View>

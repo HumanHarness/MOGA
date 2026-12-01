@@ -51,7 +51,7 @@ export function Picker(props: {
       itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         props.split ? (
-          <View ref={at} class="h-8 w-8 items-center justify-center rounded-l-(--radius-sm) rounded-r-(--radius-full) bg-primary hover:bg-primary/90">
+          <View ref={at} class="h-8 w-8 items-center justify-center rounded-l-(--radius-xs) rounded-r-(--radius-full) bg-primary hover:bg-primary/90">
             <Icon name="chevron-down" size={16} tone="primary-foreground" />
           </View>
         ) : props.icon ? (
