@@ -26,6 +26,7 @@ import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
 import rotateCcwClock from '../icons/rotate-ccw-clock.svg';
+import clock from '../icons/clock.svg';
 import squarePen from '../icons/square-pen.svg';
 import appWindow from '../icons/app-window.svg';
 import mic from '../icons/mic.svg';
@@ -91,6 +92,7 @@ export const ICONS = {
   search: search,
   trash: trash,
   'rotate-ccw-clock': rotateCcwClock,
+  clock: clock,
   'square-pen': squarePen,
   'app-window': appWindow,
   mic: mic,

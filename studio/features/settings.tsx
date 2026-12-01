@@ -11,6 +11,58 @@ import { IconButton } from '../ui/button';
 import { op, server, DEFAULT_SERVER } from '../api';
 import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, setMode } from '../store';
 import { panels, subs, toggleSub } from '../panels';
+import { Button as Press } from 'nsh/base';
+import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
+
+/** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
+function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
+  const typed = signal('');
+  const problem = signal<string | null>(null);
+  const mine = () => custom()[props.a.id] !== undefined;
+  return (
+    <View class="gap-(--space-1)" testID={`key-${props.a.id}`}>
+      <View class="h-10 flex-row items-center gap-(--space-3)">
+        <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{props.a.label}</Text>
+        {props.editing ? (
+          <View class="w-40">
+            <TextField
+              value={typed()}
+              onChange={(v) => {
+                typed.set(v);
+                problem.set(null);
+              }}
+              onSubmit={() => {
+                const why = setKeys(props.a.id, typed());
+                problem.set(why);
+                if (!why) props.onEdit(false);
+              }}
+              autoFocus
+              label={`${props.a.label} 的快捷键`}
+              placeholder={keysOf(props.a)}
+              testID={`key-input-${props.a.id}`}
+            />
+          </View>
+        ) : (
+          <Press
+            onPress={() => {
+              typed.set('');
+              props.onEdit(true);
+            }}
+            accessibilityLabel={`改 ${props.a.label} 的快捷键，现在是 ${shown(keysOf(props.a)) ?? keysOf(props.a)}`}
+            class="h-8 min-w-12 items-center justify-center rounded-(--radius-sm) bg-muted px-(--space-3) hover:bg-accent"
+            testID={`key-edit-${props.a.id}`}
+          >
+            <Text class="tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+              {shown(keysOf(props.a)) ?? keysOf(props.a)}
+            </Text>
+          </Press>
+        )}
+        {mine() ? <IconButton icon="undo-2" label={`${props.a.label} 恢复默认`} size="sm" onPress={() => setKeys(props.a.id, '')} /> : <View class="w-8" />}
+      </View>
+      {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+    </View>
+  );
+}
 
 function Row(props: { title: string; body?: string; children?: JSX.Element }) {
   return (
@@ -27,6 +79,7 @@ function Row(props: { title: string; body?: string; children?: JSX.Element }) {
 export function SettingsPane() {
   const address = signal(server());
   const dimension = signal('');
+  const editingKey = signal<string | null>(null);
   return (
     <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="settings">
       <Row title="外观">
@@ -60,12 +113,22 @@ export function SettingsPane() {
           testID="settings-engine"
         />
       </Row>
+      <Row
+        title="快捷键"
+        body="在聚焦的窗口里生效，输入框里打字时不生效。点按键改成自己的，写法如 space、shift+right、mod+k（mod 是 Mac 的 ⌘、其他系统的 Ctrl），回车确认。"
+      >
+        <View class="gap-(--space-1)">
+          {ACTIONS.map((a) => (
+            <KeyRow a={a} editing={editingKey() === a.id} onEdit={(on) => editingKey.set(on ? a.id : null)} />
+          ))}
+        </View>
+      </Row>
       <Row title="评价维度" body="整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。">
         <View class="gap-(--space-2)">
           {dimensions().map((d) => (
             <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
               <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                 {d.scored ? `${d.scored} 条 · 平均 ${d.mean}` : '还没打过分'}
               </Text>
               <IconButton

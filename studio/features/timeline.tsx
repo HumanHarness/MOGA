@@ -139,7 +139,7 @@ function NoteCard() {
         {/* who, when, on what */}
         <View class="flex-row items-center gap-(--space-2)">
           <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
-          <Text class={`flex-1 truncate ${small}`}>
+          <Text class={`tabular-nums flex-1 truncate ${small}`}>
             {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE[note()!.review ?? ''] ?? (note()!.status === 'resolved' ? ' · 已解决' : '')}`}
           </Text>
           <IconButton icon="quote" label="引用" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
@@ -188,7 +188,7 @@ function NoteCard() {
           </View>
         </If>
         <If when={note()!.review === 'accepted'}>
-          <Text class={small} testID="review-accepted">
+          <Text class={`tabular-nums ${small}`} testID="review-accepted">
             {`你认可了这次修改${note()!.keep?.length ? `，记下了这 ${note()!.keep!.length} 处改动，Agent 之后改的时候会参考` : ''}`}
           </Text>
         </If>
@@ -324,13 +324,13 @@ async function answer(n: Note | null) {
 }
 
 // ---- the lanes: every lane draws the same window of time (zoom and the time at its left edge), so they stay in line
-const zoom = signal(1);
+export const zoom = signal(1);
 const width = signal(0);
 const left = signal(0);
 const pps = computed(() => (Math.max(width() - 16, 100) / (timeline()?.duration || 1)) * zoom());
 const extent = computed(() => (timeline()?.duration || 1) * pps() + 16);
 /** Zooms, keeping the playhead where it is on screen when it can. */
-function zoomTo(z: number) {
+export function zoomTo(z: number) {
   const d = timeline()?.duration || 1;
   const next = Math.max(1, Math.min(24, z));
   zoom.set(next);
@@ -730,7 +730,7 @@ export function TimelinePanel() {
                 testID="select-composition"
               >
                 <Icon name="film" size={16} tone="muted-foreground" />
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
+                <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
               <HeaderCell

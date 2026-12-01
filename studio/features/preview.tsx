@@ -2,8 +2,8 @@
 // A person points at components, not pixels: hovering outlines the component under the pointer, a click picks it (a
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
-import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type ScrollRef, type WebViewRef } from 'nsh';
-import { Button as Press, Slider } from 'nsh/base';
+import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type InputRef, type ScrollRef, type WebViewRef } from 'nsh';
+import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -16,7 +16,9 @@ import {
   closeTab,
   composition,
   dimensions,
-  fmt,
+  setTimeUnit,
+  stamp,
+  timeUnit,
   info,
   lang,
   reference,
@@ -64,6 +66,7 @@ import {
   writing,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
+import { FormatChip, openFormat } from './format';
 
 let web: WebViewRef | null = null;
 const post = (m: object) => web?.postMessage(JSON.stringify(m));
@@ -343,7 +346,7 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
       </View>
       <View class="flex-row items-center gap-(--space-2)">
         <Icon name="film" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
           {spanText()}
         </Text>
         <View class="flex-1" />
@@ -522,6 +525,7 @@ const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
 function Tabs() {
   const items = computed(() => [
+    { value: 'new:composition', title: '新建合成…' },
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `合成 · ${c.title}` })),
     ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `素材 · ${a}` })),
     ...references().map((r) => ({ value: `reference:${r.path}`, title: `参考 · ${r.name}` })),
@@ -602,6 +606,7 @@ function Tabs() {
         value={null}
         icon="plus"
         onChange={(v) => {
+          if (v === 'new:composition') return openFormat('new');
           const [kind, ...rest] = v.split(':');
           openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
         }}
@@ -673,6 +678,9 @@ function Toolbar() {
     <PanelHeader>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
+      <If when={composition()}>
+        <FormatChip />
+      </If>
       <If when={showing() && !reference()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
@@ -693,6 +701,62 @@ export function parseTime(text: string): number | null {
     .replace(/s$/, '')
     .match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
   return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+}
+
+/**
+ * The time under the preview as one chip: the left half switches what it counts (a timestamp or frames), the right
+ * half shows where the playhead is and takes a time or a frame number to go to, following as it is typed.
+ */
+function Clock(props: { jump: string; onJump: (v: string) => void }) {
+  const fps = () => timeline()?.fps ?? 30;
+  const d = () => timeline()?.duration ?? 0;
+  const frames = () => timeUnit() === 'frame';
+  const editing = signal(false);
+  let field: InputRef | undefined;
+  const now = () => (frames() ? String(Math.round(playhead() * fps())) : stamp(playhead()));
+  const go = (v: string) => {
+    const t = frames() ? (/^\d+$/.test(v.trim()) ? Number(v.trim()) / fps() : null) : parseTime(v);
+    if (t === null) return;
+    playing.set(false);
+    seek(Math.min(t, Math.max(0, d() - 1 / fps())));
+  };
+  return (
+    <View class="h-10 flex-row items-center rounded-(--radius) bg-muted" testID="clock-chip">
+      <Press
+        onPress={() => setTimeUnit(frames() ? 'time' : 'frame')}
+        accessibilityLabel={frames() ? '按帧计，换成时间' : '按时间计，换成帧'}
+        class="h-10 flex-row items-center gap-(--space-1) rounded-l-(--radius) pl-(--space-3) pr-(--space-2) hover:bg-accent"
+        testID="clock-unit"
+      >
+        <Icon name={frames() ? 'film' : 'clock'} size={16} tone="muted-foreground" />
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground">{frames() ? '帧' : '秒'}</Text>
+      </Press>
+      <Input
+        value={editing() ? props.jump : now()}
+        onChange={({ value }) => {
+          props.onJump(value);
+          // the frame follows as it is typed
+          go(value);
+        }}
+        onFocus={() => {
+          editing.set(true);
+          props.onJump('');
+        }}
+        onBlur={() => editing.set(false)}
+        onSubmit={() => {
+          // Return goes there and gives the keys back to the shortcuts
+          props.onJump('');
+          editing.set(false);
+          field?.blur();
+        }}
+        ref={(r: InputRef) => (field = r)}
+        placeholder={now()}
+        accessibilityLabel={frames() ? '跳到第几帧' : '跳到时间（秒或 分:秒）'}
+        class="h-10 w-24 px-(--space-2) tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
+        testID="clock"
+      />
+    </View>
+  );
 }
 
 export function PreviewPane() {
@@ -716,7 +780,7 @@ export function PreviewPane() {
       >
         <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
           <View style={{ width: size().width, height: size().height }}>
-            <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
+            <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
               <If when={stageHtml()}>
                 <WebView
                   ref={(r) => (web = r)}
@@ -781,23 +845,7 @@ export function PreviewPane() {
                 thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
               />
             </View>
-            <View class="w-32">
-              <TextField
-                value={jump()}
-                onChange={(v) => {
-                  jump.set(v);
-                  // the frame follows as the time is typed
-                  const t = parseTime(v);
-                  if (t === null) return;
-                  playing.set(false);
-                  seek(Math.min(t, d()));
-                }}
-                onSubmit={() => jump.set('')}
-                label="跳到时间（秒）"
-                placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
-                testID="clock"
-              />
-            </View>
+            <Clock jump={jump()} onJump={jump.set} />
             <Button
               label={circling() ? '取消圈选' : '圈选'}
               icon="scan"

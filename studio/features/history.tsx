@@ -12,7 +12,7 @@ import { op, type Commit, type Diff, type FieldChange } from '../api';
 import { asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
 
-const OP: Record<string, string> = {
+export const OP: Record<string, string> = {
   start: '开始记录',
   outside: '在 MOGA 之外改的',
   put_composition: '写入合成',
@@ -33,6 +33,10 @@ const OP: Record<string, string> = {
   accept_rule: '加规则',
   link_reference: '链接参考',
   restore: '恢复版本',
+  undo: '撤回',
+  redo: '重做',
+  new_composition: '新建合成',
+  set_format: '改画幅帧率',
 };
 /** What a commit did, in words: a snapshot's name, the message the author wrote, or the operation and what it touched. */
 export function commitTitle(c: Commit) {
@@ -108,7 +112,7 @@ function Detail(props: { c: Commit }) {
         <View class="gap-(--space-2)">
           <View class="flex-row items-center gap-(--space-2)">
             <Icon name={FILE_ICON(f.path)} size={16} tone="primary" />
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
               {fileName(f.path)}
               {f.status === 'added' ? ' · 新建' : f.status === 'removed' ? ' · 删除' : ` · 改了 ${f.changes.length} 处`}
             </Text>
@@ -117,7 +121,9 @@ function Detail(props: { c: Commit }) {
             <Change f={x} />
           ))}
           <If when={f.changes.length > 12}>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">还有 {String(f.changes.length - 12)} 处</Text>
+            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              还有 {String(f.changes.length - 12)} 处
+            </Text>
           </If>
         </View>
       ))}

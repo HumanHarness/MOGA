@@ -32,6 +32,7 @@ export const ICONS = [
   'search',
   'trash',
   'rotate-ccw-clock',
+  'clock',
   'square-pen',
   'app-window',
   'mic',

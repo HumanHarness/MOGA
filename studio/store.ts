@@ -27,6 +27,19 @@ import { streamTurn } from './chat-stream';
 import { openSide } from './panels';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
+/** A time as a timestamp: m:ss.cc (0:04.97). */
+export const stamp = (t: number) => {
+  const cs = Math.round(Math.max(0, t) * 100);
+  const m = Math.floor(cs / 6000);
+  return `${m}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+/** How the preview's clock counts: a timestamp, or frames. Remembered. */
+export const timeUnit = signal<'time' | 'frame'>('time');
+void Storage.getItem('moga.timeUnit').then((v) => (v === 'frame' || v === 'time') && timeUnit.set(v));
+export const setTimeUnit = (u: 'time' | 'frame') => {
+  timeUnit.set(u);
+  void Storage.setItem('moga.timeUnit', u);
+};
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
@@ -58,6 +71,14 @@ export async function restoreTo(commit: string, before = false, message?: string
   await Promise.all([refresh(), loadVersions()]);
 }
 export const error = signal('');
+/** A short word on what just happened (撤回了…), shown for a moment at the bottom of the window. */
+export const notice = signal('');
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+export function tell(text: string) {
+  notice.set(text);
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => notice.set(''), 3000);
+}
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
 // conversations start with

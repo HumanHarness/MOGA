@@ -278,7 +278,7 @@ function Crumbs() {
             accessibilityLabel={`打开文件夹 ${p}`}
           >
             <Text
-              class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${k === parts().length - 1 ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+              class={`tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) ${k === parts().length - 1 ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
             >
               {p}
             </Text>
@@ -323,7 +323,7 @@ function ItemRow(props: { r: Row }) {
         <Icon name={KIND_ICON[r.kind]} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
         <View class="flex-1 gap-(--space-1)">
           <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
-          <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
             {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${r.detail}` : r.detail}
           </Text>
         </View>

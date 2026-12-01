@@ -3,7 +3,7 @@
 // Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
 // (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
 // panels.tsx, so a plugin can add one or replace a built-in.
-import { colorScheme, computed, effect, mount, Storage, View } from 'nsh';
+import { colorScheme, computed, effect, mount, Storage, Text, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { Panel, PanelBody, PanelHeader } from './ui/panel';
@@ -18,8 +18,10 @@ import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { panels, pinned, registerPanel, side, subs, togglePin, toggleSide, toggleSub, type PanelDef } from './panels';
-import { error, loadChats, loadProject, mode } from './store';
+import { error, loadChats, loadProject, mode, notice } from './store';
 import { projectId } from './api';
+import { bindShortcuts } from './shortcuts';
+import { FormatDialog } from './features/format';
 
 registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
@@ -52,6 +54,7 @@ function Framed(props: { p: PanelDef; onClose: () => void }) {
 }
 
 function App() {
+  bindShortcuts();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   // the window comes back on the project it was on last; one the server no longer has falls back to the one it started with
   void Storage.getItem('moga.project')
@@ -101,6 +104,15 @@ function App() {
           </ResizablePanelGroup>
         </ResizablePanel>
       </ResizablePanelGroup>
+      <FormatDialog />
+      {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
+      {notice() ? (
+        <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'none' }}>
+          <View class="rounded-(--radius) bg-inverse-surface px-(--space-5) py-(--space-3) shadow-lg" testID="notice">
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-inverse-on-surface">{notice()}</Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }

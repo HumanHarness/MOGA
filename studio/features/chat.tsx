@@ -55,6 +55,10 @@ const TOOL_NAME: Record<string, string> = {
   promote_example: '复用正例',
   use_template: '插入模板',
   set_props: '改属性',
+  new_composition: '新建合成',
+  set_format: '改画幅帧率',
+  undo: '撤回',
+  redo: '重做',
   set_motion: '改动效',
   patch_composition: '改文档',
   lint: '检查',
@@ -146,7 +150,7 @@ function Sessions() {
                   <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
                     {c.status === 'running' ? '正在回答…' : c.preview || '还没有消息'}
                   </Text>
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
+                  <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${ENGINE_NAME[c.engine] ?? c.engine} · ${c.count} 条 · ${ago(c.last)}`}</Text>
                 </View>
               </Press>
               <IconButton
