@@ -938,7 +938,7 @@ function Composer() {
                 ])(),
               )
             }
-            class="max-h-60 min-h-10 px-(--space-2) py-(--space-2)"
+            class="max-h-60 min-h-10 px-(--space-2) pt-(--space-3) pb-(--space-1)"
             classes={{ content: 'text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground', placeholder: 'text-muted-foreground' }}
             testID="composer"
           />
