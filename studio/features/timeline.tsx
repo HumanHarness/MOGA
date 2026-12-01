@@ -421,6 +421,7 @@ const brushed = (track?: number) => {
   return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
+let scrubFrom = { x: 0, page: 0 };
 function Lane(props: {
   row: string;
   children?: JSX.Element | JSX.Element[] | null;
@@ -440,8 +441,15 @@ function Lane(props: {
         class="absolute inset-y-0"
         style={{ left: -left() * pps(), width: extent() }}
         onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => (props.scrub ? props.scrub(e.locationX) : brushStart(e, e.locationX / pps(), props.track))}
-        onResponderMove={(e) => (props.scrub ? props.scrub(e.locationX) : brushMove(e))}
+        // a scrub follows the pointer from where it went down: locationX stays in the view the finger went down on,
+        // so after the first point it is the pointer's travel (pageX) that moves the playhead, not where it is now
+        // over whichever mark or label lies under it
+        onResponderGrant={(e) => {
+          if (!props.scrub) return brushStart(e, e.locationX / pps(), props.track);
+          scrubFrom = { x: e.locationX, page: e.pageX };
+          props.scrub(e.locationX);
+        }}
+        onResponderMove={(e) => (props.scrub ? props.scrub(scrubFrom.x + e.pageX - scrubFrom.page) : brushMove(e))}
         onResponderRelease={props.scrub ? undefined : brushEnd}
         onResponderTerminate={props.scrub ? undefined : brushEnd}
         accessibilityLabel={props.label}
@@ -449,7 +457,7 @@ function Lane(props: {
         <If when={span().to > span().from}>
           <View
             class={`absolute top-0 bottom-0 ${brushed(props.track) ? 'bg-primary/25' : 'bg-primary/10'}`}
-            style={{ left: span().from * pps(), width: (span().to - span().from) * pps() }}
+            style={{ left: span().from * pps(), width: (span().to - span().from) * pps(), pointerEvents: 'none' }}
           />
         </If>
         {props.children}
@@ -465,18 +473,18 @@ function Ruler(props: { pps: number; d: number }) {
     <Lane row={ROW.ruler} scrub={at} label="时间尺" testID="ruler">
       {r().out.map((k) => (
         <>
-          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`} style={{ left: k.x }} />
+          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`} style={{ left: k.x, pointerEvents: 'none' }} />
           {k.major ? (
             <Text
               class="absolute top-(--space-2) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
-              style={{ left: k.x + 4 }}
+              style={{ left: k.x + 4, pointerEvents: 'none' }}
             >
               {label(k.t, r().major)}
             </Text>
           ) : null}
         </>
       ))}
-      <View class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive" style={{ left: playhead() * props.pps - HEAD / 2 }} testID="playhead" />
+      <View class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive" style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }} testID="playhead" />
       <If when={selection()}>
         <Handle end="from" />
         <Handle end="to" />
