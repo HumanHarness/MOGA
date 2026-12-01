@@ -35,6 +35,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:launcher');
     await app.press('id:preset-simple');
     await app.screenshot(out(`launcher-simple-${colorScheme}`));
+    // confirmed once, the look and the panels are left to Settings
+    await app.press('id:launch-look-done');
+    await app.waitUntil(() => !app.shows('id:launch-look'), { timeout: 3000 });
+    await app.screenshot(out(`launcher-confirmed-${colorScheme}`));
     await app.press(`id:launch-recent >> text:新品发布 ${colorScheme}`);
     await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
     await app.wait(500);
@@ -78,3 +82,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1500);
     await app.screenshot(out(`launcher-ask-done-${colorScheme}`));
   }, 240000);
+
+// an AI set up before folds the choice away: its name, and a way to change it
+test('start screen: the AI set up before', async () => {
+  const app = await open('../App.tsx', {
+    width: 1440,
+    height: 900,
+    colorScheme: 'light',
+    network: 'live',
+    storage: { 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.settings': JSON.stringify({ engine: 'deepseek' }) },
+  });
+  await app.waitFor('id:launch-ai-chosen', { timeout: 20000 });
+  expect(app.shows('id:launch-engine-deepseek')).toBe(false);
+  expect(app.shows('id:launch-look')).toBe(false);
+  await app.wait(2500);
+  await app.screenshot(out('launcher-returning'));
+  await app.press('id:launch-ai-change');
+  await app.waitFor('id:launch-engine-deepseek');
+});

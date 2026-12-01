@@ -11,7 +11,7 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { op, WEB, type EngineId, type ProjectEntry } from '../api';
-import { engines, info, launching, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { defaultEngine, engines, info, launching, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
@@ -31,6 +31,16 @@ const firstTime = signal(false);
 void Storage.getItem('moga.onboarded')
   .catch(() => '1')
   .then((v) => firstTime.set(!v));
+
+/** The look and the layout were confirmed once: the start screen leaves them to Settings from then on. */
+const setUp = signal(true);
+void Storage.getItem('moga.setup')
+  .catch(() => 'done')
+  .then((v) => setUp.set(v === 'done'));
+const confirmSetup = () => {
+  setUp.set(true);
+  void Storage.setItem('moga.setup', 'done');
+};
 
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -131,12 +141,16 @@ const wish = signal('');
 const who = signal<EngineId | null>(null);
 const starting = signal(false);
 const keying = signal(false);
+/** Picking another AI than the one already set up. */
+const changing = signal(false);
 
 /** Say what to make, pick who makes it: a new project for it, and the Studio opens on the agent making it. */
 function Ask() {
   const ready = () => engines().filter((e) => e.ok);
   // on the web nothing answers before a key is in: the place for it is open from the start
   const keyNeeded = () => WEB && !ready().length;
+  // an AI picked before that still answers: it is the one, and the choice folds away
+  const chosen = () => (changing() ? null : (ready().find((e) => e.id === defaultEngine()) ?? null));
   const to = () => (ready().some((e) => e.id === who()) ? who() : (sendingTo() ?? ready()[0]?.id ?? null));
   const go = async () => {
     const text = wish().trim();
@@ -151,6 +165,7 @@ function Ask() {
           return null;
         });
       saveSettings({ engine: engine });
+      changing.set(false);
       leave();
       await goTo(p!.id);
       openSide('chat');
@@ -175,20 +190,32 @@ function Ask() {
       />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">{tr('launcher.hand_to')}</Text>
-        {ready().map((e) => (
-          <Chip label={e.label} selected={to() === e.id} onPress={() => who.set(e.id)} testID={`launch-engine-${e.id}`} />
-        ))}
-        <If when={!ready().length}>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {WEB ? tr('launcher.need_key_web') : tr('launcher.need_agent')}
-          </Text>
-        </If>
-        <If when={!keyNeeded()}>
-          <Chip
-            label={keying() ? tr('launcher.key_hide') : ready().length ? tr('launcher.key_use') : tr('launcher.key_fill')}
-            onPress={() => keying.set(!keying())}
-            testID="launch-key"
-          />
+        <If
+          when={!chosen()}
+          else={
+            <>
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground" testID="launch-ai-chosen">
+                {chosen()?.label ?? ''}
+              </Text>
+              <Button variant="text" size="sm" label={tr('launcher.change_ai')} onPress={() => changing.set(true)} testID="launch-ai-change" />
+            </>
+          }
+        >
+          {ready().map((e) => (
+            <Chip label={e.label} selected={to() === e.id} onPress={() => who.set(e.id)} testID={`launch-engine-${e.id}`} />
+          ))}
+          <If when={!ready().length}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {WEB ? tr('launcher.need_key_web') : tr('launcher.need_agent')}
+            </Text>
+          </If>
+          <If when={!keyNeeded()}>
+            <Chip
+              label={keying() ? tr('launcher.key_hide') : ready().length ? tr('launcher.key_use') : tr('launcher.key_fill')}
+              onPress={() => keying.set(!keying())}
+              testID="launch-key"
+            />
+          </If>
         </If>
         <View class="flex-1" />
         <Button
@@ -199,7 +226,7 @@ function Ask() {
           testID="launch-ask-go"
         />
       </View>
-      <If when={keying() || keyNeeded()}>
+      <If when={!chosen() && (keying() || keyNeeded())}>
         <ProviderSettings />
       </If>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('launcher.start_note')}</Text>
@@ -311,20 +338,26 @@ function Page() {
           </Section>
         </If>
 
-        <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
-          <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)">
-            <View class="flex-row items-center gap-(--space-3)">
-              <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
-              <AppearancePick />
+        {/* asked until confirmed once; after that the look and the panels are in Settings */}
+        <If when={!setUp()}>
+          <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
+            <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-look">
+              <View class="flex-row items-center gap-(--space-3)">
+                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
+                <AppearancePick />
+              </View>
+              <View class="gap-(--space-2)">
+                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+                  {tr('settings.section.panels')}
+                </Text>
+                <PresetPick />
+              </View>
+              <View class="flex-row justify-end">
+                <Button label={tr('launcher.look_done')} icon="check" onPress={confirmSetup} testID="launch-look-done" />
+              </View>
             </View>
-            <View class="gap-(--space-2)">
-              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                {tr('settings.section.panels')}
-              </Text>
-              <PresetPick />
-            </View>
-          </View>
-        </Section>
+          </Section>
+        </If>
       </View>
     </Scroll>
   );
