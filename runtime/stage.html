@@ -87,6 +87,21 @@
         display: block;
         border-radius: inherit;
       }
+      /* a frozen piece of a website: its own styles are written on every element, the stage's must not reach in */
+      .layer.html {
+        line-height: normal;
+        letter-spacing: normal;
+      }
+      .layer.html > .frozen {
+        transform-origin: 0 0;
+      }
+      .layer.html img {
+        width: auto;
+        height: auto;
+        object-fit: fill;
+        display: inline;
+        border-radius: 0;
+      }
     </style>
   </head>
   <body>

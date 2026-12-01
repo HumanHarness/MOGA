@@ -34,7 +34,7 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
 /** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component';
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'html';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
@@ -61,6 +61,10 @@ export type Asset = {
  * its beat and fading in over 3 frames, the caret solid while typing (use it instead of keying `typed`).
  * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
  * to [1, 1]) must be inside that layer's box when the layer is pressed.
+ * rect layers take fill, radius, and stroke (a colour) with strokeWidth (px) for an outline: a ring is a square rect with radius half its size.
+ * html layers take src (a /sites/<name>/html/... piece of a captured page: its own markup, styles and fonts), w (scales
+ * it, keeping its proportions), h (crops it) and build (seconds: from then its blocks enter one after another, each
+ * rising 24 px and fading in over 0.5 s, buildGap s apart, 0.12 by default), so a page part assembles itself.
  * on: this layer is pinned to the named layer's edge or corner (a badge on an avatar): it may overlap it, but may hang
  * off it by at most half its own size.
  */
@@ -173,6 +177,8 @@ export type Meta = {
   from?: Origin;
   /** Sound under the picture (music, a voice-over, effects), mixed in when a video is rendered. */
   sounds?: Sound[];
+  /** Stylesheets of @font-face rules the stage loads (the kept sites' fonts, /sites/<name>/fonts.css); set by the project, not written. */
+  fonts?: string[];
 };
 /**
  * A sound clip on the video's timeline: src under media/ (or a linked absolute path), at = video seconds it starts,

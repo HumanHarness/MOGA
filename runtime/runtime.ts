@@ -63,6 +63,11 @@ type Theme = 'light' | 'dark';
         }
         e.classList.add('layer', l.type);
         e.dataset.layer = l.id;
+        if (l.type === 'html') {
+          const f = document.createElement('div');
+          f.className = 'frozen';
+          e.appendChild(f);
+        }
         if (l.type === 'image' || l.type === 'video') {
           const img = document.createElement('img');
           if (l.type === 'image') img.src = local(String(l.props.src));
@@ -81,6 +86,29 @@ type Theme = 'light' | 'dark';
   // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
   function local(src: string) {
     return src.startsWith('/') ? '..' + src : src;
+  }
+
+  // An "html" layer shows a frozen piece of a website (props.src: /sites/<name>/html/….html, every style written on
+  // its elements): fetched once, its own /sites/… pictures pointed at this page's project like local() does.
+  const frozenHtml = new Map<string, Promise<string>>();
+  async function fillHtml(e: HTMLElement, src: string) {
+    if (!frozenHtml.has(src))
+      frozenHtml.set(
+        src,
+        fetch(local(src))
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((h) => h.replace(/(["(])\/sites\//g, '$1../sites/'))
+          .catch(() => ''),
+      );
+    const f = e.firstElementChild as HTMLElement;
+    f.innerHTML = await frozenHtml.get(src)!;
+    const root = f.firstElementChild as HTMLElement | null;
+    e.dataset.w = String(parseFloat(root?.style.width || '') || 0);
+    // the blocks a build reveals: down through single-child wrappers to the first level with several children
+    let box = root;
+    while (box && box.children.length === 1) box = box.firstElementChild as HTMLElement;
+    (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks = box ? ([...box.children] as HTMLElement[]) : [];
+    await Promise.all([...f.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
   }
 
   // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
@@ -236,7 +264,9 @@ type Theme = 'light' | 'dark';
       } else e.textContent = full;
       if (!p.split || p.caret || p.typed !== undefined || l.typing) (e as LayerEl & { _units?: string })._units = undefined;
       e.style.letterSpacing = p.letterSpacing !== undefined ? `${p.letterSpacing}em` : '';
-      e.style.fontFamily = FONTS[String(p.font || 'sans')] || '';
+      // a font the stage does not bundle is a family name: a kept site's own face (meta.fonts), or one installed
+      const font = String(p.font || 'sans');
+      e.style.fontFamily = font in FONTS ? FONTS[font] : `"${font.replace(/"/g, '')}", 'Noto Sans SC', sans-serif`;
       e.style.fontSize = p.fontSize + 'px';
       e.style.fontWeight = String(p.fontWeight || 700);
       e.style.color = p.color;
@@ -251,7 +281,30 @@ type Theme = 'light' | 'dark';
       e.style.height = h + 'px';
       e.style.background = p.fill || 'transparent';
       e.style.borderRadius = (p.radius || 0) + 'px';
+      // an outline (a ring, a frame, a line drawing): stroke is its colour, strokeWidth its px, drawn inside the box
+      e.style.boxSizing = 'border-box';
+      e.style.border = p.stroke ? `${p.strokeWidth ?? 2}px solid ${p.stroke}` : '';
       if (p.shadow) e.style.boxShadow = '0 30px 80px -30px rgba(15,17,21,.35), 0 8px 24px -12px rgba(15,17,21,.18)';
+    } else if (l.type === 'html') {
+      // the piece keeps its own size and layout; w (when given) scales it, keeping its proportions
+      const native = Number(e.dataset.w) || w;
+      const k = w && native ? w / native : 1;
+      const f = e.firstElementChild as HTMLElement;
+      f.style.transform = k === 1 ? '' : `scale(${k})`;
+      e.style.width = (w || native) + 'px';
+      e.style.height = h ? h + 'px' : '';
+      e.style.borderRadius = (p.radius || 0) + 'px';
+      e.style.overflow = h ? 'hidden' : '';
+      const blocks = (e as HTMLElement & { _blocks?: HTMLElement[] })._blocks ?? [];
+      if (p.build !== undefined) {
+        const gap = p.buildGap ?? 0.12;
+        blocks.forEach((b, i) => {
+          const q = Math.min(1, Math.max(0, (lt - p.build - i * gap) / 0.5));
+          const eased = 1 - Math.pow(1 - q, 3);
+          b.style.opacity = String(eased);
+          b.style.translate = `0 ${(24 * (1 - eased)).toFixed(2)}px`;
+        });
+      }
     } else if (l.type === 'component') {
       const ce = e._c!;
       for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
@@ -400,6 +453,23 @@ type Theme = 'light' | 'dark';
     build();
     window.TOTAL = duration(C);
     window.FRAMES = C.frames;
+    // a kept site's own fonts, then its frozen pieces
+    for (const href of C.meta.fonts ?? []) {
+      if (document.querySelector(`link[data-fonts="${href}"]`)) continue;
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = local(href);
+      link.dataset.fonts = href;
+      const done = new Promise((r) => (link.onload = link.onerror = r));
+      document.head.appendChild(link);
+      await done;
+    }
+    await Promise.all(
+      C.scenes.flatMap((s) =>
+        s.layers.filter((l) => l.type === 'html' && l.props.src).map((l) => fillHtml(nodes.get(s.id + '/' + l.id)!, String(l.props.src))),
+      ),
+    );
+    const families = new Set(C.scenes.flatMap((s) => s.layers.map((l) => String(l.props.font || 'sans')).filter((f) => !(f in FONTS))));
     // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
     // otherwise unicode-range chunks load lazily mid-render and frames differ run to run
     const text = C.scenes.flatMap((s) => s.layers.map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || ''))).join('');
@@ -413,6 +483,7 @@ type Theme = 'light' | 'dark';
     await Promise.all(
       ['400', '500'].flatMap((w) => [document.fonts.load(`${w} 40px "Noto Serif"`, text), document.fonts.load(`${w} 40px "JetBrains Mono"`, text)]),
     );
+    await Promise.all([...families].flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`, text).catch(() => []))));
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
     await renderFrame(lastT);

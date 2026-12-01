@@ -18,8 +18,8 @@ import type { Browser, Page } from 'playwright';
 import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
-import type { SiteCapture, SiteSection, SiteStyle } from './sites.ts';
-import { findSections, hideConsent, readSiteStyle } from './site-style.ts';
+import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
+import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
@@ -435,6 +435,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         let full = { w: 0, h: 0 };
         const shots: Record<string, string> = {};
         const sections: SiteSection[] = [];
+        let kept: { parts: SitePart[]; fonts?: string } = { parts: [] };
         for (const theme of ['light', 'dark'] as const) {
           const ctx = yield* Effect.acquireRelease(
             attempt('open browser context', () => b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme })),
@@ -443,6 +444,18 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
           const p = yield* attempt('open page', () => ctx.newPage());
           yield* attempt(`load ${url}`, () => p.goto(url, { waitUntil: 'networkidle', timeout: 45_000 }).then(() => p.waitForTimeout(800)));
           yield* attempt('hide consent banners', () => p.evaluate(hideConsent));
+          // scroll through once, so lazy pictures load before anything is read or frozen
+          if (theme === 'light')
+            yield* attempt('scroll', () =>
+              p.evaluate(async () => {
+                for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.8) {
+                  scrollTo(0, y);
+                  await new Promise((r) => setTimeout(r, 120));
+                }
+                scrollTo(0, 0);
+                await new Promise((r) => setTimeout(r, 300));
+              }),
+            );
           shots[theme] = path.join(outDir, `${theme}.png`);
           yield* attempt('screenshot', () => p.screenshot({ path: shots[theme] }));
           if (theme === 'light') {
@@ -460,9 +473,22 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
               yield* attempt('section', () => p.screenshot({ path: shot, fullPage: true, clip: { x, y, width: w, height: h } }));
               sections.push({ shot, heading, text, y, w, h });
             }
+            // the page itself, not pictures of it: its parts and their pieces as HTML with the styles written on,
+            // their images and the site's own fonts kept beside them, so a promo rebuilds the real elements
+            const frozen = yield* attempt('freeze parts', () => p.evaluate(freezeParts, parts));
+            const sheets = yield* attempt('read sheets', () => p.evaluate(readSheets));
+            kept = yield* attempt('keep parts', () =>
+              keepParts(
+                p,
+                outDir,
+                frozen,
+                sheets,
+                style!.fonts.map((f) => f.family),
+              ),
+            );
           } else style!.darkVars = ((yield* attempt('read dark style', () => p.evaluate(readSiteStyle))) as SiteStyle).vars;
         }
-        return { url, title, shots, style: style!, sections, full };
+        return { url, title, shots, style: style!, sections, full, ...kept };
       }),
     );
   }
@@ -563,4 +589,104 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
   if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
   if (r.status) throw new Error(r.stderr.toString());
   return out;
+}
+
+// Writes the frozen parts under <outDir>/html/ and brings what they point at home: every picture they load goes to
+// <outDir>/assets/ and the @font-face files of the fonts the page uses to <outDir>/fonts/ (with fonts.css), each
+// rewritten to its /sites/<name>/… address so the stage draws them without the network.
+async function keepParts(
+  p: Page,
+  outDir: string,
+  frozen: FrozenPart[],
+  sheets: { href?: string; text?: string }[],
+  families: string[],
+): Promise<{ parts: SitePart[]; fonts?: string }> {
+  const at = `/sites/${path.basename(outDir)}/`;
+  for (const d of ['html', 'assets', 'fonts']) fs.mkdirSync(path.join(outDir, d), { recursive: true });
+  const got = new Map<string, string | null>();
+  let bytes = 0;
+  const fetchTo = async (u: string, dir: string, ext: string): Promise<string | null> => {
+    if (got.has(u)) return got.get(u)!;
+    let local: string | null = null;
+    try {
+      const r = await p.request.get(u, { timeout: 15_000 });
+      const body = await r.body();
+      if (r.ok() && bytes + body.length < 60e6) {
+        bytes += body.length;
+        const type = r.headers()['content-type'] || '';
+        const x = /svg/.test(type)
+          ? '.svg'
+          : /png/.test(type)
+            ? '.png'
+            : /webp/.test(type)
+              ? '.webp'
+              : /avif/.test(type)
+                ? '.avif'
+                : /gif/.test(type)
+                  ? '.gif'
+                  : /jpe?g/.test(type)
+                    ? '.jpg'
+                    : ext;
+        const name = `${got.size}${x}`;
+        fs.writeFileSync(path.join(outDir, dir, name), body);
+        local = at + dir + '/' + name;
+      }
+    } catch {
+      // a picture that will not come stays a link
+    }
+    got.set(u, local);
+    return local;
+  };
+  const home = async (html: string) => {
+    const urls = new Set<string>();
+    for (const m of html.matchAll(/(?:src="|url\(&quot;|url\(")(https?:[^"&)]+)/g)) urls.add(m[1]);
+    let out = html;
+    for (const u of urls) {
+      const local = await fetchTo(u.replace(/&amp;/g, '&'), 'assets', '.img');
+      if (local) out = out.split(u).join(local);
+    }
+    return out;
+  };
+  const write = (file: string, html: string) => {
+    fs.writeFileSync(path.join(outDir, 'html', file), html);
+    return at + 'html/' + file;
+  };
+  const parts: SitePart[] = [];
+  for (const [i, f] of frozen.entries()) {
+    const name = i === 0 && f.heading === 'header' ? 'header' : `part-${i}`;
+    const elements = [];
+    for (const [j, e] of f.elements.entries()) elements.push({ ...e, html: write(`${name}-${j + 1}.html`, await home(e.html)) });
+    parts.push({ heading: f.heading, text: f.text, x: f.x, y: f.y, w: f.w, h: f.h, html: write(`${name}.html`, await home(f.html)), elements });
+  }
+  // the page's own fonts: @font-face rules of the families it uses, from every sheet (fetched when on another origin)
+  const used = new Set(families.map((f) => f.toLowerCase()));
+  const faces: string[] = [];
+  for (const sh of sheets) {
+    let text = sh.text ?? '';
+    if (sh.href)
+      try {
+        const r = await p.request.get(sh.href, { timeout: 15_000 });
+        if (r.ok()) text = await r.text();
+      } catch {
+        continue;
+      }
+    for (const face of text.match(/@font-face\s*{[^}]*}/g) ?? []) {
+      const family = /font-family:\s*["']?([^;"']+)/.exec(face)?.[1]?.trim();
+      if (!family || !used.has(family.toLowerCase()) || faces.length >= 80) continue;
+      let rule = face;
+      for (const m of face.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)) {
+        if (m[1].startsWith('data:')) continue;
+        const abs = new URL(m[1], sh.href || p.url()).href;
+        const local = await fetchTo(abs, 'fonts', path.extname(new URL(abs).pathname) || '.woff2');
+        rule = rule.split(m[0]).join(local ? `url("${local}")` : `url("${abs}")`);
+      }
+      faces.push(rule);
+    }
+  }
+  let fonts: string | undefined;
+  if (faces.length) {
+    fs.writeFileSync(path.join(outDir, 'fonts.css'), faces.join('\n') + '\n');
+    fonts = at + 'fonts.css';
+  }
+  return { parts, ...(fonts ? { fonts } : {}) };
 }
