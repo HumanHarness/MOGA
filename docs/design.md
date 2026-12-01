@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/references.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/references.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.

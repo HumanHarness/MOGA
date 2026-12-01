@@ -41,7 +41,8 @@
         "ops/organize.ts",
         "ops/history.ts",
         "ops/trail.ts",
-        "ops/projects.ts"
+        "ops/projects.ts",
+        "ops/exchange.ts"
       ],
       "dependsOn": [],
       "children": [

@@ -22,6 +22,8 @@ import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { keepOf, reminder, trail } from './trail.ts';
 import * as projects from './projects.ts';
+import * as exchange from './exchange.ts';
+import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -1320,6 +1322,12 @@ export const OPERATIONS: Operation[] = [
         q: { type: 'string' },
         tag: { type: 'string' },
         deep: { type: 'boolean', default: false },
+        scope: {
+          enum: ['here', 'all', 'shared'],
+          default: 'here',
+          description:
+            'here: this project; all: also the compositions and assets of every other project (to import); shared: what of this project other projects use',
+        },
       },
     },
     run: async (ctx, i) => {
@@ -1339,6 +1347,12 @@ export const OPERATIONS: Operation[] = [
         still?: string;
         clip?: string;
         gone?: boolean;
+        /** In another project (scope all): import_item copies it here. */
+        project?: { id: string; name: string };
+        /** A copy taken from another project. */
+        from?: { project: string; projectName?: string; name: string; version?: string };
+        /** Other projects that copied it. */
+        usedBy?: { project: string; projectName: string; as: string }[];
       };
       const rows: Row[] = [];
       const lib = new Library(ctx.project);
@@ -1401,6 +1415,32 @@ export const OPERATIONS: Operation[] = [
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
         });
+      // where each composition and asset came from, and who else uses it
+      const scope = i.scope ?? 'here';
+      const others = scope === 'here' ? [] : exchange.otherProjects(ctx.project);
+      const shared = new Map(
+        exchange.usedElsewhere(ctx.project, scope === 'here' ? exchange.otherProjects(ctx.project) : others).map((x) => [`${x.kind}:${x.name}`, x.usedBy]),
+      );
+      for (const r of rows) {
+        if (r.kind !== 'composition' && r.kind !== 'asset') continue;
+        const x = r.kind === 'composition' ? ctx.project.get('compositions', r.name).meta?.from : ctx.project.get('assets', r.name).from;
+        if (x) r.from = x;
+        const u = shared.get(`${r.kind}:${r.name}`);
+        if (u) r.usedBy = u;
+      }
+      if (scope === 'all')
+        for (const o of others) {
+          const project = { id: projects.idOf(o.dir), name: o.name };
+          for (const n of o.list('compositions')) {
+            const doc = o.get('compositions', n);
+            rows.push({ kind: 'composition', name: n, title: doc.meta?.title || n, detail: `合成 · ${o.name}`, folder: '', tags: [], project });
+          }
+          for (const n of o.list('assets')) {
+            const a = o.get('assets', n);
+            rows.push({ kind: 'asset', name: n, title: n, detail: `素材 · ${a.type} · ${o.name}`, folder: '', tags: [], project });
+          }
+        }
+      if (scope === 'shared') for (let k = rows.length - 1; k >= 0; k--) if (!rows[k].usedBy) rows.splice(k, 1);
       const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       const searching = words.length > 0 || !!i.tag || i.deep;
       const under = (f: string) => f === at || (searching && (at === '' || f.startsWith(at + '/')));
@@ -2188,6 +2228,49 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
     positional: ['name'],
     run: (_ctx, i) => projects.newProject(i.name, i.dir),
+  },
+  {
+    name: 'import_item',
+    fr: 'FR1',
+    description:
+      "Copy a composition or an asset into this project from another project (project: its id, from list_projects) or from an exported bundle (bundle: a .moga folder): with the assets its layers use and its media. The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: {
+        project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
+        bundle: { type: 'string' },
+        kind: { enum: ['composition', 'asset'] },
+        name: { type: 'string' },
+        as: { type: 'string' },
+      },
+    },
+    run: (ctx, i) => {
+      if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
+      const kind = i.kind === 'composition' ? 'compositions' : 'assets';
+      if (i.bundle) {
+        const b = exchange.readBundle(i.bundle);
+        return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, i.name, { as: i.as, from: b.name === i.name ? b.from : undefined });
+      }
+      return exchange.copyInto(new ProjectDir(projects.projectById(i.project).dir), ctx.project, kind, i.name, { as: i.as });
+    },
+  },
+  {
+    name: 'export_item',
+    fr: 'FR1',
+    description:
+      'Write a composition or an asset with the assets and media it needs to <to>/<name>.moga, a folder another project imports with import_item { bundle }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name', 'to'],
+      properties: {
+        kind: { enum: ['composition', 'asset'] },
+        name: { type: 'string' },
+        to: { type: 'string', description: 'The folder to write the bundle in' },
+      },
+    },
+    run: (ctx, i) => exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to),
   },
   {
     name: 'history',

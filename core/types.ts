@@ -37,7 +37,11 @@ export type LayerType = 'text' | 'rect' | 'image' | 'component';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
+/** Where a copy came from: the project (its id and name then), the item's name there, and its version when copied. */
+export type Origin = { project: string; projectName?: string; name: string; version?: string };
 export type Asset = {
+  /** Set on a copy taken from another project (ops/exchange.ts). */
+  from?: Origin;
   description?: string;
   allow?: LayoutAllow;
   type: LayerType;
@@ -152,6 +156,8 @@ export type Meta = {
   background?: string;
   seed?: string;
   variant?: string;
+  /** Set on a copy taken from another project (ops/exchange.ts). */
+  from?: Origin;
 };
 export type Doc = {
   version?: number;

@@ -69,18 +69,29 @@ if (fs.existsSync(log)) {
   const text = fs.readFileSync(log, 'utf8');
   const a = text.indexOf('perf drag begin'),
     b = text.indexOf('perf drag end');
-  const lines = a >= 0 && b > a ? text.slice(a, b).split('\n') : [];
+  // the first readout after "begin" still holds the second before the drag: it is left out
+  const lines =
+    a >= 0 && b > a
+      ? text
+          .slice(a, b)
+          .split('\n')
+          .filter((l) => /fps \d+\//.test(l))
+          .slice(1)
+      : [];
   const fps: number[] = [],
     frame: number[] = [],
+    p95: number[] = [],
     worst: number[] = [],
     cpu: number[] = [],
     mem: number[] = [];
   for (const l of lines) {
-    const m = /fps (\d+)\/\d+ frame ([\d.]+)\/[\d.]+\/([\d.]+)/.exec(l);
+    // frame mean/p50/p95/max over the last second
+    const m = /fps (\d+)\/\d+ frame ([\d.]+)\/[\d.]+\/([\d.]+)\/([\d.]+)/.exec(l);
     if (!m) continue;
     fps.push(+m[1]);
     frame.push(+m[2]);
-    worst.push(+m[3]);
+    p95.push(+m[3]);
+    worst.push(+m[4]);
     const c = /cpu (\d+)%/.exec(l),
       r = /mem ([\d.]+) MB/.exec(l);
     if (c) cpu.push(+c[1]);
@@ -91,6 +102,7 @@ if (fs.existsSync(log)) {
     const results: Metrics = {
       'drag.fps': med(fps),
       'drag.frame.meanms': +med(frame).toFixed(1),
+      'drag.frame.p95ms': +med(p95).toFixed(1),
       'drag.frame.maxms': +Math.max(...worst).toFixed(1),
       ...(cpu.length ? { 'drag.cpu%': Math.max(...cpu) } : {}),
       ...(mem.length ? { 'drag.memMB': Math.round(Math.max(...mem)) } : {}),

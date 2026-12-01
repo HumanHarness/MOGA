@@ -83,7 +83,17 @@ const probeFrames = (f: string) =>
 function framesAround(video: string, n: number): PNG[] {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-f-'));
   const pick = [n - 1, n, n + 1].filter((k) => k >= 0);
-  execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-vf', `select='${pick.map((k) => `eq(n\\,${k})`).join('+')}'`, '-vsync', '0', path.join(d, 'f%d.png')]);
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-i',
+    video,
+    '-vf',
+    `select='${pick.map((k) => `eq(n\\,${k})`).join('+')}'`,
+    '-fps_mode',
+    'passthrough',
+    path.join(d, 'f%d.png'),
+  ]);
   return fs
     .readdirSync(d)
     .sort((a, b) => parseInt(a.slice(1)) - parseInt(b.slice(1)))
