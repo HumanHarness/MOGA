@@ -3,9 +3,10 @@
   "id": "app.moga.studio",
   "version": "0.1.0",
   "build": 1,
+  "icon": "art/app-icon.png",
   "theme": "theme.json",
   "updater": {
-    "github": "HumanHarness/MOGA",
+    "url": "https://download.trymoga.app/latest.json",
     "publicKey": "J6ATggcgjHJndLROHFY9Xp8uGBzSyIXRDzTVFteNJ+g="
   }
 }

@@ -1,0 +1,12 @@
+# The Studio's words for download, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+download.button:
+  en: 'Download'
+  zh: '下载'
+download.label:
+  en: 'Download for %{os}'
+  zh: '下载 %{os} 版'
+download.tooltip:
+  en: 'Download MOGA for desktop (%{os}): use your Claude Code and Codex subscriptions and render on your computer'
+  zh: '下载 MOGA 桌面版（%{os}）：用你的 Claude Code、Codex 订阅，在电脑上渲染出片'

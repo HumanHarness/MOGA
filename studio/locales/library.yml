@@ -1,0 +1,291 @@
+# The Studio's words for library, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+library.add:
+  en: 'Add'
+  zh: '加入'
+library.add_code_hint:
+  en: 'Add a codebase or website: a source folder, a Git repository, or a site whose style to follow'
+  zh: '添加代码库或网站：源码文件夹、Git 仓库，或照着做风格的官网网址'
+library.back_to_top:
+  en: "Back to the project's top level"
+  zh: '回到项目顶层'
+library.cite:
+  en: 'Quote %{kind} %{title} in the chat'
+  zh: '在对话里引用%{kind} %{title}'
+library.cite_n:
+  en: 'Quote these %{n} in the chat'
+  zh: '在对话里引用这 %{n} 个'
+library.cloning:
+  en: 'Cloning %{url}…'
+  zh: '正在克隆 %{url}…'
+library.code_or_site:
+  en: 'Codebase or website'
+  zh: '代码库或网站'
+library.code_or_site_placeholder:
+  en: 'Source folder path, Git repository URL, or website address'
+  zh: '源码文件夹路径、Git 仓库地址，或官网网址'
+library.codebase_linked:
+  en: 'Linked the codebase %{name} (%{n} files); @ a file name in the chat to quote it'
+  zh: '链接了代码库 %{name}（%{n} 个文件），在对话里 @ 文件名就能引用'
+library.copied_in:
+  en: 'Copied %{title} into this project'
+  zh: '把 %{title} 复制进了这个工程'
+library.copy_here:
+  en: "Copy %{project}'s %{kind} %{title} into this project"
+  zh: '把 %{project} 的%{kind} %{title} 复制到这个工程'
+library.create:
+  en: 'Create'
+  zh: '建好'
+library.detail.composition:
+  en: 'Composition · %{d} s · %{n} scenes'
+  zh: '合成 · %{d} s · %{n} 个场景'
+library.detail.site:
+  en: 'Website'
+  zh: '网站'
+library.detail.skill_builtin:
+  en: 'Skill · built into MOGA'
+  zh: '技能 · MOGA 自带'
+library.detail.skill_project:
+  en: 'Skill · this project'
+  zh: '技能 · 这个工程的'
+library.detail.template:
+  en: 'Template'
+  zh: '模板'
+library.empty.folder:
+  en: 'This folder is empty'
+  zh: '这个文件夹是空的'
+library.empty.folder_body:
+  en: 'Select something and use "Move to" to put it here.'
+  zh: '选中一项，用“移动到”放进来。'
+library.empty.none:
+  en: 'Nothing found'
+  zh: '没有找到'
+library.empty.none_body:
+  en: 'Try other words, or fewer kinds.'
+  zh: '换个词，或者少选几种类型。'
+library.empty.project:
+  en: 'This project is still empty'
+  zh: '这个工程还是空的'
+library.empty.project_body:
+  en: 'In "All projects" you can bring in compositions and assets from other projects.'
+  zh: '在「所有工程」里可以把别的工程的合成和素材导进来。'
+library.empty.shared:
+  en: 'No other project uses anything from here yet'
+  zh: '还没有别的工程用这里的东西'
+library.empty.shared_body:
+  en: 'When another project imports a composition or asset from here, it shows up here.'
+  zh: '别的工程导入这里的合成或素材后，会列在这里。'
+library.example_quoted:
+  en: 'Quoted this example in the message box'
+  zh: '这条案例引用进了对话框'
+library.files_filter:
+  en: 'Media and skills'
+  zh: '素材和技能'
+library.folder_name:
+  en: 'Folder name'
+  zh: '文件夹名'
+library.folder_placeholder:
+  en: 'e.g. Openers'
+  zh: '比如 片头'
+library.frame_then:
+  en: 'The frame as it was'
+  zh: '当时的画面'
+library.from:
+  en: 'From %{project}'
+  zh: '来自 %{project}'
+library.go_to:
+  en: 'Go to'
+  zh: '跳到'
+library.gone:
+  en: 'The original is gone; kept as it looked then'
+  zh: '原素材已删除，留着当时的样子'
+library.guarded:
+  en: 'Rule %{rule} guards it'
+  zh: '规则 %{rule} 已守住'
+library.import:
+  en: 'Import'
+  zh: '导入'
+library.import_error:
+  en: 'Import did not work: %{why}'
+  zh: '导入没有成功：%{why}'
+library.import_failed:
+  en: '%{name}: %{why}'
+  zh: '%{name}：%{why}'
+library.import_hint:
+  en: 'Import: video, images, audio, subtitles, motion (.json), skills (.md)'
+  zh: '导入：视频、图片、音频、字幕、动效（.json）、技能（.md）'
+library.imported:
+  en: 'Imported %{names}'
+  zh: '导入了 %{names}'
+library.importing:
+  en: 'Importing…'
+  zh: '导入中…'
+library.kind.asset:
+  en: 'asset'
+  zh: '素材'
+library.kind.code:
+  en: 'code file'
+  zh: '代码文件'
+library.kind.codebase:
+  en: 'codebase'
+  zh: '代码库'
+library.kind.composition:
+  en: 'composition'
+  zh: '合成'
+library.kind.example:
+  en: 'example'
+  zh: '案例'
+library.kind.media:
+  en: 'asset'
+  zh: '素材'
+library.kind.reference:
+  en: 'asset'
+  zh: '素材'
+library.kind.site:
+  en: 'website'
+  zh: '网站'
+library.kind.skill:
+  en: 'skill'
+  zh: '技能'
+library.kind.template:
+  en: 'template'
+  zh: '模板'
+library.kinds.asset:
+  en: 'Assets'
+  zh: '素材'
+library.kinds.code:
+  en: 'Code files'
+  zh: '代码文件'
+library.kinds.codebase:
+  en: 'Codebases'
+  zh: '代码库'
+library.kinds.composition:
+  en: 'Compositions'
+  zh: '合成'
+library.kinds.example:
+  en: 'Examples'
+  zh: '案例'
+library.kinds.media:
+  en: 'Assets'
+  zh: '素材'
+library.kinds.reference:
+  en: 'Assets'
+  zh: '素材'
+library.kinds.site:
+  en: 'Websites'
+  zh: '网站'
+library.kinds.skill:
+  en: 'Skills'
+  zh: '技能'
+library.kinds.template:
+  en: 'Templates'
+  zh: '模板'
+library.make_rule:
+  en: 'Make it a rule'
+  zh: '变成规则'
+library.make_rule_prompt:
+  en: 'Turn this bad example into a rule that catches it'
+  zh: '把这个反例变成能抓到它的规则'
+library.media.audio:
+  en: 'Audio'
+  zh: '音频'
+library.media.code:
+  en: 'Code'
+  zh: '代码'
+library.media.image:
+  en: 'Images'
+  zh: '图片'
+library.media.motion:
+  en: 'Motion'
+  zh: '动效'
+library.media.subtitle:
+  en: 'Subtitles'
+  zh: '字幕'
+library.media.video:
+  en: 'Video'
+  zh: '视频'
+library.media.web:
+  en: 'Websites'
+  zh: '网站'
+library.move_n:
+  en: 'Move these %{n} to a folder'
+  zh: '把这 %{n} 个移动到文件夹'
+library.move_one:
+  en: 'Move %{title} to a folder'
+  zh: '把 %{title} 移动到文件夹'
+library.moved:
+  en: 'Moved %{n} to %{to}'
+  zh: '%{n} 个移到了%{to}'
+library.new_folder:
+  en: 'New folder'
+  zh: '新建文件夹'
+library.open:
+  en: 'Open %{kind} %{title}'
+  zh: '打开%{kind} %{title}'
+library.open_folder:
+  en: 'Open folder %{name}'
+  zh: '打开文件夹 %{name}'
+library.picked:
+  en: '%{n} selected'
+  zh: '选了 %{n} 个'
+library.play_clip:
+  en: 'Play the clip as it was'
+  zh: '播放当时的片段'
+library.project:
+  en: 'Project'
+  zh: '项目'
+library.quoted:
+  en: 'Quoted %{title} in the message box'
+  zh: '在对话框里引用了 %{title}'
+library.quoted_n:
+  en: 'Quoted %{n} in the message box'
+  zh: '在对话框里引用了 %{n} 个'
+library.row:
+  en: '%{title}, %{kind}'
+  zh: '%{title}，%{kind}'
+library.scope.all:
+  en: 'All projects'
+  zh: '所有工程'
+library.scope.here:
+  en: 'This project'
+  zh: '这个工程'
+library.scope.shared:
+  en: 'Used elsewhere'
+  zh: '别的工程在用'
+library.search:
+  en: 'Search'
+  zh: '搜索'
+library.search_placeholder:
+  en: 'Names, tags, what was said; searches every folder'
+  zh: '名字、标签、说过的话，搜所有文件夹'
+library.site_added:
+  en: 'Added the website %{title}; @%{name} in the chat to work in its style'
+  zh: '加入了网站 %{title}，在对话里 @%{name} 就能照它的风格做'
+library.site_opening:
+  en: 'Opening %{url}, taking screenshots and reading its design…'
+  zh: '正在打开 %{url}，截图并读取它的设计风格…'
+library.skill_used:
+  en: 'Using /%{name} in the message box'
+  zh: '对话框里用上了 /%{name}'
+library.stop_clip:
+  en: 'Stop the clip'
+  zh: '停止播放片段'
+library.too_big:
+  en: "%{name} is too big and wasn't imported"
+  zh: '%{name} 太大，没有导入'
+library.top:
+  en: "the project's top level"
+  zh: '项目顶层'
+library.unpick:
+  en: 'Clear selection'
+  zh: '不选了'
+library.up:
+  en: 'Up one level'
+  zh: '上一层'
+library.used_by:
+  en: 'Used in %{n} places'
+  zh: '%{n} 处在用'
+library.view:
+  en: 'View %{name}'
+  zh: '看 %{name}'

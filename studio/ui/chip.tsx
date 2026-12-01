@@ -3,6 +3,7 @@ import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
+import { t as tr } from 'nsh/i18n';
 
 /** raised: neutral on a surface that is itself container-high, such as a floating card. */
 type ChipTone = 'neutral' | 'raised' | 'primary' | 'good' | 'bad';
@@ -53,7 +54,7 @@ export function Chip(props: {
       {props.onRemove ? (
         <Button
           onPress={props.onRemove}
-          accessibilityLabel={`移除 ${props.label}`}
+          accessibilityLabel={tr('common.remove', { name: props.label })}
           class="h-5 w-5 items-center justify-center rounded-(--radius-full) hover:bg-accent"
         >
           <View>

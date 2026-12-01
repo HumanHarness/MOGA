@@ -11,6 +11,7 @@ import { settingsOpen } from './settings';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
 import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
+import { t as tr } from 'nsh/i18n';
 
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id);
@@ -79,8 +80,8 @@ export function Rail() {
         onPress={() => settingsOpen.set(!settingsOpen())}
         selected={settingsOpen()}
         // in Settings it says how to leave: the same place closes it (as does any switch above, or Esc)
-        accessibilityLabel={settingsOpen() ? '关闭设置' : '设置'}
-        tooltip={settingsOpen() ? '关闭设置，回到工作区（Esc）' : '设置'}
+        accessibilityLabel={settingsOpen() ? tr('rail.close_settings') : tr('rail.settings')}
+        tooltip={settingsOpen() ? tr('rail.close_settings_hint') : tr('rail.settings')}
         class="group items-center gap-(--space-1) py-(--space-2)"
         testID="rail-settings"
       >
@@ -88,7 +89,7 @@ export function Rail() {
           <Icon name={settingsOpen() ? 'x' : 'settings'} size={20} tone={settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
         </View>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
-          {settingsOpen() ? '关闭' : '设置'}
+          {settingsOpen() ? tr('rail.close') : tr('rail.settings')}
         </Text>
       </Press>
     </View>

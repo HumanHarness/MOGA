@@ -1,0 +1,114 @@
+# The Studio's words for review, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+review.accept_all:
+  en: 'Accept all'
+  zh: '全部接受'
+review.accepted:
+  en: 'Accepted'
+  zh: '已接受'
+review.added:
+  en: 'Added'
+  zh: '新增'
+review.agent_changes:
+  en: 'Agent changes'
+  zh: 'Agent 的改动'
+review.agree:
+  en: 'Accept'
+  zh: '同意'
+review.agree_to:
+  en: 'Accept %{name}'
+  zh: '同意 %{name}'
+review.all_seen:
+  en: 'All reviewed'
+  zh: '都看过了'
+review.changed:
+  en: 'Changed %{names}'
+  zh: '改了 %{names}'
+review.changed_more:
+  en: 'Changed %{names} and %{n} in all'
+  zh: '改了 %{names} 等 %{n} 处'
+review.changed_since:
+  en: 'Changed again since'
+  zh: '之后又改过'
+review.collapse:
+  en: 'Collapse these changes'
+  zh: '收起这次的改动'
+review.compare:
+  en: 'Compare'
+  zh: '对比'
+review.compare_unit:
+  en: 'Compare %{name} before and after'
+  zh: '对比 %{name} 改动前后'
+review.composition:
+  en: '%{name} settings'
+  zh: '%{name} 整体设置'
+review.disagree:
+  en: 'Reject'
+  zh: '不同意'
+review.disagree_to:
+  en: 'Reject %{name}'
+  zh: '不同意 %{name}'
+review.expand:
+  en: 'Expand these changes'
+  zh: '展开这次的改动'
+review.feedback_on:
+  en: 'Feedback on %{name}'
+  zh: '反馈 %{name}'
+review.mode_auto:
+  en: 'Auto-approve'
+  zh: '自动同意'
+review.mode_label:
+  en: 'Agent changes: approve each, or auto-approve'
+  zh: 'Agent 的改动：逐项同意，还是自动同意'
+review.mode_review:
+  en: 'Approve each'
+  zh: '逐项同意'
+review.moved:
+  en: 'Moved from scene %{from} to %{to}'
+  zh: '从场景 %{from} 挪到 %{to}'
+review.n_changed:
+  en: '%{n} changed'
+  zh: '改了 %{n} 个元素'
+review.n_waiting:
+  en: '%{n} to review'
+  zh: '%{n} 个待看'
+review.reject_title:
+  en: 'Drop this change to %{name}'
+  zh: '不要 %{name} 的这处改动'
+review.removed:
+  en: 'Removed'
+  zh: '删除'
+review.roll_back_only:
+  en: 'Just roll back'
+  zh: '只回滚'
+review.roll_back_send:
+  en: 'Roll back and tell the agent'
+  zh: '回滚并发给 Agent'
+review.rolled_back:
+  en: 'Rolled back'
+  zh: '已回滚'
+review.scene:
+  en: 'Scene %{name}'
+  zh: '场景 %{name}'
+review.send_back_prompt:
+  en: "I sent %{names} back: %{feedback}\nPlease redo it following this feedback and keep everything else as it is."
+  zh: "我把 %{names} 退回了：%{feedback}\n请按这条反馈重新改它，其他的保持不变。"
+review.sent_back:
+  en: 'Sent back with a reason'
+  zh: '已退回并说明'
+review.toast_not_sent:
+  en: 'Sent %{names} back and saved the reason as a comment, but could not send it to the agent: %{why}'
+  zh: '退回了 %{names}，原因记成了批注，但没能发给 Agent：%{why}'
+review.toast_rolled_back:
+  en: 'Rolled back %{names}'
+  zh: '回滚了 %{names}'
+review.toast_sent:
+  en: 'Sent %{names} back and told the agent'
+  zh: '退回了 %{names}，已经告诉 Agent'
+review.why:
+  en: 'Why reject it'
+  zh: '为什么不同意'
+review.why_hint:
+  en: 'Say what is wrong (optional). If you do, the agent gets it and redoes the change'
+  zh: '说说哪里不对（可不写）。写了会发给 Agent 照着重改'

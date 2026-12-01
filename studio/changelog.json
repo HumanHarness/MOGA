@@ -18,12 +18,24 @@
           "en": "The web version at trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own."
         },
         {
+          "zh": "启动页：每次打开先到这里，说一句想做什么、挑一个 Agent，就新建工程开始做；也能打开样例工程跟着引导走，选浅色、深色或跟随系统，以及三种布局。",
+          "en": "A start screen on every launch: say what to make and pick an agent, and it starts the project. Or open the sample project and its onboarding, and choose light, dark or system and one of three layouts."
+        },
+        {
+          "zh": "界面支持中文和英文：默认跟随系统，也可以在 设置 › 通用 › 语言 里切换。",
+          "en": "The Studio speaks English and Chinese: it follows your system, or pick one in Settings › General › Language."
+        },
+        {
           "zh": "桌面 Studio：预览、时间线、素材库和对话都是面板，可以拖成标签或上下左右分屏；在时间线上拖动就能逐帧看。",
           "en": "The desktop Studio: preview, timeline, library and conversation are panels you drag into tabs or splits. Drag on the ruler to scrub frame by frame."
         },
         {
           "zh": "反馈是一份记录：在预览上圈出区域、在时间线上选一段，标记好或不好，按维度打分，常用的评语一点就用；不好的例子会变成回归检查。",
           "en": "Feedback is one record: circle a region or pick a stretch, mark it good or bad, score it on your dimensions and reuse phrases. Bad examples become regression checks."
+        },
+        {
+          "zh": "在预览上批注：用范围滑块选一段，批注列在侧栏里，「发表」按钮可以选发表后做什么。",
+          "en": "Comment on the preview: pick a stretch with a range slider, see comments in a side panel, and choose what Post does next."
         },
         {
           "zh": "品味写成规则：TASTE.md 定下项目的风格，动效用命名的预设并按测量的曲线检查，从你的好坏标记里学出新规则。",
@@ -64,6 +76,14 @@
         {
           "zh": "开源，MIT 许可证。",
           "en": "Open source under the MIT license."
+        },
+        {
+          "zh": "单独导出、导入一个合成、一个素材或工程的品味，连同它用到的东西一起带走。",
+          "en": "Export or import a single composition, asset or the project's taste, with everything it needs."
+        },
+        {
+          "zh": "素材库里的图片和声音可以直接打开、播放；弹簧动效可以按手感写（回弹多少、多长时间）。",
+          "en": "Pictures and sounds open and play in the library, and springs can be set by feel: how much bounce, how long."
         }
       ]
     }

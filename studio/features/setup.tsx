@@ -5,11 +5,27 @@ import { Button as Press } from 'nsh/base';
 import { Segmented } from '../ui/tabs';
 import { appearance, setMode, type Appearance } from '../store';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
+import { t as tr } from 'nsh/i18n';
 
 export const APPEARANCES: { value: Appearance; label: string }[] = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
+  {
+    value: 'system',
+    get label() {
+      return tr('settings.system');
+    },
+  },
+  {
+    value: 'light',
+    get label() {
+      return tr('settings.light');
+    },
+  },
+  {
+    value: 'dark',
+    get label() {
+      return tr('settings.dark');
+    },
+  },
 ];
 
 export function AppearancePick() {

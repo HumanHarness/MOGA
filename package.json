@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "description": "MOGA: agent-first motion graphics. One operation registry drives the CLI, the MCP server and the Studio.",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "bin": {
     "moga": "cli/moga.ts"
   },
@@ -14,6 +14,7 @@
     "studio": "cd studio && nsh run --port 8795",
     "studio:native": "mkdir -p out/studio-native && cd studio && nsh test --target ${NSH_TARGET:-macos} $([ \"${NSH_TARGET:-macos}\" = web ] || echo --fps) -v test/native.test.tsx 2>&1 | tee ../out/studio-native/run.log; cd .. && node scripts/native-check.ts",
     "bench": "node scripts/bench.ts",
+    "evidence:publish": "node scripts/pr-evidence.ts",
     "studio:release": "node scripts/studio-release.ts",
     "studio:shots": "cd studio && nsh test --target web test/shots.test.tsx",
     "dev": "vite --config app/vite.config.ts",
@@ -28,7 +29,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "typecheck": "tsc -p tsconfig.json && tsc -p app/tsconfig.json && tsc -p web/tsconfig.json",
-    "test": "node --test test/design.test.ts test/ops.test.ts test/mcp.test.ts test/library.test.ts test/chat.test.ts test/history.test.ts test/trail.test.ts test/notes.test.ts test/projects.test.ts test/exchange.test.ts test/undo.test.ts test/format.test.ts test/import.test.ts test/codebase.test.ts test/path.test.ts test/review.test.ts test/web.test.ts test/providers.test.ts test/changelog.test.ts",
+    "test": "node --test test/design.test.ts test/ops.test.ts test/mcp.test.ts test/library.test.ts test/chat.test.ts test/history.test.ts test/trail.test.ts test/notes.test.ts test/projects.test.ts test/exchange.test.ts test/undo.test.ts test/format.test.ts test/import.test.ts test/codebase.test.ts test/path.test.ts test/review.test.ts test/web.test.ts test/providers.test.ts test/pr-evidence.test.ts test/changelog.test.ts",
     "test:render": "node --test test/render.test.ts test/references.test.ts",
     "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.ts",
     "scene-ci": "node cli/moga.ts ci --project examples/tobs",

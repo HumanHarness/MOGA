@@ -3,9 +3,11 @@
 // nsh test --target web test/changelog.test.tsx (against a running `moga serve`)
 import { expect, open, test } from 'nsh/test';
 
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`changelog from Settings (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off', 'moga.settings': ZH } });
     await app.waitFor('id:stage', { timeout: 15000 });
     // a first launch shows no changelog: the onboarding greets a new person
     await app.wait(1500);
@@ -26,19 +28,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-for (const colorScheme of ['light', 'dark'] as const) {
-  test(`what is new since the version last seen, on opening (${colorScheme})`, async () => {
+// in Chinese, light and dark, and in English
+for (const [colorScheme, lang] of [
+  ['light', 'zh'],
+  ['dark', 'zh'],
+  ['light', 'en'],
+] as const) {
+  const ui = JSON.stringify({ ui: lang === 'zh' ? 'zh-CN' : 'en' });
+  test(`what is new since the version last seen, on opening (${colorScheme}, ${lang})`, async () => {
     const app = await open('../App.tsx', {
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.seen-version': '0.0.1', 'moga.onboarded': '1' },
+      storage: { 'moga.seen-version': '0.0.1', 'moga.onboarded': '1', 'moga.settings': ui },
     });
     await app.waitFor('id:changelog-0.1.0', { timeout: 20000 });
-    await app.waitFor('text:MOGA 0.1.0 带来了什么');
+    await app.waitFor(lang === 'zh' ? 'text:MOGA 0.1.0 带来了什么' : "text:What's new in MOGA 0.1.0");
     await app.wait(600);
-    await app.screenshot(`../out/studio-nsh/changelog-new-${colorScheme}.png`);
+    await app.screenshot(`../out/studio-nsh/changelog-new-${colorScheme}${lang === 'en' ? '-en' : ''}.png`);
     await app.press('id:changelog-close');
     await app.wait(400);
     expect(app.shows('id:changelog-dialog')).toBe(false);

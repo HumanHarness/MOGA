@@ -1,0 +1,54 @@
+// One sound at a time, wherever it is started: a row in the library or a sound's own tab. Starting another stops the
+// one before; the tab and the row show the same play state and position because they read the same player.
+import { AudioPlayer, signal } from 'nsh';
+import { base } from '../api';
+
+/** The sound playing (its path under media/), or null. */
+export const sounding = signal<string | null>(null);
+/** Where the sound in hand is, and how long it is (NaN until it knows). */
+export const heard = signal({ t: 0, d: NaN });
+
+let player: AudioPlayer | null = null;
+/** The sound in hand (playing, or paused at a place): its path, '' for none. */
+export const held = signal('');
+
+function load(path: string) {
+  if (held() === path && player) return player;
+  player?.dispose();
+  held.set(path);
+  heard.set({ t: 0, d: NaN });
+  const p = new AudioPlayer(`${base()}/${path}`);
+  p.on('load', ({ duration }) => heard.set({ t: heard().t, d: duration }));
+  p.on('progress', ({ currentTime, duration }) => heard.set({ t: currentTime, d: duration }));
+  p.on('end', () => {
+    sounding.set(null);
+    heard.set({ t: 0, d: heard().d });
+  });
+  p.on('error', () => sounding.set(null));
+  player = p;
+  return p;
+}
+
+/** Plays the sound, or pauses it when it is the one playing. */
+export function toggleSound(path: string) {
+  if (sounding() === path) {
+    player?.pause();
+    return sounding.set(null);
+  }
+  const p = load(path);
+  sounding.set(path);
+  p.play().catch(() => sounding.set(null));
+}
+
+/** Moves the sound in hand to `t` seconds (loading it first when it is another). */
+export function seekSound(path: string, t: number) {
+  const p = load(path);
+  p.seek(Math.max(0, t));
+  heard.set({ t, d: heard().d });
+}
+
+/** Stops whatever plays. */
+export function stopSound() {
+  player?.pause();
+  sounding.set(null);
+}

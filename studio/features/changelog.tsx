@@ -1,7 +1,9 @@
 // What changed: on opening, when this is a newer version than the one the person last saw, a dialog lists every
 // version since (desktop and web alike); Settings › 通用 › 更新日志 opens the whole list, and both link to the
-// website's /changelog (an anchor per version, #v0.1.0). The versions are studio/changelog.json; the running version is studio/nsh.json's.
-import { openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
+// website's /changelog (an anchor per version, #v0.1.0). Each change is written in Chinese and English; the Studio's
+// language picks one. The versions are studio/changelog.json; the running version is studio/nsh.json's.
+import { locale, openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
+import { t as tr } from 'nsh/i18n';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
@@ -11,6 +13,10 @@ import { releasesSince, whatsNew, type Release } from '../changelog';
 
 export const VERSION: string = app.version;
 export const CHANGELOG_URL = 'https://trymoga.app/changelog';
+/** The changelog's language: Chinese when the Studio speaks it, English otherwise. */
+const lang = (): 'zh' | 'en' => (locale().toLowerCase().startsWith('zh') ? 'zh' : 'en');
+/** The website's changelog in the Studio's language (English lives at /en/changelog). */
+const webUrl = (version: string) => `${lang() === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', '/en/changelog')}#v${version}`;
 const RELEASES = log.versions as Release[];
 const SEEN_KEY = 'moga.seen-version';
 // set once the onboarding has been offered: someone who has it but no seen version used MOGA before versions were kept
@@ -39,19 +45,21 @@ function ReleaseBlock(props: { r: Release; latest: boolean }) {
         <Text class="text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">{props.r.version}</Text>
         {props.latest ? (
           <View class="rounded-(--radius-full) bg-tertiary-container px-(--space-2)">
-            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">当前版本</Text>
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-on-tertiary-container">
+              {tr('changelog.current')}
+            </Text>
           </View>
         ) : null}
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{props.r.date}</Text>
       </View>
-      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{props.r.summary.zh}</Text>
+      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{props.r.summary[lang()]}</Text>
       <View class="gap-(--space-2)">
         {props.r.changes.map((c) => (
           <View class="flex-row gap-(--space-3)">
             <View class="h-5 w-5 items-center justify-center">
               <View class="h-1.5 w-1.5 rounded-(--radius-full) bg-primary" />
             </View>
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{c.zh}</Text>
+            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{c[lang()]}</Text>
           </View>
         ))}
       </View>
@@ -65,7 +73,7 @@ export function ChangelogDialog() {
     <Dialog
       open={!!shown()}
       onOpenChange={({ open }) => !open && shown.set(null)}
-      accessibilityLabel="更新日志"
+      accessibilityLabel={tr('changelog.title')}
       style={{ width: 560, maxHeight: 640 }}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
@@ -76,7 +84,7 @@ export function ChangelogDialog() {
           <Icon name="sparkles" size={20} tone="on-primary-container" />
         </View>
         <Text class="flex-1 text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-          {s()?.fresh ? `MOGA ${VERSION} 带来了什么` : '更新日志'}
+          {s()?.fresh ? tr('changelog.new_title', { version: VERSION }) : tr('changelog.title')}
         </Text>
       </View>
       <Scroll class="shrink" contentClass="gap-(--space-6) pb-(--space-2)" testID="changelog-list">
@@ -86,12 +94,12 @@ export function ChangelogDialog() {
       </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
         <Button
-          label="在网站上看"
+          label={tr('changelog.on_web')}
           variant="text"
-          onPress={() => void openUrl(`${CHANGELOG_URL}#v${s()?.releases[0]?.version ?? VERSION}`).catch(() => {})}
+          onPress={() => void openUrl(webUrl(s()?.releases[0]?.version ?? VERSION)).catch(() => {})}
           testID="changelog-web"
         />
-        <Button label="知道了" onPress={() => shown.set(null)} testID="changelog-close" />
+        <Button label={tr('changelog.done')} onPress={() => shown.set(null)} testID="changelog-close" />
       </View>
     </Dialog>
   );
@@ -102,8 +110,14 @@ export function ChangelogRow() {
   return (
     <View class="flex-row items-center gap-(--space-3)" testID="settings-changelog">
       <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">MOGA {VERSION}</Text>
-      <Button label="在网站上看" variant="text" size="sm" onPress={() => void openUrl(CHANGELOG_URL).catch(() => {})} testID="settings-changelog-web" />
-      <Button label="查看" icon="sparkles" variant="tonal" size="sm" onPress={openChangelog} testID="settings-changelog-open" />
+      <Button
+        label={tr('changelog.on_web')}
+        variant="text"
+        size="sm"
+        onPress={() => void openUrl(webUrl(VERSION)).catch(() => {})}
+        testID="settings-changelog-web"
+      />
+      <Button label={tr('changelog.open')} icon="sparkles" variant="tonal" size="sm" onPress={openChangelog} testID="settings-changelog-open" />
     </View>
   );
 }

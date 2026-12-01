@@ -2,8 +2,17 @@
 // dragging moves it by exactly as far as the pointer went, wherever the finger went down.
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 test('dragging the playhead follows the pointer while a stretch is selected', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+  });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // pick the action scene: its stretch (5.33–8.00 s) gets its two ends on the ruler
   await app.press('label:场景 action');

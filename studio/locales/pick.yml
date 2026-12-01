@@ -1,0 +1,33 @@
+# The Studio's words for pick, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+pick.circle:
+  en: 'Circled'
+  zh: '圈选'
+pick.component:
+  en: 'Component'
+  zh: '组件'
+pick.composition:
+  en: 'Whole film %{name}'
+  zh: '整段 %{name}'
+pick.composition_word:
+  en: 'Whole film'
+  zh: '整段'
+pick.in_film:
+  en: 'in the film'
+  zh: '片中'
+pick.layer:
+  en: 'Component %{name}'
+  zh: '组件 %{name}'
+pick.n_components:
+  en: '%{n} components'
+  zh: '%{n} 个组件'
+pick.range:
+  en: 'A stretch'
+  zh: '一段'
+pick.scene:
+  en: 'Scene %{name}'
+  zh: '场景 %{name}'
+pick.track:
+  en: 'Asset %{name}'
+  zh: '素材 %{name}'
