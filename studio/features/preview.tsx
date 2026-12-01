@@ -88,7 +88,8 @@ const post = (m: object) => {
 };
 const ready = signal(false);
 const stageHtml = signal('');
-let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
+type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+let hitWaiter: ((r: Hit) => void) | null = null;
 type Picked = { scene: string; layers: { layer: string; box: Region }[] };
 let pickWaiter: ((r: Picked) => void) | null = null;
 const hovered = signal<{ layer: string; box: Region } | null>(null);
@@ -116,7 +117,8 @@ function onMessage(data: string) {
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
-  else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+  else if (m.type === 'hit')
+    hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -186,24 +188,79 @@ effect(() => {
   }, 1000 / 30);
 });
 
-function hit(t: number, region: Region) {
-  return new Promise<{ scene: string; layers: string[] }>((resolve) => {
-    hitWaiter = resolve;
-    post({ type: 'hit', t, region });
-    setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
-  });
+/** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
+ * time: the stage answers in order, and each waits for the one before. */
+let hits: Promise<unknown> = Promise.resolve();
+function hit(t: number, region: Region, to?: number) {
+  const ask = () =>
+    new Promise<Hit>((resolve) => {
+      hitWaiter = resolve;
+      post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+      setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+    });
+  const r = hits.then(ask, ask);
+  hits = r;
+  return r;
 }
+
+/** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
+ * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
+const regionNow = signal<Record<string, Region>>({});
+let unionKey = '';
+let unionWait: ReturnType<typeof setTimeout> | undefined;
+effect(() => {
+  const s = selection();
+  if (!s?.region || s.scope !== 'frame') return;
+  const from = s.from ?? s.t ?? 0,
+    to = s.to ?? from;
+  const key = `${JSON.stringify(s.region)}|${from}|${to}`;
+  if (key === unionKey || to <= from) return;
+  clearTimeout(unionWait);
+  // a pause in the dragging, then every frame of the stretch is asked once
+  unionWait = setTimeout(() => {
+    unionKey = key;
+    void hit(from, s.region!, to).then((r) => {
+      const now = selection();
+      if (!now?.region || `${JSON.stringify(now.region)}|${now.from ?? now.t ?? 0}|${now.to ?? now.from ?? now.t ?? 0}` !== key) return;
+      selection.set({
+        ...now,
+        layers: r.layers,
+        scene: now.scene ?? (r.scene || undefined),
+        label: `${tr('pick.circle')} ${regionText(now.region)}${r.layers.length ? ' · ' + r.layers.join(tr('common.list_sep')) : ''}`,
+      });
+    });
+  }, 150);
+});
+let nowAt = -1;
+effect(() => {
+  const s = selection();
+  const t = +playhead().toFixed(3);
+  if (!s?.region || s.scope !== 'frame' || playing()) return regionNow.set({});
+  const from = s.from ?? s.t ?? 0,
+    to = s.to ?? from;
+  if (t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
+  if (t === nowAt && Object.keys(untracked(regionNow)).length) return;
+  nowAt = t;
+  void hit(t, s.region).then((r) => +playhead().toFixed(3) === t && regionNow.set(r.boxes));
+});
 
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
   const s = computed(() => selection());
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   return (
-    <If when={s()?.region && Math.abs((s()!.t ?? 0) - playhead()) < 0.02}>
+    <If when={s()?.region && playhead() >= (s()!.from ?? s()!.t ?? 0) - 0.02 && playhead() <= (s()!.to ?? s()!.from ?? s()!.t ?? 0) + 0.02}>
       <View
-        class="absolute rounded-(--radius-sm) bg-primary/20"
-        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k() }}
-      />
+        class="absolute bg-primary/12"
+        style={{ left: s()!.region!.x * k(), top: s()!.region!.y * k(), width: s()!.region!.w * k(), height: s()!.region!.h * k(), pointerEvents: 'none' }}
+        testID="picked-region"
+      >
+        {/* the marquee's own solid 2 pt edge, so it stays as drawn while the playhead moves through its stretch */}
+        <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
+        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
+        <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
+        <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+      </View>
     </If>
   );
 }
@@ -322,11 +379,12 @@ function Canvas(props: { width: number; height: number }) {
   );
 }
 
-function Box(p: { box: Region; name: string; strong: boolean; k: number }) {
+function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?: string }) {
   return (
     <View
       class={`absolute rounded-(--radius-sm) ${p.strong ? 'bg-primary/25' : 'bg-primary/12'}`}
       style={{ left: p.box.x * p.k, top: p.box.y * p.k, width: p.box.w * p.k, height: p.box.h * p.k, pointerEvents: 'none' }}
+      testID={p.testID}
     >
       <View class={`absolute -top-(--space-6) left-0 h-5 justify-center rounded-t-(--radius-sm) px-(--space-2) ${p.strong ? 'bg-primary' : 'bg-primary/70'}`}>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-primary-foreground">{p.name}</Text>
@@ -349,6 +407,10 @@ function Outlines(props: { width: number }) {
       </If>
       {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
         <Box box={b} name={name} strong k={k()} />
+      ))}
+      {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
+      {Object.entries(regionNow()).map(([name, b]) => (
+        <Box box={b} name={name} strong k={k()} testID={`region-now-${name}`} />
       ))}
     </>
   );
@@ -469,7 +531,7 @@ function RangeBar() {
         {handle('from')}
         {handle('to')}
       </View>
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" testID="card-range-hint">
         {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
       </Text>
     </View>
@@ -480,8 +542,8 @@ function RangeBar() {
  * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
  * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
  * to its moment. */
-const sideWidth = signal(380);
-void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(300, Math.min(640, +v || 380))));
+const sideWidth = signal(460);
+void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(360, Math.min(640, +v || 460))));
 function FeedbackSide() {
   let x0 = 0;
   let w0 = 0;
@@ -495,7 +557,7 @@ function FeedbackSide() {
           x0 = e.pageX;
           w0 = sideWidth();
         }}
-        onResponderMove={(e) => sideWidth.set(Math.max(300, Math.min(640, w0 - (e.pageX - x0))))}
+        onResponderMove={(e) => sideWidth.set(Math.max(360, Math.min(640, w0 - (e.pageX - x0))))}
         onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
         accessibilityLabel={tr('range.resize')}
         testID="feedback-side-edge"
@@ -503,7 +565,7 @@ function FeedbackSide() {
         <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
       </View>
       <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
-        <Scroll class="flex-1" contentClass="gap-(--space-4) p-(--space-3)">
+        <Scroll class="flex-1" contentClass="gap-(--space-6) p-(--space-5)">
           <FeedbackCard />
           <Thread />
         </Scroll>
@@ -565,10 +627,10 @@ function Thread() {
               tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
             />
             <View class="flex-1">
-              <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+              <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {r.text}
               </Text>
-              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
+              <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
             </View>
           </Press>
         ))}
@@ -580,21 +642,21 @@ function Thread() {
 function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View class="gap-(--space-3)" testID="feedback-card">
-      <View class="gap-(--space-3)">
+    <View class="gap-(--space-5)" testID="feedback-card">
+      <View class="gap-(--space-4)">
         <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
           {levels().map((l, i) => (
             <>
-              {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
+              {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
               <Press
                 onPress={l.go}
                 selected={l.active}
-                class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
                 accessibilityLabel={`${l.detail} ${l.label}`}
                 testID={`level-${l.key}`}
               >
-                <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
+                <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
               </Press>
             </>
           ))}
@@ -611,20 +673,19 @@ function FeedbackCard() {
             testID="card-close"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-2)">
+        <View class="flex-row items-center gap-(--space-3)">
           <Icon name="film" size={16} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+          <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-span">
             {spanText()}
           </Text>
         </View>
         <RangeBar />
-        <View class="flex-row items-center gap-(--space-2)">
+        <View class="flex-row flex-wrap items-center gap-(--space-3)">
           <If when={selection()?.layer}>
             <Button
               label={isSolo() ? tr('preview.see_all') : tr('preview.solo')}
               icon="scan"
               variant={isSolo() ? 'filled' : 'tonal'}
-              size="sm"
               onPress={() => {
                 if (isSolo()) {
                   solo.set(null);
@@ -639,37 +700,37 @@ function FeedbackCard() {
             />
           </If>
           <View class="flex-1" />
-          {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
-          <If when={composition()}>
-            <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
-            <Button
-              label={tr('common.comment')}
-              icon="message-square-plus"
-              variant={writing() === 'note' ? 'filled' : 'text'}
-              size="sm"
-              onPress={() => writing.set('note')}
-              testID="card-comment"
+          {/* quotes and notes live on a composition; an asset tab is judged good or bad. One group, so when the side is
+              narrow it goes under 只看这个 whole rather than leaving a thumb alone on a line */}
+          <View class="flex-row items-center gap-(--space-3)">
+            <If when={composition()}>
+              <Button label={tr('common.quote')} icon="quote" variant="text" onPress={() => quoteSelection(selection())} testID="card-quote" />
+              <Button
+                label={tr('common.comment')}
+                icon="message-square-plus"
+                variant={writing() === 'note' ? 'filled' : 'text'}
+                onPress={() => writing.set('note')}
+                testID="card-comment"
+              />
+            </If>
+            <IconButton
+              icon="thumbs-up"
+              label={tr('common.good')}
+              variant={writing() === 'good' ? 'filled' : 'tonal'}
+              onPress={() => writing.set('good')}
+              testID="card-good"
             />
-          </If>
-          <IconButton
-            icon="thumbs-up"
-            label={tr('common.good')}
-            variant={writing() === 'good' ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => writing.set('good')}
-            testID="card-good"
-          />
-          <IconButton
-            icon="thumbs-down"
-            label={tr('common.bad')}
-            variant={writing() === 'bad' ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => writing.set('bad')}
-            testID="card-bad"
-          />
+            <IconButton
+              icon="thumbs-down"
+              label={tr('common.bad')}
+              variant={writing() === 'bad' ? 'filled' : 'tonal'}
+              onPress={() => writing.set('bad')}
+              testID="card-bad"
+            />
+          </View>
         </View>
         <If when={writing()}>
-          <View class="flex-row items-center gap-(--space-2)">
+          <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
               <TextField
                 value={draft()}
@@ -693,7 +754,6 @@ function FeedbackCard() {
                 split
                 label={AFTER[afterSaying()].button}
                 icon={AFTER[afterSaying()].icon}
-                size="sm"
                 onPress={() => void submit()}
                 disabled={!canSubmit()}
                 testID="feedback-submit"
@@ -710,7 +770,7 @@ function FeedbackCard() {
           </View>
           {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
           <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
-            <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+            <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
               {picked().map((id) => (
                 <Chip
                   label={phrases().find((p) => p.id === id)?.text ?? id}
@@ -783,12 +843,12 @@ function DimensionChip(props: { id: string; name: string }) {
       onResponderTerminate={end}
       accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
       testID={`rate-${props.id}`}
-      class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
+      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
         live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
       }`}
     >
       <Text
-        class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${
+        class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${
           live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
         }`}
       >
@@ -804,7 +864,7 @@ function DimensionChip(props: { id: string; name: string }) {
       </If>
       <If when={score() !== undefined}>
         <Text
-          class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
+          class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
           testID={`rate-${props.id}-score`}
         >
           {String(score())}
@@ -1110,6 +1170,68 @@ function MediaStage(props: { path: string }) {
   );
 }
 
+/** The playhead's bar under the preview, drawn as the card's range slider is (M3 Expressive): a thick track cut around a
+ * line handle, played time on the primary colour before it. A press anywhere on its row jumps there; held and dragged,
+ * wherever it went down, it moves the playhead by the pointer's travel (a swipe across the bar is the whole film). */
+function PlayBar(props: { d: number }) {
+  const width = signal(0);
+  const end = () => Math.max(props.d - 1 / 30, 0.01);
+  const x = (t: number) => (Math.min(t, end()) / end()) * width();
+  const tOf = (px: number) => Math.max(0, Math.min(end(), (px / Math.max(1, width())) * end()));
+  const frame = (t: number) => Math.round(t * 30) / 30;
+  const held = signal(false);
+  let x0 = 0;
+  let at = 0;
+  let t0 = 0;
+  let moved = false;
+  const seg = (a: number, b: number, active: boolean) => {
+    const w = b - a;
+    if (w <= 0) return null;
+    const outerL = a <= 0,
+      outerR = b >= width();
+    return (
+      <View
+        class={`absolute h-4 ${outerL ? 'rounded-l-(--radius-sm)' : 'rounded-l-(--radius-xs)'} ${outerR ? 'rounded-r-(--radius-sm)' : 'rounded-r-(--radius-xs)'} ${active ? 'bg-primary' : 'bg-surface-container-highest'}`}
+        style={{ left: a, width: w }}
+      />
+    );
+  };
+  return (
+    <View
+      class="h-11 flex-1 justify-center"
+      onLayout={(e) => width.set(e.bounds.size.width)}
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
+        x0 = e.pageX;
+        at = e.locationX;
+        t0 = playhead();
+        moved = false;
+        held.set(true);
+        playing.set(false);
+      }}
+      onResponderMove={(e) => {
+        const dx = e.pageX - x0;
+        if (!moved && Math.abs(dx) < 3) return;
+        moved = true;
+        playhead.set(frame(tOf(x(t0) + dx)));
+      }}
+      onResponderRelease={() => {
+        held.set(false);
+        if (!moved) playhead.set(frame(tOf(at)));
+      }}
+      onResponderTerminate={() => held.set(false)}
+      accessibilityLabel={tr('preview.time')}
+      testID="playbar"
+    >
+      {seg(0, x(playhead()) - GAP, true)}
+      {seg(x(playhead()) + GAP, width(), false)}
+      <View class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center" style={{ left: x(playhead()) }} testID="playbar-handle">
+        <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: held() ? 2 : 4 }} />
+      </View>
+    </View>
+  );
+}
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -1184,23 +1306,7 @@ export function PreviewPane() {
                     onPress={() => playing.set(!playing())}
                     testID="play"
                   />
-                  <View class="flex-1">
-                    <Slider
-                      value={playhead()}
-                      min={0}
-                      max={Math.max(d() - 1 / 30, 0.01)}
-                      step={1 / 30}
-                      onChange={({ value }) => {
-                        playing.set(false);
-                        playhead.set(value as number);
-                      }}
-                      accessibilityLabel={tr('preview.time')}
-                      class="h-8 justify-center"
-                      trackClass="h-1 rounded-(--radius-full) bg-muted"
-                      rangeClass="rounded-(--radius-full) bg-primary"
-                      thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-                    />
-                  </View>
+                  <PlayBar d={d()} />
                   <Clock jump={jump()} onJump={jump.set} />
                 </View>
               </View>

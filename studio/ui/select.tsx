@@ -20,6 +20,8 @@ export function Picker(props: {
   icon?: IconName;
   /** The trailing half of an M3 split button (Button split): filled, its left corners small, a chevron alone. */
   split?: boolean;
+  /** The split half's size, matching its Button's (md, 40 px, by default). */
+  size?: 'sm' | 'md';
   testID?: string;
 }) {
   // the guide opens nothing: it points at the button and picks the item, as the menu would
@@ -51,8 +53,11 @@ export function Picker(props: {
       itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         props.split ? (
-          <View ref={at} class="h-8 w-8 items-center justify-center rounded-l-(--radius-xs) rounded-r-(--radius-lg) bg-primary hover:bg-primary/90">
-            <Icon name="chevron-down" size={16} tone="primary-foreground" />
+          <View
+            ref={at}
+            class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
+          >
+            <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
           </View>
         ) : props.icon ? (
           <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">

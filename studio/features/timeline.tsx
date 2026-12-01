@@ -480,7 +480,7 @@ function brushEnd() {
 const brushed = (track?: number) => {
   const s = selection();
   const t = track === undefined ? undefined : timeline()?.tracks[track];
-  return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+  return !!t && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
 let scrubFrom = { x: 0, page: 0 };
@@ -850,6 +850,12 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
+  // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
+  if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {
+    const from = s.from ?? s.t ?? 0,
+      to = s.to ?? from;
+    return p.start === undefined || p.end === undefined || (p.start <= to + 1e-3 && p.end >= from - 1e-3);
+  }
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
@@ -982,6 +988,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onMouseEnter={() => hoverPart.set(p)}
             onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
           >
+            {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
+            <If when={picked(p)}>
+              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+            </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
               <View

@@ -139,6 +139,8 @@ const theme = {
       'radius-sm': corner.small.$value,
       radius: corner.medium.$value,
       'radius-lg': corner.large.$value,
+      // large-increased (20px): half a 40px control, the outer corners of a split button at its full size
+      'radius-lg-increased': corner['large-increased'].$value,
       'radius-xl': corner['extra-large'].$value,
       'radius-full': '9999px',
       // M3 spacing: space-1 is 2px, space-3 8px, space-5 16px, ... (p-(--space-3), gap-(--space-2))
