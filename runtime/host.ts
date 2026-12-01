@@ -1,7 +1,8 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
 //   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens? }  (doc and tokens inline: no stage server)   ← { type: "loaded", duration, fps, width, height }
-//   → { type: "load", reference }                          a reference video instead of the stage (its own pixels)
+//   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
+//                                                            carries its bytes as a data: URL where the frame cannot fetch
 //   → { type: "frame", t }                                   paints time t (and stops playing)
 //   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
 //                                                            frame painted, { type: "ended" } at the end
@@ -20,6 +21,8 @@ type Msg = {
   composition?: string;
   asset?: string;
   reference?: string;
+  /** The reference's bytes, as a data: URL (the web, where the stage's frame has no origin to fetch from). */
+  src?: string;
   lang?: string;
   /** A commit: the composition or asset as it was then (a change seen before and after). */
   version?: string;
@@ -75,11 +78,14 @@ function showVideo(on: boolean) {
   const stage = document.getElementById('stage');
   if (stage) stage.style.visibility = on ? 'hidden' : '';
   if (!on && video) {
+    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
     video.remove();
     video = null;
   }
 }
-async function loadReference(ref: string) {
+async function loadReference(ref: string, src?: string) {
+  // a blob: URL seeks without decoding the whole data: URL again
+  const url = src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref);
   showVideo(true);
   video ??= Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
   video.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000';
@@ -87,7 +93,8 @@ async function loadReference(ref: string) {
   await new Promise<void>((ok, fail) => {
     video!.onloadedmetadata = () => ok();
     video!.onerror = () => fail(new Error('cannot play ' + ref));
-    video!.src = '../reference?path=' + encodeURIComponent(ref);
+    if (video!.src.startsWith('blob:')) URL.revokeObjectURL(video!.src);
+    video!.src = url;
   });
   video.currentTime = Math.min(t, video.duration);
   reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
@@ -117,7 +124,7 @@ function seekVideo() {
 }
 
 async function handle(m: Msg) {
-  if (m.type === 'load' && m.reference) return loadReference(m.reference);
+  if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src);
   if (video && m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     seekVideo();

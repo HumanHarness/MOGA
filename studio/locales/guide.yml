@@ -1,0 +1,240 @@
+# The Studio's words for guide, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+guide.act.choose:
+  en: 'Pick "%{item}"'
+  zh: '选「%{item}」'
+guide.act.click:
+  en: 'Click'
+  zh: '点击'
+guide.act.drag:
+  en: 'Drag'
+  zh: '拖动'
+guide.act.drag_in:
+  en: 'Drag in'
+  zh: '拖进来'
+guide.act.hold:
+  en: 'Hold'
+  zh: '按住'
+guide.act.release:
+  en: 'Release'
+  zh: '松开'
+guide.act.type:
+  en: 'Type'
+  zh: '输入'
+guide.agent.say1:
+  en: 'Open Settings.'
+  zh: '打开「设置」。'
+guide.agent.say2:
+  en: 'Go to the Agent section.'
+  zh: '到「Agent」这一栏。'
+guide.agent.say3:
+  en: 'Set Default agent to Claude Code, and new chats use your subscription.'
+  zh: '「默认 Agent」选 Claude Code，新对话就用你的订阅。'
+guide.agent.say4:
+  en: 'Claude Code is not signed in on this computer yet: run claude in a terminal, sign in with your subscription, then come back and pick it.'
+  zh: '这台电脑还没登录 Claude Code：在终端里运行 claude，按提示用订阅账号登录，回来就能选它。'
+guide.agent.say5:
+  en: 'Close Settings and go back to the workspace.'
+  zh: '关掉设置，回到工作区。'
+guide.agent.title:
+  en: 'Connect your Claude Code subscription'
+  zh: '接上 Claude Code 订阅'
+guide.agent.why:
+  en: 'In MOGA the agent does the work. Claude Code runs on the account already signed in on your computer (a Pro or Max subscription), no API key needed.'
+  zh: 'MOGA 里做事的是 Agent。Claude Code 用你电脑上已登录的账号（Pro 或 Max 订阅）来跑，不用填 API Key。'
+guide.all_done:
+  en: 'You know it all'
+  zh: '都会了'
+guide.chat.ask_any:
+  en: 'Bring the title in a little slower, with some bounce'
+  zh: '标题出现得再慢一点，带一点弹性'
+guide.chat.ask_sample:
+  en: 'Make the postcard picture at the start arrive like it was mailed onto the desk: slide in at an angle from below and straighten gently as it lands'
+  zh: '把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正'
+guide.chat.blocked:
+  en: 'No agent is ready on this computer: sign in to Claude Code or Codex, then come back to this step.'
+  zh: '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'
+guide.chat.say1:
+  en: 'Open Chat.'
+  zh: '打开「对话」。'
+guide.chat.say2:
+  en: 'Say in one sentence what to change.'
+  zh: '一句话说想怎么改。'
+guide.chat.say3:
+  en: 'Send it.'
+  zh: '发出去。'
+guide.chat.say4:
+  en: 'Your turn: ask something, send it, and wait for the reply.'
+  zh: '你来问一句，发出去，等它回复。'
+guide.chat.title:
+  en: 'Send a message and wait for the AI'
+  zh: '发一条消息，等 AI 回复'
+guide.chat.why:
+  en: 'Tell the AI what you want; it edits the project and the preview follows.'
+  zh: '告诉 AI 想要什么，它去改工程，预览跟着变。'
+guide.common.say1:
+  en: 'First, go back to the film you had open.'
+  zh: '先回到原来那支片子。'
+guide.composition.say1:
+  en: 'Click + above the preview and pick "New composition…".'
+  zh: '点预览上方的 +，选「新建合成…」。'
+guide.composition.say2:
+  en: 'Give it a name, in letters and digits.'
+  zh: '起个名字，用英文和数字。'
+guide.composition.say3:
+  en: 'Click "Create".'
+  zh: '点「新建」。'
+guide.composition.say4:
+  en: 'The new composition opens in the preview.'
+  zh: '新合成在预览里打开了。'
+guide.composition.say5:
+  en: 'Your turn: click +, pick "New composition…", name it and click "Create".'
+  zh: '你来建一个：点 +，选「新建合成…」，起名后点「新建」。'
+guide.composition.title:
+  en: 'Create a composition'
+  zh: '新建一个合成'
+guide.composition.why:
+  en: 'A composition is one film: its frame size, frame rate and every scene in it.'
+  zh: '合成就是一支片子：画幅、帧率和里面的每一幕。'
+guide.did_it:
+  en: 'Done'
+  zh: '做到了'
+guide.feedback.say1:
+  en: 'First jump to the scene: click it on the timeline.'
+  zh: '先跳到要说的那一幕：点时间线上的场景。'
+guide.feedback.say2:
+  en: 'Drag a box on the frame around what you do not like.'
+  zh: '在画面上拖一个框，框住不满意的地方。'
+guide.feedback.say3:
+  en: 'A feedback card appears beside it.'
+  zh: '旁边出来一张反馈卡。'
+guide.feedback.say4:
+  en: 'If it is bad, click 👎.'
+  zh: '觉得不好，就点 👎。'
+guide.feedback.say6:
+  en: 'Say why in one sentence.'
+  zh: '用一句话说原因。'
+guide.feedback.say7:
+  en: 'Click "Save" to record it.'
+  zh: '点「存档」记下来。'
+guide.feedback.say8:
+  en: 'Your turn: click or drag a box on the frame, pick 👍 or 👎, and write a sentence.'
+  zh: '你来说一条：在画面上点一下或拖个框，选 👍 或 👎，写一句话。'
+guide.feedback.text5:
+  en: 'Too crowded here, leave some space'
+  zh: '这里太挤了，留点空'
+guide.feedback.title:
+  en: 'Give feedback'
+  zh: '给一条反馈'
+guide.feedback.why:
+  en: 'When something is off, point at it right on the frame. MOGA remembers what you said and checks against it every time.'
+  zh: '看到不对的地方，直接在画面上指出来。说过的话 MOGA 都记着，以后每次检查都会对照。'
+guide.finish:
+  en: 'Finish'
+  zh: '完成'
+guide.finished:
+  en: '%{n} tasks done. To see a step again, click Onboarding in Settings.'
+  zh: '%{n} 个任务完成。想再看哪一步，在「设置」里点「新手引导」。'
+guide.here:
+  en: 'In this project'
+  zh: '在这个工程里'
+guide.intro:
+  en: '%{n} small tasks: create a composition, connect Claude Code, select a stretch, give feedback, chat with the AI, and @ an asset so the AI uses it. In each one the pointer does it in the real interface first, then you do it. Best done in the sample project: it has a short film, pictures, footage and music to change freely, and your own projects stay untouched.'
+  zh: '%{n} 个小任务：新建合成、接上 Claude Code、框选一段、给反馈、和 AI 对话、@ 一个素材让 AI 用上它。每个任务先看指针在真的界面上做一遍，再你自己来。建议在样例工程里做：里面有一支短片、图片、视频和音乐，随便改，你自己的工程不会动。'
+guide.later:
+  en: 'Later'
+  zh: '以后再说'
+guide.mention.lead:
+  en: 'Move'
+  zh: '把'
+guide.mention.no_picture:
+  en: 'This project has no picture in media/ yet: add one, then do this step.'
+  zh: '这个工程的 media/ 里还没有图片：放一张进来再做这一步。'
+guide.mention.say1:
+  en: 'Back to Chat.'
+  zh: '回到「对话」。'
+guide.mention.say2:
+  en: 'Wait for the AI to finish the last one before sending the next.'
+  zh: '等 AI 改完上一条，再发下一条。'
+guide.mention.say3:
+  en: 'Type @, then the start of the asset name.'
+  zh: '打 @，再打素材名字的开头。'
+guide.mention.say4:
+  en: 'Click it in the list and it becomes a chip.'
+  zh: '从列表里点它，它就成了一个标签。'
+guide.mention.say5:
+  en: 'Then say how to use it.'
+  zh: '再说想怎么用它。'
+guide.mention.say6:
+  en: 'Send it.'
+  zh: '发出去。'
+guide.mention.say7:
+  en: 'Your turn: type @ and an asset name in the composer, pick it, say how to use it, and send.'
+  zh: '你来 @ 一个：在对话框里打 @ 和素材名字，选中它，说想怎么用，发出去。'
+guide.mention.title:
+  en: '@ an asset so the AI uses it'
+  zh: '@ 一个素材，让 AI 用上它'
+guide.mention.use_any:
+  en: 'to the first scene as a full-frame background'
+  zh: '放到第一幕，做成铺满画面的背景'
+guide.mention.use_desk:
+  en: 'to the last scene, behind the logo, as a soft background'
+  zh: '放到结尾那一幕，铺在 logo 后面，做成淡淡的背景'
+guide.mention.why:
+  en: 'Type @ and a name in the chat to call out a picture or song in the project, and the AI knows which one you mean.'
+  zh: '工程里的图片和音乐，在对话里打 @ 和它的名字就能点名，AI 知道你说的是哪一个。'
+guide.next:
+  en: 'Next'
+  zh: '下一步'
+guide.offer:
+  en: 'First time with MOGA? Open the sample project and follow the pointer through 6 small tasks'
+  zh: '第一次用 MOGA？打开样例工程，跟着指针做 6 个小任务'
+guide.onboarding_title:
+  en: 'Your first time with MOGA'
+  zh: '第一次用 MOGA'
+guide.open_sample:
+  en: 'Open the sample project'
+  zh: '打开样例工程'
+guide.range.say1:
+  en: 'Press on a track and drag across to select a stretch.'
+  zh: '在一条轨道上按住拖过去，就框出这一段。'
+guide.range.say2:
+  en: 'Drag the handles at either end to the frames where the problem starts and ends.'
+  zh: '两头的把手可以再拖，对准问题开始和结束的那一帧。'
+guide.range.say3:
+  en: 'Your turn: press on any track and drag to the right.'
+  zh: '你来框一段：在任意一条轨道上按住，向右拖。'
+guide.range.title:
+  en: 'Select a stretch on the timeline'
+  zh: '在时间线上框选一段'
+guide.range.why:
+  en: 'When you want to say "this part is wrong", select that part first.'
+  zh: '想说「这一段不对」时，先把这一段框出来。'
+guide.replay:
+  en: 'Watch again'
+  zh: '再看一遍'
+guide.replied:
+  en: 'The AI replied.'
+  zh: 'AI 回复了。'
+guide.sample_failed:
+  en: 'The sample project did not open: %{why}'
+  zh: '样例工程没打开：%{why}'
+guide.sample_name:
+  en: 'MOGA sample project'
+  zh: 'MOGA 样例工程'
+guide.skip_all:
+  en: 'Skip the guide'
+  zh: '跳过引导'
+guide.skip_step:
+  en: 'Skip this step'
+  zh: '跳过这步'
+guide.step:
+  en: 'Step %{n} %{title}'
+  zh: '第 %{n} 步 %{title}'
+guide.thinking:
+  en: 'The AI is working out the edit…'
+  zh: 'AI 在想怎么改…'
+guide.working_steps:
+  en: 'The AI is editing, %{n} steps so far: %{tool}…'
+  zh: 'AI 在改，已经做了 %{n} 步：%{tool}…'

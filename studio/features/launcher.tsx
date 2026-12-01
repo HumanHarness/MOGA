@@ -16,8 +16,9 @@ import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
 import { goTo } from './projects';
-import { openSample, SAMPLE_NAME, startGuide } from './guide';
+import { isSample, openSample, startGuide } from './guide';
 import { AppearancePick, PresetPick } from './setup';
+import { t as tr } from 'nsh/i18n';
 
 const leave = () => launching.set(false);
 
@@ -34,10 +35,10 @@ void Storage.getItem('moga.onboarded')
 const ago = (iso: string) => {
   const s = (Date.now() - Date.parse(iso)) / 1000;
   if (!Number.isFinite(s)) return '';
-  if (s < 60) return '刚刚';
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
-  return `${Math.floor(s / 86400)} 天前`;
+  if (s < 60) return tr('time.just_now');
+  if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
+  return tr('time.days_ago', { n: Math.floor(s / 86400) });
 };
 
 function Way(props: { id: string; icon: IconName; title: string; body: string; strong?: boolean; badge?: string; onPress: () => void }) {
@@ -86,20 +87,20 @@ function Recent(props: { p: ProjectEntry }) {
       }}
       disabled={p.missing}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
-      accessibilityLabel={`打开工程 ${p.name}`}
+      accessibilityLabel={tr('launcher.open_project', { name: p.name })}
       testID={`launch-project-${p.id}`}
     >
       <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-        <Icon name={p.name === SAMPLE_NAME ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
+        <Icon name={isSample(p.name) ? 'clapperboard' : 'folder'} size={16} tone="muted-foreground" />
       </View>
       <View class="flex-1 gap-(--space-1)">
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground line-clamp-1">{p.name}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
-          {p.missing ? `文件夹不见了：${p.dir}` : p.dir}
+          {p.missing ? tr('launcher.missing', { dir: p.dir }) : p.dir}
         </Text>
       </View>
       <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {here() ? '上次打开的' : ago(p.openedAt)}
+        {here() ? tr('launcher.last_opened') : ago(p.openedAt)}
       </Text>
     </Press>
   );
@@ -124,7 +125,7 @@ const nameFrom = (t: string) =>
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 18)
-    .trim() || '新的片子';
+    .trim() || tr('launcher.untitled');
 
 const wish = signal('');
 const who = signal<EngineId | null>(null);
@@ -168,26 +169,30 @@ function Ask() {
         value={wish()}
         onChange={wish.set}
         multiline
-        label="想做一支什么片子？"
-        placeholder={'比如：给我的咖啡店做一支 15 秒的开业短片，暖色调，结尾放店名和地址'}
+        label={tr('launcher.wish')}
+        placeholder={tr('launcher.wish_placeholder')}
         testID="launch-ask-text"
       />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">交给</Text>
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-muted-foreground">{tr('launcher.hand_to')}</Text>
         {ready().map((e) => (
           <Chip label={e.label} selected={to() === e.id} onPress={() => who.set(e.id)} testID={`launch-engine-${e.id}`} />
         ))}
         <If when={!ready().length}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {WEB ? '先接上一个模型服务，填上你的 API key' : '还没有能用的 AI：装好 Claude Code 或 Codex 并登录，或者用你自己的 API key'}
+            {WEB ? tr('launcher.need_key_web') : tr('launcher.need_agent')}
           </Text>
         </If>
         <If when={!keyNeeded()}>
-          <Chip label={keying() ? '收起' : ready().length ? '用 API key' : '填 API key'} onPress={() => keying.set(!keying())} testID="launch-key" />
+          <Chip
+            label={keying() ? tr('launcher.key_hide') : ready().length ? tr('launcher.key_use') : tr('launcher.key_fill')}
+            onPress={() => keying.set(!keying())}
+            testID="launch-key"
+          />
         </If>
         <View class="flex-1" />
         <Button
-          label={starting() ? '正在建工程…' : '开始做'}
+          label={starting() ? tr('launcher.starting') : tr('launcher.start')}
           icon="sparkles"
           disabled={starting() || !wish().trim() || !to()}
           onPress={() => void go()}
@@ -197,9 +202,7 @@ function Ask() {
       <If when={keying() || keyNeeded()}>
         <ProviderSettings />
       </If>
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        MOGA 会新建一个工程，AI 在里面把片子做出来；做好之前你就能看着它一步步改。
-      </Text>
+      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('launcher.start_note')}</Text>
     </View>
   );
 }
@@ -229,7 +232,7 @@ function Page() {
   };
   const sample = async () => {
     leave();
-    if (info()?.name === SAMPLE_NAME || (await openSample())) startGuide();
+    if (isSample(info()?.name) || (await openSample())) startGuide();
   };
   const shown = () => (everything() ? all() : all().slice(0, 4));
   return (
@@ -241,13 +244,11 @@ function Page() {
           </View>
           <View class="flex-1 gap-(--space-1)">
             <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">MOGA</Text>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
-              和 AI 说一句话，做出一支片子。先选一个工程开始。
-            </Text>
+            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('launcher.tagline')}</Text>
           </View>
         </View>
 
-        <Section title="让 AI 直接开始" body="说一句想做什么，选一个 AI，它会建好工程、做出第一版。">
+        <Section title={tr('launcher.ai_start')} body={tr('launcher.ai_start_body')}>
           <Ask />
         </Section>
 
@@ -256,15 +257,15 @@ function Page() {
             <Way
               id="sample"
               icon="clapperboard"
-              title="打开样例工程"
-              body="MOGA 自己的宣传片。跟着新手引导做 6 个小任务，几分钟上手。"
+              title={tr('guide.open_sample')}
+              body={tr('launcher.sample_body')}
               strong
-              badge={firstTime() ? '第一次用，从这里开始' : undefined}
+              badge={firstTime() ? tr('launcher.first_time') : undefined}
               onPress={() => void sample()}
             />
-            <Way id="new" icon="folder-plus" title="新建工程" body="起个名字，从空白开始。" onPress={() => ask('new')} />
+            <Way id="new" icon="folder-plus" title={tr('projects.new')} body={tr('launcher.new_body')} onPress={() => ask('new')} />
             {/* the web version has no folders of the person's to open */}
-            {WEB ? null : <Way id="open" icon="folder-input" title="打开工程" body="已有的工程文件夹（里面有 moga.json）。" onPress={() => ask('open')} />}
+            {WEB ? null : <Way id="open" icon="folder-input" title={tr('launcher.open')} body={tr('launcher.open_body')} onPress={() => ask('open')} />}
           </View>
           <If when={asking()}>
             <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
@@ -275,12 +276,12 @@ function Page() {
                     onChange={text.set}
                     onSubmit={() => void go()}
                     autoFocus
-                    label={asking() === 'new' ? '工程名' : '工程文件夹'}
-                    placeholder={asking() === 'new' ? '比如：新品发布 15 秒' : '有 moga.json 的文件夹的路径'}
+                    label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
+                    placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
                     testID="launch-field"
                   />
                 </View>
-                <Button label={asking() === 'new' ? '新建' : '打开'} onPress={() => void go()} testID="launch-go" />
+                <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
               </View>
               <If when={problem()}>
                 <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
@@ -290,7 +291,7 @@ function Page() {
         </View>
 
         <If when={all().length > 0}>
-          <Section title="最近的工程">
+          <Section title={tr('launcher.recent')}>
             <View class="gap-(--space-1)" testID="launch-recent">
               {shown().map((p) => (
                 <Recent p={p} />
@@ -300,7 +301,7 @@ function Page() {
                   <Button
                     variant="text"
                     size="sm"
-                    label={everything() ? '收起' : `全部 ${all().length} 个`}
+                    label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
                     onPress={() => everything.set(!everything())}
                     testID="launch-all"
                   />
@@ -310,14 +311,16 @@ function Page() {
           </Section>
         </If>
 
-        <Section title="外观与布局" body="现在选好，以后在设置里也能改。">
+        <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
           <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)">
             <View class="flex-row items-center gap-(--space-3)">
-              <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">明暗</Text>
+              <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
               <AppearancePick />
             </View>
             <View class="gap-(--space-2)">
-              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">面板</Text>
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+                {tr('settings.section.panels')}
+              </Text>
               <PresetPick />
             </View>
           </View>

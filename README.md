@@ -62,6 +62,240 @@ This promo opener was made end to end by an agent with MOGA: real footage, music
 
 The Studio is where a person watches and judges. Play the video, circle a part of a frame or select a stretch on the timeline, and say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/review`, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
 
+### The workspace
+
+Chat with the agent on the left; the preview and the timeline on the right. What the agent changed in a reply waits for your OK.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-en-dark.webp">
+  <img src="docs/readme/studio/workspace-en-light.webp" alt="The workspace" width="100%">
+</picture>
+
+### Ways to begin
+
+A new conversation offers starting points: a web page, your own footage, a reference video, the sample project or the guided tour.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/starters-en-dark.webp">
+  <img src="docs/readme/studio/starters-en-light.webp" alt="Ways to begin" width="100%">
+</picture>
+
+### Every conversation
+
+All conversations in the project, searchable, with what each one is doing.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/sessions-en-dark.webp">
+  <img src="docs/readme/studio/sessions-en-light.webp" alt="Every conversation" width="100%">
+</picture>
+
+### @ anything
+
+Type @ to bring in what is on screen, open tabs, feedback, assets, code or skills; each goes along as a chip.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/mention-en-dark.webp">
+  <img src="docs/readme/studio/mention-en-light.webp" alt="@ anything" width="100%">
+</picture>
+
+### Pick an element on the frame
+
+Click the preview to pick an element: its path, its stretch on the timeline and its actions.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/pick-en-dark.webp">
+  <img src="docs/readme/studio/pick-en-light.webp" alt="Pick an element on the frame" width="100%">
+</picture>
+
+### Circle a region
+
+Drag a box on the frame to talk about exactly that part.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-en-dark.webp">
+  <img src="docs/readme/studio/circle-en-light.webp" alt="Circle a region" width="100%">
+</picture>
+
+### Good or bad, with one line of why
+
+A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example. Score it on your rating dimensions.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-en-dark.webp">
+  <img src="docs/readme/studio/feedback-en-light.webp" alt="Good or bad, with one line of why" width="100%">
+</picture>
+
+### Look at one element alone
+
+Solo the picked element to judge it without the rest of the frame.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/solo-en-dark.webp">
+  <img src="docs/readme/studio/solo-en-light.webp" alt="Look at one element alone" width="100%">
+</picture>
+
+### Comments on the timeline
+
+Comments from people and the AI reviewer sit on their own lane; overlapping ones gather, and each opens on the frame it is about.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-timeline-en-dark.webp">
+  <img src="docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the timeline" width="100%">
+</picture>
+
+### Assets on their own tab
+
+Open an asset next to the composition and play it on its own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/asset-tab-en-dark.webp">
+  <img src="docs/readme/studio/asset-tab-en-light.webp" alt="Assets on their own tab" width="100%">
+</picture>
+
+### Frame size and rate
+
+Landscape, portrait, square or 4K, at any frame rate; undo puts it back.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/format-en-dark.webp">
+  <img src="docs/readme/studio/format-en-light.webp" alt="Frame size and rate" width="100%">
+</picture>
+
+### Accept or reject each change
+
+Reject a change with a reason and the agent redoes it from that note; everything else stays.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-en-dark.webp">
+  <img src="docs/readme/studio/review-en-light.webp" alt="Accept or reject each change" width="100%">
+</picture>
+
+### Compare before and after
+
+Side by side, at the same moment or aligned by entrance, the whole frame or the element alone.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-en-dark.webp">
+  <img src="docs/readme/studio/compare-en-light.webp" alt="Compare before and after" width="100%">
+</picture>
+
+### Wipe and onion skin
+
+Drag a line across both versions, or lay the old one over the new.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-wipe-en-dark.webp">
+  <img src="docs/readme/studio/compare-wipe-en-light.webp" alt="Wipe and onion skin" width="100%">
+</picture>
+
+### Library
+
+Compositions, assets, references and skills, with their good and bad marks, across every project.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-en-dark.webp">
+  <img src="docs/readme/studio/library-en-light.webp" alt="Library" width="100%">
+</picture>
+
+### Media
+
+Video, pictures, audio, subtitles, code and websites brought into the project.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-media-en-dark.webp">
+  <img src="docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
+</picture>
+
+### Feedback
+
+Every comment and every good or bad mark in one list: search it, filter it, resolve it, or turn a bad example into a lint rule.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-en-dark.webp">
+  <img src="docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
+</picture>
+
+### History
+
+Every change is a version: who made it, what it touched, compare it, restore it, or go back to before it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/history-en-dark.webp">
+  <img src="docs/readme/studio/history-en-light.webp" alt="History" width="100%">
+</picture>
+
+### Projects
+
+Switch projects in this window; projects in synced folders show up without opening them first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/projects-en-dark.webp">
+  <img src="docs/readme/studio/projects-en-light.webp" alt="Projects" width="100%">
+</picture>
+
+### Appearance
+
+Light or dark, and an M3 Expressive theme colour in three styles.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-en-dark.webp">
+  <img src="docs/readme/studio/settings-en-light.webp" alt="Appearance" width="100%">
+</picture>
+
+### Language and updates
+
+MOGA Studio in English or Chinese (or following your device), the language of the preview, the onboarding and updates.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-general-en-dark.webp">
+  <img src="docs/readme/studio/settings-general-en-light.webp" alt="Language and updates" width="100%">
+</picture>
+
+### Agents
+
+Claude Code and Codex on your own subscription, DeepSeek on an OpenCode Go API key.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-agent-en-dark.webp">
+  <img src="docs/readme/studio/settings-agent-en-light.webp" alt="Agents" width="100%">
+</picture>
+
+### Shortcuts
+
+Every shortcut, and your own keys for any of them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-keys-en-dark.webp">
+  <img src="docs/readme/studio/settings-keys-en-light.webp" alt="Shortcuts" width="100%">
+</picture>
+
+### Rating dimensions
+
+The dimensions every good or bad mark is scored on, shared by the whole library.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-rating-en-dark.webp">
+  <img src="docs/readme/studio/settings-rating-en-light.webp" alt="Rating dimensions" width="100%">
+</picture>
+
+### Panels
+
+Show, hide and rearrange panels; a plugin panel with the same name replaces the built-in one.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-panels-en-dark.webp">
+  <img src="docs/readme/studio/settings-panels-en-light.webp" alt="Panels" width="100%">
+</picture>
+
+### Onboarding
+
+Six small tasks: the pointer does each one in the real Studio first, then it is your turn.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/guide-en-dark.webp">
+  <img src="docs/readme/studio/guide-en-light.webp" alt="Onboarding" width="100%">
+</picture>
+
 ## Quick start
 
 ```bash

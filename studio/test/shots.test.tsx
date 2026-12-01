@@ -3,11 +3,21 @@
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`studio ${colorScheme}`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    });
     await app.waitFor('id:stage', { timeout: 15000 });
     // open the conversation that has messages from the list of all of them (once the last one has opened)
     await app.waitFor('id:messages', { timeout: 15000 });

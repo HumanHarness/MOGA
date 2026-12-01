@@ -60,14 +60,241 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## Studio
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/studio/feedback-dark.png">
-    <img src="docs/studio/feedback-light.png" alt="MOGA Studio：和 Agent 对话、预览、反馈卡片和时间线" width="100%">
-  </picture>
-</p>
-
 Studio 是人看片和评判的地方。播放视频，在画面上圈一块或在时间线上选一段，说「好」或「不好」并写一句为什么。和 Agent 聊你正在看的东西：`@` 场景、轨道、图层，`/review`、`/mark`、`/fix-notes`。桌面版用 [NSH](https://nsh.dev) 原生实现，只有预览是 WebView，而它就是渲染用的舞台页，所以看到的就是渲染出来的。
+
+### 工作区
+
+左边和 Agent 对话，右边是预览和时间线。Agent 一次回复改了什么，都在对话里等你点头。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-zh-dark.webp">
+  <img src="docs/readme/studio/workspace-zh-light.webp" alt="工作区" width="100%">
+</picture>
+
+### 从这里开始
+
+新对话里给出几个起点：一个网页、你自己的素材、一支参考视频、样例工程或新手引导。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/starters-zh-dark.webp">
+  <img src="docs/readme/studio/starters-zh-light.webp" alt="从这里开始" width="100%">
+</picture>
+
+### 所有对话
+
+工程里的所有对话，可以搜索，看得到每个在做什么。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/sessions-zh-dark.webp">
+  <img src="docs/readme/studio/sessions-zh-light.webp" alt="所有对话" width="100%">
+</picture>
+
+### @ 任何东西
+
+打 @ 就能带上画面里的东西、打开的标签、反馈、素材、代码或技能，每个都变成一个标签发出去。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/mention-zh-dark.webp">
+  <img src="docs/readme/studio/mention-zh-light.webp" alt="@ 任何东西" width="100%">
+</picture>
+
+### 在画面上选中组件
+
+在预览上点一下就选中组件：它的位置、在时间线上的那一段、能做的操作。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/pick-zh-dark.webp">
+  <img src="docs/readme/studio/pick-zh-light.webp" alt="在画面上选中组件" width="100%">
+</picture>
+
+### 圈出一块
+
+在画面上拖一个框，说的就是这一块。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-zh-dark.webp">
+  <img src="docs/readme/studio/circle-zh-light.webp" alt="圈出一块" width="100%">
+</picture>
+
+### 好或不好，加一句为什么
+
+说「不好」会变成每次 lint 都会跑的反例，说「好」会变成可复用的正例，还能按评价维度打分。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-zh-dark.webp">
+  <img src="docs/readme/studio/feedback-zh-light.webp" alt="好或不好，加一句为什么" width="100%">
+</picture>
+
+### 只看它
+
+把选中的组件单独拿出来看，不受画面其他部分干扰。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/solo-zh-dark.webp">
+  <img src="docs/readme/studio/solo-zh-light.webp" alt="只看它" width="100%">
+</picture>
+
+### 时间线上的批注
+
+人和 AI 评审的批注在自己的轨道上，重叠的会聚在一起，点开就跳到它说的那一帧。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-timeline-zh-dark.webp">
+  <img src="docs/readme/studio/comments-timeline-zh-light.webp" alt="时间线上的批注" width="100%">
+</picture>
+
+### 素材单独开标签
+
+把素材在合成旁边单独打开，单独播放。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/asset-tab-zh-dark.webp">
+  <img src="docs/readme/studio/asset-tab-zh-light.webp" alt="素材单独开标签" width="100%">
+</picture>
+
+### 画幅和帧率
+
+横屏、竖屏、方形或 4K，任意帧率，撤回就能改回来。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/format-zh-dark.webp">
+  <img src="docs/readme/studio/format-zh-light.webp" alt="画幅和帧率" width="100%">
+</picture>
+
+### 逐项同意或退回
+
+退回一处改动并写原因，Agent 照着这条反馈重改，其他保持不变。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-zh-dark.webp">
+  <img src="docs/readme/studio/review-zh-light.webp" alt="逐项同意或退回" width="100%">
+</picture>
+
+### 对比改动前后
+
+并排对比，同一时刻或按入场对齐，看整个画面或只看它。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-zh-dark.webp">
+  <img src="docs/readme/studio/compare-zh-light.webp" alt="对比改动前后" width="100%">
+</picture>
+
+### 滑杆和叠影
+
+拖一条线划过两个版本，或者把旧的叠在新的上面看。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-wipe-zh-dark.webp">
+  <img src="docs/readme/studio/compare-wipe-zh-light.webp" alt="滑杆和叠影" width="100%">
+</picture>
+
+### 素材库
+
+合成、素材、参考视频和技能，带着各自的好坏标记，跨所有工程。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-zh-dark.webp">
+  <img src="docs/readme/studio/library-zh-light.webp" alt="素材库" width="100%">
+</picture>
+
+### 媒体
+
+导入工程的视频、图片、音频、字幕、代码和网站。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-media-zh-dark.webp">
+  <img src="docs/readme/studio/library-media-zh-light.webp" alt="媒体" width="100%">
+</picture>
+
+### 反馈
+
+所有批注和好坏标记在一个列表里：搜索、筛选、标为已处理，或把反例变成 lint 规则。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-zh-dark.webp">
+  <img src="docs/readme/studio/comments-zh-light.webp" alt="反馈" width="100%">
+</picture>
+
+### 历史
+
+每次改动都是一个版本：谁改的、改了什么，可以对比、恢复或回到它之前。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/history-zh-dark.webp">
+  <img src="docs/readme/studio/history-zh-light.webp" alt="历史" width="100%">
+</picture>
+
+### 工程
+
+在这个窗口里切换工程，同步盘里的工程不用先打开就会列出来。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/projects-zh-dark.webp">
+  <img src="docs/readme/studio/projects-zh-light.webp" alt="工程" width="100%">
+</picture>
+
+### 外观
+
+浅色或深色，M3 Expressive 主题色和三种配色方式。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-zh-dark.webp">
+  <img src="docs/readme/studio/settings-zh-light.webp" alt="外观" width="100%">
+</picture>
+
+### 语言和更新
+
+界面用英文或中文（或跟随设备）、预览语言、新手引导和版本更新。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-general-zh-dark.webp">
+  <img src="docs/readme/studio/settings-general-zh-light.webp" alt="语言和更新" width="100%">
+</picture>
+
+### Agent
+
+Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API key。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-agent-zh-dark.webp">
+  <img src="docs/readme/studio/settings-agent-zh-light.webp" alt="Agent" width="100%">
+</picture>
+
+### 快捷键
+
+所有快捷键，每个都能改成自己的。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-keys-zh-dark.webp">
+  <img src="docs/readme/studio/settings-keys-zh-light.webp" alt="快捷键" width="100%">
+</picture>
+
+### 评价维度
+
+每条好坏标记打分用的维度，整个素材库共用。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-rating-zh-dark.webp">
+  <img src="docs/readme/studio/settings-rating-zh-light.webp" alt="评价维度" width="100%">
+</picture>
+
+### 面板
+
+显示、隐藏和摆放面板，同名的插件面板会替换自带的。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-panels-zh-dark.webp">
+  <img src="docs/readme/studio/settings-panels-zh-light.webp" alt="面板" width="100%">
+</picture>
+
+### 新手引导
+
+6 个小任务：指针先在真的 Studio 里做一遍，再轮到你。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/guide-zh-dark.webp">
+  <img src="docs/readme/studio/guide-zh-light.webp" alt="新手引导" width="100%">
+</picture>
 
 ## 快速开始
 

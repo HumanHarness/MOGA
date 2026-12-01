@@ -30,11 +30,12 @@ async function act(app: App, s: TourStep, at: string) {
 for (const colorScheme of ['light', 'dark'] as const)
   test(`beginner tour (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
+      locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.launcher': 'off', 'moga.settings': JSON.stringify({ lang: null, engine: 'claude' }) },
+      storage: { 'moga.launcher': 'off', 'moga.settings': JSON.stringify({ lang: null, ui: 'zh-CN', engine: 'claude' }) },
     });
     await app.waitFor('id:rail-projects', { timeout: 20000 });
     // the tallest even content a 13-inch Mac's screen has room for under the window's title bar

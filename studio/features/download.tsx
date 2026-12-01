@@ -6,6 +6,7 @@ import { Button as Press } from 'nsh/base';
 import mac from '../os/mac.svg';
 import windows from '../os/windows.svg';
 import linux from '../os/linux.svg';
+import { t as tr } from 'nsh/i18n';
 
 const RELEASES = 'https://github.com/HumanHarness/MOGA/releases/latest';
 type Os = 'mac' | 'windows' | 'linux';
@@ -27,15 +28,15 @@ export function DownloadApp() {
   return (
     <Press
       onPress={() => void openUrl(RELEASES).catch(() => {})}
-      accessibilityLabel={`下载 ${os.name} 版`}
-      tooltip={`下载 MOGA 桌面版（${os.name}）：用你的 Claude Code、Codex 订阅，在电脑上渲染出片`}
+      accessibilityLabel={tr('download.label', { os: os.name })}
+      tooltip={tr('download.tooltip', { os: os.name })}
       class="group mb-(--space-1) items-center gap-(--space-1) py-(--space-2)"
       testID="rail-download"
     >
       <View class="h-10 w-14 items-center justify-center rounded-(--radius-lg) bg-primary shadow-sm group-hover:opacity-90">
         <Image src={os.mark} style={{ width: 20, height: 20, tintColor: token('primary-foreground') }} />
       </View>
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-primary">下载</Text>
+      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-primary">{tr('download.button')}</Text>
       <Text class="-mt-(--space-1) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{os.name}</Text>
     </Press>
   );

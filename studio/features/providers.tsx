@@ -9,6 +9,7 @@ import { brandOf, providerBrand } from '../ui/brand';
 import { op } from '../api';
 import { engines } from '../store';
 import type { Engine } from '../api';
+import { t as tr } from 'nsh/i18n';
 
 export type ProviderRow = { id: string; label: string; keyUrl: string | null; hasKey: boolean; model: string | null; models: string[]; url?: string };
 export const providers = signal<{ active: string | null; providers: ProviderRow[] } | null>(null);
@@ -47,7 +48,7 @@ export function ProviderSettings() {
       models.set(r.models);
       model.set(r.model);
       key.set('');
-      status.set(r.ready ? { ok: true, text: `可以用了：${row()?.label} · ${r.model}` } : { ok: false, text: '还差一个 key' });
+      status.set(r.ready ? { ok: true, text: tr('providers.ready', { name: `${row()?.label} · ${r.model}` }) } : { ok: false, text: tr('providers.need_key') });
       await loadProviders();
       engines.set(await op<Engine[]>('list_engines'));
     } catch (e) {
@@ -61,42 +62,46 @@ export function ProviderSettings() {
   return (
     <View class="gap-(--space-3)">
       <Picker
-        items={(providers()?.providers ?? []).map((p) => ({ value: p.id, title: p.hasKey ? `${p.label}（已填 key）` : p.label, brand: providerBrand(p.id) }))}
+        items={(providers()?.providers ?? []).map((p) => ({
+          value: p.id,
+          title: p.hasKey ? tr('providers.has_key', { name: p.label }) : p.label,
+          brand: providerBrand(p.id),
+        }))}
         value={id()}
         onChange={pick}
-        label="模型服务"
+        label={tr('settings.providers')}
         outlined
         testID="settings-provider"
       />
       <If when={id() === 'custom'}>
-        <TextField value={url()} onChange={url.set} label="接口地址" placeholder="https://example.com/v1（OpenAI 兼容）" testID="settings-url" />
+        <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
       </If>
       <TextField
         value={key()}
         onChange={key.set}
         onSubmit={() => void save()}
         label="API key"
-        placeholder={row()?.hasKey ? '已经填过，留空就用原来的' : '粘贴你的 API key'}
+        placeholder={row()?.hasKey ? tr('providers.key_kept') : tr('providers.key_paste')}
         testID="settings-key"
       />
       <Picker
         items={options().map((m) => ({ value: m, title: m, brand: brandOf({ model: m, provider: id() }) }))}
         value={model() ?? row()?.model ?? null}
-        placeholder="模型"
+        placeholder={tr('providers.model')}
         onChange={model.set}
-        label="模型"
+        label={tr('providers.model')}
         outlined
         testID="settings-model"
       />
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <Button
-          label={busy() ? '检查中…' : '保存并检查'}
+          label={busy() ? tr('providers.checking') : tr('providers.save')}
           disabled={busy() || (!key().trim() && !row()?.hasKey)}
           onPress={() => void save()}
           testID="settings-key-save"
         />
         <If when={row()?.keyUrl}>
-          <Button label="去拿 key" variant="text" onPress={() => void openUrl(row()!.keyUrl!).catch(() => {})} testID="settings-key-link" />
+          <Button label={tr('providers.get_key')} variant="text" onPress={() => void openUrl(row()!.keyUrl!).catch(() => {})} testID="settings-key-link" />
         </If>
       </View>
       <If when={status()}>

@@ -1,0 +1,75 @@
+# The Studio's words for shortcut, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+shortcut.clear:
+  en: 'Clear selection'
+  zh: '取消选中'
+shortcut.comment:
+  en: 'Comment on this frame (or the selection)'
+  zh: '批注这一帧（或选中的）'
+shortcut.end:
+  en: 'Go to end'
+  zh: '跳到结尾'
+shortcut.mark_in:
+  en: 'Start here'
+  zh: '这里作为起点'
+shortcut.mark_out:
+  en: 'End here'
+  zh: '这里作为终点'
+shortcut.next_cut:
+  en: 'Next scene'
+  zh: '下一个场景'
+shortcut.next_frame:
+  en: 'Next frame'
+  zh: '下一帧'
+shortcut.next_second:
+  en: 'Forward one second'
+  zh: '前进一秒'
+shortcut.not_keys:
+  en: '%{keys} is not a key combination, e.g. space, shift+right, mod+k'
+  zh: '%{keys} 不是一个按键组合，例如 space、shift+right、mod+k'
+shortcut.nothing_to_redo:
+  en: 'Nothing left to redo'
+  zh: '没有可以重做的了'
+shortcut.nothing_to_undo:
+  en: 'Nothing left to undo'
+  zh: '没有可以撤回的了'
+shortcut.play:
+  en: 'Play / pause'
+  zh: '播放 / 暂停'
+shortcut.prev_cut:
+  en: 'Previous scene'
+  zh: '上一个场景'
+shortcut.prev_frame:
+  en: 'Previous frame'
+  zh: '上一帧'
+shortcut.prev_second:
+  en: 'Back one second'
+  zh: '后退一秒'
+shortcut.redid:
+  en: 'Redid: %{what}'
+  zh: '重做：%{what}'
+shortcut.redo:
+  en: 'Redo'
+  zh: '重做'
+shortcut.redo_2:
+  en: 'Redo (other key)'
+  zh: '重做（另一个键）'
+shortcut.start:
+  en: 'Go to start'
+  zh: '回到开头'
+shortcut.taken:
+  en: '%{keys} is already used for "%{action}"'
+  zh: '%{keys} 已经用于「%{action}」'
+shortcut.undid:
+  en: 'Undid: %{what}'
+  zh: '撤回：%{what}'
+shortcut.undo:
+  en: 'Undo'
+  zh: '撤回'
+shortcut.zoom_in:
+  en: 'Zoom timeline in'
+  zh: '时间线放大'
+shortcut.zoom_out:
+  en: 'Zoom timeline out'
+  zh: '时间线缩小'

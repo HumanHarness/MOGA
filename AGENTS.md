@@ -44,7 +44,8 @@ Layout: a Control Rail at the left edge shows and hides the panels (conversation
 - Signals drive everything: a prop that follows a signal must be read in the markup (`() => props.x`), not copied into a `const` at the top of the component.
 - Every control a test or an agent presses has a `testID`.
 - Updates (ADR 0008): the Studio updates itself through `nsh/updater` (`studio/features/update.tsx`) from the source in `studio/nsh.json` `"updater"`. Release with `node scripts/studio-release.ts` (`keys` once, then `package` on each OS, `upload`, `publish`); raise `version` and `build` first. Never commit a `.secret`.
-- Run it: `pnpm serve`, then `pnpm studio` (`nsh run`). Type check: `nsh check studio` (or `node_modules/.bin/tsc -p studio` once `.nsh/` types exist). Light and dark pictures: `pnpm studio:shots` (`nsh test --target web`, against a running `moga serve` with a project that has a chat, examples and a template); they land in `out/studio-nsh/`.
+- Run it: `pnpm serve`, then `pnpm studio` (`nsh run`). Type check: `nsh check studio` (or `node_modules/.bin/tsc -p studio` once `.nsh/` types exist). Light and dark pictures: `pnpm studio:shots` (`nsh test --target web`, against a running `moga serve` with a project that has a chat, examples and a template); they land in `out/studio-nsh/`. The README's pictures, one per feature in English and Chinese: seed both (`node scripts/studio-seed.ts --lang en` served on 8791, the Chinese one on 8790), run `nsh test --target web test/readme.test.tsx` in `studio/`, and convert `out/readme/*.png` to `docs/readme/studio/*.webp`.
+- Words: every text Studio shows is a key in `studio/locales/*.yml` (English and Chinese together), read with `import { t as tr } from 'nsh/i18n'`; tests pin the language with `locale: 'zh-CN'` and, on the web target, `storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) }`.
 
 ## Pull requests
 

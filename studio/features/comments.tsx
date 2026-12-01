@@ -15,15 +15,25 @@ import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
+import { t as tr } from 'nsh/i18n';
 
 type Kind = 'judge' | 'comment' | 'good' | 'bad';
 type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
-const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = [
-  { kind: 'comment', label: '批注', icon: 'message-square', tone: 'on-primary-container' },
-  { kind: 'judge', label: 'AI 评审', icon: 'sparkles', tone: 'muted-foreground' },
-  { kind: 'good', label: '好', icon: 'thumbs-up', tone: 'good-strong' },
-  { kind: 'bad', label: '不好', icon: 'thumbs-down', tone: 'destructive' },
-];
+const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = (
+  [
+    ['comment', 'message-square', 'on-primary-container'],
+    ['judge', 'sparkles', 'muted-foreground'],
+    ['good', 'thumbs-up', 'good-strong'],
+    ['bad', 'thumbs-down', 'destructive'],
+  ] as const
+).map(([kind, icon, tone]) => ({
+  kind,
+  icon,
+  tone,
+  get label() {
+    return tr(`comments.kind.${kind}`);
+  },
+}));
 /** The round badge each row leads with, as History's rows lead with who made them: a person's note, the AI's, a good or a bad. */
 const BADGE: Record<Kind, { box: string; ink: Tone }> = {
   comment: { box: 'bg-secondary-container', ink: 'on-secondary-container' },
@@ -38,7 +48,13 @@ const state = signal<'open' | 'done' | 'all'>('open');
 const kinds = signal<Kind[]>([]);
 
 const whereOf = (x: { scene?: string; layer?: string; track?: string; scope?: string }) =>
-  x.layer ? `组件 ${x.layer}` : x.track ? `轨道 ${x.track}` : x.scene ? `场景 ${x.scene}` : '';
+  x.layer
+    ? tr('comments.at_layer', { name: x.layer })
+    : x.track
+      ? tr('comments.at_track', { name: x.track })
+      : x.scene
+        ? tr('comments.at_scene', { name: x.scene })
+        : '';
 
 function items(): Item[] {
   const tl = timeline();
@@ -66,7 +82,7 @@ function items(): Item[] {
       t: e.from ?? e.t ?? tl.scenes.find((s) => s.id === e.scene)?.start ?? 0,
       to: e.to,
       text: e.note,
-      where: e.scope === 'composition' ? '整段' : whereOf(e),
+      where: e.scope === 'composition' ? tr('scope.composition') : whereOf(e),
       open: !e.gone,
       at: e.createdAt,
       example: e,
@@ -89,12 +105,19 @@ export function CommentsPane() {
   return (
     <View class="flex-1 gap-(--space-2)">
       <View class="px-(--space-4)">
-        <TextField value={query()} onChange={query.set} icon="search" label="搜反馈" placeholder="搜说过的话、组件、场景" testID="comments-search" />
+        <TextField
+          value={query()}
+          onChange={query.set}
+          icon="search"
+          label={tr('comments.search')}
+          placeholder={tr('comments.search_hint')}
+          testID="comments-search"
+        />
       </View>
       <View class="flex-row flex-wrap items-center gap-(--space-2) px-(--space-4)">
-        <Chip label={`待处理 ${count('open')}`} selected={state() === 'open'} onPress={() => state.set('open')} testID="comments-open" />
-        <Chip label={`已处理 ${count('done')}`} selected={state() === 'done'} onPress={() => state.set('done')} testID="comments-done" />
-        <Chip label="全部" selected={state() === 'all'} onPress={() => state.set('all')} testID="comments-all" />
+        <Chip label={tr('comments.open', { n: count('open') })} selected={state() === 'open'} onPress={() => state.set('open')} testID="comments-open" />
+        <Chip label={tr('comments.done', { n: count('done') })} selected={state() === 'done'} onPress={() => state.set('done')} testID="comments-done" />
+        <Chip label={tr('comments.all')} selected={state() === 'all'} onPress={() => state.set('all')} testID="comments-all" />
       </View>
       <View class="flex-row flex-wrap items-center gap-(--space-2) px-(--space-4)">
         {KINDS.map((k) => (
@@ -113,8 +136,8 @@ export function CommentsPane() {
         <If when={!shown().length}>
           <Empty
             icon="sticky-note"
-            title={all().length ? '没有符合的反馈' : '还没有反馈'}
-            body={all().length ? '换个词，或者放开上面的筛选。' : '在时间线或画面上批注、点好或不好，都会列在这里。'}
+            title={all().length ? tr('comments.no_match') : tr('comments.none')}
+            body={all().length ? tr('comments.no_match_body') : tr('comments.none_body')}
           />
         </If>
       </Scroll>
@@ -136,14 +159,14 @@ function Row(props: { it: Item; fps: number }) {
   // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
   const v = e?.verdict ?? it.note?.verdict;
   const verdict = v === it.kind ? undefined : v;
-  const when = e ? [SCOPE[e.scope], where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
+  const when = e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
     <Press
       onPress={go}
       selected={!!it.note && focused() === it.note.id}
       class="flex-row items-start gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-      accessibilityLabel={`${k.label}：${it.text}`}
+      accessibilityLabel={tr('comments.row', { kind: k.label, text: it.text })}
       testID={`comment-row-${it.key}`}
     >
       <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${it.open ? BADGE[it.kind].box : 'bg-surface-container-highest'}`}>
@@ -163,37 +186,42 @@ function Row(props: { it: Item; fps: number }) {
         <If when={verdict || scores().length || !it.open || e?.gone || e?.guard}>
           <View class="flex-row flex-wrap items-center gap-(--space-1) pt-(--space-1)">
             {verdict ? (
-              <Chip size="sm" label={verdict === 'good' ? '好' : '不好'} icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'} tone={verdict} />
+              <Chip
+                size="sm"
+                label={verdict === 'good' ? tr('comments.kind.good') : tr('comments.kind.bad')}
+                icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'}
+                tone={verdict}
+              />
             ) : null}
             {scores().map((x) => (
               <Chip size="sm" label={`${x.name} ${x.n}`} icon="star" testID={`score-${it.key}-${x.d}`} />
             ))}
-            {e?.guard ? <Chip size="sm" label={`规则 ${e.guard.rule} 已守住`} icon="shield-check" /> : null}
-            {e?.gone ? <Chip size="sm" label="原素材已删除" icon="circle-exclamation-point" /> : null}
-            {!it.open && !e?.gone ? <Chip size="sm" label="已处理" icon="check" /> : null}
+            {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
+            {e?.gone ? <Chip size="sm" label={tr('comments.gone')} icon="circle-exclamation-point" /> : null}
+            {!it.open && !e?.gone ? <Chip size="sm" label={tr('comments.resolved')} icon="check" /> : null}
           </View>
         </If>
       </View>
       {it.note && it.kind === 'comment' && it.note.status === 'open' ? (
-        <IconButton icon="check" label="标为已处理" size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
+        <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void resolveNote(it.note!.id)} testID={`resolve-${it.note.id}`} />
       ) : null}
       {e ? (
         <View class="flex-row items-start">
           {e.verdict === 'bad' && !e.guard ? (
             <IconButton
               icon="shield-check"
-              label="变成规则"
+              label={tr('comments.to_rule')}
               size="sm"
-              onPress={() => send('把这个反例变成能抓到它的规则', 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
+              onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
             />
           ) : null}
           <IconButton
             icon="quote"
-            label="引用"
+            label={tr('chat.quote')}
             size="sm"
             onPress={() => {
               quote({ kind: 'example', id: e.id });
-              tell('这条反馈引用进了对话框');
+              tell(tr('comments.quoted'));
             }}
             testID={`cite-${e.id}`}
           />

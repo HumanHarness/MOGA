@@ -1,0 +1,210 @@
+# The Studio's words for chat, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+chat.all:
+  en: 'All chats'
+  zh: '所有对话'
+chat.allow:
+  en: 'Allow'
+  zh: '允许'
+chat.allowed:
+  en: 'You allowed it'
+  zh: '你允许了'
+chat.answering:
+  en: 'Answering…'
+  zh: '正在回答…'
+chat.ask:
+  en: 'The agent wants to do this and needs your OK'
+  zh: 'Agent 想做这件事，要你点头'
+chat.asset:
+  en: 'Asset'
+  zh: '素材'
+chat.bad_n:
+  en: 'bad %{n}'
+  zh: '不好 %{n}'
+chat.codebase_detail:
+  en: 'Codebase · %{n} files'
+  zh: '代码库 · %{n} 个文件'
+chat.composition:
+  en: 'Composition'
+  zh: '合成'
+chat.count:
+  en: '%{n} messages'
+  zh: '%{n} 条'
+chat.delete:
+  en: 'Delete %{title}'
+  zh: '删除 %{title}'
+chat.denied:
+  en: 'You did not allow it'
+  zh: '你没有允许'
+chat.deny:
+  en: 'Deny'
+  zh: '不行'
+chat.drop_import:
+  en: 'Drop to import and reference'
+  zh: '松开就导入并引用'
+chat.drop_ref:
+  en: 'Drop to reference %{name}'
+  zh: '松开就引用 %{name}'
+chat.drop_zone:
+  en: 'Drop %{what} here'
+  zh: '把%{what}拖到这里'
+chat.drop_zone_at:
+  en: '@ from the project'
+  zh: '从工程里 @'
+chat.drop_zone_body:
+  en: "Files go into this project's media and are referenced in the message."
+  zh: '文件会放进这个工程的素材里，并在消息里引用。'
+chat.drop_zone_close:
+  en: 'Not now'
+  zh: '不用了'
+chat.drop_zone_pick:
+  en: 'Choose files'
+  zh: '选择文件'
+chat.empty:
+  en: 'Edit the video with an agent'
+  zh: '和 agent 一起改片子'
+chat.empty_body:
+  en: 'Circle an area on the frame, or select tracks and layers, and say what works and what does not; everything you say is kept and every later check compares against it. Or start from one below.'
+  zh: '在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。'
+chat.g.assets:
+  en: 'Assets'
+  zh: '素材'
+chat.g.code:
+  en: 'Code'
+  zh: '代码'
+chat.g.feedback:
+  en: 'Feedback'
+  zh: '反馈'
+chat.g.in_frame:
+  en: 'In the frame'
+  zh: '画面里'
+chat.g.now:
+  en: 'Now'
+  zh: '此刻'
+chat.g.skills:
+  en: 'Skills'
+  zh: '技能'
+chat.g.tabs:
+  en: 'Open tabs'
+  zh: '打开的标签'
+chat.good_n:
+  en: 'good %{n}'
+  zh: '好 %{n}'
+chat.layer_detail:
+  en: 'Element · %{scene}'
+  zh: '组件 · %{scene}'
+chat.layer_now:
+  en: 'Element · %{scene} · in frame'
+  zh: '组件 · %{scene} · 画面里'
+chat.looking_at:
+  en: 'Looking at %{name}'
+  zh: '正在看 %{name}'
+chat.me:
+  en: 'Me'
+  zh: '我'
+chat.media.audio:
+  en: 'Audio'
+  zh: '音频'
+chat.media.image:
+  en: 'Image'
+  zh: '图片'
+chat.media.subtitle:
+  en: 'Subtitles'
+  zh: '字幕'
+chat.media.video:
+  en: 'Video'
+  zh: '视频'
+chat.mention:
+  en: 'Mention assets, elements, feedback'
+  zh: '提到素材、组件、反馈'
+chat.message_agent:
+  en: 'Message the agent'
+  zh: '给 agent 发消息'
+chat.model:
+  en: 'Answering model'
+  zh: '回答的模型'
+chat.name:
+  en: 'Chat name'
+  zh: '对话名字'
+chat.new:
+  en: 'New chat'
+  zh: '新对话'
+chat.no_agent:
+  en: 'No agent available: sign in to Claude Code or Codex, or set OPENCODE_GO_API_KEY'
+  zh: '没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY'
+chat.no_messages:
+  en: 'No messages yet'
+  zh: '还没有消息'
+chat.none:
+  en: 'No chats yet'
+  zh: '还没有对话'
+chat.none_body:
+  en: 'Start one from the top right.'
+  zh: '点右上角开一个新对话。'
+chat.not_including:
+  en: 'Not including %{name}'
+  zh: '不带上 %{name}'
+chat.open:
+  en: 'Open chat %{title}'
+  zh: '打开对话 %{title}'
+chat.pick_model:
+  en: 'Pick a model'
+  zh: '选模型'
+chat.placeholder:
+  en: 'Say what works and what does not'
+  zh: '说说哪里好、哪里不好'
+chat.quote:
+  en: 'Quote'
+  zh: '引用'
+chat.quote_message:
+  en: 'Quote this message'
+  zh: '引用这条消息'
+chat.rename:
+  en: 'Rename %{title}'
+  zh: '重命名 %{title}'
+chat.revert:
+  en: 'Before this reply'
+  zh: '回到这条之前'
+chat.revert_long:
+  en: 'Go back to before this reply and undo what it changed'
+  zh: '回到这条回复之前：撤销它改的东西'
+chat.revert_message:
+  en: 'Back to before the agent reply: %{text}'
+  zh: '回到 Agent 这条回复之前：%{text}'
+chat.revisit:
+  en: 'Go back to %{text}'
+  zh: '回到 %{text}'
+chat.scene_detail:
+  en: 'Scene · %{span}'
+  zh: '场景 · %{span}'
+chat.search:
+  en: 'Search chats'
+  zh: '搜索对话'
+chat.send:
+  en: 'Send'
+  zh: '发送'
+chat.site_detail:
+  en: 'Website · %{title}'
+  zh: '网站 · %{title}'
+chat.stop:
+  en: 'Stop'
+  zh: '停止'
+chat.thinking:
+  en: 'Looking at the frame and the document…'
+  zh: '正在看画面和文档…'
+chat.undo_revert:
+  en: 'Undo revert'
+  zh: '撤销回退'
+chat.undo_revert_long:
+  en: 'Undo the revert and go back to before it'
+  zh: '撤销回退，回到回退之前'
+chat.use_skill:
+  en: 'Use a skill'
+  zh: '用技能'
+chat.video:
+  en: 'Video'
+  zh: '视频'
+chat.whole_frame:
+  en: 'Whole frame'
+  zh: '整个画面'

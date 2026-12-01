@@ -1,0 +1,24 @@
+# The Studio's words for panel, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+panel.chat:
+  en: 'Chat'
+  zh: '对话'
+panel.comments:
+  en: 'Feedback'
+  zh: '反馈'
+panel.history:
+  en: 'History'
+  zh: '历史'
+panel.library:
+  en: 'Library'
+  zh: '素材'
+panel.preview:
+  en: 'Preview'
+  zh: '预览'
+panel.projects:
+  en: 'Projects'
+  zh: '工程'
+panel.timeline:
+  en: 'Timeline'
+  zh: '时间线'

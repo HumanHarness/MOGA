@@ -1,0 +1,27 @@
+# The Studio's words for scope, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+scope.asset:
+  en: 'Asset'
+  zh: '素材'
+scope.composition:
+  en: 'Whole film'
+  zh: '整段'
+scope.frame:
+  en: 'Frame'
+  zh: '画面'
+scope.layer:
+  en: 'Layer'
+  zh: '图层'
+scope.range:
+  en: 'Stretch'
+  zh: '片段'
+scope.reference:
+  en: 'Video'
+  zh: '视频'
+scope.scene:
+  en: 'Scene'
+  zh: '场景'
+scope.track:
+  en: 'Track'
+  zh: '轨道'
