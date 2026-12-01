@@ -3059,6 +3059,34 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
   },
   {
+    name: 'pack_project',
+    fr: 'FR1',
+    description:
+      'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const bytes = projects.packProject(ctx.project.dir);
+      const file = path.join(ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
+      fs.mkdirSync(ctx.outDir, { recursive: true });
+      fs.writeFileSync(file, bytes);
+      return { file, bytes: bytes.length };
+    },
+  },
+  {
+    name: 'open_pack',
+    fr: 'FR1',
+    description:
+      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
+    input: {
+      type: 'object',
+      properties: { data: { type: 'string', description: 'The file, base64' }, path: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
+    },
+    run: (_ctx, i) => {
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      return projects.openPack(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path), i.name);
+    },
+  },
+  {
     name: 'new_project',
     fr: 'FR1',
     description:

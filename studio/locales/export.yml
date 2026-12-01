@@ -23,8 +23,8 @@ export.codec_final:
   en: 'MP4 · H.264 (CRF 18) with sound, frame-exact, on this computer'
   zh: 'MP4 · H.264（CRF 18），带声音，逐帧精确，在这台电脑上渲染'
 export.codec_web:
-  en: 'Encoded in this browser (WebCodecs): MP4 · H.264, WebM where the browser cannot; no sound yet. The desktop app is several times faster.'
-  zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，浏览器不支持时为 WebM；暂时没有声音。桌面版快好几倍。'
+  en: 'Encoded in this browser (WebCodecs): MP4 · H.264 with sound, the same frames as the desktop app, only slower (WebM where the browser cannot encode H.264)'
+  zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，带声音，画面和桌面版逐帧一致，只是慢一些（浏览器不支持 H.264 时为 WebM）'
 export.dark:
   en: 'Dark'
   zh: '深色'

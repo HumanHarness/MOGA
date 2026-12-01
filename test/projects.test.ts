@@ -52,6 +52,10 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
     assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);
+    // a render named in Chinese, with a space, downloads by its name (not the app's index.html)
+    fs.mkdirSync(ctx.outDir, { recursive: true });
+    fs.writeFileSync(path.join(ctx.outDir, '样例 工程.moga'), 'zip');
+    assert.equal(await fetch(`${base}/files/${encodeURIComponent('样例 工程.moga')}`).then((r) => r.text()), 'zip');
   } finally {
     srv.close();
   }
@@ -95,4 +99,21 @@ test('the sample project is copied, never opened in place, and a second ask open
   const b = await run('new_project', { name: 'MOGA 样例工程', sample: true });
   assert.equal(b.id, a.id);
   assert.notEqual(fs.readFileSync('examples/sample/compositions/promo.json', 'utf8'), '{}');
+});
+
+test('a project packed as one .moga file opens as a new project, the same either way between desktop and web', async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'out', 'big.mp4'), 'x');
+  const packed = await run('pack_project', {});
+  assert.ok(packed.file.endsWith('.moga') && fs.existsSync(packed.file) && packed.bytes > 0);
+  const data = fs.readFileSync(packed.file).toString('base64');
+  const a = await run('open_pack', { data });
+  const b = await run('open_pack', { path: packed.file });
+  assert.notEqual(a.dir, b.dir);
+  assert.ok(b.dir.endsWith('-2'));
+  for (const f of fs.readdirSync(path.join(ctx.project.dir, 'compositions')))
+    assert.deepEqual(fs.readFileSync(path.join(a.dir, 'compositions', f)), fs.readFileSync(path.join(ctx.project.dir, 'compositions', f)));
+  assert.ok(!fs.existsSync(path.join(a.dir, 'out')));
+  assert.ok((await run('list_projects', {})).some((p: any) => p.id === a.id));
+  await assert.rejects(run('open_pack', { data: Buffer.from('not a zip').toString('base64') }));
 });

@@ -1,5 +1,5 @@
 // ops/render.ts in the browser (DP9): stills come from the stage page in the tab instead of headless Chromium, and
-// videos from the exporter (export.ts: WebCodecs, no ffmpeg, no sound). Where the desktop's programs are Effects, here a
+// videos from the exporter (export.ts: WebCodecs and Web Audio, no ffmpeg). Where the desktop's programs are Effects, here a
 // program is a task that runs when given an abort signal, so `render` runs in the foreground or as a job the same way.
 import { EventEmitter } from 'events';
 import fs from 'node:fs';

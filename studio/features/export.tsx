@@ -217,7 +217,7 @@ function retry(e: Entry) {
 }
 const clearFinished = () => queue.update((q) => q.filter((e) => e.status === 'waiting' || e.status === 'running'));
 
-const reveal = (out: string) => showInFolder(out).catch(() => tell(tr('export.saved_at', { path: out })));
+export const reveal = (out: string) => showInFolder(out).catch(() => tell(tr('export.saved_at', { path: out })));
 /** Finder, Explorer or the file manager, with the file selected where the system can. */
 async function showInFolder(abs: string) {
   const os = platform();
@@ -228,7 +228,7 @@ async function showInFolder(abs: string) {
 
 /** A video MOGA in the page wrote, saved as a download: the Studio runs in a frame of trymoga.app, so the page's own
  * document holds the link, to the file's bytes (a plain link to /files/ is a navigation the service worker does not see). */
-async function download(out: string, name: string) {
+export async function download(out: string, name: string) {
   const dir = info()?.dir ?? '';
   // the out/ folder is served at /files/
   const rel = (out.startsWith(dir) ? out.slice(dir.length) : name).replace(/^[\\/]*out[\\/]/, '').replace(/^[\\/]+/, '');
