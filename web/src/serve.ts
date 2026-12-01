@@ -156,9 +156,23 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       const p = o.ctx().project;
       const lang = u.searchParams.get('lang') || undefined;
       const asset = u.searchParams.get('asset');
-      const doc = asset ? p.assetDoc(asset, lang) : p.stageDoc(u.searchParams.get('composition') || '', lang);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+      try {
+        const doc = asset ? p.assetDoc(asset, lang) : p.stageDoc(u.searchParams.get('composition') || '', lang);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
+      } catch (e) {
+        // an answer, not a hang: the preview says it cannot open
+        res.writeHead(404, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: (e as Error).message }));
+      }
+      return;
+    }
+    if (u.pathname === '/reference' && u.searchParams.get('inline')) {
+      // a video from the library shown on its own: the stage's frame gets its bytes from the app (preview.tsx)
+      const f = path.resolve(o.projectDir, u.searchParams.get('path') || '');
+      const ok = f.startsWith(o.projectDir + path.sep) && fs.existsSync(f);
+      res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(ok ? { src: dataUrl(f) } : { error: 'no such video' }));
       return;
     }
     if (u.pathname === '/api/events') {
@@ -203,6 +217,10 @@ const TYPES: Record<string, string> = {
   wav: 'audio/wav',
   ogg: 'audio/ogg',
 };
+/** A file's bytes as a data: URL. */
+function dataUrl(f: string): string {
+  return `data:${TYPES[f.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${Buffer.from(fs.readFileSync(f) as Uint8Array).toString('base64')}`;
+}
 /** Every media/… path in a document as a data: URL of the file's bytes. */
 function inlineMedia<T>(v: T, dir: string): T {
   const seen = new Map<string, string>();
@@ -213,7 +231,7 @@ function inlineMedia<T>(v: T, dir: string): T {
       if (seen.has(m[1])) return seen.get(m[1]);
       const f = path.join(dir, m[1]);
       if (!fs.existsSync(f)) return x;
-      const url = `data:${TYPES[f.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream'};base64,${Buffer.from(fs.readFileSync(f) as Uint8Array).toString('base64')}`;
+      const url = dataUrl(f);
       seen.set(m[1], url);
       return url;
     }

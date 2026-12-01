@@ -121,7 +121,15 @@ function onMessage(data: string) {
 }
 function load() {
   const l = lang() ? { lang: lang() } : {};
-  if (reference()) return post({ type: 'load', reference: reference() });
+  if (reference()) {
+    const ref = reference();
+    if (!WEB) return post({ type: 'load', reference: ref });
+    // the stage's frame cannot fetch on the web: the app reads the video and hands it over
+    return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
+      .then((r) => r.json())
+      .then((r: { src?: string }) => ref === reference() && post({ type: 'load', reference: ref, src: r.src }))
+      .catch(() => post({ type: 'load', reference: ref }));
+  }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), ...l };

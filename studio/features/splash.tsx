@@ -1,7 +1,7 @@
 // The launch: the MOGA mark on its tile plays the M3E loading indicator, the wordmark rises beside it, while the
 // project loads behind. Once it has loaded, the mark settles on the soft-burst and the window zooms into it: the
 // soft-burst is a hole that grows until the app behind it fills the window. Asked for less motion, there is none.
-import { Canvas, cleanup, createMotion, effect, reduceMotion, signal, Text, token, View } from 'nsh';
+import { Canvas, cleanup, computed, createMotion, effect, reduceMotion, signal, Text, token, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { SPRING } from '../ui/motion';
 import shapes from '../art/m3e-shapes.json';
@@ -22,8 +22,16 @@ type Phase = 'loading' | 'settling' | 'zoom' | 'done';
 
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
+  // only the step into the zoom swaps what is drawn: the tile and its mark are kept through loading and settling, so
+  // the mark morphs back from wherever it is instead of starting over
+  const zooming = computed(() => phase() === 'zoom');
+  const showing = computed(() => phase() !== 'done');
   const z = signal(0);
+  /** How far through the zoom, in time: the mark fades into the hole over its first part. */
+  const zt = signal(0);
   const shown = signal(false);
+  const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
+  void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
   const timers: ReturnType<typeof setTimeout>[] = [];
   cleanup(() => timers.forEach(clearTimeout));
   timers.push(setTimeout(() => shown.set(true), MIN));
@@ -31,6 +39,8 @@ export function Splash() {
     if (phase() !== 'loading' || !loaded() || !shown()) return;
     // the indicator morphs back to the soft-burst, then the zoom
     phase.set('settling');
+    // the wordmark goes while the mark settles, so the zoom starts from the tile alone
+    void word.play({ keyframes: { opacity: [1, 0] }, duration: 300, easing: 'easeOut' });
     timers.push(setTimeout(() => phase.set('zoom'), 500));
   });
   effect(() => {
@@ -40,19 +50,37 @@ export function Splash() {
       if (start < 0) start = now;
       const t = Math.min(1, (now - start) / ZOOM);
       // accelerating in, as a camera pushing through
+      zt.set(t);
       z.set(t * t * t);
       if (t < 1) requestAnimationFrame(step);
       else phase.set('done');
     };
     requestAnimationFrame(step);
   });
-  const word = createMotion({ initial: { opacity: 0, translateY: 10 } });
-  void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
 
   return (
-    <If when={phase() !== 'done'}>
+    <If when={showing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }} testID="splash">
-        {phase() === 'zoom' ? (
+        {/* the tile and its mark stay mounted from loading to the zoom: the mark morphs back from wherever it is */}
+        <View class="flex-1 bg-background" style={{ opacity: zooming() ? 0 : 1 }}>
+          {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
+          <View class="absolute inset-0 items-center justify-center">
+            <View
+              class="items-center justify-center bg-primary-container"
+              style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
+              testID="splash-logo"
+            >
+              <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} clock />
+            </View>
+          </View>
+          <View class="absolute inset-x-0 items-center" style={{ top: '50%', marginTop: TILE / 2 + 24, ...word.style }}>
+            <Text class="text-foreground" style={{ fontSize: 40, lineHeight: 48, fontWeight: '800', letterSpacing: 0 }} testID="splash-word">
+              MOGA
+            </Text>
+          </View>
+        </View>
+        {/* the zoom is drawn over it, from the same tile in the same place */}
+        <If when={zooming()}>
           <Canvas
             class="absolute inset-0"
             draw={(cx, size) => {
@@ -81,27 +109,21 @@ export function Splash() {
               cx.closePath();
               cx.fillStyle = token('primary-container') as string;
               cx.fill('evenodd');
+              // the mark the loading showed melts into the hole, instead of the hole cutting in at once
+              const fade = 1 - Math.min(1, zt() / 0.35);
+              if (fade > 0) {
+                cx.beginPath();
+                cx.moveTo(mx + BURST[0]! * m, my + BURST[1]! * m);
+                for (let k = 2; k < BURST.length; k += 2) cx.lineTo(mx + BURST[k]! * m, my + BURST[k + 1]! * m);
+                cx.closePath();
+                cx.globalAlpha = fade;
+                cx.fillStyle = token('primary') as string;
+                cx.fill();
+                cx.globalAlpha = 1;
+              }
             }}
           />
-        ) : (
-          <View class="flex-1 bg-background">
-            {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
-            <View class="absolute inset-0 items-center justify-center">
-              <View
-                class="items-center justify-center bg-primary-container"
-                style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
-                testID="splash-logo"
-              >
-                <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} />
-              </View>
-            </View>
-            <View class="absolute inset-x-0 items-center" style={{ top: '50%', marginTop: TILE / 2 + 24, ...word.style }}>
-              <Text class="text-foreground" style={{ fontSize: 40, lineHeight: 48, fontWeight: '800', letterSpacing: 0 }} testID="splash-word">
-                MOGA
-              </Text>
-            </View>
-          </View>
-        )}
+        </If>
       </View>
     </If>
   );
