@@ -64,6 +64,8 @@ import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
+/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
+const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? e.label.split(' · ').pop()! : e.label);
 const TOOL_NAME: Record<string, string> = {
   mark_example: '记录例子',
   guard_example: '守护反例',
@@ -947,7 +949,7 @@ function Composer() {
           <View class="flex-1" />
           <ApprovalPicker />
           <Picker
-            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
+            items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
             value={sendingTo()}
             placeholder="选模型"
             onChange={(v) => nextEngine.set(v as Engine['id'])}

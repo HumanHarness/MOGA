@@ -64,7 +64,7 @@ importers:
         specifier: ^0.7.17
         version: 0.7.17(@astryxdesign/core@0.7.17(@stylexjs/stylex@0.19.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
       '@cloudflare/puppeteer':
-        specifier: ^2.0.1
+        specifier: 2.0.1
         version: 2.0.1
       '@noble/hashes':
         specifier: 2.4.0
