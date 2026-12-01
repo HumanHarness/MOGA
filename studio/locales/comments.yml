@@ -1,0 +1,75 @@
+# The Studio's words for comments, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+comments.all:
+  en: 'All'
+  zh: '全部'
+comments.at_layer:
+  en: 'Element %{name}'
+  zh: '组件 %{name}'
+comments.at_scene:
+  en: 'Scene %{name}'
+  zh: '场景 %{name}'
+comments.at_track:
+  en: 'Track %{name}'
+  zh: '轨道 %{name}'
+comments.done:
+  en: 'Resolved %{n}'
+  zh: '已处理 %{n}'
+comments.gone:
+  en: 'Source asset deleted'
+  zh: '原素材已删除'
+comments.guarded:
+  en: 'Rule %{rule} holds'
+  zh: '规则 %{rule} 已守住'
+comments.kind.bad:
+  en: 'Bad'
+  zh: '不好'
+comments.kind.comment:
+  en: 'Comment'
+  zh: '批注'
+comments.kind.good:
+  en: 'Good'
+  zh: '好'
+comments.kind.judge:
+  en: 'AI review'
+  zh: 'AI 评审'
+comments.no_match:
+  en: 'No matching feedback'
+  zh: '没有符合的反馈'
+comments.no_match_body:
+  en: 'Try another word, or loosen the filters above.'
+  zh: '换个词，或者放开上面的筛选。'
+comments.none:
+  en: 'No feedback yet'
+  zh: '还没有反馈'
+comments.none_body:
+  en: 'Comments on the timeline or the frame, and every good or bad mark, are listed here.'
+  zh: '在时间线或画面上批注、点好或不好，都会列在这里。'
+comments.open:
+  en: 'Open %{n}'
+  zh: '待处理 %{n}'
+comments.quoted:
+  en: 'Feedback quoted in the composer'
+  zh: '这条反馈引用进了对话框'
+comments.resolve:
+  en: 'Mark resolved'
+  zh: '标为已处理'
+comments.resolved:
+  en: 'Resolved'
+  zh: '已处理'
+comments.row:
+  en: '%{kind}: %{text}'
+  zh: '%{kind}：%{text}'
+comments.search:
+  en: 'Search feedback'
+  zh: '搜反馈'
+comments.search_hint:
+  en: 'Search what was said, elements, scenes'
+  zh: '搜说过的话、组件、场景'
+comments.to_rule:
+  en: 'Turn into a rule'
+  zh: '变成规则'
+comments.to_rule_prompt:
+  en: 'Turn this bad example into a rule that catches it'
+  zh: '把这个反例变成能抓到它的规则'

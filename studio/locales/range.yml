@@ -1,0 +1,27 @@
+# The Studio's words for range, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+range.fine:
+  en: 'Fine · by frame'
+  zh: '微调 · 按帧'
+range.frames:
+  en: 'By frame'
+  zh: '按帧'
+range.handle:
+  en: '%{end} %{at}; drag left or right, hold Shift for seconds, Option to fine-tune'
+  zh: '%{end} %{at}，左右拖动；按住 Shift 按秒，按住 Option 微调'
+range.hint:
+  en: 'Drag by frame · Shift by second · Option fine · ←→ then I / O'
+  zh: '拖动按帧 · Shift 按秒 · Option 微调 · ←→ 后按 I / O'
+range.label:
+  en: 'The stretch this feedback is about'
+  zh: '这条反馈的时间段'
+range.resize:
+  en: 'Drag to resize the comment panel'
+  zh: '拖动调整批注栏宽度'
+range.said:
+  en: 'Said before · %{n}'
+  zh: '之前说过的 · %{n}'
+range.seconds:
+  en: 'Whole seconds'
+  zh: '按整秒'

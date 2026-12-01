@@ -2,11 +2,21 @@
 // the projects opened lately, and how the window looks and which panels it starts with.
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`start screen (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.onboarded': '1' } });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+    });
     await app.waitFor('id:launcher', { timeout: 20000 });
     await app.waitFor('id:launch-recent', { timeout: 10000 });
     for (const id of ['sample', 'new', 'open']) expect(app.shows(`id:launch-${id}`)).toBe(true);
@@ -33,7 +43,14 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 90000);
 
 test('start screen: the appearance follows the pick', async () => {
-  const app = await open('../App.tsx', { width: 1280, height: 800, colorScheme: 'light', network: 'live', storage: { 'moga.onboarded': '1' } });
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1280,
+    height: 800,
+    colorScheme: 'light',
+    network: 'live',
+    storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+  });
   await app.waitFor('id:launcher', { timeout: 20000 });
   await app.press('label:深色');
   await app.wait(300);
@@ -43,7 +60,7 @@ test('start screen: the appearance follows the pick', async () => {
 // the shortest way in: say what to make, pick the agent (the latest DeepSeek, as live tests use); a project is made for it and the Studio opens on the agent at work
 for (const colorScheme of ['light', 'dark'] as const)
   test(`start screen: AI starts the project (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.onboarded': '1' } });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.settings': ZH, 'moga.onboarded': '1' } });
     await app.waitFor('id:launch-ask', { timeout: 20000 });
     await app.waitFor('id:launch-engine-deepseek', { timeout: 10000 });
     await app.wait(2500); // the launch's zoom

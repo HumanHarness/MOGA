@@ -4,6 +4,7 @@
 // same thing to happen again (`yours.done` changes). A recording script or an agent (show_in_studio { guide }) can play
 // the same tasks.
 import { chat, composition, engines, examples, info, media, selection, timeline, type Selection } from '../store';
+import { t as tr } from 'nsh/i18n';
 
 /** Something on screen, by its testID, or computed when the beat runs (the first asset there is, a free name). */
 export type Target = string | (() => string | null);
@@ -39,7 +40,7 @@ export type Task = {
   demo: Beat[];
   /** The person's turn: what to do, where, and what changes once they did it (anything that differs from its value when
    * the turn began counts; null or false never does). Without it the task ends with the demo. */
-  yours?: { say: string; target: Target; open?: string; done: () => unknown };
+  yours?: { say: string | (() => string); target: Target; open?: string; done: () => unknown };
   /** Why this task cannot run here, if it cannot (said instead, and the guide goes on). */
   blocked?: () => string | null;
 };
@@ -61,8 +62,8 @@ const back: Beat = {
   do: 'choose',
   target: 'open-tab',
   value: () => `composition:${film}`,
-  item: () => `合成 · ${title()}`,
-  say: '先回到原来那支片子。',
+  item: () => `${tr('preview.kind.composition')} · ${title()}`,
+  say: () => tr('guide.common.say1'),
   skip: () => !film || composition() === film,
 };
 const range = (s: Selection | null) => (s?.scope === 'range' || (s?.scope === 'layer' && s.to! > s.from!) ? `${s.from}-${s.to}` : null);
@@ -75,12 +76,9 @@ const track = (n: number) => {
 /** The picture to @ in the last task: in the sample the desk photo, elsewhere the first picture in media/. */
 const picture = () => media().find((m) => m.name === 'desk.webp') ?? media().find((m) => m.kind === 'image');
 /** What to ask of it, after its chip. */
-const use = () => (picture()?.name === 'desk.webp' ? '放到结尾那一幕，铺在 logo 后面，做成淡淡的背景' : '放到第一幕，做成铺满画面的背景');
+const use = () => (picture()?.name === 'desk.webp' ? tr('guide.mention.use_desk') : tr('guide.mention.use_any'));
 /** What to ask: in the sample, its postcard picture gets an entrance; elsewhere, the title. */
-const ask = () =>
-  info()?.compositions.some((c) => c.name === 'promo')
-    ? '把开头那张明信片图片做成寄到桌上一样的入场：从下面斜着滑进来，落下时轻轻转正'
-    : '标题出现得再慢一点，带一点弹性';
+const ask = () => (info()?.compositions.some((c) => c.name === 'promo') ? tr('guide.chat.ask_sample') : tr('guide.chat.ask_any'));
 const ready = () => engines().find((e) => e.ok);
 const busy = () => !!chat()?.messages.some((m) => m.status === 'running');
 const answered = () => chat()?.messages.filter((m) => m.role === 'agent' && m.status !== 'running' && m.text).length ?? 0;
@@ -88,53 +86,67 @@ const answered = () => chat()?.messages.filter((m) => m.role === 'agent' && m.st
 const working = () => {
   const m = chat()?.messages.at(-1);
   const n = m?.role === 'agent' ? (m.tools?.length ?? 0) : 0;
-  return m?.status === 'running' ? (n ? `AI 在改，已经做了 ${n} 步：${m.tools!.at(-1)!.name}…` : 'AI 在想怎么改…') : 'AI 回复了。';
+  return m?.status === 'running' ? (n ? tr('guide.working_steps', { n, tool: m.tools!.at(-1)!.name }) : tr('guide.thinking')) : tr('guide.replied');
 };
 const said = () => examples().length + (timeline()?.notes?.length ?? 0);
 
 export const ONBOARDING: { title: string; tasks: Task[] } = {
-  title: '第一次用 MOGA',
+  get title() {
+    return tr('guide.onboarding_title');
+  },
   tasks: [
     {
       id: 'composition',
-      title: '新建一个合成',
-      why: '合成就是一支片子：画幅、帧率和里面的每一幕。',
+      get title() {
+        return tr('guide.composition.title');
+      },
+      get why() {
+        return tr('guide.composition.why');
+      },
       demo: [
-        { do: 'choose', target: 'open-tab', value: 'new:composition', item: '新建合成…', say: '点预览上方的 +，选「新建合成…」。' },
-        { do: 'type', target: 'format-name', text: () => (made = firstFree('my-first')), say: '起个名字，用英文和数字。' },
-        { do: 'press', target: 'format-save', say: '点「新建」。' },
-        { do: 'wait', target: 'stage-frame', until: () => (info()?.compositions ?? []).some((c) => c.name === made), say: '新合成在预览里打开了。' },
+        { do: 'choose', target: 'open-tab', value: 'new:composition', item: () => tr('preview.new_composition'), say: () => tr('guide.composition.say1') },
+        { do: 'type', target: 'format-name', text: () => (made = firstFree('my-first')), say: () => tr('guide.composition.say2') },
+        { do: 'press', target: 'format-save', say: () => tr('guide.composition.say3') },
+        { do: 'wait', target: 'stage-frame', until: () => (info()?.compositions ?? []).some((c) => c.name === made), say: () => tr('guide.composition.say4') },
       ],
-      yours: { say: '你来建一个：点 +，选「新建合成…」，起名后点「新建」。', target: 'open-tab', done: () => info()?.compositions.length ?? 0 },
+      yours: { say: () => tr('guide.composition.say5'), target: 'open-tab', done: () => info()?.compositions.length ?? 0 },
     },
     {
       id: 'agent',
-      title: '接上 Claude Code 订阅',
-      why: 'MOGA 里做事的是 Agent。Claude Code 用你电脑上已登录的账号（Pro 或 Max 订阅）来跑，不用填 API Key。',
+      get title() {
+        return tr('guide.agent.title');
+      },
+      get why() {
+        return tr('guide.agent.why');
+      },
       demo: [
-        { do: 'press', target: 'rail-settings', say: '打开「设置」。' },
-        { do: 'press', target: 'settings-nav-agent', say: '到「Agent」这一栏。' },
+        { do: 'press', target: 'rail-settings', say: () => tr('guide.agent.say1') },
+        { do: 'press', target: 'settings-nav-agent', say: () => tr('guide.agent.say2') },
         {
           do: 'choose',
           target: 'settings-engine',
           value: 'claude',
           item: 'Claude Code',
-          say: '「默认 Agent」选 Claude Code，新对话就用你的订阅。',
+          say: () => tr('guide.agent.say3'),
           skip: () => !engines().find((e) => e.id === 'claude')?.ok,
         },
         {
           do: 'point',
           target: 'settings-engine',
-          say: '这台电脑还没登录 Claude Code：在终端里运行 claude，按提示用订阅账号登录，回来就能选它。',
+          say: () => tr('guide.agent.say4'),
           skip: () => !!engines().find((e) => e.id === 'claude')?.ok,
         },
-        { do: 'press', target: 'settings-close', say: '关掉设置，回到工作区。' },
+        { do: 'press', target: 'settings-close', say: () => tr('guide.agent.say5') },
       ],
     },
     {
       id: 'range',
-      title: '在时间线上框选一段',
-      why: '想说「这一段不对」时，先把这一段框出来。',
+      get title() {
+        return tr('guide.range.title');
+      },
+      get why() {
+        return tr('guide.range.why');
+      },
       demo: [
         back,
         {
@@ -143,66 +155,79 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
           via: () => track(1) && `${track(1)}-body`,
           from: [0.22, 0.5],
           to: [0.5, 0.5],
-          say: '在一条轨道上按住拖过去，就框出这一段。',
+          say: () => tr('guide.range.say1'),
           open: 'timeline',
         },
-        { do: 'point', target: 'range-to', say: '两头的把手可以再拖，对准问题开始和结束的那一帧。' },
+        { do: 'point', target: 'range-to', say: () => tr('guide.range.say2') },
       ],
-      yours: { say: '你来框一段：在任意一条轨道上按住，向右拖。', target: () => track(2), open: 'timeline', done: () => range(selection()) },
+      yours: { say: () => tr('guide.range.say3'), target: () => track(2), open: 'timeline', done: () => range(selection()) },
     },
     {
       id: 'feedback',
-      title: '给一条反馈',
-      why: '看到不对的地方，直接在画面上指出来。说过的话 MOGA 都记着，以后每次检查都会对照。',
+      get title() {
+        return tr('guide.feedback.title');
+      },
+      get why() {
+        return tr('guide.feedback.why');
+      },
       demo: [
         back,
         {
           do: 'press',
           target: () => (timeline()?.scenes[1] ? `scene-${timeline()!.scenes[1].id}` : null),
-          say: '先跳到要说的那一幕：点时间线上的场景。',
+          say: () => tr('guide.feedback.say1'),
           open: 'timeline',
         },
-        { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.7, 0.72], say: '在画面上拖一个框，框住不满意的地方。' },
-        { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: '旁边出来一张反馈卡。' },
-        { do: 'press', target: 'card-bad', say: '觉得不好，就点 👎。' },
-        { do: 'type', target: 'feedback-draft', text: '这里太挤了，留点空', say: '用一句话说原因。' },
-        { do: 'press', target: 'feedback-submit', say: '点「存档」记下来。' },
+        { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.7, 0.72], say: () => tr('guide.feedback.say2') },
+        { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: () => tr('guide.feedback.say3') },
+        { do: 'press', target: 'card-bad', say: () => tr('guide.feedback.say4') },
+        { do: 'type', target: 'feedback-draft', text: () => tr('guide.feedback.text5'), say: () => tr('guide.feedback.say6') },
+        { do: 'press', target: 'feedback-submit', say: () => tr('guide.feedback.say7') },
       ],
-      yours: { say: '你来说一条：在画面上点一下或拖个框，选 👍 或 👎，写一句话。', target: 'stage-frame', done: said },
+      yours: { say: () => tr('guide.feedback.say8'), target: 'stage-frame', done: said },
     },
     {
       id: 'chat',
-      title: '发一条消息，等 AI 回复',
-      why: '告诉 AI 想要什么，它去改工程，预览跟着变。',
-      blocked: () => (ready() ? null : '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'),
+      get title() {
+        return tr('guide.chat.title');
+      },
+      get why() {
+        return tr('guide.chat.why');
+      },
+      blocked: () => (ready() ? null : tr('guide.chat.blocked')),
       demo: [
-        { do: 'press', target: 'rail-chat', say: '打开「对话」。' },
-        { do: 'type', target: 'composer', text: ask, say: '一句话说想怎么改。', open: 'chat' },
-        { do: 'press', target: 'send', say: '发出去。' },
+        { do: 'press', target: 'rail-chat', say: () => tr('guide.chat.say1') },
+        { do: 'type', target: 'composer', text: ask, say: () => tr('guide.chat.say2'), open: 'chat' },
+        { do: 'press', target: 'send', say: () => tr('guide.chat.say3') },
         { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working },
       ],
-      yours: { say: '你来问一句，发出去，等它回复。', target: 'composer-box', open: 'chat', done: answered },
+      yours: { say: () => tr('guide.chat.say4'), target: 'composer-box', open: 'chat', done: answered },
     },
     {
       id: 'mention',
-      title: '@ 一个素材，让 AI 用上它',
-      why: '工程里的图片和音乐，在对话里打 @ 和它的名字就能点名，AI 知道你说的是哪一个。',
-      blocked: () =>
-        !ready()
-          ? '这台电脑还没有能用的 Agent：登录 Claude Code 或 Codex 后再来这一步。'
-          : picture()
-            ? null
-            : '这个工程的 media/ 里还没有图片：放一张进来再做这一步。',
+      get title() {
+        return tr('guide.mention.title');
+      },
+      get why() {
+        return tr('guide.mention.why');
+      },
+      blocked: () => (!ready() ? tr('guide.chat.blocked') : picture() ? null : tr('guide.mention.no_picture')),
       demo: [
-        { do: 'press', target: 'rail-chat', say: '回到「对话」。' },
-        { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: '等 AI 改完上一条，再发下一条。', skip: () => !busy() },
-        { do: 'type', target: 'composer', text: () => `把 @${picture()!.name.slice(0, 4)}`, say: '打 @，再打素材名字的开头。', open: 'chat' },
-        { do: 'press', target: () => (picture() ? `option-media:${picture()!.path}` : null), say: '从列表里点它，它就成了一个标签。' },
-        { do: 'type', target: 'composer', text: use, say: '再说想怎么用它。' },
-        { do: 'press', target: 'send', say: '发出去。' },
+        { do: 'press', target: 'rail-chat', say: () => tr('guide.mention.say1') },
+        { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: () => tr('guide.mention.say2'), skip: () => !busy() },
+        {
+          do: 'type',
+          target: 'composer',
+          text: () => `${tr('guide.mention.lead')} @${picture()!.name.slice(0, 4)}`,
+          say: () => tr('guide.mention.say3'),
+          open: 'chat',
+        },
+        { do: 'press', target: () => (picture() ? `option-media:${picture()!.path}` : null), say: () => tr('guide.mention.say4') },
+        { do: 'type', target: 'composer', text: use, say: () => tr('guide.mention.say5') },
+        { do: 'press', target: 'send', say: () => tr('guide.mention.say6') },
         { do: 'wait', target: 'messages', until: () => !busy(), timeout: 300000, say: working },
       ],
-      yours: { say: '你来 @ 一个：在对话框里打 @ 和素材名字，选中它，说想怎么用，发出去。', target: 'composer-box', open: 'chat', done: answered },
+      yours: { say: () => tr('guide.mention.say7'), target: 'composer-box', open: 'chat', done: answered },
     },
   ],
 };

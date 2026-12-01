@@ -12,6 +12,7 @@ import { activeTab, lang, mode, playhead, playing, revision, timeline } from '..
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { changes, focused, leaf, momentOf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
+import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
@@ -63,10 +64,10 @@ const clock = (t: number) => {
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
-  const name = side === 'before' ? '改动前' : '改动后';
+  const name = side === 'before' ? tr('compare.before') : tr('compare.after');
   const at = `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
-  if (u?.change === 'added' && side === 'before') return `${at} · 还没有 ${unitName(u)}`;
-  if (u?.change === 'removed' && side === 'after') return `${at} · ${unitName(u)} 已删掉`;
+  if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
+  if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
   return at;
 };
 
@@ -154,7 +155,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {missing() ? '这个版本里还没有它' : '加载中…'}
+            {missing() ? tr('compare.missing') : tr('common.loading')}
           </Text>
         </View>
       </If>
@@ -227,7 +228,7 @@ function Frames(props: { width: number; height: number }) {
               drag(e.locationX);
             }}
             onResponderMove={(e) => drag(e.locationX)}
-            accessibilityLabel="拖动对比线"
+            accessibilityLabel={tr('compare.drag')}
             testID="wipe"
           />
         </If>
@@ -241,25 +242,26 @@ function Frames(props: { width: number; height: number }) {
 const STRIP_ROW = 28;
 /** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
 const short = (v: unknown): string => {
-  if (v === undefined) return '无';
+  if (v === undefined) return tr('compare.none');
   const named = (x: unknown) => (x && typeof x === 'object' && 'use' in x ? String((x as { use: unknown }).use) : null);
-  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join('、');
+  if (Array.isArray(v) && v.length && v.every(named)) return v.map(named).join(tr('common.list_sep'));
   if (named(v)) return named(v)!;
-  if (v && typeof v === 'object') return Array.isArray(v) ? `${v.length} 项` : '…';
+  if (v && typeof v === 'object') return Array.isArray(v) ? tr('compare.items', { n: v.length }) : '…';
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > 14 ? s.slice(0, 13) + '…' : s;
 };
 /** The words on an element's chip: its name and, for one field, the value before and after. */
 function chipText(u: Unit) {
-  if (u.change === 'added') return `${unitName(u)} · 新增`;
-  if (u.change === 'removed') return `${unitName(u)} · 删除`;
+  if (u.change === 'added') return `${unitName(u)} · ${tr('review.added')}`;
+  if (u.change === 'removed') return `${unitName(u)} · ${tr('review.removed')}`;
   if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
-  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
+  if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001)
+    return `${unitName(u)} · ${tr('compare.enter')} ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
   // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice
   return f && short(f.before) !== short(f.after)
     ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
-    : `${unitName(u)} · ${u.change === 'restyled' ? '改了样子' : u.change === 'both' ? '改了样子和时间' : unitWhat(u)}`;
+    : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 const chipIcon = (u: Unit) => (u.change === 'added' ? 'plus' : u.change === 'removed' ? 'trash' : u.change === 'restyled' ? 'sliders-horizontal' : 'clock');
 const CHIP_MIN = 200;
@@ -318,7 +320,7 @@ function Strip() {
                   playing.set(false);
                   playhead.set(momentOf(u));
                 }}
-                accessibilityLabel={`看 ${chipText(u)}`}
+                accessibilityLabel={tr('compare.look', { what: chipText(u) })}
                 class={`absolute top-0 bottom-0 flex-row items-center gap-(--space-1) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(u)}`}
                 style={{ left, width: Math.min(w, width()) }}
                 testID={`bar-${u.id}`}
@@ -348,9 +350,9 @@ function Strip() {
 function Controls() {
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
-      <Chip label="并排" icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
-      <Chip label="滑杆" icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
-      <Chip label="叠影" icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
+      <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
+      <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
+      <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
       <If when={look() !== 'side'}>
         <View class="w-28">
           <Slider
@@ -359,7 +361,7 @@ function Controls() {
             max={1}
             step={0.01}
             onChange={({ value }) => split.set(value as number)}
-            accessibilityLabel={look() === 'wipe' ? '对比线的位置' : '改动前叠上去的浓淡'}
+            accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
             class="h-8 justify-center"
             trackClass="h-1 rounded-(--radius-full) bg-muted"
             rangeClass="rounded-(--radius-full) bg-primary"
@@ -369,7 +371,7 @@ function Controls() {
       </If>
       <If when={moved(unit())}>
         <Chip
-          label="按入场对齐"
+          label={tr('compare.align_enter')}
           icon="clock"
           selected={align() === 'element'}
           onPress={() => {
@@ -382,14 +384,14 @@ function Controls() {
           }}
           testID="align-element"
         />
-        <Chip label="同一时刻" icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
+        <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
       </If>
-      <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
+      <Chip label={tr('chat.whole_frame')} icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
       <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
-        <Chip label="只看它" icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
+        <Chip label={tr('compare.solo')} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
       </If>
       <If when={target()?.asset}>
-        <Chip label="素材单独看" icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
+        <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
       <View class="flex-1" />
       <If when={unit() && target()}>

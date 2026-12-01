@@ -1,0 +1,15 @@
+# The Studio's words for quote, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+quote.example:
+  en: 'Example %{id}'
+  zh: '例子 %{id}'
+quote.excerpt:
+  en: '"%{text}"'
+  zh: '“%{text}”'
+quote.message:
+  en: 'A quoted message'
+  zh: '引用的消息'
+quote.note:
+  en: 'Comment %{id}'
+  zh: '批注 %{id}'

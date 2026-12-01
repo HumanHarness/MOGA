@@ -2,16 +2,20 @@
 // open the sample project, or start the tour.
 import { expect, open, test } from 'nsh/test';
 
+// the Studio in Chinese: on the web target the browser's language would win
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`starter cards (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
+      locale: 'zh-CN',
       width: 1440,
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.launcher': 'off', 'moga.onboarded': '1' },
+      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     if (!app.shows('id:new-chat')) await app.press('id:rail-chat');
@@ -35,11 +39,12 @@ for (const colorScheme of ['light', 'dark'] as const)
 // in a short window the cards scroll, down to the last one
 test('starter cards scroll in a short window', async () => {
   const app = await open('../App.tsx', {
+    locale: 'zh-CN',
     width: 1280,
     height: 560,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.launcher': 'off', 'moga.onboarded': '1' },
+    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.onboarded': '1' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   if (!app.shows('id:new-chat')) await app.press('id:rail-chat');

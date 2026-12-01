@@ -1,0 +1,15 @@
+# The Studio's words for time, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+time.days_ago:
+  en: '%{n} d ago'
+  zh: '%{n} 天前'
+time.hours_ago:
+  en: '%{n} h ago'
+  zh: '%{n} 小时前'
+time.just_now:
+  en: 'just now'
+  zh: '刚刚'
+time.minutes_ago:
+  en: '%{n} min ago'
+  zh: '%{n} 分钟前'

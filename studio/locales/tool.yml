@@ -1,0 +1,51 @@
+# The Studio's words for tool, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+tool.check_examples:
+  en: 'Checked bad examples'
+  zh: '查反例'
+tool.guard_example:
+  en: 'Guarded bad example'
+  zh: '守护反例'
+tool.judge:
+  en: 'Model review'
+  zh: '模型评审'
+tool.lint:
+  en: 'Lint'
+  zh: '检查'
+tool.mark_example:
+  en: 'Saved example'
+  zh: '记录例子'
+tool.new_composition:
+  en: 'New composition'
+  zh: '新建合成'
+tool.patch_composition:
+  en: 'Edited document'
+  zh: '改文档'
+tool.preview:
+  en: 'Preview'
+  zh: '预览'
+tool.promote_example:
+  en: 'Reused good example'
+  zh: '复用正例'
+tool.redo:
+  en: 'Redo'
+  zh: '重做'
+tool.set_format:
+  en: 'Changed format'
+  zh: '改画幅帧率'
+tool.set_motion:
+  en: 'Changed motion'
+  zh: '改动效'
+tool.set_props:
+  en: 'Changed props'
+  zh: '改属性'
+tool.still:
+  en: 'Looked at frame'
+  zh: '看画面'
+tool.undo:
+  en: 'Undo'
+  zh: '撤回'
+tool.use_template:
+  en: 'Inserted template'
+  zh: '插入模板'
