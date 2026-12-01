@@ -228,6 +228,34 @@ test('label lists in components (m3e-list rows) are translated, keeping their ic
   assert.ok(c.some((m: any) => m.layer === 'field' && m.preset === 'type-on' && m.role === 'progress'));
 });
 
+test('a spring by feel: bounce and perceived duration map to stiffness and damping and back', async () => {
+  const MG = await import('../core/core.ts');
+  // bounce 0 is critically damped, bounce 0.3 a damping ratio of 0.7, below 0 overdamped
+  assert.deepEqual(MG.feltSpring(0, 0.5), { stiffness: (4 * Math.PI) ** 2, damping: 1 });
+  assert.equal(MG.feltSpring(0.3, 0.5)!.damping, 0.7);
+  assert.equal(MG.feltSpring(-0.5, 0.5)!.damping, 2);
+  assert.equal(MG.feltSpring(1, 0.5), null);
+  assert.equal(MG.feltSpring(0.2, 0), null);
+  for (const [b, d] of [
+    [0.25, 0.4],
+    [-0.4, 0.8],
+    [0, 0.3],
+  ] as const) {
+    const s = MG.feltSpring(b, d)!;
+    assert.deepEqual(MG.springFeel(s.stiffness, s.damping), { bounce: b, dur: d });
+  }
+  // inline and as a token, it is the same spring as its stiffness and damping, and more bounce overshoots more
+  const tokens = MG.flattenTokens({ pop: { $type: 'spring', $value: { bounce: 0.3, dur: 0.5 } } } as any);
+  const inline = MG.easeSpec({ ease: { bounce: 0.3, dur: 0.5 } }, tokens)!;
+  const token = MG.easeSpec({ ease: '{pop}' }, tokens)!;
+  const raw = MG.easeSpec({ ease: MG.feltSpring(0.3, 0.5)! }, tokens)!;
+  assert.deepEqual(inline, raw);
+  assert.deepEqual(token, raw);
+  const calm = MG.curveStats(MG.easeSpec({ ease: { bounce: 0.1, dur: 0.5 } }, tokens)!);
+  assert.ok(MG.curveStats(inline).overshoot > calm.overshoot && calm.overshoot > 0);
+  assert.equal(MG.easeSpec({ ease: { bounce: 2, dur: 0.5 } }, tokens), null);
+});
+
 test('measured curves: a bezier ease token, letter-by-letter entrances, and the lint that asks for them', async () => {
   const MG = await import('../core/core.ts');
   // the reference's layout shift: slow start, quick dash, long landing; monotonic, no overshoot

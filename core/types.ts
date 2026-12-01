@@ -6,9 +6,11 @@ export type Time = number | string;
 export type Value = string | number | boolean | null | undefined;
 export type Props = Record<string, Value | Record<string, Value>>;
 export type Spring = { stiffness: number; damping: number };
+/** A spring by feel: bounce (-1 to 1; above 0 it swings past, below 0 it creeps in) and perceived duration in seconds. */
+export type FeltSpring = { bounce: number; dur: number };
 /** A cubic-bezier ease over a fixed duration (seconds), like CSS cubic-bezier(x1, y1, x2, y2). */
 export type Bezier = { bezier: [number, number, number, number]; dur: number };
-export type Ease = string | Spring | { linear: number } | Bezier;
+export type Ease = string | Spring | FeltSpring | { linear: number } | Bezier;
 
 export type Segment = { prop: string; from?: Value; to: Value; at?: Time; ease?: Ease; dur?: number };
 /** What a motion preset is for. The rules audit each role differently (exits faster, no overshoot on effects…). */

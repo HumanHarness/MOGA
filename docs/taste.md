@@ -28,7 +28,7 @@ say what to copy, and `compare { composition, example }` measures a copy against
 ## 2. Features
 
 `features { composition, scene?, layer? }` lists what can be measured about a layer: its entrance and exit (preset,
-time, time after the cut, spring stiffness and damping, overshoot, settle, peak speed, distance), text (size at 1080p,
+time, time after the cut, spring stiffness, damping and bounce, overshoot, settle, peak speed, distance), text (size at 1080p,
 split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). `cases` lists every
 good and bad note in the project, measured.
 

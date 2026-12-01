@@ -51,6 +51,7 @@ export function features(c: Compiled, s: CompiledScene, l: CompiledLayer): Featu
       if (k) {
         f[`${role}.stiffness`] = round(k.curve!.stiffness!, 1);
         f[`${role}.damping`] = round(k.curve!.damping!, 2);
+        f[`${role}.bounce`] = round(k.curve!.bounce!, 2);
       }
     }
     const dist = ms.filter((m) => /^(x|y|char:y)$/.test(m.prop)).map((m) => Math.abs(Number(m.to) - Number(m.from)) / px);
@@ -162,7 +163,7 @@ export type Proposal = { rule: TasteRule; support: number; margin: number; hinte
 const IDENTITY = /^(layer\.type|component\.tag|text\.chars|scene\.layers)$/;
 // Words in the person's notes that point at a feature ("bounces" → overshoot), in English and Chinese
 const HINTS: [RegExp, RegExp][] = [
-  [/bounc|pop|spring|overshoot|wobbl|jelly|弹|晃|抖|蹦/i, /\.(overshoot|damping|stiffness|preset)$/],
+  [/bounc|pop|spring|overshoot|wobbl|jelly|弹|晃|抖|蹦/i, /\.(overshoot|bounce|damping|stiffness|preset)$/],
   [/slow|drag|sluggish|late|long|慢|拖|久|晚/i, /\.(settle|at|afterCut)$|stagger|unitTail|scene\.length/],
   [/fast|rush|jerk|abrupt|快|急|突兀|太猛/i, /peakSpeed|stiffness|\.settle$|inDur|typing\.cps/],
   [/early|before|premature|早|提前/i, /afterCut|\.at$|scene\.(in|out)/],
