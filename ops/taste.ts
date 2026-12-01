@@ -150,7 +150,7 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';

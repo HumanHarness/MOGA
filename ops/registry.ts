@@ -502,7 +502,9 @@ export const OPERATIONS: Operation[] = [
                 ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
                 : e?.kind === 'bezier'
                   ? { bezier: e.p, dur: e.d }
-                  : {}),
+                  : e?.kind === 'curve'
+                    ? { curve: e.name, dur: e.d }
+                    : {}),
               ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
             };
           }),
@@ -748,6 +750,119 @@ export const OPERATIONS: Operation[] = [
         if (i.motion === null) delete l.motion;
         else l.motion = i.motion;
       }),
+  },
+  {
+    name: 'stagger_layers',
+    fr: 'FR1',
+    description:
+      'Start a group of layers one after another, the way Anime.js stagger() does: each layer\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, a layer index, or [x, y] as fractions of the group\'s box). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each layer\'s new start (whole frames). Layers the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'scene', 'layers', 'each'],
+      properties: {
+        composition: S.composition,
+        scene: { type: 'string' },
+        layers: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Layer ids, in order (first and last follow it)' },
+        at: { type: 'number', minimum: 0, description: 'Seconds from the scene start the first layer starts (default: the earliest start now)' },
+        each: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'Seconds per step' },
+        from: {
+          oneOf: [
+            { enum: ['first', 'last', 'center', 'edges', 'random'] },
+            { type: 'integer', minimum: 0 },
+            { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+          ],
+        },
+        ease: { type: 'string', description: 'A named curve that bends the spread' },
+        seed: { type: 'integer', minimum: 1 },
+      },
+    },
+    run: (ctx, i) => {
+      const c = ctx.project.compiled(target(i));
+      const scene = c.scenes.find((s) => s.id === i.scene);
+      if (!scene) throw new Error(`scene "${i.scene}" not found`);
+      const assets = ctx.project.assets();
+      const out: { layer: string; at: number; frame: number }[] = [];
+      mutateComposition(ctx, i.composition, (d) => {
+        const ls = (i.layers as string[]).map((id) => layerIn(d, i.scene, id));
+        const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
+        const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
+        if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each layer an entrance with set_motion first`);
+        const points = ls.map((l): [number, number] => {
+          const p = scene.layers.find((x) => x.id === l.id)?.props || {};
+          const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
+          return [n('x') + n('w') / 2, n('y') + n('h') / 2];
+        });
+        // starts land on whole frames ("12f"), as everything that renders does
+        const fps = c.meta.fps;
+        const secs = (t: unknown) => (typeof t === 'string' && /^\d+f$/.test(t) ? parseInt(t) / fps : Number(t) || 0);
+        const base = i.at ?? Math.min(...motions.map((m) => secs(m[0].at)));
+        const delays = MG.staggerDelays(points, { each: i.each, from: i.from, ease: i.ease, seed: i.seed });
+        ls.forEach((l, j) => {
+          const f = Math.round((base + delays[j]) * fps);
+          motions[j][0].at = `${f}f`;
+          l.motion = motions[j];
+          out.push({ layer: l.id, at: +(f / fps).toFixed(3), frame: f });
+        });
+        // mirrored layers of one wave start together on purpose: say so where motion/stagger reads it
+        ls.forEach((l, j) => {
+          const twin = out.some((o, k) => k !== j && o.frame === out[j].frame);
+          if (twin) l.allow = { ...l.allow, together: `one stagger wave from ${JSON.stringify(i.from ?? 'first')}` };
+          else if (l.allow?.together) {
+            const { together: _, ...rest } = l.allow;
+            l.allow = Object.keys(rest).length ? rest : undefined;
+          }
+        });
+      });
+      return out;
+    },
+  },
+  {
+    name: 'pick_variant',
+    fr: 'FR1',
+    description:
+      'A person compared variants and picked one (Anime.js keeps versions to switch between; here the choice is taste): the picked composition is marked good and every other one bad, on the same scene or layer when given (else the whole composition), each mark naming what it was compared with. They become cases like any mark, so after a few picks distill can say what the person keeps choosing. Make the variants first as separate compositions (copies with one thing changed: a curve, a stagger, a timing).',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['variants', 'pick'],
+      properties: {
+        variants: { type: 'array', items: S.composition, minItems: 2, description: 'The compositions compared' },
+        pick: { ...S.composition, description: 'The one the person chose (one of variants)' },
+        scene: { type: 'string', description: 'The scene compared (same id in every variant)' },
+        layer: { type: 'string', description: 'The layer compared (needs scene)' },
+        note: { type: 'string', minLength: 1, description: "Why, in the person's words" },
+        still: { type: 'boolean', default: false, description: 'Render the judged frame next to each mark' },
+      },
+    },
+    run: async (ctx, i) => {
+      const variants = [...new Set(i.variants as string[])];
+      if (!variants.includes(i.pick)) throw new Error(`pick "${i.pick}" is not one of the variants`);
+      if (i.layer && !i.scene) throw new Error('a layer needs its scene');
+      for (const v of variants) ctx.project.get('compositions', v);
+      const mark = OPERATIONS.find((o) => o.name === 'mark_example')!;
+      const scope = i.layer ? 'layer' : i.scene ? 'scene' : 'composition';
+      const others = variants.filter((v) => v !== i.pick);
+      const out = [];
+      for (const v of variants) {
+        const good = v === i.pick;
+        const said = good ? `picked over ${others.join(', ')}` : `${i.pick} was picked over this`;
+        out.push(
+          await mark.run(ctx, {
+            verdict: good ? 'good' : 'bad',
+            scope,
+            composition: v,
+            ...(i.scene ? { scene: i.scene } : {}),
+            ...(i.layer ? { layer: i.layer } : {}),
+            note: i.note ? `${i.note} (${said})` : said,
+            tags: ['variant'],
+            still: i.still ?? false,
+            clip: false,
+          }),
+        );
+      }
+      return out;
+    },
   },
   {
     name: 'list_notes',
@@ -2477,7 +2592,11 @@ export const OPERATIONS: Operation[] = [
               ...m,
               ...(curve
                 ? {
-                    ...(curve.bezier ? { bezier: curve.bezier } : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
+                    ...(curve.bezier
+                      ? { bezier: curve.bezier }
+                      : curve.curve
+                        ? { curve: curve.curve, dur: curve.dur }
+                        : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
                     overshoot: curve.overshoot,
                     settle: curve.settle,
                   }
@@ -2737,7 +2856,7 @@ export const OPERATIONS: Operation[] = [
     name: 'compare',
     fr: 'FR5',
     description:
-      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). Name a mark on a reference (example: its id) to compare exactly the marked seconds and the circled part of the frame; or give reference, ref_t, dur and region ([x, y, w, h] fractions) by hand. t is where the copy starts in the composition (default: the same second as in the reference).',
+      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"), plus referenceEase: the reference move as a { curve: "linear(…)", dur } ease to put on the step that copies it. Name a mark on a reference (example: its id) to compare exactly the marked seconds and the circled part of the frame; or give reference, ref_t, dur and region ([x, y, w, h] fractions) by hand. t is where the copy starts in the composition (default: the same second as in the reference).',
     input: {
       type: 'object',
       required: ['composition'],
