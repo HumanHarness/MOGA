@@ -273,7 +273,7 @@
             "y": 720,
             "fontSize": "{video.type.headline}",
             "split": "char",
-            "stagger": 0.025
+            "stagger": 0.02
           },
           "motion": [
             {

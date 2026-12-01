@@ -1,7 +1,7 @@
 ---
 name: m3-expressive
 version: 1
-description: Material 3 Expressive on video — the m3e-kit's colour schemes and springs, calm entrances one after another, nothing static for long.
+description: Material 3 Expressive on video — the m3e-kit's colour schemes and springs for touch, entrances that glide in on Anime.js curves one after another, nothing static for long.
 seed: classic-blue
 variant: tonal-spot
 maxHold: 3
@@ -19,35 +19,35 @@ motion:
       role: enter
       description: Fades in. For secondary copy and labels that appear on something already there.
       steps:
-        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{video.motion.ease.fade}' }
     fade-slow:
       role: enter
       description: A softer fade for a closing line or a quiet caption.
       steps:
-        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.slow}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{video.motion.ease.fade-slow}' }
     rise:
       role: enter
       description: Rises into place while fading in. For headlines and text. by = how far it travels (px).
       steps:
-        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
-        - { prop: y, from: '+60', ease: '{md.sys.motion.spring.standard.spatial.default}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{video.motion.ease.fade}' }
+        - { prop: y, from: '+60', ease: '{video.motion.ease.enter}' }
     rise-soft:
       role: enter
       description: Like rise with a slower fade, for the line under a headline.
       steps:
-        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.slow}' }
-        - { prop: y, from: '+40', ease: '{md.sys.motion.spring.standard.spatial.default}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{video.motion.ease.fade-slow}' }
+        - { prop: y, from: '+40', ease: '{video.motion.ease.enter}' }
     pop:
       role: enter
       description: Grows from nothing with one overshoot. For cards, chips and buttons, not full-frame panels.
       steps:
-        - { prop: scale, from: 0, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
+        - { prop: scale, from: 0, ease: '{video.motion.ease.pop}' }
     grow:
       role: enter
       description: Grows from 60 % while fading in. For cards, panels and a logo, where growing from nothing would move their edges too fast.
       steps:
-        - { prop: scale, from: 0.6, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
-        - { prop: opacity, from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+        - { prop: scale, from: 0.6, ease: '{video.motion.ease.pop}' }
+        - { prop: opacity, from: 0, to: 1, ease: '{video.motion.ease.fade}' }
     draw:
       role: enter
       description: Draws a bar or rule out from its centre to its width.
@@ -92,14 +92,14 @@ motion:
       role: enter
       description: 'A headline enters character by character, each rising a little with a slight spring, one frame apart. The text layer sets split (char, or word for Latin) and stagger (seconds, default one frame).'
       steps:
-        - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
-        - { prop: 'char:y', from: '+24', ease: '{md.sys.motion.spring.expressive.spatial.default}' }
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{video.motion.ease.char}' }
+        - { prop: 'char:y', from: '+24', ease: '{video.motion.ease.char}' }
     chars-focus:
       role: enter
       description: Each character sharpens out of a blur, one after another (split text). No slide, only focus, like the reference headline.
       steps:
-        - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
-        - { prop: 'char:blur', from: 12, to: 0, ease: '{md.sys.motion.spring.standard.effects.default}' }
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{video.motion.ease.char}' }
+        - { prop: 'char:blur', from: 12, to: 0, ease: '{video.motion.ease.char}' }
     chars-in:
       role: enter
       description: 'Each character fades in, sharpens from a 10 px blur and rises 14 px, all three together on the soft measured spring, about one frame apart (split text). The finest of the per-character entrances.'

@@ -181,7 +181,7 @@ test('motion presets expand into keyframes that remember their preset; the motio
   // the headline enters letter by letter: each letter rises 24 px
   const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'char:y');
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
-  assert.equal(y.peakSpeed, Math.round(24 * 8.26));
+  assert.equal(y.peakSpeed, Math.round(24 * 7.5)); // out(3) over 0.4 s starts at 3 / 0.4 moves a second
   const presets = await run('list_motion', { role: 'emphasis' });
   assert.deepEqual(presets.map((p: any) => p.name).sort(), ['breathe', 'focus', 'glide', 'halo', 'press', 'shift', 'squish', 'tap']); // focus comes from examples/tobs/TASTE.md
   assert.equal(presets.find((p: any) => p.name === 'press').steps[0].overshoot, 0);
@@ -200,7 +200,7 @@ test('motion rules audit curves by role: overshoot, speed, stagger, exits, linea
   card('card3').motion.push({ use: 'fade-out', at: 2 });
   card('card3').anim = [{ prop: 'opacity', from: 1, to: 0.5, at: 1.5, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }];
   card('label3').anim = [{ prop: 'x', from: 1200, to: 1440, at: 1, ease: 'linear', dur: 0.1 }];
-  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{md.sys.motion.spring.expressive.spatial.slow}' }] } };
+  doc.motion = { 'slow-out': { role: 'exit', steps: [{ prop: 'y', to: '+20', ease: '{video.motion.spring.soft}' }] } };
   card('card2').motion.push({ use: 'slow-out', at: 2 });
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
