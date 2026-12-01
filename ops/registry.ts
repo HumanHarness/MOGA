@@ -426,7 +426,9 @@ export const OPERATIONS: Operation[] = [
           type: v.type,
           value: v.value,
           dark: v.dark,
-          ...(v.type === 'spring' ? { settle: MG.settleTime(v.value.stiffness, v.value.damping) } : {}),
+          ...(v.type === 'spring'
+            ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
+            : {}),
         })),
   },
   {
@@ -479,7 +481,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_motion',
     fr: 'FR1',
     description:
-      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, overshoot, settle seconds, peak speed per unit of travel). Layers use them with motion: [{ use, at, by }].',
+      'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Layers use them with motion: [{ use, at, by }].',
     input: { type: 'object', properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } } },
     positional: ['role'],
     run: (ctx, i) => {
@@ -496,7 +498,11 @@ export const OPERATIONS: Operation[] = [
             const k = e && MG.curveStats(e);
             return {
               ...st,
-              ...(e?.kind === 'spring' ? { stiffness: e.k, damping: e.z } : e?.kind === 'bezier' ? { bezier: e.p, dur: e.d } : {}),
+              ...(e?.kind === 'spring'
+                ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
+                : e?.kind === 'bezier'
+                  ? { bezier: e.p, dur: e.d }
+                  : {}),
               ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
             };
           }),
@@ -2451,7 +2457,7 @@ export const OPERATIONS: Operation[] = [
     name: 'motion',
     fr: 'FR3',
     description:
-      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit.',
+      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, scene: S.scene } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -2467,7 +2473,7 @@ export const OPERATIONS: Operation[] = [
               ...m,
               ...(curve
                 ? {
-                    ...(curve.bezier ? { bezier: curve.bezier } : { stiffness: curve.stiffness, damping: curve.damping }),
+                    ...(curve.bezier ? { bezier: curve.bezier } : { stiffness: curve.stiffness, damping: curve.damping, bounce: curve.bounce, dur: curve.dur }),
                     overshoot: curve.overshoot,
                     settle: curve.settle,
                   }

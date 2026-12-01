@@ -1,6 +1,6 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
-import { isRef, isColor, easeSpec, curveStats, resolve, typeTimes, BASE_LIMITS } from './core.ts';
+import { isRef, isColor, easeSpec, curveStats, springFeel, resolve, typeTimes, BASE_LIMITS } from './core.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
@@ -131,7 +131,16 @@ export type Move = {
   from: number | string;
   to: number | string;
   /** Curve shape (spring, cubic bezier or linear), or null when the ease does not resolve. */
-  curve: (ReturnType<typeof curveStats> & { kind: 'spring' | 'linear' | 'bezier'; stiffness?: number; damping?: number; bezier?: number[] }) | null;
+  curve:
+    | (ReturnType<typeof curveStats> & {
+        kind: 'spring' | 'linear' | 'bezier';
+        stiffness?: number;
+        damping?: number;
+        bounce?: number;
+        dur?: number;
+        bezier?: number[];
+      })
+    | null;
   /** Fastest an edge travels during the move, px/s at 1080p (0 for props that do not move an edge). */
   peakSpeed: number;
 };
@@ -156,7 +165,7 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
       last[seg.prop] = to;
       const curve = e && {
         kind: e.kind,
-        ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z } : e.kind === 'bezier' ? { bezier: e.p } : {}),
+        ...(e.kind === 'spring' ? { stiffness: e.k, damping: e.z, ...springFeel(e.k, e.z) } : e.kind === 'bezier' ? { bezier: e.p } : {}),
         ...curveStats(e),
       };
       // how far an edge travels: position directly, size from the centre, scale over the element's size

@@ -40,6 +40,16 @@ export function spring(s: number, k: number, z: number): number {
   const wd = w * Math.sqrt(1 - z * z);
   return 1 - Math.exp(-z * w * s) * (Math.cos(wd * s) + ((z * w) / wd) * Math.sin(wd * s));
 }
+// A spring by feel (Apple's perceptual spring, as in SwiftUI and Anime.js spring({ bounce, duration })):
+// stiffness = (2π / dur)², damping ratio = 1 − bounce, or 1 / (1 + bounce) below zero. bounce is in (−1, 1).
+export function feltSpring(bounce: number, dur: number): { stiffness: number; damping: number } | null {
+  if (!(bounce > -1 && bounce < 1 && dur > 0)) return null;
+  return { stiffness: ((2 * Math.PI) / dur) ** 2, damping: bounce >= 0 ? 1 - bounce : 1 / (1 + bounce) };
+}
+// The same spring read back: its bounce and perceived duration (seconds), the words a person tunes by.
+export function springFeel(k: number, z: number): { bounce: number; dur: number } {
+  return { bounce: +(z <= 1 ? 1 - z : 1 / z - 1).toFixed(3), dur: +((2 * Math.PI) / Math.sqrt(k)).toFixed(3) };
+}
 // CSS cubic-bezier(x1, y1, x2, y2) at progress u (0–1): solve x(s) = u, return y(s).
 export function bezier(u: number, [x1, y1, x2, y2]: [number, number, number, number]): number {
   if (u <= 0) return 0;
@@ -111,6 +121,7 @@ export const DEFAULT_VARIANT = 'tonal-spot';
 type RawToken = { $type?: string; $value: unknown; $extensions?: { dark?: unknown; 'm3e.modes'?: Record<string, unknown> } };
 function normalise(type: string | undefined, v: any): any {
   if (type === 'spring' && v && typeof v === 'object' && 'dampingRatio' in v) return { stiffness: v.stiffness, damping: v.dampingRatio };
+  if (type === 'spring' && v && typeof v === 'object' && 'bounce' in v) return feltSpring(Number(v.bounce), Number(v.dur)) || v;
   if (type === 'dimension' && typeof v === 'string' && /^-?[\d.]+px$/.test(v)) return parseFloat(v);
   // DTCG transition: { duration: "930ms", timingFunction: [x1, y1, x2, y2] } -> { bezier, dur } in seconds
   if (type === 'transition' && v && typeof v === 'object' && Array.isArray(v.timingFunction))
@@ -386,12 +397,17 @@ export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): Ea
   const e = seg.ease || DEFAULT_EASE;
   if (typeof e === 'string' && isRef(e)) {
     const t = tokens[e.slice(1, -1)];
-    if (t && t.type === 'spring') return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
+    if (t && t.type === 'spring' && Number.isFinite(t.value.stiffness))
+      return { kind: 'spring', k: t.value.stiffness, z: t.value.damping, settle: settleTime(t.value.stiffness, t.value.damping) };
     if (t && t.type === 'transition') return bezierSpec(t.value);
     return null;
   }
   if (typeof e === 'object' && 'bezier' in e) return bezierSpec(e);
   if (typeof e === 'object' && 'stiffness' in e) return { kind: 'spring', k: e.stiffness, z: e.damping, settle: settleTime(e.stiffness, e.damping) };
+  if (typeof e === 'object' && 'bounce' in e) {
+    const s = feltSpring(Number(e.bounce), Number(e.dur));
+    return s && { kind: 'spring', k: s.stiffness, z: s.damping, settle: settleTime(s.stiffness, s.damping) };
+  }
   if (e === 'linear' || (typeof e === 'object' && 'linear' in e)) {
     const d = (typeof e === 'object' && 'linear' in e && e.linear) || seg.dur || 0.5;
     return { kind: 'linear', d, settle: d };
