@@ -42,7 +42,7 @@ moga render teaser                 # MP4
 moga ci                            # 每个 composition 和 asset：lint + golden 帧比对 + contact sheet
 ```
 
-MCP：仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。
+MCP：仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用，就全局加一次：`claude mcp add moga -s user -- node <仓库>/cli/moga.ts mcp`。一个 server 可以在所有工程之间切换：启动时用 `--project`，或者所在的文件夹，或者上次打开的工程。之后 `use_project`（工程 id 或文件夹）、`open_project` 和 `new_project` 都会切过去，再用 `import_file {path}` 把电脑上的文件导进来。
 
 ## 项目结构
 

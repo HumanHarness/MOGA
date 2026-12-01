@@ -1,5 +1,8 @@
-// MOGA MCP server: one tool per registry operation, same names, same JSON Schemas.
+// MOGA MCP server: one tool per registry operation, same names, same JSON Schemas, plus use_project.
 // Renders come back as images so a model can look at the frame it just changed.
+// One server can work on any of the person's projects: it starts on the one it was given (--project, or the folder it
+// runs in), else the one opened last, and use_project (or open_project / new_project) moves it to another. So an
+// agent set up once, anywhere, can pick a project, make one, and import into it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -7,46 +10,89 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { registry, OPS } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
+import { findProject } from '../ops/project.ts';
+import * as projects from '../ops/projects.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
-export function createMcpServer(ctx: Context) {
+/** Operations about the person's projects rather than one of them: they run before any project is picked. */
+const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
+/** These pick the project the tools after them work on. */
+const SWITCHES = new Set(['open_project', 'new_project']);
+
+const USE_PROJECT = {
+  name: 'use_project',
+  description:
+    'Which project the other tools work on from now: an id from list_projects, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
+  inputSchema: { type: 'object', required: ['project'], properties: { project: { type: 'string', description: 'An id from list_projects, or a folder.' } } },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+};
+
+export function createMcpServer(start: Context | null, by?: Context['by']) {
+  let ctx = start;
+  const use = async (dir: string) => {
+    if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
+    const next: Context = { ...createContext(dir), ...(by ? { by } : {}) };
+    await ctx?.renderer.close();
+    ctx = next;
+    return ctx;
+  };
   const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: registry.operations.map((o) => ({
-      name: o.name,
-      description: o.description,
-      inputSchema: o.input,
-      annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
-    })),
+    tools: [
+      USE_PROJECT,
+      ...registry.operations.map((o) => ({
+        name: o.name,
+        description: o.description,
+        inputSchema: o.input,
+        annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
+      })),
+    ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const { name, arguments: args } = req.params;
     try {
-      const result = await registry.run(name, args || {}, { ...ctx, surface: 'mcp' });
+      if (name === 'use_project') {
+        const p = String((args as { project?: string })?.project ?? '');
+        const entry = fs.existsSync(path.join(path.resolve(p), 'moga.json')) ? projects.openProject(p) : projects.projectById(p);
+        const c = await use(entry.dir);
+        projects.openProject(entry.dir);
+        return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }, null, 2) }] };
+      }
+      if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
+      // the project operations read no project of their own
+      const result = await registry.run(name, args || {}, { ...(ctx ?? ({} as Context)), surface: 'mcp' });
+      if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
       const content: Content[] = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
-      if (OPS[name] && OPS[name].image) {
+      if (OPS[name] && OPS[name].image && ctx) {
+        const dir = ctx.project.dir;
         const files = (Array.isArray(result) ? result : [result])
           .map((r) => (r as { file?: string })?.file)
           .filter((f): f is string => !!f)
           .slice(0, 4);
-        for (const f of files)
-          content.push({ type: 'image', mimeType: 'image/png', data: fs.readFileSync(path.resolve(ctx.project.dir, f)).toString('base64') });
+        for (const f of files) content.push({ type: 'image', mimeType: 'image/png', data: fs.readFileSync(path.resolve(dir, f)).toString('base64') });
       }
       return { content };
     } catch (e) {
       return { isError: true, content: [{ type: 'text', text: (e as Error).message }] };
     }
   });
-  return server;
+  return { server, current: () => ctx };
+}
+
+/** The project a server starts on: the one named, the one it runs in, else the one opened last (or none yet). */
+function startDir(projectDir?: string): string | null {
+  if (projectDir) return projectDir;
+  return findProject() ?? projects.listProjects().find((p) => !p.missing)?.dir ?? null;
 }
 
 export async function serveStdio(projectDir?: string, by?: Context['by']) {
-  const ctx: Context = { ...createContext(projectDir), ...(by ? { by } : {}) };
-  const server = createMcpServer(ctx);
+  const dir = startDir(projectDir);
+  const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}) } : null;
+  const { server, current } = createMcpServer(start, by);
   await server.connect(new StdioServerTransport());
   const bye = async () => {
-    await ctx.renderer.close();
+    await current()?.renderer.close();
     process.exit(0);
   };
   process.stdin.on('close', bye);

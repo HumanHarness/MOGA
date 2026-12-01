@@ -8,6 +8,7 @@ import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { dockAt, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { IconButton } from './ui/button';
+import { Icon } from './ui/icon';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { CommentsPane } from './features/comments';
@@ -18,7 +19,7 @@ import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
-import { draggingPanel, dropDock, inDock, isOpen, isPinned, PREVIEW, registerPanel, togglePin, type Dock, type PanelDef } from './panels';
+import { dragAt, draggingPanel, dropDock, inDock, panels, isOpen, isPinned, PREVIEW, registerPanel, togglePin, type Dock, type PanelDef } from './panels';
 import { error, loadChats, loadProject, mode, notice } from './store';
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -52,22 +53,62 @@ function Framed(props: { p: PanelDef }) {
   );
 }
 
-/** Where a dragged panel would land, lit while the pointer is over it. */
+/**
+ * Where a dragged panel can land, drawn as the room it would take there: a column at the left or right edge, or a band
+ * under the preview. The one under the pointer fills in and says so; the panel itself follows the pointer as a chip.
+ */
+const GAP = 8,
+  RAIL = 72,
+  COLUMN = 400,
+  BAND = 360;
+const DOCK_NAME: Record<Dock, string> = { left: '左边', right: '右边', bottom: '预览下方' };
+function zone(d: Dock) {
+  const { width: w, height: h } = windowSize();
+  const left = GAP + RAIL + GAP;
+  // the band under the preview sits between the two columns, so the three places never overlap
+  const leftEnd = left + COLUMN * Math.max(1, inDock('left').length) + GAP;
+  const rightStart = w - GAP - COLUMN * Math.max(1, inDock('right').length) - GAP;
+  if (d === 'left') return { left, top: GAP, width: COLUMN, height: h - 2 * GAP };
+  if (d === 'right') return { left: w - GAP - COLUMN, top: GAP, width: COLUMN, height: h - 2 * GAP };
+  return { left: leftEnd, top: h - GAP - BAND, width: Math.max(COLUMN, rightStart - leftEnd), height: BAND };
+}
 function DropZone(props: { dock: Dock }) {
+  const lit = () => dropDock() === props.dock;
+  const p = () => panels().find((x) => x.id === draggingPanel());
   return (
-    <If when={draggingPanel()}>
+    <View
+      class={`absolute items-center justify-center rounded-(--radius-lg) ${lit() ? 'bg-primary/35' : 'bg-primary/20'}`}
+      style={{ pointerEvents: 'none', ...zone(props.dock) }}
+      testID={`drop-${props.dock}`}
+    >
       <View
-        class={`absolute rounded-(--radius-lg) ${dropDock() === props.dock ? 'bg-primary/30' : 'bg-primary/10'}`}
-        style={{
-          pointerEvents: 'none',
-          ...(props.dock === 'left'
-            ? { left: 0, top: 0, bottom: 0, width: '30%' }
-            : props.dock === 'right'
-              ? { right: 0, top: 0, bottom: 0, width: '25%' }
-              : { left: '30%', right: '25%', bottom: 0, height: '45%' }),
-        }}
-        testID={`drop-${props.dock}`}
-      />
+        class={`flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-4) py-(--space-2) ${lit() ? 'bg-primary' : 'bg-primary-container'}`}
+      >
+        <If when={lit()}>
+          <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
+        </If>
+        <Text
+          class={`text-(length:--type-label-large) leading-(--type-label-large-line) font-medium ${lit() ? 'text-primary-foreground' : 'text-on-primary-container'}`}
+        >
+          {lit() ? `松开，${p()?.title ?? ''}放在${DOCK_NAME[props.dock]}` : DOCK_NAME[props.dock]}
+        </Text>
+      </View>
+    </View>
+  );
+}
+/** The dragged panel's icon and title, under the pointer. */
+function DragChip() {
+  const p = () => panels().find((x) => x.id === draggingPanel());
+  return (
+    <If when={dragAt() && p()}>
+      <View
+        class="absolute flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2) shadow-lg"
+        style={{ pointerEvents: 'none', left: (dragAt()?.x ?? 0) + 12, top: (dragAt()?.y ?? 0) + 12 }}
+        testID="drag-chip"
+      >
+        <Icon name={p()!.icon} size={16} tone="primary-foreground" />
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">{p()!.title}</Text>
+      </View>
     </If>
   );
 }
@@ -121,7 +162,11 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={(e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onMouseMove={(e) => draggingPanel() && dropDock.set(dockAt(e.pagePosition))}
+      onMouseMove={(e) => {
+        if (!draggingPanel()) return;
+        dragAt.set(e.pagePosition);
+        dropDock.set(dockAt(e.pagePosition));
+      }}
     >
       <Rail />
       <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
@@ -154,10 +199,11 @@ function App() {
         ) : null}
       </ResizablePanelGroup>
       <If when={draggingPanel()}>
-        <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
+        <View class="absolute inset-0 bg-surface-container-highest/50" style={{ pointerEvents: 'none' }}>
           <DropZone dock="left" />
           <DropZone dock="right" />
           <DropZone dock="bottom" />
+          <DragChip />
         </View>
       </If>
       <FormatDialog />

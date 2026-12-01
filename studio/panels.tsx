@@ -108,3 +108,5 @@ export const subs = computed(() => shown());
 /** A panel being dragged by its header, and the dock the pointer is over. */
 export const draggingPanel = signal<string | null>(null);
 export const dropDock = signal<Dock | null>(null);
+/** Where the pointer is while a panel is dragged, in the window. */
+export const dragAt = signal<{ x: number; y: number } | null>(null);
