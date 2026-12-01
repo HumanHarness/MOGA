@@ -25,9 +25,9 @@ Use `nsh/updater`. The Studio (`studio/features/update.tsx`) runs a quiet `promp
 6 hours, and a check the person asks for from 检查更新… in the macOS app menu and from Settings → 版本与更新.
 NSH's own prompt does the rest. A development run and the web target never update (`shellInfo().version` is null).
 
-`studio/nsh.json` `"updater"` names the source and the public key of the manifest. MOGA's repository is private, so
-the app cannot read its Releases: the source is a separate public repository that holds only release assets, or an
-HTTPS host. `scripts/studio-release.ts` does the release: `keys` (once: the update key in `~/.config/moga/keys`,
+`studio/nsh.json` `"updater"` names the source and the public key of the manifest. The source is this
+repository's own GitHub Releases (`"github": "humanharness/moga"`), which is public so that installed apps can read
+them without a token; drafts and prereleases are never offered. `scripts/studio-release.ts` does the release: `keys` (once: the update key in `~/.config/moga/keys`,
 never committed), `package` on each OS (macOS can sign with a Developer ID and notarize), `upload`, then `publish`,
 which writes and signs `latest.json` and uploads it after the archives.
 
