@@ -41,6 +41,7 @@ import { error, loadChats, loadProject, mode, notice, type Notice } from './stor
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
+import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { firstRun, Guide } from './features/guide';
 import { Splash, splashReady } from './features/splash';
@@ -233,6 +234,8 @@ function App() {
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
     .finally(splashReady)
+    // what is new since the version last seen comes before the onboarding offer, which marks the person as known
+    .then(showWhatsNew)
     .then(firstRun);
   return (
     <View
@@ -257,6 +260,7 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      <ChangelogDialog />
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />

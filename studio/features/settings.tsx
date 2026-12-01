@@ -19,6 +19,7 @@ import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { ChangelogRow } from './changelog';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -250,6 +251,9 @@ function Page(props: { id: Section }) {
           </Row>
           <Row title="版本与更新" body="启动时和之后每 6 小时在后台查一次新版本，有新版会问你要不要装；选了自动更新后，退出时自动装好。">
             <UpdateRow />
+          </Row>
+          <Row title="更新日志" body="每个版本带来了什么。打开新版本时会自动列出你上次看过之后的所有更新。">
+            <ChangelogRow />
           </Row>
         </>
       );

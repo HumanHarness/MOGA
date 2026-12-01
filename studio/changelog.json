@@ -1,0 +1,71 @@
+{
+  "$comment": "What each version brings, newest first. The Studio shows the versions since the one a person last saw (studio/features/changelog.tsx), the web serves them at /changelog, and a GitHub release takes its notes from here. Add the next version on top before raising studio/nsh.json.",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-02",
+      "summary": {
+        "zh": "MOGA 的第一个版本：用对话指挥 Agent 做动效视频，品味写成规则，每条反馈都留下来。",
+        "en": "MOGA's first release: direct an agent in conversation to make motion videos, with taste written as rules and every piece of feedback kept."
+      },
+      "changes": [
+        {
+          "zh": "在对话里指挥 Agent：Claude Code、Codex、DeepSeek，或者填自己的 key 接任意模型服务；可以引用消息、时刻、圈出的区域和素材。",
+          "en": "Direct an agent in conversation: Claude Code, Codex, DeepSeek, or any model service with your own key. Quote messages, moments, circled regions and assets."
+        },
+        {
+          "zh": "网页版 trymoga.app：不用安装，打开就是完整的 Studio，先看样例工程，再接上模型做自己的视频。",
+          "en": "The web version at trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own."
+        },
+        {
+          "zh": "桌面 Studio：预览、时间线、素材库和对话都是面板，可以拖成标签或上下左右分屏；在时间线上拖动就能逐帧看。",
+          "en": "The desktop Studio: preview, timeline, library and conversation are panels you drag into tabs or splits. Drag on the ruler to scrub frame by frame."
+        },
+        {
+          "zh": "反馈是一份记录：在预览上圈出区域、在时间线上选一段，标记好或不好，按维度打分，常用的评语一点就用；不好的例子会变成回归检查。",
+          "en": "Feedback is one record: circle a region or pick a stretch, mark it good or bad, score it on your dimensions and reuse phrases. Bad examples become regression checks."
+        },
+        {
+          "zh": "品味写成规则：TASTE.md 定下项目的风格，动效用命名的预设并按测量的曲线检查，从你的好坏标记里学出新规则。",
+          "en": "Taste as rules: TASTE.md sets the project's look, motion uses named presets audited by measured curves, and new rules are learned from your good and bad marks."
+        },
+        {
+          "zh": "和参考视频逐帧对比：标出参考里的一段，MOGA 用数字说出差在哪（晚了多少、哪里该模糊）。",
+          "en": "Compare frame by frame with a reference: mark a stretch of it and MOGA says in numbers how far yours is (how late, where it should blur)."
+        },
+        {
+          "zh": "镜头和景深：镜头平移、推近，按距离虚化；模糊、光圈和墨水转场；逐字出现的标题和打字效果。",
+          "en": "Camera and depth: pan and push in, blur by distance; blur, iris and ink transitions; headlines that enter letter by letter, and typed text."
+        },
+        {
+          "zh": "真实素材和声音：视频图层、配乐和音效，在电脑上找素材导入，让 Agent 给视频配上音乐。",
+          "en": "Real footage and sound: video layers, music and effects. Find media on your computer, import it, and let the agent put music under a video."
+        },
+        {
+          "zh": "代码库和网站进素材库：链接文件夹、克隆仓库或抓取网页，在对话里 @ 它们；网站的颜色会变成工程的颜色令牌（浅色和深色）。",
+          "en": "Codebases and websites in the library: link a folder, clone a repository or capture a site, and @ them in a chat. A site's colours become project tokens, light and dark."
+        },
+        {
+          "zh": "逐个元素审阅 Agent 的改动，看改动前后，一部分留下一部分撤回。",
+          "en": "Review an agent's change element by element, see it before and after, and keep or take back each part."
+        },
+        {
+          "zh": "样例工程（MOGA 自己的宣传片）和新手引导：指针先在真的界面上做一遍，再你自己来。",
+          "en": "A sample project (MOGA's own promo) and an onboarding where a pointer does each task on the real Studio before you do."
+        },
+        {
+          "zh": "多语言视频：只翻译文字就能出另一种语言，一次导出所有语言，并检查每种语言放不放得下。",
+          "en": "Multilingual videos: translate only the words, export every language at once, and check each one still fits."
+        },
+        {
+          "zh": "桌面版会自己更新；打开时会告诉你新版本带来了什么（就是这个窗口），设置里也能随时看更新日志。",
+          "en": "The desktop app updates itself, and on opening tells you what a new version brings (this window). The changelog is also in Settings."
+        },
+        {
+          "zh": "开源，MIT 许可证。",
+          "en": "Open source under the MIT license."
+        }
+      ]
+    }
+  ]
+}
