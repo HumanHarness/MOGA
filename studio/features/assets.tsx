@@ -156,7 +156,8 @@ const folder = signal('');
 const kinds = signal<Kind[]>([]);
 const query = signal('');
 const listing = signal<Listing | null>(null);
-const picked = signal<string | null>(null);
+// the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
+const picked = signal<string[]>([]);
 const making = signal(false);
 const newName = signal('');
 export async function browse() {
@@ -257,11 +258,10 @@ async function importPicked() {
   });
   if (files.length) await importFiles(files);
 }
-let lastPress = 0;
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
-  picked.set(null);
+  picked.set([]);
 };
 
 /** What a double click (or 打开) does: compositions, assets and references open in a tab; a mark opens its video. */
@@ -299,13 +299,13 @@ async function importRow(r: Row) {
     importing.set('');
   }
 }
-async function moveRow(r: Row, to: string) {
-  await op('move_to_folder', {
-    folder: to,
-    items: [{ kind: r.kind, name: r.name }],
-  });
+async function moveRows(rows: Row[], to: string) {
+  await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
+  picked.set([]);
   await browse();
 }
+/** The picked rows still listed here. */
+const pickedRows = () => (listing()?.items ?? []).filter((r) => picked().includes(keyOf(r)));
 async function makeFolder() {
   const n = newName().trim();
   if (!n) return;
@@ -385,22 +385,22 @@ const refOf = (r: Row): Ref | null =>
 
 function ItemRow(props: { r: Row }) {
   const r = props.r;
-  const here = () => picked() === keyOf(r);
+  const here = () => picked().includes(keyOf(r));
   return (
     <View
       class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
       {...dragProps(() => refOf(r))}
       testID={`row-${r.kind}-${r.name}`}
     >
-      <Press
-        onPress={() => {
-          // a second press on the same row soon after the first is a double click: open it
-          const now = Date.now();
-          if (picked() === keyOf(r) && now - lastPress < 400) open(r);
-          lastPress = now;
-          picked.set(keyOf(r));
+      <View
+        onPress={(e) => {
+          const k = keyOf(r);
+          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
+          if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+          if (e.clickCount >= 2) return open(r);
+          picked.set([k]);
         }}
-        selected={here()}
+        role="button"
         class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
         accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
         testID={`item-${r.kind}-${r.name}`}
@@ -412,7 +412,7 @@ function ItemRow(props: { r: Row }) {
             {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${r.detail}` : r.detail}
           </Text>
         </View>
-      </Press>
+      </View>
       <If when={r.from}>
         <Chip label={`来自 ${r.from?.projectName ?? '别的工程'}`} icon="folder-input" />
       </If>
@@ -425,13 +425,13 @@ function ItemRow(props: { r: Row }) {
       <If when={r.bad}>
         <Chip label={`不好 ${r.bad}`} icon="thumbs-down" tone="bad" />
       </If>
-      <If when={here() && !r.project}>
+      <If when={here() && picked().length === 1 && !r.project}>
         <Picker
           icon="folder-input"
           label={`把 ${r.title} 移动到文件夹`}
           value={null}
           items={[{ value: '', title: '项目顶层' }, ...allFolders().map((f) => ({ value: f, title: f }))]}
-          onChange={(to) => void moveRow(r, to)}
+          onChange={(to) => void moveRows([r], to)}
           testID={`move-${r.kind}-${r.name}`}
         />
       </If>
@@ -462,6 +462,31 @@ function ItemRow(props: { r: Row }) {
         </>
       )}
     </View>
+  );
+}
+
+/** Several rows picked: cite them all in the conversation, or move them into a folder together. */
+function Picked() {
+  const rows = () => pickedRows().filter((r) => !r.project);
+  return (
+    <If when={rows().length > 1}>
+      <View
+        class="mx-(--space-2) mb-(--space-2) flex-row items-center gap-(--space-2) rounded-(--radius-lg) bg-secondary-container py-(--space-1) pr-(--space-1) pl-(--space-4)"
+        testID="picked-bar"
+      >
+        <Text class="flex-1 tabular-nums text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-on-secondary-container">{`选了 ${rows().length} 个`}</Text>
+        <IconButton icon="at-sign" label={`在对话里引用这 ${rows().length} 个`} size="sm" onPress={() => rows().forEach(cite)} testID="picked-cite" />
+        <Picker
+          icon="folder-input"
+          label={`把这 ${rows().length} 个移动到文件夹`}
+          value={null}
+          items={[{ value: '', title: '项目顶层' }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+          onChange={(to) => void moveRows(rows(), to)}
+          testID="picked-move"
+        />
+        <IconButton icon="x" label="不选了" size="sm" onPress={() => picked.set([])} testID="picked-clear" />
+      </View>
+    </If>
   );
 }
 
@@ -530,6 +555,7 @@ export function AssetsPane() {
           <Button label="建好" icon="check" size="sm" onPress={makeFolder} testID="folder-create" />
         </View>
       </If>
+      <Picked />
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press
