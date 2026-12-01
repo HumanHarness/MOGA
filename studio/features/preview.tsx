@@ -35,6 +35,9 @@ import {
   tabs,
   timeline,
   type Tab,
+  afterSaying,
+  setAfterSaying,
+  type AfterSaying,
   listedAsNote,
   revision,
   refresh,
@@ -68,6 +71,7 @@ import {
   tag,
   tagged,
   writing,
+  AFTER,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
@@ -620,7 +624,7 @@ function FeedbackCard() {
               <TextField
                 value={draft()}
                 onChange={draft.set}
-                onSubmit={submit}
+                onSubmit={() => void submit()}
                 autoFocus
                 label={writing() === 'note' ? '写批注' : '写原因'}
                 placeholder={
@@ -629,16 +633,35 @@ function FeedbackCard() {
                 testID="feedback-draft"
               />
             </View>
-            <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
+            {/* a split button: the press does what the person chose last (or in Settings); the arrow chooses */}
+            <View class="flex-row items-center gap-(--space-1)">
+              <Button
+                split
+                label={AFTER[afterSaying()].button}
+                icon={AFTER[afterSaying()].icon}
+                size="sm"
+                onPress={() => void submit()}
+                disabled={!canSubmit()}
+                testID="feedback-submit"
+              />
+              <Picker
+                items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+                value={afterSaying()}
+                onChange={(v) => setAfterSaying(v as AfterSaying)}
+                label="发表之后"
+                split
+                testID="feedback-after"
+              />
+            </View>
           </View>
           {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-          <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+          <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
             <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
               {picked().map((id) => (
                 <Chip
                   label={phrases().find((p) => p.id === id)?.text ?? id}
                   icon="quote"
-                  tone={writing() === 'good' ? 'good' : 'bad'}
+                  tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
                   onRemove={() => picked.set(picked().filter((x) => x !== id))}
                 />
               ))}

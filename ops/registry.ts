@@ -772,6 +772,12 @@ export const OPERATIONS: Operation[] = [
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
         tags: { type: 'array', items: { type: 'string' } },
+        scores: {
+          type: 'object',
+          additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
+          description: "Scores on the library's dimensions (1 to 5), by dimension id",
+        },
+        phrases: { type: 'array', items: { type: 'string' }, description: 'Ids of reusable feedback phrases this note uses' },
       },
     },
     run: (ctx, i) => {
@@ -795,6 +801,8 @@ export const OPERATIONS: Operation[] = [
         status: 'open',
         ...(i.verdict ? { verdict: i.verdict } : {}),
         tags: i.tags ?? [],
+        ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
+        ...(i.phrases?.length ? { phrases: i.phrases } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,

@@ -1,15 +1,17 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
-import { computed, effect, signal } from 'nsh';
+import { computed, effect, signal, untracked } from 'nsh';
 import type { Region, Timeline } from '../api';
 import {
   active,
   addNote,
+  afterSaying,
   asset,
   composition,
   dimensions,
   examples,
+  followUp,
   markExample,
   phrases,
   playhead,
@@ -17,8 +19,10 @@ import {
   quote,
   selection,
   timeline,
+  type AfterSaying,
   type Selection,
 } from '../store';
+import type { IconName } from '../ui/icon';
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -182,13 +186,13 @@ effect(() => {
 /** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
 export const offered = computed(() => {
   const w = writing();
-  if (w !== 'good' && w !== 'bad') return [];
+  if (!w) return [];
   const words = draft()
     .toLowerCase()
     .split(/\s+/)
     .filter((x) => x && !x.startsWith('#'));
   return phrases()
-    .filter((p) => !picked().includes(p.id) && (!p.verdict || p.verdict === w))
+    .filter((p) => !picked().includes(p.id) && (!p.verdict || w === 'note' || p.verdict === w))
     .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
     .slice(0, 4);
 });
@@ -200,17 +204,25 @@ export const pick = (id: string) => {
   picked.set([...picked(), id]);
   draft.set('');
   const d = phrases().find((p) => p.id === id)?.dimension;
-  if (d && scores()[d] === undefined && dimensions().some((x) => x.id === d)) scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
+  if (d && writing() !== 'note' && scores()[d] === undefined && dimensions().some((x) => x.id === d))
+    scores.set({ ...scores(), [d]: writing() === 'good' ? 4 : 2 });
 };
 
 /** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
 export const offeredTags = computed(() => {
-  const w = writing();
-  if (w !== 'good' && w !== 'bad') return [];
+  if (!writing()) return [];
   const raw = draft().split(/\s+/).filter(Boolean);
   const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
-  if (!hashed.length) return [];
   const known = [...new Set([...examples().flatMap((e) => e.tags), ...phrases().flatMap((p) => p.tags)])];
+  // nothing typed after #: the tags used most, ready to tap
+  if (!hashed.length) {
+    const uses = (t: string) => examples().filter((e) => e.tags.includes(t)).length;
+    return known
+      .filter((t) => !tagged().includes(t))
+      .sort((a, b) => uses(b) - uses(a))
+      .slice(0, 6)
+      .map((t) => ({ tag: t, fresh: false }));
+  }
   const q = hashed.map((x) => x.toLowerCase());
   const hits = known.filter((t) => !tagged().includes(t) && q.some((x) => t.toLowerCase().includes(x))).slice(0, 4);
   const fresh = hashed.filter((x) => !known.includes(x) && !tagged().includes(x));
@@ -232,17 +244,29 @@ const said = () =>
     .filter((x) => !(x.startsWith('#') && x.length > 1))
     .join(' ')
     .trim();
-export const canSubmit = computed(() => !!said() || (writing() !== 'note' && picked().length > 0));
+/** A note's words are its own: picked phrases say them for it. */
+const noteText = () => [said(), ...picked().map((id) => phrases().find((p) => p.id === id)?.text ?? '')].filter(Boolean).join('；');
+export const canSubmit = computed(() => !!said() || picked().length > 0);
 
-export async function submit() {
-  const text = writing() === 'note' ? draft().trim() : said();
+/** Saves what is being said, then does what the split button (or Settings) says with it: only keep it, send it into
+ * the open conversation, or have the agent fix it at once. */
+export async function submit(how: AfterSaying = afterSaying()) {
   const w = writing();
   if (!w || !canSubmit()) return;
+  const text = w === 'note' ? noteText() : said();
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
-  if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text);
-  else await markExample(s, w, text, { scores: scores(), phrases: picked(), tags: tagged() });
+  const rating = { scores: scores(), phrases: picked(), tags: tagged() };
+  if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text, rating);
+  else await markExample(s, w, text, rating);
   reset();
+  // the card stays open on what is picked, ready for the next thing to say about it
+  if (selection()) writing.set('note');
+  await followUp(text, how);
 }
+// something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
+effect(() => {
+  if (selection() && !untracked(writing)) writing.set('note');
+});
 
 /** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
 export function quoteSelection(s: Selection | null) {
@@ -273,3 +297,10 @@ export const looking = computed(() => {
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };
 });
+
+/** What 发表 does once it is saved, as the split button's menu and its own label say it. */
+export const AFTER: Record<AfterSaying, { title: string; button: string; icon: IconName }> = {
+  note: { title: '只记下，在对话框里引用', button: '记下', icon: 'check' },
+  chat: { title: '发到当前对话（没有就新开）', button: '发到对话', icon: 'send' },
+  fix: { title: '马上交给 AI 改（新对话）', button: '交给 AI 改', icon: 'sparkles' },
+};

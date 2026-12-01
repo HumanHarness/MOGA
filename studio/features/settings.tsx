@@ -13,12 +13,28 @@ import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, scheme, setMode } from '../store';
+import {
+  afterSaying,
+  defaultEngine,
+  dimensions,
+  setAfterSaying,
+  type AfterSaying,
+  engines,
+  info,
+  lang,
+  loadProject,
+  mode,
+  refresh,
+  saveSettings,
+  scheme,
+  setMode,
+} from '../store';
 import themes from '../themes.json';
 import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { AFTER } from './feedback';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -233,6 +249,16 @@ function Page(props: { id: Section }) {
               label="预览语言"
               outlined
               testID="settings-lang"
+            />
+          </Row>
+          <Row title="批注发表后" body="批注栏「发表」按钮默认做什么；按钮右边的箭头可以临时换一种。">
+            <Picker
+              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+              value={afterSaying()}
+              onChange={(v) => setAfterSaying(v as AfterSaying)}
+              label="批注发表后"
+              outlined
+              testID="settings-after"
             />
           </Row>
           <Row title="新手引导" body="6 个小任务：指针先在真的界面上做一遍，再你自己来。">
