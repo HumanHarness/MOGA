@@ -8,7 +8,7 @@ import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
-import { server } from '../api';
+import { base } from '../api';
 import {
   active,
   asset,
@@ -39,6 +39,7 @@ import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
+import { Empty } from '../ui/surface';
 import { panels, subs, toggleSub } from '../panels';
 import {
   canSubmit,
@@ -74,8 +75,8 @@ const hovered = signal<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 effect(() => {
-  const base = server();
-  fetch(`${base}/runtime/stage.html`)
+  const at = base();
+  fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
     .then(stageHtml.set)
     .catch(() => stageHtml.set(''));
@@ -610,6 +611,9 @@ function Tabs() {
   );
 }
 
+/** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
+const showing = computed(() => !!(composition() || asset() || reference()));
+
 function Toolbar() {
   const status = computed(() => {
     const l = lint();
@@ -622,7 +626,7 @@ function Toolbar() {
     <PanelHeader>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
-      <If when={!reference()}>
+      <If when={showing() && !reference()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
       {/* the sub panels under the preview: each switch shows or hides one */}
@@ -662,97 +666,101 @@ export function PreviewPane() {
         class="flex-1 items-center justify-center px-(--space-7)"
         onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
       >
-        <View style={{ width: size().width, height: size().height }}>
-          <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
-            <If when={stageHtml()}>
-              <WebView
-                ref={(r) => (web = r)}
-                html={stageHtml()}
-                baseUrl={`${server()}/runtime/stage.html`}
-                scrollable={false}
-                onMessage={(e) => onMessage(e.data)}
-                class="absolute inset-0"
-                testID="stage"
-              />
-            </If>
-            {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+        <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
+          <View style={{ width: size().width, height: size().height }}>
+            <View class="absolute inset-0 overflow-hidden rounded-(--radius-xl) bg-surface-container-lowest" testID="stage-frame">
+              <If when={stageHtml()}>
+                <WebView
+                  ref={(r) => (web = r)}
+                  html={stageHtml()}
+                  baseUrl={`${base()}/runtime/stage.html`}
+                  scrollable={false}
+                  onMessage={(e) => onMessage(e.data)}
+                  class="absolute inset-0"
+                  testID="stage"
+                />
+              </If>
+              {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
                 native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-            <If
-              when={ready()}
-              else={
-                <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                    {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
-                  </Text>
-                </View>
-              }
-            >
-              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+              <If
+                when={ready()}
+                else={
+                  <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                    <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                      {stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}
+                    </Text>
+                  </View>
+                }
+              >
+                <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+              </If>
+              <PickedRegion width={size().width} />
+            </View>
+            <If when={circling()} else={<Inspector width={size().width} />}>
+              <Circling width={size().width} height={size().height} />
             </If>
-            <PickedRegion width={size().width} />
+            <Outlines width={size().width} />
+            <If when={(selection() || writing()) && !circling()}>
+              <FeedbackCard width={size().width} height={size().height} room={room()} />
+            </If>
           </View>
-          <If when={circling()} else={<Inspector width={size().width} />}>
-            <Circling width={size().width} height={size().height} />
-          </If>
-          <Outlines width={size().width} />
-          <If when={(selection() || writing()) && !circling()}>
-            <FeedbackCard width={size().width} height={size().height} room={room()} />
-          </If>
-        </View>
+        </If>
       </View>
-      <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
-        <View class="flex-row items-center gap-(--space-4)">
-          <IconButton
-            icon={playing() ? 'pause' : 'play'}
-            label={playing() ? '暂停' : '播放'}
-            variant="filled"
-            onPress={() => playing.set(!playing())}
-            testID="play"
-          />
-          <View class="flex-1">
-            <Slider
-              value={playhead()}
-              min={0}
-              max={Math.max(d() - 1 / 30, 0.01)}
-              step={1 / 30}
-              onChange={({ value }) => {
-                playing.set(false);
-                playhead.set(value as number);
-              }}
-              accessibilityLabel="时间"
-              class="h-8 justify-center"
-              trackClass="h-1 rounded-(--radius-full) bg-muted"
-              rangeClass="rounded-(--radius-full) bg-primary"
-              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+      <If when={showing()}>
+        <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
+          <View class="flex-row items-center gap-(--space-4)">
+            <IconButton
+              icon={playing() ? 'pause' : 'play'}
+              label={playing() ? '暂停' : '播放'}
+              variant="filled"
+              onPress={() => playing.set(!playing())}
+              testID="play"
+            />
+            <View class="flex-1">
+              <Slider
+                value={playhead()}
+                min={0}
+                max={Math.max(d() - 1 / 30, 0.01)}
+                step={1 / 30}
+                onChange={({ value }) => {
+                  playing.set(false);
+                  playhead.set(value as number);
+                }}
+                accessibilityLabel="时间"
+                class="h-8 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-primary"
+                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+              />
+            </View>
+            <View class="w-32">
+              <TextField
+                value={jump()}
+                onChange={(v) => {
+                  jump.set(v);
+                  // the frame follows as the time is typed
+                  const t = parseTime(v);
+                  if (t === null) return;
+                  playing.set(false);
+                  seek(Math.min(t, d()));
+                }}
+                onSubmit={() => jump.set('')}
+                label="跳到时间（秒）"
+                placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
+                testID="clock"
+              />
+            </View>
+            <Button
+              label={circling() ? '取消圈选' : '圈选'}
+              icon="scan"
+              variant={circling() ? 'filled' : 'tonal'}
+              size="sm"
+              onPress={() => circling.set(!circling())}
+              testID="circle"
             />
           </View>
-          <View class="w-32">
-            <TextField
-              value={jump()}
-              onChange={(v) => {
-                jump.set(v);
-                // the frame follows as the time is typed
-                const t = parseTime(v);
-                if (t === null) return;
-                playing.set(false);
-                seek(Math.min(t, d()));
-              }}
-              onSubmit={() => jump.set('')}
-              label="跳到时间（秒）"
-              placeholder={fmt(playhead(), timeline()?.fps ?? 30)}
-              testID="clock"
-            />
-          </View>
-          <Button
-            label={circling() ? '取消圈选' : '圈选'}
-            icon="scan"
-            variant={circling() ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => circling.set(!circling())}
-            testID="circle"
-          />
         </View>
-      </View>
+      </If>
     </Panel>
   );
 }

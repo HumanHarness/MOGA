@@ -7,7 +7,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { server, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -377,7 +377,7 @@ function mentionOptions(query: string): Option[] {
       detail: e.note,
       file: fileOf(e),
       verdict: e.verdict,
-      thumb: e.still ? `${server()}/${e.still}` : undefined,
+      thumb: e.still ? `${base()}/${e.still}` : undefined,
       group: '反馈',
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [

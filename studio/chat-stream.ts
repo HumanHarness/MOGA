@@ -2,7 +2,7 @@
 // Vue bindings wrap) over NSH signals. chat_send with stream answers in the AI SDK's UI message protocol; each update
 // of the agent's message arrives here as parts (text, and a dynamic tool part per MOGA operation it ran).
 import { AbstractChat, DefaultChatTransport, type ChatState, type ChatStatus, type UIMessage } from 'ai';
-import { server, type Message, type Quote, type Ref } from './api';
+import { base, type Message, type Quote, type Ref } from './api';
 
 class SignalState implements ChatState<UIMessage> {
   messages: UIMessage[] = [];
@@ -49,7 +49,7 @@ export async function streamTurn(
     id: input.chat,
     state: new SignalState((m) => onReply(fromParts(m))),
     transport: new DefaultChatTransport({
-      api: `${server()}/api/ops/chat_send`,
+      api: `${base()}/api/ops/chat_send`,
       // the operation's own input, not the SDK's default body: the server keeps the conversation
       prepareSendMessagesRequest: () => ({ body: { ...input, stream: true } }),
     }),

@@ -3,9 +3,9 @@
 //   Studio → page  { type: "context", composition, asset, playhead, theme }
 //   page → Studio  { type: "seek", t } | { type: "open", kind: "composition" | "asset", name } | { type: "quote", t, to? }
 import { effect, WebView, type WebViewRef } from 'nsh';
-import { op, server } from '../api';
+import { op, base } from '../api';
 import { asset, composition, mode, openTab, playhead, playing, quote } from '../store';
-import { registerPanel } from '../panels';
+import { panels, registerPanel, unregisterPanel, type PanelDef } from '../panels';
 import type { IconName } from '../ui/icon';
 import { ICONS } from '../ui/icons';
 
@@ -18,7 +18,7 @@ function PluginView(props: { p: Plugin }) {
   return (
     <WebView
       ref={(r) => (web = r)}
-      src={`${server()}${props.p.url}`}
+      src={`${base()}${props.p.url}`}
       onLoad={tell}
       onMessage={(e) => {
         const m = JSON.parse(e.data) as { type: string; t?: number; to?: number; kind?: 'composition' | 'asset'; name?: string };
@@ -36,8 +36,19 @@ function PluginView(props: { p: Plugin }) {
 }
 
 /** Registers the project's plugins as panels (replacing a built-in with the same id). */
+// the built-in panels a plugin replaced, put back when the window moves to a project without that plugin
+const replaced = new Map<string, PanelDef>();
 export async function loadPlugins() {
-  for (const p of await op<Plugin[]>('list_plugins').catch(() => [] as Plugin[]))
+  const list = await op<Plugin[]>('list_plugins').catch(() => [] as Plugin[]);
+  for (const p of panels().filter((x) => x.source === 'plugin')) {
+    unregisterPanel(p.id);
+    const b = replaced.get(p.id);
+    if (b) registerPanel(b);
+  }
+  replaced.clear();
+  for (const p of list) {
+    const b = panels().find((x) => x.id === p.id && x.source !== 'plugin');
+    if (b) replaced.set(p.id, b);
     registerPanel({
       id: p.id,
       title: p.title,
@@ -47,4 +58,5 @@ export async function loadPlugins() {
       source: 'plugin',
       render: () => <PluginView p={p} />,
     });
+  }
 }

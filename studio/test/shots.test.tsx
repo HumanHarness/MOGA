@@ -9,7 +9,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`studio ${colorScheme}`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // open the conversation that has messages from the list of all of them
+    // open the conversation that has messages from the list of all of them (once the last one has opened)
+    await app.waitFor('id:messages', { timeout: 15000 });
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
     await app.waitFor('id:messages', { timeout: 15000 });

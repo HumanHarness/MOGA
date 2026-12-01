@@ -1,12 +1,16 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import { signal, Storage } from 'nsh';
+import { computed, signal, Storage } from 'nsh';
 
 export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
 export const server = signal(DEFAULT_SERVER);
 Storage.getItem('moga.server').then((v) => v && server.set(v));
+/** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
+export const projectId = signal('');
+/** Where this window's project is served: every call, page and media file of the project goes here. */
+export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {
-  const r = await fetch(`${server()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
   const body = (await r.json()) as { ok: boolean; result: T; error?: string };
   if (!body.ok) throw new Error(body.error);
   return body.result;
@@ -90,7 +94,14 @@ export type Timeline = {
   examples: Example[];
   notes: Note[];
 };
-export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
+export type Info = {
+  id: string;
+  dir: string;
+  name: string;
+  compositions: { name: string; title: string; duration: number }[];
+  assets: string[];
+  langs: string[];
+};
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
@@ -160,3 +171,5 @@ export type ChatSummary = {
 export type EngineId = 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 export type Skill = { name: string; description: string };
+
+export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean };

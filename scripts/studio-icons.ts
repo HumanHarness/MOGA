@@ -8,6 +8,7 @@ export const ICONS = [
   'message-square',
   'hash',
   'folder',
+  'folder-open',
   'folder-plus',
   'folder-input',
   'arrow-up',

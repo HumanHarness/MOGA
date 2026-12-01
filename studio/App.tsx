@@ -3,21 +3,24 @@
 // Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
 // (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
 // panels.tsx, so a plugin can add one or replace a built-in.
-import { colorScheme, computed, effect, mount, View } from 'nsh';
+import { colorScheme, computed, effect, mount, Storage, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { Panel, PanelBody, PanelHeader } from './ui/panel';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { HistoryPane } from './features/history';
+import { ProjectsPane } from './features/projects';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import { panels, registerPanel, side, subs, toggleSide, toggleSub, type PanelDef } from './panels';
-import { loadChats, loadProject, mode } from './store';
+import { error, loadChats, loadProject, mode } from './store';
+import { projectId } from './api';
 
+registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
 registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', order: 20, render: () => <AssetsPane /> });
 registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place: 'side', order: 30, render: () => <HistoryPane /> });
@@ -38,7 +41,16 @@ function Framed(props: { p: PanelDef; onClose: () => void }) {
 
 function App() {
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
-  void loadProject().then(() => Promise.all([loadChats(), loadPlugins()]));
+  // the window comes back on the project it was on last; one the server no longer has falls back to the one it started with
+  void Storage.getItem('moga.project')
+    .then((id) => id && projectId.set(id))
+    .then(loadProject)
+    .then(() => {
+      if (!error() || !projectId()) return;
+      projectId.set('');
+      return loadProject();
+    })
+    .then(() => Promise.all([loadChats(), loadPlugins()]));
   const shown = computed(() => panels().find((p) => p.place === 'side' && p.id === side()));
   const below = computed(() => panels().filter((p) => p.place === 'sub' && subs()[p.id]));
   return (

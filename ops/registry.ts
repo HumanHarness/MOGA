@@ -298,6 +298,7 @@ export const OPERATIONS: Operation[] = [
     description: 'Project summary: name, compositions with duration, assets, token count.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
+      id: projects.idOf(ctx.project.dir),
       name: ctx.project.name,
       dir: ctx.project.dir,
       compositions: ctx.project.list('compositions').map((n) => {

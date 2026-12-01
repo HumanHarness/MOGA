@@ -9,7 +9,7 @@ import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
-import { op, server, type Example } from '../api';
+import { op, base, type Example } from '../api';
 import { composition, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
 
 const seek = (t: number) => {
@@ -39,9 +39,9 @@ function ExampleCard(props: { e: Example }) {
           class="absolute inset-0 items-center justify-center"
         >
           {watching() && e.clip ? (
-            <Video src={`${server()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+            <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
           ) : e.still ? (
-            <Image src={`${server()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+            <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name="film" tone="muted-foreground" />
           )}

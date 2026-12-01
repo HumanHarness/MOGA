@@ -2,6 +2,7 @@
 import { batch, setColorScheme, signal, Storage } from 'nsh';
 import {
   op,
+  projectId,
   type Chat,
   type Commit,
   type ChatSummary,
@@ -92,6 +93,32 @@ export async function loadProject() {
     error.set((e as Error).message);
   }
 }
+/** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
+export async function switchProject(id: string) {
+  if (id === (projectId() || info()?.id)) return;
+  batch(() => {
+    tabs.set([]);
+    active.set(0);
+    composition.set('');
+    asset.set('');
+    reference.set('');
+    timeline.set(null);
+    lint.set(null);
+    selection.set(null);
+    playing.set(false);
+    playhead.set(0);
+    chat.set(null);
+    chats.set([]);
+    versions.set([]);
+    examples.set([]);
+    projectId.set(id);
+  });
+  views.clear();
+  void Storage.setItem('moga.project', id);
+  await loadProject();
+  await loadChats();
+}
+
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   if (!target) return;
@@ -105,6 +132,10 @@ export async function refresh() {
   ]);
   batch(() => {
     timeline.set(tl);
+    // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
+    const first = tl.scenes?.[0];
+    if (poster && poster === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
+    poster = '';
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
@@ -119,6 +150,7 @@ export async function refresh() {
 
 // each tab keeps where its playhead was and what was selected in it
 const views = new Map<string, { playhead: number; selection: Selection | null }>();
+let poster = '';
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 function keep() {
   const cur = tabs()[active()];
@@ -140,6 +172,7 @@ function show(i: number) {
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
+  poster = !v && t.kind === 'composition' ? t.name : '';
   void refresh();
 }
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */

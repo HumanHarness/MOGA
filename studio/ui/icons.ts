@@ -2,6 +2,7 @@
 import messageSquare from '../icons/message-square.svg';
 import hash from '../icons/hash.svg';
 import folder from '../icons/folder.svg';
+import folderOpen from '../icons/folder-open.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
 import arrowUp from '../icons/arrow-up.svg';
@@ -64,6 +65,7 @@ export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
   folder: folder,
+  'folder-open': folderOpen,
   'folder-plus': folderPlus,
   'folder-input': folderInput,
   'arrow-up': arrowUp,
