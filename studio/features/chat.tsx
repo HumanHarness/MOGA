@@ -64,6 +64,8 @@ import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
+/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
+const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? e.label.split(' · ').pop()! : e.label);
 const TOOL_NAME: Record<string, string> = {
   mark_example: '记录例子',
   guard_example: '守护反例',
@@ -545,7 +547,7 @@ function mentionOptions(query: string): Option[] {
       detail: { image: '图片', audio: '音频', subtitle: '字幕' }[m.kind],
       search: m.path,
       group: '素材',
-      icon: 'image',
+      icon: ({ image: 'image', audio: 'mic', subtitle: 'type' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])
@@ -946,14 +948,17 @@ function Composer() {
           <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <ApprovalPicker />
-          <Picker
-            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
-            value={sendingTo()}
-            placeholder="选模型"
-            onChange={(v) => nextEngine.set(v as Engine['id'])}
-            label="回答的模型"
-            testID="engine-pick"
-          />
+          {/* a long model name gives way (truncated) before the send button does */}
+          <View class="min-w-0 shrink">
+            <Picker
+              items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              value={sendingTo()}
+              placeholder="选模型"
+              onChange={(v) => nextEngine.set(v as Engine['id'])}
+              label="回答的模型"
+              testID="engine-pick"
+            />
+          </View>
           <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
             <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
           </If>

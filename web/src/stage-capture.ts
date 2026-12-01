@@ -1,0 +1,33 @@
+// Inside the web stage page (DP9): take a picture of the painted frame. The browser has no screenshot API, so the
+// stage's DOM is serialised into an SVG foreignObject and drawn onto a canvas (snapdom does the serialising: shadow
+// roots of the m3e-kit components, fonts and images inlined). Exact pixels may differ from a Chromium screenshot in
+// small ways; layout, colours and motion are the same document painted by the same runtime.
+import { snapdom } from '@zumer/snapdom';
+
+type W = Window & { mogaCapture(scale: number): Promise<HTMLCanvasElement>; mogaSettled(): Promise<void> };
+const w = window as unknown as W;
+
+const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+w.mogaSettled = async () => {
+  await document.fonts.ready;
+  const imgs = [...document.querySelectorAll<HTMLImageElement>('#stage img')];
+  await Promise.all(imgs.map((i) => (i.complete ? i.decode().catch(() => {}) : new Promise((r) => i.addEventListener('load', r, { once: true })))));
+  const videos = [...document.querySelectorAll<HTMLVideoElement>('#stage video')];
+  await Promise.all(videos.map((v) => (v.seeking ? new Promise((r) => v.addEventListener('seeked', r, { once: true })) : null)));
+  // custom elements update on a microtask or the next frame
+  await frame();
+  await frame();
+};
+
+w.mogaCapture = async (scale: number) => {
+  const stage = document.getElementById('stage')!;
+  const was = stage.style.transform;
+  stage.style.transform = 'none';
+  try {
+    const shot = await snapdom(stage, { scale, embedFonts: true, cache: 'soft' });
+    return await shot.toCanvas();
+  } finally {
+    stage.style.transform = was;
+  }
+};

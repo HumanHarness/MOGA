@@ -1,0 +1,201 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { defineConfig, type Connect, type Plugin } from 'vite';
+import { relay } from './worker.ts';
+import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
+import { nodePolyfills } from 'vite-plugin-node-polyfills';
+
+// The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
+// (src/node/), and the two modules that start processes (ops/render.ts, agent/engines.ts) for their tab versions.
+const web = import.meta.dirname;
+const repo = path.resolve(web, '..');
+const node = (f: string) => path.join(web, 'src/node', f);
+
+// The stage page is runtime/stage.html with paths from web/, plus inspect (render-level checks) and the frame capture.
+function stagePage(): Plugin {
+  const write = () => {
+    const src = fs.readFileSync(path.join(repo, 'runtime/stage.html'), 'utf8');
+    const out = src
+      .replace(/href="\.\.\//g, 'href="../')
+      .replace(/src="\.\.\//g, 'src="../')
+      .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
+      .replace(
+        '</body>',
+        '    <script type="module" src="../runtime/inspect.ts"></script>\n    <script type="module" src="./src/stage-capture.ts"></script>\n  </body>',
+      )
+      .replace('<head>', '<head>\n    <!-- generated from runtime/stage.html by web/vite.config.ts; do not edit -->');
+    fs.writeFileSync(path.join(web, 'stage.html'), out);
+  };
+  write();
+  return { name: 'moga-stage-page', buildStart: write };
+}
+
+// ops/render.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own versions
+function tabModules(): Plugin {
+  const swap: Record<string, string> = {
+    [path.join(repo, 'ops/render.ts')]: path.join(web, 'src/render.ts'),
+    [path.join(repo, 'agent/engines.ts')]: path.join(web, 'src/engines.ts'),
+  };
+  return {
+    name: 'moga-tab-modules',
+    enforce: 'pre',
+    async resolveId(source, importer) {
+      if (!importer || !source.startsWith('.')) return null;
+      const abs = path.resolve(path.dirname(importer), source);
+      return swap[abs] ?? null;
+    },
+  };
+}
+
+// The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
+// with boot.ts started first so MOGA answers before the Studio asks.
+const STUDIO = path.join(web, '.studio');
+/**
+ * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
+ * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
+ */
+function bootTile(): string {
+  const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
+  const pts = (JSON.parse(fs.readFileSync(path.join(repo, 'studio/art/m3e-shapes.json'), 'utf8')) as Record<string, number[]>)['soft-burst']!;
+  // the splash's tile (112 px, corners a quarter of it) and its mark (63.9 % of the tile)
+  const T = 112,
+    M = T * 0.639,
+    o = (T - M) / 2;
+  let d = '';
+  for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
+  const vars = (t: 'light' | 'dark') =>
+    `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div>`;
+}
+
+function studioPage(): Plugin {
+  let boot = '';
+  let out = '';
+  return {
+    name: 'moga-studio-page',
+    apply: 'build',
+    configResolved(c) {
+      out = path.resolve(c.root, c.build.outDir);
+    },
+    generateBundle(_o, bundle) {
+      boot = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot')!.fileName;
+    },
+    writeBundle() {
+      const app = fs.existsSync(STUDIO) && fs.readdirSync(STUDIO).find((d) => fs.existsSync(path.join(STUDIO, d, 'index.html')));
+      if (!app) throw new Error('no packaged Studio in web/.studio: run `pnpm web:studio` (needs nsh and its web component)');
+      // Cloudflare compresses on its own: the packager's .br and .gz copies are left out
+      fs.cpSync(path.join(STUDIO, app), out, { recursive: true, filter: (f) => !/\.(br|gz)$/.test(f) });
+      const page = path.join(out, 'index.html');
+      const html = fs.readFileSync(page, 'utf8');
+      const start = /<script type="module" src="(nsh-start\.[0-9a-f]+\.js)"><\/script>/.exec(html);
+      if (!start) throw new Error("the packaged Studio's page has no nsh-start script");
+      fs.writeFileSync(
+        page,
+        html
+          .replace('<html lang="en">', '<html lang="zh-CN">')
+          .replace(/<title>[^<]*<\/title>/, '<title>MOGA · 在浏览器里试用</title>')
+          .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile()}`)
+          .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
+      );
+    },
+  };
+}
+
+// In dev and preview the relay runs the Worker's own code (worker.ts), so it is tested as it ships.
+async function captureDev(req: Connect.IncomingMessage, res: import('node:http').ServerResponse) {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const { url } = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { url?: string };
+  const { chromium } = await import('playwright');
+  // behind a proxy (a cloud machine), the page goes through it as every other request here does
+  const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+  const b = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
+  try {
+    const shots: Record<string, string> = {};
+    let title = '';
+    let style: unknown = null;
+    for (const theme of ['light', 'dark'] as const) {
+      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme, ignoreHTTPSErrors: !!proxy });
+      const p = await ctx.newPage();
+      await p.goto(String(url), { waitUntil: 'networkidle', timeout: 45_000 });
+      await p.waitForTimeout(800);
+      await p.evaluate(`(${hideConsent.toString()})()`);
+      shots[theme] = (await p.screenshot()).toString('base64');
+      if (theme === 'light') {
+        shots.full = (await p.screenshot({ fullPage: true })).toString('base64');
+        title = await p.title();
+        style = await p.evaluate(`(${readSiteStyle.toString()})()`);
+      }
+      await ctx.close();
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url, title, style, shots }));
+  } catch (e) {
+    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `could not open ${url}: ${(e as Error).message}` }));
+  } finally {
+    await b.close();
+  }
+}
+
+function relayDev(): Plugin {
+  const mount = (app: Connect.Server) => {
+    app.use(async (req, res, next) => {
+      // dev serves the service worker from src/; it still controls the whole site
+      if (req.url?.startsWith('/src/sw.ts')) res.setHeader('service-worker-allowed', '/');
+      // a site taken as a reference: Cloudflare's browsers in production (worker.ts), this machine's Chromium here
+      if (req.url === '/capture' && req.method === 'POST') return void captureDev(req, res);
+      if (!req.url?.startsWith('/relay/')) return next();
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const url = `http://${req.headers.host}${req.url}`;
+      const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : [])));
+      const r = await relay(new Request(url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
+      res.writeHead(r.status, Object.fromEntries(r.headers));
+      if (r.body) for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) res.write(c);
+      res.end();
+    });
+  };
+  return {
+    name: 'moga-relay-dev',
+    configureServer(s) {
+      mount(s.middlewares);
+    },
+    configurePreviewServer(s) {
+      mount(s.middlewares);
+    },
+  };
+}
+
+export default defineConfig({
+  root: web,
+  base: '/',
+  resolve: {
+    alias: [
+      { find: /^(node:)?fs$/, replacement: node('fs.ts') },
+      { find: /^(node:)?crypto$/, replacement: node('crypto.ts') },
+      { find: /^(node:)?(child_process|http|os|module|readline)$/, replacement: node('unavailable.ts') },
+      { find: /^node:path$/, replacement: 'path-browserify' },
+      { find: /^node:events$/, replacement: 'events' },
+      { find: /^node:url$/, replacement: 'url' },
+    ],
+  },
+  plugins: [
+    stagePage(),
+    relayDev(),
+    tabModules(),
+    nodePolyfills({ include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'], globals: { Buffer: true, process: true, global: true } }),
+    studioPage(),
+  ],
+  server: { fs: { allow: [repo] } },
+  // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
+  preview: { cors: { origin: '*' }, headers: { 'access-control-allow-origin': '*' } },
+  worker: { format: 'es' },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    target: 'es2022',
+    rollupOptions: {
+      input: { boot: path.join(web, 'src/boot.ts'), stage: path.join(web, 'stage.html'), sw: path.join(web, 'src/sw.ts') },
+      output: { entryFileNames: (c) => (c.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
+    },
+  },
+});
