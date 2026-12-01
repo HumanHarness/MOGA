@@ -380,6 +380,8 @@ export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
   openSide('chat');
 }
+/** What is being dragged from the library, to be dropped on the composer as a reference (the same as @ makes). */
+export const dragging = signal<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }

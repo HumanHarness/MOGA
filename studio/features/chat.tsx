@@ -31,6 +31,7 @@ import {
   examples,
   references,
   mention,
+  dragging,
   newChat,
   openChat,
   quote,
@@ -494,8 +495,18 @@ function Composer() {
     skill.set('');
     await send(t || `/${s}`, s || undefined);
   };
+  // a library row or mark dragged here and let go becomes a reference, the same one @ makes
+  const drop = () => {
+    const r = dragging();
+    if (!r) return;
+    mention(r);
+    dragging.set(null);
+  };
   return (
-    <View class="gap-(--space-3) p-(--space-4)">
+    <View class={`gap-(--space-3) rounded-(--radius-lg) p-(--space-4) ${dragging() ? 'bg-primary-container' : ''}`} onMouseUp={drop} testID="composer-area">
+      <If when={dragging()}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{`松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}</Text>
+      </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
           {options().map((o, i) => (

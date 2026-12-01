@@ -7,6 +7,7 @@ import { colorScheme, computed, effect, mount, Storage, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { Panel, PanelBody, PanelHeader } from './ui/panel';
+import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { HistoryPane } from './features/history';
@@ -16,7 +17,7 @@ import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
-import { panels, registerPanel, side, subs, toggleSide, toggleSub, type PanelDef } from './panels';
+import { panels, pinned, registerPanel, side, subs, togglePin, toggleSide, toggleSub, type PanelDef } from './panels';
 import { error, loadChats, loadProject, mode } from './store';
 import { projectId } from './api';
 
@@ -29,10 +30,21 @@ registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place:
 
 function Framed(props: { p: PanelDef; onClose: () => void }) {
   if (props.p.chrome === false) return props.p.render();
+  const isPinned = () => pinned() === props.p.id;
   return (
     <Panel testID={`panel-${props.p.id}`}>
       <PanelHeader icon={props.p.icon} title={props.p.title} onClose={props.onClose}>
         <View class="flex-1" />
+        {props.p.place === 'side' ? (
+          <IconButton
+            icon={isPinned() ? 'pin-off' : 'pin'}
+            label={isPinned() ? `不再钉住 ${props.p.title}` : `钉住 ${props.p.title}，在旁边再开一个面板`}
+            size="sm"
+            selected={isPinned()}
+            onPress={() => togglePin(props.p.id)}
+            testID={`pin-${props.p.id}`}
+          />
+        ) : null}
       </PanelHeader>
       <PanelBody>{props.p.render()}</PanelBody>
     </Panel>
@@ -51,7 +63,8 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]));
-  const shown = computed(() => panels().find((p) => p.place === 'side' && p.id === side()));
+  const shown = computed(() => panels().find((p) => p.place === 'side' && p.id === side() && p.id !== pinned()));
+  const kept = computed(() => panels().find((p) => p.place === 'side' && p.id === pinned()));
   const below = computed(() => panels().filter((p) => p.place === 'sub' && subs()[p.id]));
   return (
     <View class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)">
@@ -62,7 +75,11 @@ function App() {
         handleClass="w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
         handleAccessibilityLabel="调整侧边栏宽度"
       >
-        {/* always one side panel, hidden when none is open: swapping the panel itself moves the group's handle off its edge */}
+        {/* the pinned side panel, then the one the rail switches; each always there and hidden when empty, since swapping
+            the panel itself moves the group's handle off its edge */}
+        <ResizablePanel size={380} minSize={300} maxSize={600} fixed visible={!!kept()} class="flex">
+          {kept() ? <Framed p={kept()!} onClose={() => togglePin(kept()!.id)} /> : null}
+        </ResizablePanel>
         <ResizablePanel size={420} minSize={320} maxSize={640} fixed visible={!!shown()} class="flex">
           {shown() ? <Framed p={shown()!} onClose={() => toggleSide(shown()!.id)} /> : null}
         </ResizablePanel>

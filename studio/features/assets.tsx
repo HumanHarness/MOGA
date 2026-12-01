@@ -10,7 +10,8 @@ import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
 import { op, base, type Example } from '../api';
-import { composition, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
+import { composition, dragging, examples, info, openTab, playhead, playing, quote, refresh, send, templates } from '../store';
+import type { Ref } from '../api';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -29,7 +30,11 @@ function ExampleCard(props: { e: Example }) {
     await refresh();
   };
   return (
-    <View class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)" testID={`example-${e.verdict}`}>
+    <View
+      class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)"
+      {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
+      testID={`example-${e.verdict}`}
+    >
       {/* the frame it was judged on; a stretch plays its clip in place, as it looked then */}
       <View class="w-28 self-start overflow-hidden rounded-(--radius) bg-muted" style={{ aspectRatio: 16 / 9 }}>
         <Press
@@ -284,11 +289,24 @@ function Crumbs() {
   );
 }
 
+/** Dragging a row (or a mark) onto the conversation's composer references it there, as @ does. */
+export const dragProps = (ref: () => Ref | null) => ({
+  onPanStart: () => dragging.set(ref()),
+  // the composer hears the release first; whatever was not dropped there is let go
+  onPanEnd: () => setTimeout(() => dragging.set(null), 0),
+});
+const refOf = (r: Row): Ref | null =>
+  r.project ? null : r.kind === 'example' ? { kind: 'example', id: r.name, label: r.title } : { kind: r.kind, id: r.name, label: r.title };
+
 function ItemRow(props: { r: Row }) {
   const r = props.r;
   const here = () => picked() === keyOf(r);
   return (
-    <View class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}>
+    <View
+      class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+      {...dragProps(() => refOf(r))}
+      testID={`row-${r.kind}-${r.name}`}
+    >
       <Press
         onPress={() => {
           // a second press on the same row soon after the first is a double click: open it

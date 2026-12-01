@@ -35,20 +35,38 @@ export function unregisterPanel(id: string) {
 // what is open, kept on this device
 export const side = signal<string | null>('chat');
 export const subs = signal<Record<string, boolean>>({ timeline: true });
+/** A side panel kept open beside the one the rail switches (the library beside the conversation, say). */
+export const pinned = signal<string | null>(null);
 void Storage.getItem('moga.layout').then((v) => {
   if (!v) return;
-  const l = JSON.parse(v) as { side?: string | null; subs?: Record<string, boolean> };
+  const l = JSON.parse(v) as { side?: string | null; subs?: Record<string, boolean>; pinned?: string | null };
   if (l.side !== undefined) side.set(l.side);
   if (l.subs) subs.set(l.subs);
+  if (l.pinned !== undefined) pinned.set(l.pinned);
 });
-const save = () => void Storage.setItem('moga.layout', JSON.stringify({ side: side(), subs: subs() }));
+const save = () => void Storage.setItem('moga.layout', JSON.stringify({ side: side(), subs: subs(), pinned: pinned() }));
+
+/** Keeps a side panel open beside the others (and frees the rail's column for another), or lets it go again. */
+export function togglePin(id: string) {
+  if (pinned() === id) {
+    pinned.set(null);
+    side.set(id);
+  } else {
+    pinned.set(id);
+    if (side() === id) side.set(null);
+  }
+  save();
+}
 
 /** Shows a side panel, or hides the column when it is the one already shown. */
 export function toggleSide(id: string) {
+  // the pinned one stays where it is: its switch lets it go
+  if (pinned() === id) return togglePin(id);
   side.set(side() === id ? null : id);
   save();
 }
 export function openSide(id: string) {
+  if (pinned() === id) return;
   side.set(id);
   save();
 }
