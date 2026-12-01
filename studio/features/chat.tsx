@@ -694,13 +694,22 @@ function Composer() {
   // Enter sends or starts a new line, by the setting (Settings › Agent)
   // an Enter that confirms what an input method composes is the method's: it neither sends nor splits. It is heard a turn
   // after the press, when the composition it ended may be over already, so one that ended just now counts too
-  let composedAt = -Infinity;
+  let confirming = false;
+  let confirmed: ReturnType<typeof setTimeout> | undefined;
+  const composition = (composing: boolean) => {
+    clearTimeout(confirmed);
+    confirming = true;
+    if (!composing) confirmed = setTimeout(() => (confirming = false), COMPOSED_MS);
+  };
   const ed = draftEditor((key) => {
-    if (ed.composing || Date.now() - composedAt < COMPOSED_MS) return;
+    if (ed.composing || confirming) return;
     if (sends(key, sendKey())) void submit();
     else ed.run(command('splitBlock'));
   });
-  cleanup(() => ed.dispose());
+  cleanup(() => {
+    clearTimeout(confirmed);
+    ed.dispose();
+  });
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
   const skill = draftSkill;
@@ -1041,9 +1050,7 @@ function Composer() {
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
-            onCompositionChange={(e) => {
-              if (!e.composing) composedAt = Date.now();
-            }}
+            onCompositionChange={(e) => composition(e.composing)}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
