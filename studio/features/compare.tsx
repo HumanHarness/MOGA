@@ -306,6 +306,9 @@ function Strip() {
         {placed().map((u) => {
           const w = Math.max(CHIP_MIN, ((u.end! - u.start!) / d()) * width());
           const left = Math.max(0, Math.min((u.start! / d()) * width(), width() - w));
+          // the old entrance's mark: on its chip it takes the chip's ink, beside it (another scene) the page's
+          const mark = moved(u) ? Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)) : 0;
+          const onChip = mark >= left && mark + 24 <= left + Math.min(w, width());
           return (
             <View style={{ height: STRIP_ROW }}>
               <Press
@@ -329,8 +332,8 @@ function Strip() {
               {/* moved in time: a thin mark under the chip where it came in before */}
               {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
                 <View
-                  class={`absolute bottom-0 h-1 rounded-(--radius-sm) ${u.id === focused() ? 'bg-primary-foreground' : 'bg-foreground'}`}
-                  style={{ left: Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)), width: 24, pointerEvents: 'none' }}
+                  class={`absolute bottom-0 h-1 rounded-(--radius-sm) ${u.id === focused() && onChip ? 'bg-primary-foreground' : 'bg-foreground'}`}
+                  style={{ left: mark, width: 24, pointerEvents: 'none' }}
                 />
               ) : null}
             </View>
