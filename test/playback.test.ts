@@ -60,7 +60,7 @@ after(async () => {
 
 test('playing shows, at every frame, the frame its still shows', async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html`);
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
   await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*'));
   await page.waitForFunction(() => typeof window.TOTAL === 'number');
   const seen = await page.evaluate(async () => {

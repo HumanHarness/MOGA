@@ -36,7 +36,11 @@ export class Footage {
   private config: VideoDecoderConfig;
   closed = false;
 
-  /** The clip, or null where the page cannot decode it (another codec, no WebCodecs): the layer keeps to stills. */
+  /**
+   * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
+   * decoder, which costs more than the stills: measured on an M3, 9 tracks of 1080p30 or 2 of 2160p60 played worse):
+   * the layer keeps to stills. stage.html?decode=any allows a software decoder (the tests, on machines without one).
+   */
   static async open(src: string, fps: number): Promise<Footage | null> {
     if (typeof VideoDecoder === 'undefined') return null;
     const q = 'src=' + encodeURIComponent(src) + '&fps=' + fps;
@@ -48,8 +52,10 @@ export class Footage {
       codedWidth: ix.width,
       codedHeight: ix.height,
     };
-    if (!(await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }))).supported) return null;
-    return new Footage(ix, '../footage?' + q + '&bytes', config);
+    const any = new URLSearchParams(location.search).get('decode') === 'any';
+    const want: VideoDecoderConfig = any ? config : { ...config, hardwareAcceleration: 'prefer-hardware' };
+    if (!(await VideoDecoder.isConfigSupported(want).catch(() => ({ supported: false }))).supported) return null;
+    return new Footage(ix, '../footage?' + q + '&bytes', want);
   }
 
   private constructor(ix: Index, url: string, config: VideoDecoderConfig) {
