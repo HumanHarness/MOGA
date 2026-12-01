@@ -334,6 +334,36 @@ async function linkCodebase() {
   }
   await browse();
 }
+/** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
+ * files and folders, its components and design tokens.
+ * A folder dropped on the library is linked the same way. */
+const linking = signal(false);
+const codePath = signal('');
+async function linkCodebase() {
+  const p = codePath().trim();
+  if (!p) return;
+  try {
+    // a repository is cloned, a folder linked where it is; any other web address is a site to take the look from
+    const repo =
+      /^(ssh:\/\/|git@)/.test(p) ||
+      /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/]+\/[^/]+/.test(p) ||
+      /^https?:\/\/.+\.git\/?$/.test(p);
+    if (/^https?:\/\//.test(p) && !repo) {
+      tell(`正在打开 ${p}，截图并读取它的设计风格…`);
+      const w = await op<{ name: string; title: string }>('add_site', { url: p });
+      tell(`加入了网站 ${w.title || w.name}，在对话里 @${w.name} 就能照它的风格做`);
+    } else {
+      if (repo) tell(`正在克隆 ${p}…`);
+      const c = await op<{ name: string; files: number }>('link_codebase', repo ? { url: p } : { path: p });
+      tell(`链接了代码库 ${c.name}（${c.files} 个文件），在对话里 @ 文件名就能引用`);
+    }
+    linking.set(false);
+    codePath.set('');
+  } catch (e) {
+    tell((e as Error).message);
+  }
+  await browse();
+}
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
