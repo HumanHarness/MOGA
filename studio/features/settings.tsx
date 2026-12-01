@@ -231,7 +231,7 @@ function Page(props: { id: Section }) {
               testID="settings-lang"
             />
           </Row>
-          <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
+          <Row title="新手引导" body="6 个小任务：指针先在真的界面上做一遍，再你自己来。">
             <Button
               label="开始"
               icon="mouse-pointer-click"

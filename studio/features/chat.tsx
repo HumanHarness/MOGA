@@ -33,6 +33,7 @@ import {
   engines,
   examples,
   references,
+  media,
   mention,
   dragging,
   newChat,
@@ -485,6 +486,17 @@ function mentionOptions(query: string): Option[] {
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
+  // a picture, a sound or subtitles in media/, by its file name
+  for (const m of media())
+    out.push({
+      key: 'media:' + m.path,
+      label: m.name,
+      detail: { image: '图片', audio: '音频', subtitle: '字幕' }[m.kind],
+      search: m.path,
+      group: '素材',
+      icon: 'image',
+      ref: { kind: 'media', id: m.path, label: m.name },
+    });
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
       out.push({ key: 'asset:' + a, label: a, detail: '素材', group: '素材', icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
@@ -660,46 +672,53 @@ function Composer() {
       </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
-          {options().map((o, i) => (
-            <>
-              {o.group !== options()[i - 1]?.group ? (
-                <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {o.group}
-                </Text>
-              ) : null}
-              <Press
-                ref={(r: ViewRef) => (rows[i] = r)}
-                onPress={() => pick(o)}
-                selected={i === hi()}
-                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-                accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
-                testID={`option-${o.key}`}
-              >
-                {o.file ? (
-                  <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-                    {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
-                  </View>
-                ) : (
-                  <View class="w-8 items-center">
-                    <Icon name={o.icon} size={16} tone="muted-foreground" />
-                  </View>
-                )}
-                <View class="flex-1 gap-(--space-1)">
+          {options().map((o, i) => {
+            // the guide's pointer picks an option the way a click does
+            const at = spot(`option-${o.key}`, () => () => pick(o));
+            return (
+              <>
+                {o.group !== options()[i - 1]?.group ? (
+                  <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {o.group}
+                  </Text>
+                ) : null}
+                <Press
+                  ref={(r: ViewRef) => {
+                    rows[i] = r;
+                    at?.(r);
+                  }}
+                  onPress={() => pick(o)}
+                  selected={i === hi()}
+                  class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                  accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
+                  testID={`option-${o.key}`}
+                >
                   {o.file ? (
-                    <View class="flex-row items-center gap-(--space-2)">
-                      <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
-                      {o.label ? (
-                        <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
-                      ) : null}
+                    <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+                      {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
                     </View>
                   ) : (
-                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                    <View class="w-8 items-center">
+                      <Icon name={o.icon} size={16} tone="muted-foreground" />
+                    </View>
                   )}
-                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
-                </View>
-              </Press>
-            </>
-          ))}
+                  <View class="flex-1 gap-(--space-1)">
+                    {o.file ? (
+                      <View class="flex-row items-center gap-(--space-2)">
+                        <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
+                        {o.label ? (
+                          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                    )}
+                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
+                  </View>
+                </Press>
+              </>
+            );
+          })}
         </Scroll>
       </If>
       {/* one rounded box is the field: what goes along, the words, then a row of @, /, the model and send */}

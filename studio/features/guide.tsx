@@ -91,7 +91,7 @@ export function endGuide() {
 export async function firstRun() {
   if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
   void Storage.setItem(DONE_KEY, 'offered');
-  tell('第一次用 MOGA？打开样例工程，跟着指针做 7 个小任务', { label: '开始', run: () => startGuide() });
+  tell('第一次用 MOGA？打开样例工程，跟着指针做 6 个小任务', { label: '开始', run: () => startGuide() });
 }
 
 export const SAMPLE_NAME = 'MOGA 样例工程';
@@ -234,10 +234,11 @@ async function beat(b: Beat, t: number) {
       action.set('输入');
       const s = spots.get(target!);
       const text = typeof b.text === 'function' ? b.text() : b.text;
+      const before = b.append ? (s?.value?.() ?? '') : '';
       // about 16 characters a second, unevenly, as a person types
       for (let k = 1; k <= text.length; k++) {
         check(t);
-        s?.type?.(text.slice(0, k));
+        s?.type?.(before + text.slice(0, k));
         await wait(reduceMotion() ? 0 : 45 + ((k * 37) % 40));
       }
       await wait(500);
@@ -545,7 +546,7 @@ function Card(props: { last: boolean }) {
           <Text class={`${body} tabular-nums text-muted-foreground`}>
             {props.last
               ? `${g().done.filter(Boolean).length} 个任务完成。想再看哪一步，在「设置」里点「新手引导」。`
-              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、选素材、给反馈、和 AI 对话、导入素材。每个任务先看指针在真的界面上做一遍，再你自己来。建议在样例工程里做：里面有一支短片、图片、视频和音乐，随便改，你自己的工程不会动。`}
+              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、给反馈、和 AI 对话、@ 一个素材让 AI 用上它。每个任务先看指针在真的界面上做一遍，再你自己来。建议在样例工程里做：里面有一支短片、图片、视频和音乐，随便改，你自己的工程不会动。`}
           </Text>
           <View class="flex-row justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (

@@ -1354,6 +1354,14 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'list_media',
+    fr: 'FR1',
+    description:
+      "Pictures, sounds and subtitle files under media/ (videos are list_references): path in the project (media/…; an image layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listMedia(ctx.project.dir),
+  },
+  {
     name: 'find_media',
     fr: 'FR1',
     description:
@@ -2196,11 +2204,11 @@ export const OPERATIONS: Operation[] = [
           type: 'string',
           enum: ['onboarding', 'studio'],
           description:
-            'Plays the onboarding instead (studio is the same one): seven tasks (new composition, Claude Code as the agent, a stretch on the timeline, an asset, feedback, a message and its reply, an import); in each a pointer does it on the real Studio, then the person does it.',
+            'Plays the onboarding instead (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it.',
         },
         task: {
           type: 'string',
-          enum: ['composition', 'agent', 'range', 'asset', 'feedback', 'chat', 'import'],
+          enum: ['composition', 'agent', 'range', 'feedback', 'chat', 'mention'],
           description: 'With guide: start at this task.',
         },
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
