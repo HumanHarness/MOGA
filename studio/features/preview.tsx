@@ -468,7 +468,7 @@ function RangeBar() {
         {handle('from')}
         {handle('to')}
       </View>
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="card-range-hint">
+      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground" testID="card-range-hint">
         {dragging() ? (mode() === 'seconds' ? tr('range.seconds') : mode() === 'fine' ? tr('range.fine') : tr('range.frames')) : tr('range.hint')}
       </Text>
     </View>
@@ -479,8 +479,8 @@ function RangeBar() {
  * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
  * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
  * to its moment. */
-const sideWidth = signal(380);
-void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(300, Math.min(640, +v || 380))));
+const sideWidth = signal(460);
+void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(360, Math.min(640, +v || 460))));
 function FeedbackSide() {
   let x0 = 0;
   let w0 = 0;
@@ -494,7 +494,7 @@ function FeedbackSide() {
           x0 = e.pageX;
           w0 = sideWidth();
         }}
-        onResponderMove={(e) => sideWidth.set(Math.max(300, Math.min(640, w0 - (e.pageX - x0))))}
+        onResponderMove={(e) => sideWidth.set(Math.max(360, Math.min(640, w0 - (e.pageX - x0))))}
         onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
         accessibilityLabel={tr('range.resize')}
         testID="feedback-side-edge"
@@ -502,7 +502,7 @@ function FeedbackSide() {
         <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
       </View>
       <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
-        <Scroll class="flex-1" contentClass="gap-(--space-4) p-(--space-3)">
+        <Scroll class="flex-1" contentClass="gap-(--space-6) p-(--space-5)">
           <FeedbackCard />
           <Thread />
         </Scroll>
@@ -564,10 +564,10 @@ function Thread() {
               tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
             />
             <View class="flex-1">
-              <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
+              <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {r.text}
               </Text>
-              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
+              <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
             </View>
           </Press>
         ))}
@@ -579,21 +579,21 @@ function Thread() {
 function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View class="gap-(--space-3)" testID="feedback-card">
-      <View class="gap-(--space-3)">
+    <View class="gap-(--space-5)" testID="feedback-card">
+      <View class="gap-(--space-4)">
         <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
           {levels().map((l, i) => (
             <>
-              {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
+              {i ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">›</Text> : null}
               <Press
                 onPress={l.go}
                 selected={l.active}
-                class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                class="h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
                 accessibilityLabel={`${l.detail} ${l.label}`}
                 testID={`level-${l.key}`}
               >
-                <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
+                <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{l.detail}</Text>
+                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{l.label}</Text>
               </Press>
             </>
           ))}
@@ -610,20 +610,19 @@ function FeedbackCard() {
             testID="card-close"
           />
         </View>
-        <View class="flex-row items-center gap-(--space-2)">
+        <View class="flex-row items-center gap-(--space-3)">
           <Icon name="film" size={16} tone="muted-foreground" />
-          <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+          <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="feedback-span">
             {spanText()}
           </Text>
         </View>
         <RangeBar />
-        <View class="flex-row items-center gap-(--space-2)">
+        <View class="flex-row flex-wrap items-center gap-(--space-3)">
           <If when={selection()?.layer}>
             <Button
               label={isSolo() ? tr('preview.see_all') : tr('preview.solo')}
               icon="scan"
               variant={isSolo() ? 'filled' : 'tonal'}
-              size="sm"
               onPress={() => {
                 if (isSolo()) {
                   solo.set(null);
@@ -638,37 +637,37 @@ function FeedbackCard() {
             />
           </If>
           <View class="flex-1" />
-          {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
-          <If when={composition()}>
-            <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="card-quote" />
-            <Button
-              label={tr('common.comment')}
-              icon="message-square-plus"
-              variant={writing() === 'note' ? 'filled' : 'text'}
-              size="sm"
-              onPress={() => writing.set('note')}
-              testID="card-comment"
+          {/* quotes and notes live on a composition; an asset tab is judged good or bad. One group, so when the side is
+              narrow it goes under 只看这个 whole rather than leaving a thumb alone on a line */}
+          <View class="flex-row items-center gap-(--space-3)">
+            <If when={composition()}>
+              <Button label={tr('common.quote')} icon="quote" variant="text" onPress={() => quoteSelection(selection())} testID="card-quote" />
+              <Button
+                label={tr('common.comment')}
+                icon="message-square-plus"
+                variant={writing() === 'note' ? 'filled' : 'text'}
+                onPress={() => writing.set('note')}
+                testID="card-comment"
+              />
+            </If>
+            <IconButton
+              icon="thumbs-up"
+              label={tr('common.good')}
+              variant={writing() === 'good' ? 'filled' : 'tonal'}
+              onPress={() => writing.set('good')}
+              testID="card-good"
             />
-          </If>
-          <IconButton
-            icon="thumbs-up"
-            label={tr('common.good')}
-            variant={writing() === 'good' ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => writing.set('good')}
-            testID="card-good"
-          />
-          <IconButton
-            icon="thumbs-down"
-            label={tr('common.bad')}
-            variant={writing() === 'bad' ? 'filled' : 'tonal'}
-            size="sm"
-            onPress={() => writing.set('bad')}
-            testID="card-bad"
-          />
+            <IconButton
+              icon="thumbs-down"
+              label={tr('common.bad')}
+              variant={writing() === 'bad' ? 'filled' : 'tonal'}
+              onPress={() => writing.set('bad')}
+              testID="card-bad"
+            />
+          </View>
         </View>
         <If when={writing()}>
-          <View class="flex-row items-center gap-(--space-2)">
+          <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
               <TextField
                 value={draft()}
@@ -692,7 +691,6 @@ function FeedbackCard() {
                 split
                 label={AFTER[afterSaying()].button}
                 icon={AFTER[afterSaying()].icon}
-                size="sm"
                 onPress={() => void submit()}
                 disabled={!canSubmit()}
                 testID="feedback-submit"
@@ -709,7 +707,7 @@ function FeedbackCard() {
           </View>
           {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
           <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
-            <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+            <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
               {picked().map((id) => (
                 <Chip
                   label={phrases().find((p) => p.id === id)?.text ?? id}
@@ -782,12 +780,12 @@ function DimensionChip(props: { id: string; name: string }) {
       onResponderTerminate={end}
       accessibilityLabel={tr('preview.rate', { name: props.name, score: score() ?? tr('preview.unrated') })}
       testID={`rate-${props.id}`}
-      class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
+      class={`h-8 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) select-none ${
         live() !== null ? 'bg-primary' : score() !== undefined ? 'bg-primary-container' : 'bg-surface-container-highest'
       }`}
     >
       <Text
-        class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${
+        class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium ${
           live() !== null ? 'text-primary-foreground' : score() !== undefined ? 'text-on-primary-container' : 'text-foreground'
         }`}
       >
@@ -803,7 +801,7 @@ function DimensionChip(props: { id: string; name: string }) {
       </If>
       <If when={score() !== undefined}>
         <Text
-          class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
+          class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold tabular-nums ${live() !== null ? 'text-primary-foreground' : 'text-on-primary-container'}`}
           testID={`rate-${props.id}-score`}
         >
           {String(score())}
