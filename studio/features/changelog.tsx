@@ -9,6 +9,7 @@ import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import app from '../nsh.json';
 import log from '../changelog.json';
+import { splashDone } from './splash';
 import { releasesSince, whatsNew, type Release } from '../changelog';
 
 export const VERSION: string = app.version;
@@ -32,6 +33,8 @@ export function openChangelog() {
 
 /** Called once the app is in: shows what is new since the version last seen, and remembers this one. */
 export async function showWhatsNew() {
+  // over the app, not over the launch: wait for its zoom to end (a few seconds at most)
+  for (let k = 0; k < 60 && !splashDone(); k++) await new Promise((r) => setTimeout(r, 100));
   const [seen, onboarded] = await Promise.all([Storage.getItem(SEEN_KEY).catch(() => null), Storage.getItem(ONBOARDED_KEY).catch(() => null)]);
   const releases = whatsNew(RELEASES, seen || null, VERSION, !!onboarded);
   void Storage.setItem(SEEN_KEY, VERSION);
