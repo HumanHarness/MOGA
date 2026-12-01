@@ -25,6 +25,16 @@ test('MCP exposes every operation with its schema', async () => {
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });
     assert.equal(bad.isError, true);
+    // what it changes waits for review as one batch, named after the program that connected
+    await client.callTool({ name: 'set_props', arguments: { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 } } });
+    const waiting = await client.callTool({ name: 'pending_changes', arguments: {} });
+    const [batch] = JSON.parse((waiting.content as { text: string }[])[0].text);
+    assert.equal(batch.client, 'moga-test');
+    assert.equal(batch.surface, 'mcp');
+    assert.deepEqual(
+      batch.pending.map((u: { id: string }) => u.id),
+      ['c:teaser/endcard/logo'],
+    );
   } finally {
     await client.close();
   }

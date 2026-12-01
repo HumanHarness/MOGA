@@ -13,6 +13,9 @@ export type Context = {
   surface?: Surface;
   /** The conversation turn an agent works for (moga mcp --by <chat>:<message>), kept on the commits it makes. */
   by?: { chat: string; message: string };
+  /** An agent outside MOGA's conversations: the program it runs in (from MCP initialize) and its connection. */
+  client?: string;
+  session?: string;
   onChange?: (e: { op: string; input: unknown }) => void;
 };
 

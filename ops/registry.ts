@@ -3163,6 +3163,14 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'pending_changes',
+    fr: 'FR1',
+    description:
+      "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too.",
+    input: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, default: 20 }, all: { type: 'boolean' } } },
+    run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
+  },
+  {
     name: 'review_change',
     fr: 'FR1',
     description:
@@ -3314,6 +3322,8 @@ function commitOf(ctx: Context, op: string, i: In) {
       kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
       ...(ctx.surface ? { surface: ctx.surface } : {}),
       ...(ctx.by ? { by: ctx.by } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+      ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),

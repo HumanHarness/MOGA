@@ -11,8 +11,24 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Changes, type Message, type Unit } from '../api';
-import { composition as current, error, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
+import { op, type Batch, type Changes, type Message, type Unit } from '../api';
+import {
+  active,
+  closeTab,
+  composition as current,
+  error,
+  loadVersions,
+  mention,
+  openTab,
+  playhead,
+  playing,
+  refresh,
+  revision,
+  send,
+  tabs,
+  tell,
+  versions,
+} from '../store';
 import { t as tr } from 'nsh/i18n';
 
 // ---- what a change did, loaded once per from..to and again after every decision
@@ -59,7 +75,16 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
 const pending = (u: Unit) => !u.decision && u.now === 'after';
 
 // ---- the compare tab: a change before and after, on the composition (or asset) an element is in
-export type CompareTarget = { from: string; to: string; title: string; unit?: Unit; composition?: string; asset?: string };
+export type CompareTarget = {
+  from: string;
+  to: string;
+  title: string;
+  unit?: Unit;
+  composition?: string;
+  asset?: string;
+  /** Going through what waits: the compare tab in front gives way to this one, so tabs do not pile up. */
+  instead?: boolean;
+};
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
 /** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
@@ -81,7 +106,10 @@ export function openCompare(c: CompareTarget) {
   const composition = c.composition ?? u?.composition ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
+  const was = active();
+  const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== `${c.from}..${c.to}:${on}`;
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
+  if (replace) closeTab(was);
   focused.set(u?.id ?? null);
   rejecting.set(false);
   if (u?.at !== undefined) {
@@ -112,13 +140,70 @@ const why = (e: string) => {
   }
 };
 
+// ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
+// the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
+export const batches = signal<Batch[]>([]);
+export async function loadPending() {
+  const b = await op<Batch[]>('pending_changes', {}).catch(() => null);
+  if (b) batches.set(b);
+}
+const CLIENTS: Record<string, string> = {
+  'claude-code': 'Claude Code',
+  'claude-ai': 'Claude',
+  cursor: 'Cursor',
+  'cursor-vscode': 'Cursor',
+  codex: 'Codex',
+  'codex-mcp-client': 'Codex',
+  windsurf: 'Windsurf',
+  zed: 'Zed',
+  moga: 'MOGA',
+  'moga-studio': 'MOGA',
+};
+/** Who made a batch, in words: an agent in a conversation here, one on the command line, or a program over MCP. */
+export function sourceOf(b: Pick<Batch, 'by' | 'client' | 'surface'>) {
+  if (b.by) return tr('review.source_chat');
+  if (b.surface === 'cli') return tr('review.source_cli');
+  return `${b.client ? (CLIENTS[b.client] ?? b.client) : tr('review.source_outside')} · MCP`;
+}
+/** The batch a stretch belongs to: the batch itself, or one of its steps opened from the history. */
+const batchOf = (from: string, to: string) => batches().find((b) => (b.from === from && b.to === to) || b.commits.includes(to));
+/** A changed stretch made by an agent outside MOGA's conversations: its feedback is a note it reads, not a message. */
+const outside = (from: string, to: string) => !!batchOf(from, to) && !batchOf(from, to)!.by;
+/** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
+export const queue = computed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
+/** After a verdict in the compare tab: on to the next element waiting, in this change first, then the next batch. */
+export async function advance(from: string, to: string) {
+  await loadPending();
+  const here = (changes()[keyOf(from, to)]?.units ?? []).filter(pending);
+  if (here.length) {
+    const u = here[0]!;
+    focused.set(u.id);
+    rejecting.set(false);
+    playing.set(false);
+    playhead.set(momentOf(u));
+    return;
+  }
+  const next = queue()[0];
+  if (!next) return tell(tr('review.all_done'));
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
+}
+/** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
+export function skip(from: string, to: string, id: string | null) {
+  const q = queue();
+  const mine = batchOf(from, to);
+  const k = q.findIndex((x) => x.b === mine && x.u.id === id);
+  const next = q[(k + 1) % q.length];
+  if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
+}
+
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
-  await Promise.all([loadChanges(from, to), refresh(), loadVersions()]);
+  await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
   await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await loadChanges(from, to);
+  await Promise.all([loadChanges(from, to), loadPending()]);
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
   const r = await op<{ notes: Record<string, string> }>('review_change', {
@@ -131,6 +216,8 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
   await after(from, to);
   const names = units.map(unitName).join(tr('common.list_sep'));
   if (!feedback) return tell(tr('review.toast_rolled_back', { names }));
+  // an agent outside reads the project's notes (list_notes): its feedback waits there, no conversation here to send to
+  if (outside(from, to)) return tell(tr('review.toast_noted_outside', { names }));
   // the reason goes to the agent with the notes it became, so it tries again from them
   for (const u of units) {
     const id = r.notes[u.id];
@@ -153,6 +240,12 @@ export function setAutoApprove(on: boolean) {
   autoApprove.set(on);
   void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
 }
+// agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
+// when it finishes, in its own card)
+effect(() => {
+  if (!autoApprove()) return;
+  for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
+});
 /** Beside the model picker: whether each reply's changes wait for 同意, or stand by themselves. */
 export function ApprovalPicker() {
   return (
@@ -175,7 +268,8 @@ export const rejecting = signal(false);
 export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
   // the same element has buttons in the reply's card and in the compare tab: each place its own ids
   const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
-  const agree = () => void accept(props.from, props.to, [props.u]);
+  // in the compare tab a verdict moves on to the next element waiting
+  const agree = () => void accept(props.from, props.to, [props.u]).then(() => (props.where === 'focus' ? advance(props.from, props.to) : undefined));
   const disagree = () => {
     if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
     rejecting.set(true);
@@ -220,6 +314,7 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
     const t = text().trim();
     done();
     await rollback(props.from, props.to, [props.u], t || undefined);
+    await advance(props.from, props.to);
   };
   return (
     <View class="w-96 gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg" testID="reject-card">
@@ -232,13 +327,13 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
         onSubmit={() => void back()}
         autoFocus
         label={tr('review.why')}
-        placeholder={tr('review.why_hint')}
+        placeholder={outside(props.from, props.to) ? tr('review.why_hint_outside') : tr('review.why_hint')}
         testID="reject-reason"
       />
       <View class="flex-row items-center justify-end gap-(--space-2)">
         <Button label={tr('common.cancel')} variant="text" size="sm" onPress={done} testID="reject-cancel" />
         <Button
-          label={text().trim() ? tr('review.roll_back_send') : tr('review.roll_back_only')}
+          label={text().trim() ? (outside(props.from, props.to) ? tr('review.roll_back_note') : tr('review.roll_back_send')) : tr('review.roll_back_only')}
           icon="undo-2"
           size="sm"
           onPress={() => void back()}

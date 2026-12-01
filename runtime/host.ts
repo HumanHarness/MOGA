@@ -140,7 +140,14 @@ async function handle(m: Msg) {
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
     const at = (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') + (m.version ? '&version=' + encodeURIComponent(m.version) : '');
     // the web version has no stage server: it sends the document itself
-    const { doc, tokens } = m.doc ? { doc: m.doc, tokens: m.tokens } : await fetch('../api/stage?' + key + at).then((r) => r.json());
+    const { doc, tokens } = m.doc
+      ? { doc: m.doc, tokens: m.tokens }
+      : await fetch('../api/stage?' + key + at).then(async (r) => {
+          const s = await r.json();
+          // 404: the version has no such composition or asset (the compare says so, rather than "could not load")
+          if (!s.doc) throw new Error(r.status === 404 ? 'not found: ' + (s.error || '') : s.error || 'no document');
+          return s;
+        });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     await window.MOGA.load(doc, tokens);
