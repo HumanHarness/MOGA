@@ -44,6 +44,16 @@ moga ci                            # 每个 composition 和 asset：lint + golde
 
 MCP：仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用，就全局加一次：`claude mcp add moga -s user -- node <仓库>/cli/moga.ts mcp`。一个 server 可以在所有工程之间切换：启动时用 `--project`，或者所在的文件夹，或者上次打开的工程。之后 `use_project`（工程 id 或文件夹）、`open_project` 和 `new_project` 都会切过去，再用 `import_file {path}` 把电脑上的文件导进来。
 
+### 网页试用（trymoga.app）
+
+不装任何东西：打开 [trymoga.app](https://trymoga.app)，选一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或自定义）填上自己的 key，说一句想要什么，Agent 就直接改右边的视频，改完能导出 MP4。可以先读入一个 GitHub 仓库，让它给这个项目做宣传片。整套操作、舞台和导出都跑在浏览器标签页里，工程存在浏览器本地；Cloudflare 上的 Worker 只替浏览器不能直连的服务转发请求，不存任何东西。见 [ADR 0009](docs/decisions/0009-web-trial.md)。
+
+```bash
+pnpm web                           # 本地开发 → http://localhost:5173/
+pnpm web:build                     # 构建到 web/dist
+pnpm web:deploy                    # 构建并部署到 trymoga.app（需要 wrangler 登录）
+```
+
 ## 项目结构
 
 ```
@@ -67,5 +77,6 @@ golden/                   CI 的基准帧
 | 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                     |
 | 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                 |
 | 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                              |
+| 8   | 网页试用     | `web/`（标签页里跑操作、舞台和导出；`web/worker.ts` 无状态转发）                               |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
