@@ -281,3 +281,91 @@ export function readTaste(projectDir: string): Taste {
     diagnostics: diag,
   };
 }
+
+export type TasteMerge = {
+  /** TASTE.md did not exist and is now the incoming one as it was. */
+  created: boolean;
+  presets: string[];
+  rules: string[];
+  tokens: string[];
+  limits: string[];
+  /** What differs and was kept as it is here. */
+  warnings: string[];
+};
+/**
+ * Brings another project's taste (the text of its TASTE.md) into this one. With no TASTE.md here it is taken as it
+ * is. Otherwise only what is missing here is added (motion presets, rules by id, tokens, limits, and seed, variant,
+ * maxHold or extends when this one leaves them unset), its prose is added under a heading naming where it came from,
+ * and everything this taste already says stays: a difference is reported, never overwritten.
+ */
+export function mergeTaste(projectDir: string, theirsText: string, origin: string): TasteMerge {
+  const file = path.join(projectDir, 'TASTE.md');
+  const theirs = split(theirsText, `${origin} TASTE.md`, []);
+  const t = theirs.front;
+  const tokenLeaves = (tree: unknown, at: string[] = [], out: [string[], unknown][] = []) => {
+    for (const [k, v] of Object.entries((tree as Record<string, unknown>) || {}))
+      if (v && typeof v === 'object') {
+        if ('$value' in v) out.push([[...at, k], v]);
+        else tokenLeaves(v, [...at, k], out);
+      }
+    return out;
+  };
+  const out: TasteMerge = { created: false, presets: [], rules: [], tokens: [], limits: [], warnings: [] };
+  if (!fs.existsSync(file)) {
+    fs.writeFileSync(file, theirsText);
+    out.created = true;
+    out.presets = Object.keys(t.motion?.presets || {});
+    out.rules = (Array.isArray(t.rules) ? t.rules : []).map((r: any) => String(r?.id));
+    out.tokens = tokenLeaves(t.tokens).map(([p]) => p.join('.'));
+    out.limits = Object.keys(t.motion?.limits || {});
+    return out;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n?[\s\S]*)$/.exec(text);
+  const doc = parseDocument(m ? m[1] : '');
+  const mine = (doc.toJS() || {}) as Front;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const differs = (what: string) => out.warnings.push(`${what}：这里已有，和「${origin}」的不同，保留了这里的`);
+  for (const k of ['extends', 'seed', 'variant', 'maxHold'] as const) {
+    if (t[k] === undefined) continue;
+    if (mine[k] === undefined) doc.set(k, t[k]);
+    else if (!same(mine[k], t[k])) differs(k);
+  }
+  for (const [n, v] of Object.entries(t.motion?.presets || {})) {
+    const here = mine.motion?.presets?.[n];
+    if (here === undefined) {
+      doc.setIn(['motion', 'presets', n], doc.createNode(v));
+      out.presets.push(n);
+    } else if (!same(here, v)) differs(`动效预设 ${n}`);
+  }
+  for (const [n, v] of Object.entries(t.motion?.limits || {})) {
+    const here = mine.motion?.limits?.[n];
+    if (here === undefined) {
+      doc.setIn(['motion', 'limits', n], doc.createNode(v));
+      out.limits.push(n);
+    } else if (!same(here, v)) differs(`motion.limits.${n}`);
+  }
+  for (const [p, v] of tokenLeaves(t.tokens)) {
+    const here = p.reduce<any>((n, k) => (n && typeof n === 'object' ? n[k] : undefined), mine.tokens);
+    if (here === undefined) {
+      doc.setIn(['tokens', ...p], doc.createNode(v));
+      out.tokens.push(p.join('.'));
+    } else if (!same(here, v)) differs(`token ${p.join('.')}`);
+  }
+  const list = (Array.isArray(mine.rules) ? mine.rules : []) as TasteRule[];
+  const added: TasteRule[] = [];
+  for (const r of Array.isArray(t.rules) ? (t.rules as TasteRule[]) : []) {
+    const here = list.find((x) => x?.id === r?.id);
+    if (!here) added.push(r);
+    else if (!same(here, r)) differs(`规则 ${r.id}`);
+  }
+  if (added.length) {
+    doc.set('rules', doc.createNode([...list, ...added], { flow: false }));
+    out.rules = added.map((r) => r.id);
+  }
+  let rest = m ? m[2] : '\n' + text;
+  const heading = `## 来自「${origin}」的品味`;
+  if (theirs.prose && !rest.includes(heading)) rest = `${rest.trimEnd()}\n\n${heading}\n\n${theirs.prose}\n`;
+  fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
+  return out;
+}

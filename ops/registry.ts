@@ -2793,14 +2793,14 @@ export const OPERATIONS: Operation[] = [
     name: 'import_item',
     fr: 'FR1',
     description:
-      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). Read warnings: what may not read the same here.",
+      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder from export_item; kind and name default to what it holds): with the assets its layers use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, and its own style package): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
     mutates: true,
     input: {
       type: 'object',
       properties: {
         project: { type: 'string', pattern: '^p[0-9a-f]{10}$' },
         bundle: { type: 'string' },
-        kind: { enum: ['composition', 'asset'] },
+        kind: { enum: ['composition', 'asset', 'taste'] },
         name: { type: 'string' },
         as: { type: 'string' },
       },
@@ -2810,13 +2810,16 @@ export const OPERATIONS: Operation[] = [
       if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
       if (i.bundle) {
         const b = exchange.readBundle(i.bundle);
-        const kind = i.kind ? (i.kind === 'composition' ? 'compositions' : 'assets') : b.kind;
+        if ((i.kind ?? (b.kind === 'taste' ? 'taste' : '')) === 'taste') return exchange.importTaste(i.bundle, ctx.project, b.from.projectName ?? b.name);
+        const kind = i.kind ? (i.kind === 'composition' ? 'compositions' : 'assets') : (b.kind as exchange.Kind);
         const name = i.name ?? b.name;
         return exchange.copyInto(new ProjectDir(i.bundle), ctx.project, kind, name, { as: i.as, from: b.name === name ? b.from : undefined });
       }
+      const other = new ProjectDir(projects.projectById(i.project).dir);
+      if (i.kind === 'taste') return exchange.importTaste(other.dir, ctx.project, other.name);
       if (!i.kind || !i.name) throw new Error('give kind and name: what to copy from that project');
       const kind = i.kind === 'composition' ? 'compositions' : 'assets';
-      return exchange.copyInto(new ProjectDir(projects.projectById(i.project).dir), ctx.project, kind, i.name, { as: i.as });
+      return exchange.copyInto(other, ctx.project, kind, i.name, { as: i.as });
     },
   },
   {
@@ -2853,18 +2856,30 @@ export const OPERATIONS: Operation[] = [
     name: 'export_item',
     fr: 'FR1',
     description:
-      'Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/) and the project tokens it names that MOGA does not define (tokens.json). Returns what went in; missing lists media it points at that are not on disk.',
+      "Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
     input: {
       type: 'object',
-      required: ['kind', 'name', 'to'],
+      required: ['kind'],
       properties: {
-        kind: { enum: ['composition', 'asset'] },
-        name: { type: 'string' },
-        to: { type: 'string', description: 'The folder to write the bundle in' },
+        kind: { enum: ['composition', 'asset', 'taste'] },
+        name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
+        to: { type: 'string', description: 'The folder to write the bundle in (required)' },
       },
     },
     positional: ['kind', 'name', 'to'],
-    run: (ctx, i) => exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to),
+    run: (ctx, i) => {
+      // `export-item taste <to>`: a taste needs no name, so the second word is where it goes
+      if (i.kind === 'taste')
+        return i.to
+          ? exchange.exportTaste(ctx.project, i.to, i.name)
+          : (() => {
+              if (!i.name) throw new Error('give to: the folder to write the bundle in');
+              return exchange.exportTaste(ctx.project, i.name);
+            })();
+      if (!i.to) throw new Error('give to: the folder to write the bundle in');
+      if (!i.name) throw new Error('give name: the composition or asset to export');
+      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to);
+    },
   },
   {
     name: 'history',

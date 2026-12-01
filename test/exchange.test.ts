@@ -157,3 +157,61 @@ test('a bundle carries the media, translations, project tokens and motion preset
   const lint: any = await registry.run('lint', { composition: 'poster', render: false, lang: 'en' }, dst);
   assert.ok(!lint.issues.some((d: { rule: string }) => /unknown-preset|token\/|i18n\/missing/.test(d.rule)), JSON.stringify(lint.issues));
 });
+
+test('a taste travels: whole into a project without one, and only what is missing into one that has its own', async () => {
+  // a rule learned from feedback, with the cases it came from
+  const rule = {
+    id: 'big-headlines',
+    feature: 'text.size',
+    min: 64,
+    severity: 'warn',
+    cases: [
+      { id: 'c1', verdict: 'bad', value: 40 },
+      { id: 'c2', verdict: 'good', value: 96 },
+    ],
+  };
+  await src('accept_rule', { rule });
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-taste-'));
+  const e = await src('export_item', { kind: 'taste', to: out });
+  assert.equal(path.basename(e.bundle), 'taste.moga');
+  assert.ok(e.rules.includes('big-headlines'));
+  assert.ok(e.presets.includes('type-on'));
+
+  // a project with no taste of its own takes it whole
+  const fresh = createContext((await src('new_project', { name: '没有品味的' })).dir);
+  opened.push(fresh);
+  const a: any = await registry.run('import_item', { bundle: e.bundle }, fresh);
+  assert.equal(a.created, true);
+  assert.equal(fs.readFileSync(path.join(fresh.project.dir, 'TASTE.md'), 'utf8'), fs.readFileSync(path.join(source.project.dir, 'TASTE.md'), 'utf8'));
+
+  // a project with its own taste keeps what it says and gains what it lacks
+  const own = createContext((await src('new_project', { name: '有自己品味的' })).dir);
+  opened.push(own);
+  fs.writeFileSync(
+    path.join(own.project.dir, 'TASTE.md'),
+    '---\nextends: m3-expressive\nseed: forest-green\nmotion:\n  presets:\n    caret:\n      role: progress\n      steps:\n        - { prop: opacity, from: 0, to: 1, dur: 0.5 }\n---\nOur own words.\n',
+  );
+  const b: any = await registry.run('import_item', { bundle: e.bundle, kind: 'taste' }, own);
+  assert.equal(b.created, false);
+  assert.ok(b.rules.includes('big-headlines'));
+  assert.ok(b.presets.includes('type-on'));
+  assert.ok(!b.presets.includes('caret'));
+  assert.ok(b.warnings.some((w: string) => w.includes('caret')));
+  assert.ok(b.warnings.some((w: string) => w.includes('seed')));
+  const t: any = await registry.run('taste', {}, own);
+  assert.equal(t.seed, 'forest-green');
+  assert.ok(t.rules.some((r: { id: string; cases?: unknown[] }) => r.id === 'big-headlines' && r.cases?.length === 2));
+  assert.equal(own.project.taste().motion.caret.steps[0].prop, 'opacity');
+  assert.ok(t.motion['type-on']);
+  assert.deepEqual(t.diagnostics, []);
+  const text = fs.readFileSync(path.join(own.project.dir, 'TASTE.md'), 'utf8');
+  assert.ok(text.includes('Our own words.'));
+  assert.ok(text.includes('## 来自「Tobs」的品味'));
+  // importing again adds nothing twice
+  const c: any = await registry.run('import_item', { bundle: e.bundle }, own);
+  assert.deepEqual([c.rules, c.presets], [[], []]);
+  assert.equal(fs.readFileSync(path.join(own.project.dir, 'TASTE.md'), 'utf8').split('## 来自「Tobs」的品味').length, 2);
+  // straight from the other project on this computer, too
+  const d: any = await registry.run('import_item', { project: (await src('open_project', { dir: source.project.dir })).id, kind: 'taste' }, fresh);
+  assert.deepEqual(d.rules, []);
+});

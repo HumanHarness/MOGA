@@ -17,7 +17,7 @@ import { idOf, listProjects } from './projects.ts';
 import { Project as ProjectClass } from './project.ts';
 import { head } from './history.ts';
 import { MG, REPO, type Project } from './project.ts';
-import { readTaste } from './taste.ts';
+import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
 import { collectText } from '../core/i18n.ts';
 import type { Asset, Doc, MotionPreset, Origin, TokenTree } from '../core/types.ts';
 
@@ -312,8 +312,49 @@ export function exportBundle(
   };
 }
 
+/**
+ * Writes the project's taste to <dir>/<name>.moga/: its TASTE.md (look, motion presets and limits, the rules learned
+ * from feedback with the cases they came from, its prose) and the style package it extends when that is the
+ * project's own (styles/<name>/).
+ */
+export function exportTaste(p: Project, dir: string, name = 'taste'): { bundle: string; presets: string[]; rules: string[]; style?: string } {
+  const src = path.join(p.dir, 'TASTE.md');
+  if (!fs.existsSync(src)) throw new Error('this project has no TASTE.md yet: there is no taste to export');
+  const out = path.resolve(dir, `${name}.moga`);
+  if (fs.existsSync(out)) throw new Error(`${out} exists already`);
+  fs.mkdirSync(out, { recursive: true });
+  fs.copyFileSync(src, path.join(out, 'TASTE.md'));
+  const t = readTaste(p.dir);
+  if (!t.style.builtin) fs.cpSync(path.join(p.dir, t.style.dir), path.join(out, 'styles', t.style.name), { recursive: true });
+  const from: Origin = { project: idOf(p.dir), projectName: p.name, name, version: head(p)?.id };
+  fs.writeFileSync(path.join(out, 'moga.json'), JSON.stringify({ name: p.name, lang: p.sourceLang }, null, 2) + '\n');
+  fs.writeFileSync(path.join(out, 'moga-bundle.json'), JSON.stringify({ kind: 'taste', name, from }, null, 2) + '\n');
+  // what it adds over MOGA's default style (a folder with no TASTE.md reads as that style)
+  const base = readTaste(path.join(out, 'styles'));
+  return {
+    bundle: out,
+    presets: Object.keys(t.motion).filter((n) => !same(t.motion[n], base.motion[n])),
+    rules: t.rules.filter((r) => !base.rules.some((b) => same(b, r))).map((r) => r.id),
+    ...(t.style.builtin ? {} : { style: t.style.name }),
+  };
+}
+
+/** Brings a taste (a project's folder or a taste bundle) into `dst`: see mergeTaste. Its own style package comes too. */
+export function importTaste(src: string, dst: Project, origin: string): TasteMerge & { from: string; style?: string } {
+  const f = path.join(src, 'TASTE.md');
+  if (!fs.existsSync(f)) throw new Error(`"${origin}" has no TASTE.md: there is no taste to import`);
+  if (path.resolve(src) === path.resolve(dst.dir)) throw new Error("that is this project's own taste");
+  const t = readTaste(src);
+  let style: string | undefined;
+  if (!t.style.builtin && !fs.existsSync(path.join(dst.dir, 'styles', t.style.name))) {
+    fs.cpSync(path.join(src, t.style.dir), path.join(dst.dir, 'styles', t.style.name), { recursive: true });
+    style = t.style.name;
+  }
+  return { ...mergeTaste(dst.dir, fs.readFileSync(f, 'utf8'), origin), from: origin, ...(style ? { style } : {}) };
+}
+
 /** What a bundle holds: its kind, name and origin. */
-export function readBundle(dir: string): { kind: Kind; name: string; from: Origin } {
+export function readBundle(dir: string): { kind: Kind | 'taste'; name: string; from: Origin } {
   const f = path.join(dir, 'moga-bundle.json');
   if (!fs.existsSync(f)) throw new Error(`${dir} is not a MOGA bundle (no moga-bundle.json; export_item makes one)`);
   return JSON.parse(fs.readFileSync(f, 'utf8'));
