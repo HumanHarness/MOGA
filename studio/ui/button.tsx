@@ -51,7 +51,7 @@ export function Button(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       testID={props.testID}
-      class={`flex-row items-center justify-center gap-(--space-3) ${props.split ? 'rounded-l-(--radius-full) rounded-r-(--radius-sm)' : 'rounded-(--radius-full)'} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
+      class={`flex-row items-center justify-center gap-(--space-3) ${props.split ? 'rounded-l-(--radius-full) rounded-r-(--radius-xs)' : 'rounded-(--radius-full)'} ${sm ? 'h-8 px-(--space-4)' : 'h-10 px-(--space-6)'} ${SURFACE[v()]} disabled:opacity-40`}
     >
       {props.icon ? <Icon name={props.icon} size={sm ? 16 : 18} tone={TONE[v()]} /> : null}
       <Text
