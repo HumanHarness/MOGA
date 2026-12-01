@@ -186,6 +186,8 @@ export type Unit = {
   now: 'after' | 'before' | 'moved';
   decision?: 'accepted' | 'rolled_back';
   note?: string;
+  /** A layer moved here from another scene: the scene it was in. */
+  was?: { scene: string };
 };
 export type Changes = { from: string; to: string; units: Unit[] };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };

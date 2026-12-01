@@ -253,6 +253,7 @@ const short = (v: unknown): string => {
 function chipText(u: Unit) {
   if (u.change === 'added') return `${unitName(u)} · 新增`;
   if (u.change === 'removed') return `${unitName(u)} · 删除`;
+  if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
   if (moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001) return `${unitName(u)} · 入场 ${clock(u.before!.enter)} → ${clock(u.after!.enter)}`;
   const f = u.fields.length === 1 && u.status === 'changed' ? u.fields[0]! : null;
   // a list of steps whose names did not change (a preset's timing or strength): say what kind, not the same names twice

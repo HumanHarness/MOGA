@@ -41,6 +41,7 @@ export function leaf(path: string) {
 export function unitWhat(u: Unit) {
   if (u.status === 'added') return '新增';
   if (u.status === 'removed') return '删除';
+  if (u.was) return `从场景 ${u.was.scene} 挪到 ${u.scene}`;
   const names = u.fields.map((f) => leaf(f.path));
   return `改了 ${names.slice(0, 2).join('、')}${names.length > 2 ? ` 等 ${names.length} 处` : ''}`;
 }

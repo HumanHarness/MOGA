@@ -134,3 +134,41 @@ test('each change says what kind it is: restyled, or retimed with where it comes
   const logo = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo');
   assert.equal(logo.change, 'restyled');
 });
+
+test('a layer taken from one scene to another is one move, compared across scenes and put back whole', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  const scenes = doc().scenes!;
+  const k = scenes.findIndex((s) => s.id === 'endcard');
+  const j = k > 0 ? k - 1 : k + 1;
+  const there = scenes[j]!.id;
+  const order = scenes[k]!.layers!.map((l) => l.id);
+  const moving = scenes[k]!.layers!.find((l) => l.id === 'logo')!;
+  const at = order.indexOf('logo');
+  await run(
+    'patch_composition',
+    {
+      name: 'teaser',
+      patch: [
+        { op: 'remove', path: `/scenes/${k}/layers/${at}` },
+        { op: 'add', path: `/scenes/${j}/layers/-`, value: moving },
+      ],
+    },
+    agent,
+  );
+  const c = await run('changes', { from });
+  const logo = c.units.filter((u: { layer?: string }) => u.layer === 'logo');
+  assert.equal(logo.length, 1, 'one move, not a removal and an addition');
+  assert.equal(logo[0].id, `c:teaser/${there}/logo`);
+  assert.deepEqual(logo[0].was, { scene: 'endcard' });
+  assert.equal(logo[0].status, 'changed');
+  assert.equal(logo[0].change, 'retimed', 'the same layer at another time');
+  assert.ok(logo[0].before && logo[0].after && logo[0].before.start !== logo[0].after.start);
+  await run('review_change', { from, units: [logo[0].id], decision: 'rollback' });
+  assert.deepEqual(
+    doc()
+      .scenes!.find((s) => s.id === 'endcard')!
+      .layers!.map((l) => l.id),
+    order,
+  );
+  assert.ok(!doc().scenes![j]!.layers!.some((l) => l.id === 'logo'));
+});

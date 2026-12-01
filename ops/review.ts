@@ -47,6 +47,8 @@ export type Unit = {
   decision?: 'accepted' | 'rolled_back';
   /** The feedback a person gave when taking it back: the note it became. */
   note?: string;
+  /** A layer that went from one scene to another (like a renamed file in a code diff): the scene it was in. */
+  was?: { scene: string };
 };
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
@@ -122,11 +124,11 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
 }
 
 /** Where a layer or scene is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit): Place | undefined {
-  if (!u.composition || !u.scene) return undefined;
+function placeOf(p: Project, version: Version, u: Unit, scene = u.scene): Place | undefined {
+  if (!u.composition || !scene) return undefined;
   try {
     const c = MG.compile(stageDocAt(p, version, { composition: u.composition }), p.tokens());
-    const s = c.scenes.find((x) => x.id === u.scene);
+    const s = c.scenes.find((x) => x.id === scene);
     if (!s) return undefined;
     const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
     if (u.layer && !l) return undefined;
@@ -157,7 +159,10 @@ function leaves(a: unknown, b: unknown, at: string): string[] {
 }
 function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
   if (u.status !== 'changed') return u.status;
-  const paths = u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
+  // a layer gone to another scene: how it looked there against how it looks here
+  const paths = u.was
+    ? leaves(u.fields.find((f) => f.after === undefined)?.before, u.fields.find((f) => f.before === undefined)?.after, '')
+    : u.fields.flatMap((f) => leaves(f.before, f.after, f.path));
   const moved =
     !!before &&
     !!after &&
@@ -165,6 +170,24 @@ function kindOf(u: Unit, before?: Place, after?: Place): Unit['change'] {
   const retimed = moved || paths.some((x) => TIMING.test(x));
   const restyled = paths.some((x) => !TIMING.test(x));
   return retimed && restyled ? 'both' : retimed ? 'retimed' : 'restyled';
+}
+
+/** A layer taken out of one scene and put in another is one move, not a removal and an addition (as a code diff
+ * finds a renamed file): the same layer id, or the same layer under a new id, in the same composition. */
+function pairMoves(units: Map<string, Unit>) {
+  const whole = (u: Unit) => u.fields.find((f) => f.path === elementPath(u));
+  const strip = (x: unknown) => (x && typeof x === 'object' ? JSON.stringify({ ...(x as object), id: undefined }) : '');
+  const gone = [...units.values()].filter((u) => u.kind === 'layer' && u.status === 'removed' && whole(u));
+  for (const u of [...units.values()].filter((x) => x.kind === 'layer' && x.status === 'added' && whole(x))) {
+    const after = whole(u)!.after;
+    const i = gone.findIndex(
+      (g) => g.composition === u.composition && g.scene !== u.scene && (g.layer === u.layer || strip(whole(g)!.before) === strip(after)),
+    );
+    if (i < 0) continue;
+    const g = gone.splice(i, 1)[0];
+    units.delete(g.id);
+    units.set(u.id, { ...u, status: 'changed', was: { scene: g.scene! }, fields: [...g.fields, ...u.fields] });
+  }
 }
 
 /** What changed from one version to another, element by element, with what a person decided about each. */
@@ -196,6 +219,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
       units.set(u.id, u);
     }
   }
+  pairMoves(units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
   const current = (file: string) => {
@@ -212,7 +236,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u);
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene);
         const after = u.status === 'removed' ? undefined : placeOf(p, toId, u);
         const shown = after ?? before;
         return {
@@ -332,8 +356,8 @@ export function record(p: Project, from: string, to: string, ids: string[], deci
 }
 
 /** Words for an element, for messages and the Studio. */
-export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer' | 'file'>) {
-  if (u.kind === 'layer') return `${u.scene} › ${u.layer}`;
+export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer' | 'file' | 'was'>) {
+  if (u.kind === 'layer') return `${u.was ? `${u.was.scene} → ` : ''}${u.scene} › ${u.layer}`;
   if (u.kind === 'scene') return `场景 ${u.scene}`;
   if (u.kind === 'composition') return `${u.composition} 整体`;
   if (u.kind === 'asset') return `素材 ${u.asset}`;
