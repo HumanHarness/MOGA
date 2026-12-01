@@ -2,6 +2,7 @@
 // marks on the open composition, newest first. A search and a few chips narrow it when there is a lot; a row takes the
 // timeline to where it was said and opens it there; a person's open comment can be settled from its row.
 import { computed, Scroll, signal, Text, View } from 'nsh';
+import { Enter } from '../ui/motion';
 import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -89,7 +90,12 @@ export function CommentsPane() {
         ))}
       </View>
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="comments">
-        {shown().map((it) => (it.example ? <ExampleCard e={it.example} /> : <Row it={it} fps={timeline()?.fps ?? 30} />))}
+        {/* the list comes in once there is something in it, not in a cut */}
+        <If when={shown().length > 0}>
+          <Enter class="gap-(--space-1)">
+            {shown().map((it) => (it.example ? <ExampleCard e={it.example} /> : <Row it={it} fps={timeline()?.fps ?? 30} />))}
+          </Enter>
+        </If>
         <If when={!shown().length}>
           <Empty
             icon="sticky-note"

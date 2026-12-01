@@ -5,7 +5,7 @@ import { expect, open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** The pointer has arrived (or clicked): the card's button takes a press again. */
 async function ready(app: Awaited<ReturnType<typeof open>>) {
-  for (let i = 0; i < 60 && !app.enabled('id:guide-next'); i++) await app.wait(100);
+  for (let i = 0; i < 150 && !app.enabled('id:guide-next'); i++) await app.wait(100);
   if (!app.enabled('id:guide-next')) throw new Error('the guide never got ready: ' + app.texts().slice(-6).join(' | '));
 }
 

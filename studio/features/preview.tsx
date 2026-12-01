@@ -7,6 +7,7 @@ import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
+import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op } from '../api';
@@ -339,142 +340,140 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
   });
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
-    <View
-      class="absolute gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg"
-      style={{ left: pos().left, top: pos().top, width: W }}
-      onLayout={(e) => measured.set(e.bounds.size.height)}
-      testID="feedback-card"
-    >
-      <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
-        {levels().map((l, i) => (
-          <>
-            {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
-            <Press
-              onPress={l.go}
-              selected={l.active}
-              class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
-              accessibilityLabel={`${l.detail} ${l.label}`}
-              testID={`level-${l.key}`}
-            >
-              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
-            </Press>
-          </>
-        ))}
-      </View>
-      <View class="absolute right-(--space-2) top-(--space-2)">
-        <IconButton
-          icon="x"
-          label={selection() ? '取消选中' : '关闭'}
-          size="sm"
-          onPress={() => {
-            selection.set(null);
-            writing.set(null);
-          }}
-        />
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="film" size={16} tone="muted-foreground" />
-        <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
-          {spanText()}
-        </Text>
-        <View class="flex-1" />
-        <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
-        <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <If when={selection()?.layer}>
-          <Button
-            label={isSolo() ? '看全部' : '只看这个'}
-            icon="scan"
-            variant={isSolo() ? 'filled' : 'tonal'}
+    <View class="absolute" style={{ left: pos().left, top: pos().top, width: W }} onLayout={(e) => measured.set(e.bounds.size.height)} testID="feedback-card">
+      {/* it grows into place on a spring, its own view only */}
+      <Enter from="grow" class="gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high p-(--space-3) shadow-lg">
+        <View class="flex-row flex-wrap items-center gap-(--space-2) pr-(--space-8)">
+          {levels().map((l, i) => (
+            <>
+              {i ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">›</Text> : null}
+              <Press
+                onPress={l.go}
+                selected={l.active}
+                class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                accessibilityLabel={`${l.detail} ${l.label}`}
+                testID={`level-${l.key}`}
+              >
+                <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{l.detail}</Text>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{l.label}</Text>
+              </Press>
+            </>
+          ))}
+        </View>
+        <View class="absolute right-(--space-2) top-(--space-2)">
+          <IconButton
+            icon="x"
+            label={selection() ? '取消选中' : '关闭'}
             size="sm"
             onPress={() => {
-              if (isSolo()) {
-                solo.set(null);
-                frameAll();
-              } else {
-                solo.set(selection()!.layer!);
-                frameStretch(span().from, span().to);
-                seek(span().from);
-              }
+              selection.set(null);
+              writing.set(null);
             }}
-            testID="solo"
           />
-        </If>
-        <View class="flex-1" />
-        {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
-        <If when={composition()}>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
-          <Button
-            label="批注"
-            icon="message-square-plus"
-            variant={writing() === 'note' ? 'filled' : 'text'}
-            size="sm"
-            onPress={() => writing.set('note')}
-            testID="card-comment"
-          />
-        </If>
-        <IconButton
-          icon="thumbs-up"
-          label="好"
-          variant={writing() === 'good' ? 'filled' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('good')}
-          testID="card-good"
-        />
-        <IconButton
-          icon="thumbs-down"
-          label="不好"
-          variant={writing() === 'bad' ? 'filled' : 'tonal'}
-          size="sm"
-          onPress={() => writing.set('bad')}
-          testID="card-bad"
-        />
-      </View>
-      <If when={writing()}>
-        <View class="flex-row items-center gap-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={draft()}
-              onChange={draft.set}
-              onSubmit={submit}
-              autoFocus
-              label={writing() === 'note' ? '写批注' : '写原因'}
-              placeholder={
-                writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
-              }
-              testID="feedback-draft"
-            />
-          </View>
-          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
         </View>
-        {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-        <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
-          <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
-            {picked().map((id) => (
-              <Chip
-                label={phrases().find((p) => p.id === id)?.text ?? id}
-                icon="quote"
-                tone={writing() === 'good' ? 'good' : 'bad'}
-                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name="film" size={16} tone="muted-foreground" />
+          <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="feedback-span">
+            {spanText()}
+          </Text>
+          <View class="flex-1" />
+          <Button label="起点" variant="text" size="sm" onPress={() => setEnd('from', playhead())} testID="set-from" />
+          <Button label="终点" variant="text" size="sm" onPress={() => setEnd('to', playhead())} testID="set-to" />
+        </View>
+        <View class="flex-row items-center gap-(--space-2)">
+          <If when={selection()?.layer}>
+            <Button
+              label={isSolo() ? '看全部' : '只看这个'}
+              icon="scan"
+              variant={isSolo() ? 'filled' : 'tonal'}
+              size="sm"
+              onPress={() => {
+                if (isSolo()) {
+                  solo.set(null);
+                  frameAll();
+                } else {
+                  solo.set(selection()!.layer!);
+                  frameStretch(span().from, span().to);
+                  seek(span().from);
+                }
+              }}
+              testID="solo"
+            />
+          </If>
+          <View class="flex-1" />
+          {/* quotes and notes live on a composition; an asset tab is judged good or bad */}
+          <If when={composition()}>
+            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} />
+            <Button
+              label="批注"
+              icon="message-square-plus"
+              variant={writing() === 'note' ? 'filled' : 'text'}
+              size="sm"
+              onPress={() => writing.set('note')}
+              testID="card-comment"
+            />
+          </If>
+          <IconButton
+            icon="thumbs-up"
+            label="好"
+            variant={writing() === 'good' ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => writing.set('good')}
+            testID="card-good"
+          />
+          <IconButton
+            icon="thumbs-down"
+            label="不好"
+            variant={writing() === 'bad' ? 'filled' : 'tonal'}
+            size="sm"
+            onPress={() => writing.set('bad')}
+            testID="card-bad"
+          />
+        </View>
+        <If when={writing()}>
+          <View class="flex-row items-center gap-(--space-2)">
+            <View class="flex-1">
+              <TextField
+                value={draft()}
+                onChange={draft.set}
+                onSubmit={submit}
+                autoFocus
+                label={writing() === 'note' ? '写批注' : '写原因'}
+                placeholder={
+                  writing() === 'note' ? '哪里要改？Agent 会照着改' : writing() === 'good' ? '好在哪里？#标签 说它是什么' : '哪里不好？#标签 说它是什么'
+                }
+                testID="feedback-draft"
               />
-            ))}
-            {tagged().map((t) => (
-              <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-            ))}
-            {dimensions().map((d) => (
-              <DimensionChip id={d.id} name={d.name} />
-            ))}
-            {offeredTags().map((o) => (
-              <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
-            ))}
-            {offered().map((p) => (
-              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-            ))}
+            </View>
+            <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
           </View>
+          {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
+          <If when={writing() !== 'note' && (picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length)}>
+            <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+              {picked().map((id) => (
+                <Chip
+                  label={phrases().find((p) => p.id === id)?.text ?? id}
+                  icon="quote"
+                  tone={writing() === 'good' ? 'good' : 'bad'}
+                  onRemove={() => picked.set(picked().filter((x) => x !== id))}
+                />
+              ))}
+              {tagged().map((t) => (
+                <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+              ))}
+              {dimensions().map((d) => (
+                <DimensionChip id={d.id} name={d.name} />
+              ))}
+              {offeredTags().map((o) => (
+                <Chip label={o.fresh ? `新标签 ${o.tag}` : o.tag} icon="hash" tone="raised" onPress={() => tag(o.tag)} testID={`tag-${o.tag}`} />
+              ))}
+              {offered().map((p) => (
+                <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+              ))}
+            </View>
+          </If>
         </If>
-      </If>
+      </Enter>
     </View>
   );
 }

@@ -8,6 +8,7 @@ import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
+import { Enter } from './ui/motion';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { CommentsPane } from './features/comments';
@@ -210,28 +211,32 @@ function Snackbar() {
   return (
     <If when={n()}>
       <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'box-none' }}>
-        <View
-          class="min-h-12 max-w-xl flex-row items-center gap-(--space-4) rounded-(--radius) bg-inverse-surface py-(--space-2) pl-(--space-5) pr-(--space-2) shadow-lg"
-          testID="notice"
-        >
-          <Text class="py-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-inverse-on-surface" testID="notice-text">
-            {n()!.text}
-          </Text>
-          <If when={n()!.action}>
-            <Press
-              onPress={() => {
-                const a = n()?.action;
-                notice.set(null);
-                a?.run();
-              }}
-              class="h-10 justify-center rounded-(--radius-full) px-(--space-4) hover:bg-inverse-on-surface/10"
-              accessibilityLabel={n()!.action!.label}
-              testID="notice-action"
-            >
-              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-semibold text-primary-container">{n()!.action!.label}</Text>
-            </Press>
-          </If>
-        </View>
+        <Enter from="grow">
+          <View
+            class="min-h-12 max-w-xl flex-row items-center gap-(--space-4) rounded-(--radius) bg-inverse-surface py-(--space-2) pl-(--space-5) pr-(--space-2) shadow-lg"
+            testID="notice"
+          >
+            <Text class="py-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-inverse-on-surface" testID="notice-text">
+              {n()!.text}
+            </Text>
+            <If when={n()!.action}>
+              <Press
+                onPress={() => {
+                  const a = n()?.action;
+                  notice.set(null);
+                  a?.run();
+                }}
+                class="h-10 justify-center rounded-(--radius-full) px-(--space-4) hover:bg-inverse-on-surface/10"
+                accessibilityLabel={n()!.action!.label}
+                testID="notice-action"
+              >
+                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-semibold text-primary-container">
+                  {n()!.action!.label}
+                </Text>
+              </Press>
+            </If>
+          </View>
+        </Enter>
       </View>
     </If>
   );

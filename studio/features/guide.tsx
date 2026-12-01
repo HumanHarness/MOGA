@@ -97,10 +97,13 @@ function hold() {
 async function click(s: GuideStep) {
   busy.set(true);
   ripple.set(1);
-  await Animated.parallel([
-    Animated.sequence([Animated.timing(tap, { toValue: 0.82, duration: 90 }), Animated.timing(tap, { toValue: 1, duration: 140 })]),
-    Animated.timing(ripple, { toValue: 0, duration: 420 }),
-  ]).start();
+  await play(
+    Animated.parallel([
+      Animated.sequence([Animated.timing(tap, { toValue: 0.82, duration: 90 }), Animated.timing(tap, { toValue: 1, duration: 140 })]),
+      Animated.timing(ripple, { toValue: 0, duration: 420 }),
+    ]),
+    420,
+  );
   spots.get(s.target)?.press?.();
   // what the press changed settles, then the card says what happened, over where the control is now
   await wait(350);

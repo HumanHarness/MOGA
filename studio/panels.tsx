@@ -8,7 +8,7 @@
 // handle (its header's icon and title, a tab, or its switch on the rail): dropped on a place's header it becomes a tab
 // there, at the spot dropped; on a place's left, right, top or bottom part it takes that side of it; at the window's
 // edge it takes a whole column or row there. Hidden, a panel remembers where it was and comes back there.
-import { computed, LayoutAnimation, reduceMotion, signal, Storage, type JSX } from 'nsh';
+import { computed, signal, Storage, type JSX } from 'nsh';
 import type { IconName } from './ui/icon';
 
 export type PanelDef = {
@@ -186,9 +186,6 @@ function homeOf(id: string): Target | null {
   return { near, where: after ? 'top' : 'bottom' };
 }
 
-const ease = () => {
-  if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
-};
 function show(s: Stack, id: string) {
   fronts.set({ ...fronts(), [s.id]: id });
 }
@@ -242,7 +239,6 @@ export function open(id: string) {
   const s = placeOf(id);
   if (s) {
     if (frontOf(s) !== id) {
-      ease();
       show(s, id);
       save();
     }

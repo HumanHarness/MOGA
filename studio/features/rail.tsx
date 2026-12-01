@@ -1,7 +1,8 @@
 // The Control Rail: one full-height column at the window's left edge. Its switches show and hide the panels (pressing
 // the one already shown hides it, so the preview gets the room), and dragged out they put one where it is dropped: a
 // side, or another panel's header as a tab. Settings sit at the bottom.
-import { Text, View } from 'nsh';
+import { Image, Text, token, View } from 'nsh';
+import mark from '../art/moga-mark.svg';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { DragSource } from '../ui/panel';
@@ -38,8 +39,9 @@ export function Rail() {
   const bottom = () => panels().filter((p) => p.place === 'side' && p.bottom);
   return (
     <View class="w-(--rail-width) items-center rounded-(--radius-lg) bg-surface-container-low py-(--space-3)" testID="rail">
-      <View class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary">
-        <Icon name="clapperboard" size={20} tone="primary-foreground" />
+      {/* the MOGA logo: the M3 Expressive soft-burst on its container tile, no letters */}
+      <View class="mb-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius) bg-primary-container" testID="rail-logo">
+        <Image src={mark} style={{ width: 26, height: 26, tintColor: token('primary') }} />
       </View>
       {top().map((p) => (
         <Switch p={p} />

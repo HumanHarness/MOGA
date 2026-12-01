@@ -1,10 +1,11 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { LayoutAnimation, reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
 import { Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
+import { Enter, SPRING } from './motion';
 import { canTab, dragAt, draggingPanel, dropAt, hide, open, panels, place, placeOf, shownPlaces, type Drop, type Edge, type Target } from '../panels';
 import { Icon, type IconName } from './icon';
 
@@ -38,6 +39,7 @@ export function PanelHeader(props: {
     </>
   );
   const key = props.stack?.[0]?.id ?? props.handle;
+  let tabRow: ViewRef | undefined;
   const lit = () => !!key && dropAt()?.header === key;
   return (
     <View
@@ -46,7 +48,7 @@ export function PanelHeader(props: {
       testID={key ? `header-${key}` : undefined}
     >
       {props.stack && props.stack.length > 1 ? (
-        <View class="flex-row items-center gap-(--space-1)" testID={`tabs-${key}`}>
+        <View ref={(r: ViewRef) => (tabRow = r)} class="flex-row items-center gap-(--space-1)" testID={`tabs-${key}`}>
           {props.stack.map((t) => (
             <Handle
               id={t.id}
@@ -54,7 +56,14 @@ export function PanelHeader(props: {
               title={t.title}
               front={t.id === props.front}
               compact={t.id !== props.front}
-              onPress={() => (t.id === props.front ? hide(t.id) : front(t.id))}
+              tab
+              onPress={() => {
+                if (t.id === props.front) return hide(t.id);
+                // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
+                // to its icon; only this row moves, and the panel's content switches at once
+                if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
+                open(t.id);
+              }}
             />
           ))}
         </View>
@@ -68,15 +77,19 @@ export function PanelHeader(props: {
     </View>
   );
 }
-/** A tab comes to the front: its name opens out, the other's folds to its icon. */
-function front(id: string) {
-  if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
-  open(id);
-}
 
 /** A panel's icon and title: dragged, it moves the panel (to another place's header as a tab, beside a place, or to
  * the window's edge); pressed, `onPress`; right-clicked, a menu of the same moves. `compact`: the icon alone. */
-function Handle(props: { id: string; icon?: IconName; title?: string; front?: boolean; compact?: boolean; onPress: () => void }) {
+function Handle(props: { id: string; icon?: IconName; title?: string; front?: boolean; compact?: boolean; tab?: boolean; onPress: () => void }) {
+  const name = () => (
+    <Text
+      class={`text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold ${
+        props.tab && props.front ? 'text-on-secondary-container' : props.front ? 'text-foreground' : 'text-muted-foreground'
+      }`}
+    >
+      {props.title}
+    </Text>
+  );
   const hint = () => (props.front ? '拖动换位置，点一下收起' : '点一下切到这里，拖动换位置或换顺序');
   return (
     <DragSource id={props.id}>
@@ -84,7 +97,11 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
         ref={(r: ViewRef) => handles.set(props.id, r)}
         onPress={props.onPress}
         onContextMenu={(e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
-        class={`h-8 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-2) hover:bg-accent ${draggingPanel() === props.id ? 'bg-secondary-container' : props.compact ? '' : ''}`}
+        class={`h-8 flex-row items-center overflow-hidden ${
+          props.tab
+            ? `gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.front ? 'bg-secondary-container' : 'hover:bg-accent'}`
+            : 'gap-(--space-3) rounded-(--radius-sm) px-(--space-2) hover:bg-accent'
+        } ${draggingPanel() === props.id ? 'bg-secondary-container' : ''}`}
         accessibilityLabel={`${props.title ?? ''}：${hint()}`}
         tooltip={
           <Tooltip class="rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={600}>
@@ -95,14 +112,10 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
         }
         testID={`handle-${props.id}`}
       >
-        {props.icon ? <Icon name={props.icon} size={18} tone={props.front ? 'foreground' : 'muted-foreground'} /> : null}
-        {props.title && !props.compact ? (
-          <Text
-            class={`text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold ${props.front ? 'text-foreground' : 'text-muted-foreground'}`}
-          >
-            {props.title}
-          </Text>
+        {props.icon ? (
+          <Icon name={props.icon} size={18} tone={props.tab && props.front ? 'on-secondary-container' : props.front ? 'foreground' : 'muted-foreground'} />
         ) : null}
+        {props.title && !props.compact ? props.tab ? <Enter from="fade">{name()}</Enter> : name() : null}
       </Press>
     </DragSource>
   );

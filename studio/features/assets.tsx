@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
+import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
@@ -607,13 +608,18 @@ export function AssetsPane() {
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
           </Press>
         ))}
-        {/* marks keep their richer card (the clip plays in place); everything else is a row */}
-        {(listing()?.items ?? [])
-          .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
-          .map((r) => {
-            const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
-            return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
-          })}
+        {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
+            they have loaded, not in a cut */}
+        <If when={!!listing()}>
+          <Enter class="gap-(--space-1)">
+            {(listing()?.items ?? [])
+              .filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)))
+              .map((r) => {
+                const e = r.kind === 'example' ? examples().find((x) => x.id === r.name) : undefined;
+                return e ? <ExampleCard e={e} /> : <ItemRow r={r} />;
+              })}
+          </Enter>
+        </If>
         <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
           <Empty
             icon="folder"
