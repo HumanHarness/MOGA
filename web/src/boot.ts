@@ -42,21 +42,41 @@ async function run() {
 }
 
 /** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn
- * its own tile in the same place, so nothing blinks between them; asked for less motion there is no animation, and the
- * Studio itself takes over. */
+ * its own tile, then glides onto it if the two are not in the same place (a browser whose toolbars change the page's
+ * height centres them differently) and only then goes, so nothing blinks or jumps between them. Asked for less motion
+ * there is no animation, and the Studio itself takes over. */
 function handOver() {
   const boot = document.getElementById('moga-boot');
-  if (!boot) return;
-  const drawn = () => document.querySelector('[data-testid="splash-logo"] canvas, [data-testid="splash-logo"]');
+  const tile = boot?.querySelector('svg');
+  if (!boot || !tile) return;
+  const splash = () => document.querySelector<HTMLElement>('[data-testid="splash-logo"]');
+  let gone = false;
+  const go = () => {
+    if (gone) return;
+    gone = true;
+    boot.remove();
+  };
   const done = () => {
     obs.disconnect();
     clearTimeout(late);
     // two frames: the splash's mark is a canvas, painted on the frame after it is laid out
-    requestAnimationFrame(() => requestAnimationFrame(() => boot.remove()));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const to = splash()?.getBoundingClientRect();
+        const from = tile.getBoundingClientRect();
+        const dx = to ? to.left + to.width / 2 - (from.left + from.width / 2) : 0;
+        const dy = to ? to.top + to.height / 2 - (from.top + from.height / 2) : 0;
+        if (Math.hypot(dx, dy) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+        tile.style.transition = 'transform 320ms cubic-bezier(.2,0,0,1)';
+        tile.style.transform = `translate(${dx}px, ${dy}px)`;
+        tile.addEventListener('transitionend', go, { once: true });
+        setTimeout(go, 500);
+      }),
+    );
   };
-  const obs = new MutationObserver(() => drawn() && done());
+  const obs = new MutationObserver(() => splash() && done());
   const late = setTimeout(done, 6000);
-  if (drawn()) done();
+  if (splash()) done();
   else obs.observe(document.body, { childList: true, subtree: true });
 }
 

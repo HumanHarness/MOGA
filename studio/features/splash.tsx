@@ -1,7 +1,7 @@
 // The launch: the MOGA mark on its tile plays the M3E loading indicator, the wordmark rises beside it, while the
 // project loads behind. Once it has loaded, the mark settles on the soft-burst and the window zooms into it: the
 // soft-burst is a hole that grows until the app behind it fills the window. Asked for less motion, there is none.
-import { Canvas, cleanup, createMotion, effect, reduceMotion, signal, Text, token, View } from 'nsh';
+import { Canvas, cleanup, computed, createMotion, effect, reduceMotion, signal, Text, token, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { SPRING } from '../ui/motion';
 import shapes from '../art/m3e-shapes.json';
@@ -22,6 +22,10 @@ type Phase = 'loading' | 'settling' | 'zoom' | 'done';
 
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
+  // only the step into the zoom swaps what is drawn: the tile and its mark are kept through loading and settling, so
+  // the mark morphs back from wherever it is instead of starting over
+  const zooming = computed(() => phase() === 'zoom');
+  const showing = computed(() => phase() !== 'done');
   const z = signal(0);
   /** How far through the zoom, in time: the mark fades into the hole over its first part. */
   const zt = signal(0);
@@ -55,9 +59,28 @@ export function Splash() {
   });
 
   return (
-    <If when={phase() !== 'done'}>
+    <If when={showing()}>
       <View class="absolute inset-0" style={{ pointerEvents: 'none' }} testID="splash">
-        {phase() === 'zoom' ? (
+        {/* the tile and its mark stay mounted from loading to the zoom: the mark morphs back from wherever it is */}
+        <View class="flex-1 bg-background" style={{ opacity: zooming() ? 0 : 1 }}>
+          {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
+          <View class="absolute inset-0 items-center justify-center">
+            <View
+              class="items-center justify-center bg-primary-container"
+              style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
+              testID="splash-logo"
+            >
+              <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} />
+            </View>
+          </View>
+          <View class="absolute inset-x-0 items-center" style={{ top: '50%', marginTop: TILE / 2 + 24, ...word.style }}>
+            <Text class="text-foreground" style={{ fontSize: 40, lineHeight: 48, fontWeight: '800', letterSpacing: 0 }} testID="splash-word">
+              MOGA
+            </Text>
+          </View>
+        </View>
+        {/* the zoom is drawn over it, from the same tile in the same place */}
+        <If when={zooming()}>
           <Canvas
             class="absolute inset-0"
             draw={(cx, size) => {
@@ -100,25 +123,7 @@ export function Splash() {
               }
             }}
           />
-        ) : (
-          <View class="flex-1 bg-background">
-            {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
-            <View class="absolute inset-0 items-center justify-center">
-              <View
-                class="items-center justify-center bg-primary-container"
-                style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
-                testID="splash-logo"
-              >
-                <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} />
-              </View>
-            </View>
-            <View class="absolute inset-x-0 items-center" style={{ top: '50%', marginTop: TILE / 2 + 24, ...word.style }}>
-              <Text class="text-foreground" style={{ fontSize: 40, lineHeight: 48, fontWeight: '800', letterSpacing: 0 }} testID="splash-word">
-                MOGA
-              </Text>
-            </View>
-          </View>
-        )}
+        </If>
       </View>
     </If>
   );
