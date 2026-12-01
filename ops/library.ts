@@ -38,6 +38,8 @@ export type Example = {
   note: string;
   /** The @names in the note: people, agents or skills it is addressed to. */
   mentions?: string[];
+  /** The vaguer note or example this one makes precise (an agent naming the asset a person meant). */
+  refines?: string;
   tags: string[];
   author: string;
   createdAt: string;

@@ -90,6 +90,9 @@ const theme = {
       'radius-full': '9999px',
       // M3 spacing: space-1 is 2px, space-3 8px, space-5 16px, ... (p-(--space-3), gap-(--space-2))
       ...Object.fromEntries(Object.entries(spacing).map(([k, v]) => [`space-${k}`, v.$value])),
+      // panels: one gap between every panel and around them; one header height for every panel
+      'panel-gap': spacing['3'].$value,
+      'panel-header': spacing['10'].$value,
       ...Object.fromEntries(
         TYPE_ROLES.flatMap((r) => [
           [`type-${r}`, typescale[r].$value.fontSize],

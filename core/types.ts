@@ -100,6 +100,8 @@ export type Note = {
   layer?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
+  /** The vaguer note or example this one makes precise. */
+  refines?: string;
 };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured

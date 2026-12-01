@@ -3,6 +3,7 @@
 // and the playhead across all of them. A person points here (a scene, a track, a layer, a stretch) and comments on it
 // or judges it; nothing here moves time: editing is the agent's job.
 import { computed, Scroll, signal, Text, View, type JSX } from 'nsh';
+import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Icon, type IconName } from '../ui/icon';
@@ -58,7 +59,7 @@ function Bar() {
   const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
     <View>
-      <View class="h-11 flex-row items-center gap-(--space-2) px-(--space-4)">
+      <PanelHeader>
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold text-foreground">时间线</Text>
         <Text
           class="ml-(--space-3) flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
@@ -85,7 +86,7 @@ function Bar() {
         <View class="w-2" />
         <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
         <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
-      </View>
+      </PanelHeader>
       <If when={note()}>
         <View class="flex-row items-start gap-(--space-3) bg-surface-container-low px-(--space-4) py-(--space-3)" testID="note-focus">
           <Icon name={note()!.author === 'judge' ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
@@ -374,7 +375,7 @@ export function TimelinePanel() {
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
   return (
-    <View class="flex-1 bg-background" testID="timeline">
+    <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
         {/* the ruler family stays put; the tracks scroll under it */}
@@ -443,6 +444,6 @@ export function TimelinePanel() {
           </View>
         </If>
       </If>
-    </View>
+    </Panel>
   );
 }

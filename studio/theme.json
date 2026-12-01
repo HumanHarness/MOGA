@@ -20,6 +20,8 @@
       "space-10": "48px",
       "space-11": "56px",
       "space-12": "64px",
+      "panel-gap": "8px",
+      "panel-header": "48px",
       "type-label-small": "11px",
       "type-label-small-line": "16px",
       "type-label-medium": "12px",

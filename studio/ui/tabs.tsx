@@ -5,13 +5,13 @@ import { Icon, type IconName } from './icon';
 
 export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
-    <BaseTabs class="flex-row" indicatorClass="bottom-0 h-0.5 rounded-(--radius-full) bg-primary">
+    <BaseTabs class="flex-1 flex-row" indicatorClass="bottom-0 h-0.5 rounded-(--radius-full) bg-primary">
       {props.items.map((it) => (
         <Tab
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
           accessibilityLabel={it.label}
-          class="group flex-1 h-12 flex-row items-center justify-center gap-(--space-3) hover:bg-accent"
+          class="group flex-1 h-(--panel-header) flex-row items-center justify-center gap-(--space-3) hover:bg-accent"
         >
           {it.icon ? (
             <View>

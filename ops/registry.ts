@@ -445,6 +445,7 @@ export const OPERATIONS: Operation[] = [
         scene: { type: 'string' },
         layer: { type: 'string' },
         author: { type: 'string', default: 'human' },
+        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
         tags: { type: 'array', items: { type: 'string' } },
       },
@@ -465,6 +466,7 @@ export const OPERATIONS: Operation[] = [
           status: 'open',
           ...(i.verdict ? { verdict: i.verdict } : {}),
           ...(i.tags?.length ? { tags: i.tags } : {}),
+          ...(i.refines ? { refines: i.refines } : {}),
         };
         d.notes = [...(d.notes || []), note!];
       });
@@ -635,6 +637,8 @@ export const OPERATIONS: Operation[] = [
         note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
         tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
         mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
+        refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
+
         author: { type: 'string', default: 'human' },
         still: { type: 'boolean', default: true, description: 'Render the judged frame next to the example' },
       },

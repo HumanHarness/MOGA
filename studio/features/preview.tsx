@@ -33,6 +33,7 @@ import {
 import { regionText } from './describe';
 import { Icon } from '../ui/icon';
 import { TextField } from '../ui/field';
+import { Panel, PanelHeader } from '../ui/panel';
 import { draft, levels, pickLayer, quoteSelection, seek, setEnd, solo, span, spanText, submit, writing } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 
@@ -444,7 +445,7 @@ function Toolbar() {
     return { label: '检查通过', tone: 'good' as const };
   });
   return (
-    <View class="h-14 flex-row items-center gap-(--space-3) px-(--space-5)">
+    <PanelHeader>
       <Tabs />
       <View class="flex-1" />
       <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
@@ -454,7 +455,7 @@ function Toolbar() {
         onPress={() => setMode(mode() === 'dark' ? 'light' : 'dark')}
         testID="theme"
       />
-    </View>
+    </PanelHeader>
   );
 }
 
@@ -479,7 +480,7 @@ export function PreviewPane() {
   });
   const d = computed(() => timeline()?.duration ?? 1);
   return (
-    <View class="flex-1 bg-surface-container">
+    <Panel>
       <Toolbar />
       <View
         class="flex-1 items-center justify-center px-(--space-7)"
@@ -562,7 +563,7 @@ export function PreviewPane() {
           />
         </View>
       </View>
-    </View>
+    </Panel>
   );
 }
 
