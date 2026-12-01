@@ -1,13 +1,12 @@
-// MOGA Studio, the desktop app. The Control Rail on the left switches the side panel (the conversation, the library,
-// settings, a project's plugins); the live preview fills the rest, with its sub panels (the timeline, plugins) under it.
-// Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
-// (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
-// panels.tsx, so a plugin can add one or replace a built-in.
+// MOGA, the desktop app. The Control Rail on the left shows and hides the panels (the conversation, the library, the
+// preview, the timeline, settings, a project's plugins); right of it, the panels in a free layout (panels.tsx): columns
+// and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
+// block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
+// window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
 import { colorScheme, effect, mount, Storage, Text, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
-import { bodies, dockAt, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
-import { IconButton } from './ui/button';
+import { area, bodies, follow, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
@@ -22,20 +21,18 @@ import { loadPlugins } from './features/plugins';
 import {
   dragAt,
   draggingPanel,
-  dropDock,
-  dropSplit,
-  splitOf,
+  dropAt,
   frontOf,
-  inDock,
+  layout,
   panels,
-  stackOf,
-  isOpen,
-  isPinned,
   PREVIEW,
   registerPanel,
-  togglePin,
-  type Dock,
-  type PanelDef,
+  setSizes,
+  sizes,
+  tabsOf,
+  type Node,
+  type Stack,
+  type Target,
 } from './panels';
 import { error, loadChats, loadProject, mode, notice } from './store';
 import { projectId } from './api';
@@ -50,121 +47,99 @@ registerPanel({ id: 'library', title: '素材', icon: 'shapes', place: 'side', o
 registerPanel({ id: 'comments', title: '反馈', icon: 'sticky-note', place: 'side', order: 25, render: () => <CommentsPane /> });
 registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place: 'side', order: 30, render: () => <HistoryPane /> });
 registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
+registerPanel({ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, chrome: false, render: () => <PreviewPane /> });
 registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
 
-function Place(props: { p: PanelDef }) {
-  // the panels sharing this place (dropped on its header): their handles are the header's tabs, the front one shows
-  const stack = () => stackOf(props.p.id);
-  const shown = () => stack().find((x) => x.id === frontOf(props.p.id)) ?? props.p;
-  if (props.p.chrome === false && stack().length < 2) return props.p.render();
+/** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview and
+ * the timeline draw their own panel and header, and have a place to themselves. */
+function Place(props: { s: Stack }) {
+  const tabs = () => tabsOf(props.s);
+  const shown = () => tabs().find((x) => x.id === frontOf(props.s)) ?? tabs()[0];
   return (
-    <Panel testID={`panel-${shown().id}`}>
-      <PanelHeader icon={shown().icon} title={shown().title} handle={shown().id} stack={stack()} front={shown().id}>
-        <View class="flex-1" />
-        <IconButton
-          icon={isPinned(props.p.id) ? 'pin-off' : 'pin'}
-          label={isPinned(props.p.id) ? `不再钉住 ${props.p.title}` : `钉住 ${props.p.title}，在旁边再开一个面板`}
-          size="sm"
-          selected={isPinned(props.p.id)}
-          onPress={() => togglePin(props.p.id)}
-          testID={`pin-${props.p.id}`}
-        />
-      </PanelHeader>
-      <PanelBody>{shown().render()}</PanelBody>
-    </Panel>
-  );
-}
-
-/** A panel's place, with the panels stacked above and below it (a vertical split), each one resizable. */
-function Framed(props: { p: PanelDef }) {
-  const column = () => [...splitOf(props.p.id, 'above'), props.p, ...splitOf(props.p.id, 'below')];
-  return (
-    <If when={column().length > 1} else={<Placed p={props.p} />}>
-      <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整面板高度">
-        {column().map((x) => (
-          <ResizablePanel minSize={160} class="flex">
-            <Placed p={x} />
-          </ResizablePanel>
-        ))}
-      </ResizablePanelGroup>
-    </If>
-  );
-}
-/** One place, known by where it is drawn, so a panel dragged over its body can be stacked above or below it. */
-function Placed(props: { p: PanelDef }) {
-  return (
-    <View class="flex-1" ref={(r: ViewRef) => bodies.set(props.p.id, r)}>
-      <Place p={props.p} />
+    <View class="flex-1" ref={(r: ViewRef) => props.s.tabs[0] && bodies.set(props.s.tabs[0], r)}>
+      <If when={shown()}>
+        {shown()!.chrome === false ? (
+          shown()!.render()
+        ) : (
+          <Panel testID={`panel-${shown()!.id}`}>
+            <PanelHeader icon={shown()!.icon} title={shown()!.title} handle={shown()!.id} stack={tabs()} front={shown()!.id} />
+            <PanelBody>{shown()!.render()}</PanelBody>
+          </Panel>
+        )}
+      </If>
     </View>
   );
 }
 
-/** Where a dragged panel would be stacked: the half of a place it is over, filled in, with what will happen. */
-function SplitZone() {
-  const z = () => dropSplit();
-  const p = () => panels().find((x) => x.id === draggingPanel());
-  const over = () => panels().find((x) => x.id === z()?.id);
+/** What a part of the layout wants along its split's axis: the preview's part takes what the others leave. */
+const holdsPreview = (n: Node): boolean => (n.t === 'stack' ? n.tabs.includes(PREVIEW) : n.kids.some(holdsPreview));
+const want = (n: Node, axis: 'row' | 'col', all: Node[]) =>
+  holdsPreview(n) || !all.some(holdsPreview) ? null : axis === 'row' ? 400 : n.t === 'stack' && n.tabs.includes('timeline') ? 360 : 300;
+
+/** A part of the layout: a place, or places side by side (a row) or one over another (a column), each resizable.
+ * One gap (--panel-gap) everywhere: the handles sit inside it. */
+function Part(props: { n: Node }) {
+  const n = props.n;
+  if (n.t === 'stack') return <Place s={n} />;
+  const saved = () => (sizes()[n.id]?.length === n.kids.length ? sizes()[n.id] : null);
   return (
-    <If when={z()}>
+    <ResizablePanelGroup
+      axis={n.axis === 'row' ? 'horizontal' : 'vertical'}
+      class="flex-1 gap-(--panel-gap)"
+      handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
+      handleAccessibilityLabel={n.axis === 'row' ? '调整面板宽度' : '调整面板高度'}
+      onResize={(e) => setSizes(n.id, e.sizes)}
+    >
+      {n.kids.map((k, i) => (
+        <ResizablePanel size={saved()?.[i] ?? want(k, n.axis, n.kids)} minSize={n.axis === 'row' ? 280 : 160} class="flex">
+          <Part n={k} />
+        </ResizablePanel>
+      ))}
+    </ResizablePanelGroup>
+  );
+}
+
+const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : `drop-${t.where}`);
+/** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
+ * bar between the tabs where it goes in. */
+function DropHint() {
+  const d = () => dropAt();
+  const p = () => panels().find((x) => x.id === draggingPanel());
+  return (
+    <If when={d()}>
       <View
-        class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/35"
-        style={{ pointerEvents: 'none', left: z()!.x, top: z()!.y, width: z()!.w, height: z()!.h }}
-        testID={`drop-${z()!.side}`}
+        class="absolute items-center justify-center rounded-(--radius-lg) bg-primary/30"
+        style={{ pointerEvents: 'none', left: d()!.x, top: d()!.y, width: d()!.w, height: d()!.h }}
+        testID={dropId(d()!.to)}
       >
-        <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
-          <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
-          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground">
-            {`松开，${p()?.title ?? ''}放在${over()?.title ?? ''}${z()!.side === 'above' ? '上方' : '下方'}`}
+        <If when={!d()!.bar}>
+          <View class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)">
+            <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
+            <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+              {d()!.label}
+            </Text>
+          </View>
+        </If>
+      </View>
+      <If when={d()!.bar}>
+        <View
+          class="absolute w-1 rounded-(--radius-full) bg-primary"
+          style={{ pointerEvents: 'none', left: d()!.bar!.x - 2, top: d()!.bar!.y, height: d()!.bar!.h }}
+          testID="drop-bar"
+        />
+        <View
+          class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
+          style={{ pointerEvents: 'none', left: d()!.x + 12, top: d()!.y + d()!.h + 6 }}
+        >
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
+            {d()!.label}
           </Text>
         </View>
-      </View>
+      </If>
     </If>
   );
 }
 
-/**
- * Where a dragged panel can land, drawn as the room it would take there: a column at the left or right edge, or a band
- * under the preview. The one under the pointer fills in and says so; the panel itself follows the pointer as a chip.
- */
-const GAP = 8,
-  RAIL = 72,
-  COLUMN = 400,
-  BAND = 360;
-const DOCK_NAME: Record<Dock, string> = { left: '左边', right: '右边', bottom: '预览下方' };
-function zone(d: Dock) {
-  const { width: w, height: h } = windowSize();
-  const left = GAP + RAIL + GAP;
-  // the band under the preview sits between the two columns, so the three places never overlap
-  const leftEnd = left + COLUMN * Math.max(1, inDock('left').length) + GAP;
-  const rightStart = w - GAP - COLUMN * Math.max(1, inDock('right').length) - GAP;
-  if (d === 'left') return { left, top: GAP, width: COLUMN, height: h - 2 * GAP };
-  if (d === 'right') return { left: w - GAP - COLUMN, top: GAP, width: COLUMN, height: h - 2 * GAP };
-  return { left: leftEnd, top: h - GAP - BAND, width: Math.max(COLUMN, rightStart - leftEnd), height: BAND };
-}
-function DropZone(props: { dock: Dock }) {
-  const lit = () => dropDock() === props.dock;
-  const p = () => panels().find((x) => x.id === draggingPanel());
-  return (
-    <View
-      class={`absolute items-center justify-center rounded-(--radius-lg) ${lit() ? 'bg-primary/35' : 'bg-primary/20'}`}
-      style={{ pointerEvents: 'none', ...zone(props.dock) }}
-      testID={`drop-${props.dock}`}
-    >
-      <View
-        class={`flex-row items-center gap-(--space-2) rounded-(--radius-full) px-(--space-4) py-(--space-2) ${lit() ? 'bg-primary' : 'bg-primary-container'}`}
-      >
-        <If when={lit()}>
-          <Icon name={p()?.icon ?? 'panel-bottom'} size={18} tone="primary-foreground" />
-        </If>
-        <Text
-          class={`text-(length:--type-label-large) leading-(--type-label-large-line) font-medium ${lit() ? 'text-primary-foreground' : 'text-on-primary-container'}`}
-        >
-          {lit() ? `松开，${p()?.title ?? ''}放在${DOCK_NAME[props.dock]}` : DOCK_NAME[props.dock]}
-        </Text>
-      </View>
-    </View>
-  );
-}
 /** The dragged panel's icon and title, under the pointer. */
 function DragChip() {
   const p = () => panels().find((x) => x.id === draggingPanel());
@@ -182,37 +157,8 @@ function DragChip() {
   );
 }
 
-/**
- * A column of side panels (left or right of the preview): what is open there side by side, pinned ones first. The
- * slots stay (hidden when empty), since adding and removing slots moves the group's handles off their edges.
- */
-const SLOTS = [0, 1];
-const H_HANDLE = 'w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary';
-const V_HANDLE = 'h-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary';
-function Column(props: { dock: 'left' | 'right' }) {
-  return (
-    <>
-      {SLOTS.map((i) => (
-        <ResizablePanel size={400} minSize={300} maxSize={640} fixed visible={!!inDock(props.dock)[i]} class="flex">
-          {inDock(props.dock)[i] ? <Framed p={inDock(props.dock)[i]} /> : null}
-        </ResizablePanel>
-      ))}
-    </>
-  );
-}
-
-/** The panels docked under the preview, side by side. */
-function Bottom() {
-  return (
-    <View class="flex-1 flex-row gap-(--panel-gap)">
-      {inDock('bottom').map((p) => (
-        <View class="flex-1">
-          <Framed p={p} />
-        </View>
-      ))}
-    </View>
-  );
-}
+const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
+const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
 function App() {
   bindShortcuts();
@@ -232,48 +178,16 @@ function App() {
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
       onLayout={(e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onMouseMove={(e) => {
-        if (!draggingPanel()) return;
-        dragAt.set(e.pagePosition);
-        dropDock.set(dockAt(e.pagePosition));
-      }}
+      onMouseMove={(e) => draggingPanel() && follow(e.pagePosition)}
     >
       <Rail />
-      <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
-        <Column dock="left" />
-        <ResizablePanel>
-          {isOpen(PREVIEW) ? (
-            <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整子面板高度">
-              <ResizablePanel minSize={300} class="flex">
-                <PreviewPane />
-              </ResizablePanel>
-              {/* the panels under the preview, in a group of their own: an empty group takes no space at all */}
-              {inDock('bottom').length ? (
-                <ResizablePanel size={360} minSize={160} maxSize={640} class="flex">
-                  <Bottom />
-                </ResizablePanel>
-              ) : null}
-            </ResizablePanelGroup>
-          ) : (
-            // the preview put away: the panels under it have the whole height
-            <Bottom />
-          )}
-        </ResizablePanel>
-        {/* the right column, likewise a group of its own so that, empty, it leaves no gap */}
-        {inDock('right').length ? (
-          <ResizablePanel size={400 * inDock('right').length} minSize={300} fixed class="flex">
-            <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
-              <Column dock="right" />
-            </ResizablePanelGroup>
-          </ResizablePanel>
-        ) : null}
-      </ResizablePanelGroup>
+      <View class="flex-1" ref={(r: ViewRef) => (area.ref = r)} testID="layout">
+        {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
+        {layout() ? <Part n={layout()!} /> : null}
+      </View>
       <If when={draggingPanel()}>
-        <View class="absolute inset-0 bg-surface-container-highest/50" style={{ pointerEvents: 'none' }}>
-          <DropZone dock="left" />
-          <DropZone dock="right" />
-          <DropZone dock="bottom" />
-          <SplitZone />
+        <View class="absolute inset-0 bg-surface-container-highest/40" style={{ pointerEvents: 'none' }}>
+          <DropHint />
           <DragChip />
         </View>
       </If>
@@ -319,7 +233,7 @@ function Snackbar() {
 }
 
 mount(() => (
-  <Window id="main" title="MOGA Studio" defaultSize={{ width: 1440, height: 900 }}>
+  <Window id="main" title="MOGA" defaultSize={{ width: 1440, height: 900 }}>
     <App />
   </Window>
 ));

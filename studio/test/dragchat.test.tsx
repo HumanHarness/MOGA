@@ -1,6 +1,7 @@
-// Panels side by side, and dragging from the library into the conversation: pin the library, open the conversation
-// beside it, drag a row onto the composer, and it is referenced there as @ would.
+// Panels side by side, and dragging from the library into the conversation: the library in a column beside the
+// conversation, drag a row onto the composer, and it is referenced there as @ would.
 import { expect, open, test } from 'nsh/test';
+import { libraryBesideChat } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -8,9 +9,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`drag into chat ${colorScheme}`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.press('id:rail-library');
-    await app.press('id:pin-library');
-    await app.press('id:rail-chat');
+    await libraryBesideChat(app);
     await app.waitFor('id:composer');
     await app.waitFor('id:row-asset-botCard');
     expect(app.shows('id:panel-library') && app.shows('id:panel-chat')).toBe(true);
@@ -20,8 +19,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:item-asset-botCard', by);
     await app.waitFor('id:draft-chips >> text:botCard', { timeout: 5000 });
     await app.screenshot(out(`drag-chat-${colorScheme}`));
-    // let the library go again: the rail's column is the conversation's alone
-    await app.press('id:pin-library');
-    await app.press('id:rail-chat');
-    expect(app.shows('id:panel-chat') && app.shows('id:panel-library')).toBe(false);
+    // put the library away again
+    await app.press('id:handle-library');
   }, 90000);

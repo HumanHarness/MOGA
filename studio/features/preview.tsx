@@ -704,7 +704,7 @@ function Toolbar() {
     return { label: '检查通过', tone: 'good' as const };
   });
   return (
-    <PanelHeader icon="video" title="预览" handle={PREVIEW} movable={false}>
+    <PanelHeader icon="video" title="预览" handle={PREVIEW}>
       <Tabs />
       {/* a reference is pixels: nothing to check */}
       <If when={composition()}>

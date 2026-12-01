@@ -18,7 +18,7 @@ export type GuideStep = {
 
 export const GUIDES: Record<string, { title: string; steps: GuideStep[] }> = {
   studio: {
-    title: 'Studio 导览',
+    title: 'MOGA 导览',
     steps: [
       {
         target: 'rail-chat',

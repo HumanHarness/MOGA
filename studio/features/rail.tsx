@@ -6,13 +6,13 @@ import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { DragSource } from '../ui/panel';
 import { spot } from '../ui/spot';
-import { isOpen, open, panels, PREVIEW, toggleSide, type PanelDef } from '../panels';
+import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id);
   // dragged off the rail, a panel opens where it is dropped: a side, or another panel's header as a tab
   return (
-    <DragSource id={props.p.id} movable={props.p.id !== PREVIEW}>
+    <DragSource id={props.p.id}>
       <Press
         // the guide's click on a switch shows the panel (a second click of a person's would hide it)
         ref={spot(`rail-${props.p.id}`, () => () => open(props.p.id))}
@@ -44,9 +44,7 @@ export function Rail() {
       {top().map((p) => (
         <Switch p={p} />
       ))}
-      {/* the preview is a panel like the others: off, the panels under it take its room */}
-      <Switch p={{ id: PREVIEW, title: '预览', icon: 'video', place: 'sub', order: 0, render: () => null }} />
-      {/* and the panels that start under it (the timeline): each shows or hides from here, wherever it was moved */}
+      {/* the preview and the panels that start under it (the timeline): each shows or hides from here, wherever it is */}
       {panels()
         .filter((p) => p.place === 'sub')
         .map((p) => (

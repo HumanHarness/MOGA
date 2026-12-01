@@ -1,6 +1,6 @@
 # MOGA
 
-**Make Motion Graphic Easy to Adjust.** 动效是一份 JSON 文档，渲染是纯函数，所有能力都是带 JSON Schema 的操作：同一份注册表生成 CLI、MCP server 和 Studio 用的 HTTP API。Agent 做绝大部分工作，人在 Studio 里看 asset 和 composition、留评审意见。全部能在无头云端跑。
+**Make Motion Graphic Easy to Adjust.** 动效是一份 JSON 文档，渲染是纯函数，所有能力都是带 JSON Schema 的操作：同一份注册表生成 CLI、MCP server 和 MOGA 桌面版用的 HTTP API。Agent 做绝大部分工作，人在 MOGA 里看 asset 和 composition、留评审意见。全部能在无头云端跑。
 
 ```
 ops/registry.ts  ──►  moga <op> …            CLI（Agent、CI）
@@ -12,7 +12,7 @@ ops/registry.ts  ──►  moga <op> …            CLI（Agent、CI）
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio → http://127.0.0.1:8790/
+pnpm build && pnpm serve          # MOGA → http://127.0.0.1:8790/
 pnpm check:fast                   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
 pnpm check                        # 本地 push 前（pre-push hook）：再加渲染测试、场景 CI、无头 Studio 测试
 pnpm design                       # 由 design/axioms.json 重新生成 docs/design.md
@@ -20,7 +20,7 @@ pnpm design                       # 由 design/axioms.json 重新生成 docs/des
 
 ### 桌面 App（NSH 原生）
 
-MOGA Studio 的桌面版用 [NSH](https://nsh.dev) 写：对话、素材、时间线都是原生组件，只有视频预览在 WebView 里（它就是渲染用的舞台页，所以看到的就是渲染出来的）。
+MOGA 的桌面版用 [NSH](https://nsh.dev) 写：对话、素材、时间线都是原生组件，只有视频预览在 WebView 里（它就是渲染用的舞台页，所以看到的就是渲染出来的）。
 
 ```bash
 pnpm serve                         # 先起 MOGA 服务（127.0.0.1:8790）

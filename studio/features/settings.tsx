@@ -142,7 +142,7 @@ export function SettingsPane() {
           ]}
         />
       </Row>
-      <Row title="导览" body="一个指针带你走一遍 Studio：每个地方是做什么的，并且真的点给你看。">
+      <Row title="导览" body="一个指针带你走一遍 MOGA：每个地方是做什么的，并且真的点给你看。">
         <Button label="看一遍" icon="mouse-pointer-click" variant="tonal" size="sm" onPress={() => startGuide('studio')} testID="settings-guide" />
       </Row>
       <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
@@ -217,7 +217,7 @@ export function SettingsPane() {
       >
         <Folders />
       </Row>
-      <Row title="服务器" body={`Studio 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
+      <Row title="服务器" body={`MOGA 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
         <TextField
           value={address()}
           onChange={address.set}
