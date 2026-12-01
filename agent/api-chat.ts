@@ -29,7 +29,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     ];
     const calls: ToolCall[] = [];
     let text = '';
-    const usage = { input: 0, output: 0 };
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       const res = await fetch(`${api.url}/chat/completions`, {
@@ -48,8 +47,6 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
       if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
       const msg = rec(rec(body.choices?.[0]).message);
-      usage.input += Number(rec(body.usage).prompt_tokens) || 0;
-      usage.output += Number(rec(body.usage).completion_tokens) || 0;
       if (msg.reasoning_content) on({ kind: 'thinking', text: msg.reasoning_content });
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({
@@ -62,7 +59,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         text += (text ? '\n\n' : '') + msg.content;
         on({ kind: 'text', text: msg.content });
       }
-      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model, usage };
+      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model };
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -77,7 +74,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         messages.push({ role: 'tool', tool_call_id: tc.id, content: r.text.slice(0, 20000) || '(no output)' });
       }
     }
-    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, usage };
+    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model };
   } finally {
     tools.close();
   }

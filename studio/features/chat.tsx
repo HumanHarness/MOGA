@@ -1192,7 +1192,7 @@ function Previews(props: { drafts: Draft[] }) {
 const AT_END = 48;
 
 /** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
- * read back and it stays where you put it, with a button to go back down (and follow again). */
+ * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again). */
 function Messages() {
   let box: ScrollRef | undefined;
   const y = signal(0);
@@ -1233,8 +1233,9 @@ function Messages() {
         </View>
       </Scroll>
       <If when={!follow() && end() - y() >= AT_END}>
-        <View class="absolute top-(--space-3) right-(--space-3)">
-          <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={toEnd} testID="to-end" />
+        {/* a row of its own just above the composer, on the right, a gap apart from it */}
+        <View class="absolute right-(--space-5) bottom-(--space-2)">
+          <Button label={tr('chat.to_end')} icon="chevron-down" variant="tonal" size="sm" onPress={toEnd} testID="to-end" />
         </View>
       </If>
     </View>

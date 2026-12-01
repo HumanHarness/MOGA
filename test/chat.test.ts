@@ -271,7 +271,9 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
       const b = { name: 'set_props', ok: true };
       on({ kind: 'tool', call: b });
       on({ kind: 'text', text: 'fixed' });
-      return { text: 'found it\n\nfixed', tools: [a, b], usage: { input: 120, output: 30 } };
+      const used = { provider: 'anthropic', model: 'stub', input: 20, output: 30, cacheRead: 100, cacheWrite: 0 };
+      on({ kind: 'usage', usage: used, billing: 'subscription' });
+      return { text: 'found it\n\nfixed', tools: [a, b] };
     },
   };
   const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));

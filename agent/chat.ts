@@ -387,9 +387,12 @@ When the person says something is good or bad, record it with mark_example (scop
             }),
         },
         (e) => {
-          // what a model call used goes to the usage ledger, not into the conversation
-          if (e.kind === 'usage')
+          // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
+          if (e.kind === 'usage') {
+            const u = reply.usage ?? {};
+            reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
             return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+          }
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
           else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
           else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
@@ -403,7 +406,7 @@ When the person says something is good or bad, record it with mark_example (scop
         // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
         reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
         reply.status = 'done';
-        reply.usage = { ...r.usage, ms: Date.now() - Date.parse(reply.at) };
+        reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
         if (r.model) reply.model = r.model;
         if (r.session) c.session = r.session;
       })
