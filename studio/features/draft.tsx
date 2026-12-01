@@ -25,6 +25,9 @@ export const REF_ICON: Record<Ref['kind'], IconName> = {
   note: 'message-square',
   template: 'layout-template',
   reference: 'video',
+  codebase: 'folder-code',
+  code: 'file-code',
+  site: 'globe',
 };
 
 /** m:ss, with a tenth when either end of the stretch is not on a whole second. */
