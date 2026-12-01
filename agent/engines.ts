@@ -79,10 +79,10 @@ const claude: Engine = {
     const sdk = await import('@anthropic-ai/claude-agent-sdk');
     let stop!: () => void;
     const idle = new Promise<void>((r) => (stop = r));
-    async function* nothing() {
-      await idle;
-    }
-    const q = sdk.query({ prompt: nothing() as AsyncIterable<never>, options: { settingSources: ['user'] } });
+    const nothing: AsyncIterable<never> = {
+      [Symbol.asyncIterator]: () => ({ next: () => idle.then(() => ({ done: true as const, value: undefined as never })) }),
+    };
+    const q = sdk.query({ prompt: nothing, options: { settingSources: ['user'] } });
     try {
       const list = (await Promise.race([
         q.supportedModels(),
