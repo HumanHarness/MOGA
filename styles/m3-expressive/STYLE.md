@@ -53,6 +53,11 @@ motion:
       description: Draws a bar or rule out from its centre to its width.
       steps:
         - { prop: w, from: 0, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }
+    draw-on:
+      role: enter
+      description: A shape layer's stroke draws itself on from its start to its end (draw 0 → 1). For underlines, arrows, checkmarks and outlines.
+      steps:
+        - { prop: draw, from: 0, to: 1, ease: '{video.motion.ease.draw}' }
     press:
       role: emphasis
       description: A component is pressed and released (its pressed prop goes 0 → 1 → 0), like a tap.

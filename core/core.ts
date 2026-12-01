@@ -17,6 +17,7 @@ import type {
   UnknownMotion,
   Range,
   Segment,
+  StaggerFrom,
   Time,
   Tokens,
   TokenTree,
@@ -110,6 +111,62 @@ export function curveStats(spec: EaseSpec): CurveStats {
   const out = { overshoot: +Math.max(0, max - 1).toFixed(4), settle: spec.settle, peak: +peak.toFixed(2) };
   statsCache.set(key, out);
   return out;
+}
+
+// ---------------------------------------------------------------- stagger
+// Start offsets (seconds) for a group, after Anime.js stagger(): each unit waits `each` per step of distance from where
+// the wave starts. Points are unit centres (an index along a line, or x, y on the frame); a grid of layers waves out in
+// rings. ease (a named curve) bends the spread: "in(2)" bunches the first ones, "out(2)" the last. seed fixes random.
+export function staggerDelays(points: [number, number][], o: { each: number; from?: StaggerFrom; ease?: string; seed?: number }): number[] {
+  const n = points.length;
+  if (!n) return [];
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const from = o.from ?? 'first';
+  let d: number[];
+  if (from === 'random') {
+    let s = Math.abs(Math.floor(o.seed ?? 1)) % 2147483646 || 1;
+    const order = points.map((_, i) => [(s = (s * 16807) % 2147483647), i]).sort((a, b) => a[0] - b[0]);
+    d = Array.from({ length: n }, () => 0);
+    order.forEach(([, i], rank) => (d[i] = rank));
+  } else {
+    const origin: [number, number] =
+      typeof from === 'number'
+        ? points[clamp(Math.round(from), 0, n - 1)]
+        : Array.isArray(from)
+          ? [box[0] + (box[2] - box[0]) * from[0], box[1] + (box[3] - box[1]) * from[1]]
+          : from === 'last'
+            ? points[n - 1]
+            : from === 'center' || from === 'edges'
+              ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]
+              : points[0];
+    // one step of the wave is the usual gap between neighbouring units
+    const gaps = points
+      .map((p, i) => Math.min(...points.filter((_, j) => j !== i).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) || Infinity)))
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    const step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 1;
+    d = points.map((p) => Math.hypot(p[0] - origin[0], p[1] - origin[1]) / step);
+    if (from === 'edges') {
+      const m = Math.max(...d);
+      d = d.map((x) => m - x);
+    }
+  }
+  const max = Math.max(...d);
+  const f = o.ease ? namedEase(o.ease) : null;
+  return d.map((x) => +((f && max > 0 ? f(x / max) * max : x) * o.each).toFixed(4));
+}
+
+/** Start offsets of a split text's n units: props stagger (seconds a step, default one frame at 30 fps), staggerFrom, staggerEase, staggerSeed. */
+export function unitDelays(props: Record<string, unknown>, n: number, tokens: Tokens): number[] {
+  const each = Number(resolve(props.stagger as Value, tokens)) || 1 / 30;
+  const from = props.staggerFrom as StaggerFrom | undefined;
+  if (!from && !props.staggerEase) return Array.from({ length: n }, (_, i) => i * each);
+  return staggerDelays(
+    Array.from({ length: n }, (_, i) => [i, 0]),
+    { each, from, ease: props.staggerEase as string | undefined, seed: Number(props.staggerSeed) || 1 },
+  );
 }
 
 // ---------------------------------------------------------------- tokens
