@@ -10,7 +10,7 @@
 //       writes the source and the public key into studio/nsh.json "updater".
 //   node scripts/studio-release.ts package [--sign "<Developer ID Application: …>"] [--notary-profile <profile>]
 //       On each OS (macOS, then Windows and Linux): packages the Studio for this machine into out/release/ as the
-//       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS is universal). With --sign and
+//       archive the updater downloads (MOGA-<version>-<os>-<arch>.tar.gz / .zip; macOS gets one for Apple silicon and one for Intel). With --sign and
 //       --notary-profile (`xcrun notarytool store-credentials`) the macOS app is signed, notarized, stapled and
 //       archived again.
 //   node scripts/studio-release.ts upload
@@ -75,7 +75,7 @@ function repoOf(a: NshJson) {
 }
 
 type Download = { url: string; size: number; sha256: string };
-/** The website's key for an archive: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file is both. */
+/** The website's key for an archive: macos-arm64, macos-x64, windows-x64, linux-x64; a universal Mac file would be both. */
 function platformsOf(file: string): string[] {
   const m = /-(macos|windows|linux)-([a-z0-9_]+)\.(?:tar\.gz|zip)$/.exec(file);
   if (!m) return [];
@@ -151,28 +151,40 @@ if (command === 'keys') {
   const sign = flag('sign');
   const profile = flag('notary-profile');
   fs.mkdirSync(OUT, { recursive: true });
-  // one Mac download for Apple silicon and Intel alike
-  run('nsh', ['package', '--target', target, '-o', OUT, ...(target === 'macos' ? ['--arch', 'universal'] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
-  const archive = archives(a.version).find((f) => f.includes(`-${target}-`));
-  if (!archive) fail(`nsh package wrote no update archive for ${target} in ${OUT}`);
-  if (target === 'macos' && profile) {
-    if (!sign) fail('notarizing needs a Developer ID: give --sign too');
-    const bundle = `${a.name}.app`;
-    const zip = path.join(OUT, `${a.name}-notarize.zip`);
-    run('ditto', ['-c', '-k', '--keepParent', bundle, zip], OUT);
-    run('xcrun', ['notarytool', 'submit', zip, '--keychain-profile', profile, '--wait']);
-    run('xcrun', ['stapler', 'staple', bundle], OUT);
-    fs.rmSync(zip);
-    // the updater downloads the archive, so it must hold the stapled app, under the same name
-    run('tar', ['-czf', archive, bundle], OUT);
-  } else if (target === 'macos') {
-    console.log(
-      sign
-        ? 'Signed but not notarized: Gatekeeper stops it on other Macs. Give --notary-profile to ship.'
-        : 'Signed ad hoc: fine to test, but Gatekeeper stops it on other Macs. Give --sign and --notary-profile to ship.',
-    );
+  // an earlier package of this version (another arch, an unsigned try) would be taken for this one, then uploaded
+  for (const f of archives(a.version).filter((f) => f.includes(`-${target}-`))) fs.rmSync(f);
+  // a Mac download each for Apple silicon and Intel (smaller than one universal app); one build elsewhere
+  // nsh takes arm64 | x86_64 and names the archives aarch64 | x86_64
+  const builds =
+    target === 'macos'
+      ? [
+          { arch: 'arm64', file: 'aarch64' },
+          { arch: 'x86_64', file: 'x86_64' },
+        ]
+      : [{ arch: undefined, file: '' }];
+  for (const { arch, file } of builds) {
+    run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
+    const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
+    if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
+    if (target === 'macos' && profile) {
+      if (!sign) fail('notarizing needs a Developer ID: give --sign too');
+      const bundle = `${a.name}.app`;
+      const zip = path.join(OUT, `${a.name}-notarize.zip`);
+      run('ditto', ['-c', '-k', '--keepParent', bundle, zip], OUT);
+      run('xcrun', ['notarytool', 'submit', zip, '--keychain-profile', profile, '--wait']);
+      run('xcrun', ['stapler', 'staple', bundle], OUT);
+      fs.rmSync(zip);
+      // the updater downloads the archive, so it must hold the stapled app, under the same name
+      run('tar', ['-czf', archive, bundle], OUT);
+    } else if (target === 'macos') {
+      console.log(
+        sign
+          ? 'Signed but not notarized: Gatekeeper stops it on other Macs. Give --notary-profile to ship.'
+          : 'Signed ad hoc: fine to test, but Gatekeeper stops it on other Macs. Give --sign and --notary-profile to ship.',
+      );
+    }
+    console.log(`ready: ${archive}`);
   }
-  console.log(`ready: ${archive}`);
 } else if (command === 'upload') {
   const a = app();
   const repo = repoOf(a);
