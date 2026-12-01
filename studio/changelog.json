@@ -14,8 +14,8 @@
           "en": "Direct an agent in conversation: Claude Code, Codex, DeepSeek, or any model service with your own key. Quote messages, moments, circled regions and assets."
         },
         {
-          "zh": "网页版 trymoga.app：不用安装，打开就是完整的 Studio，先看样例工程，再接上模型做自己的视频。",
-          "en": "The web version at trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own."
+          "zh": "网页版 app.trymoga.app：不用安装，打开就是完整的 Studio，先看样例工程，再接上模型做自己的视频。",
+          "en": "The web version at app.trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own."
         },
         {
           "zh": "启动页：每次打开先到这里，说一句想做什么、挑一个 Agent，就新建工程开始做；也能打开样例工程跟着引导走，选浅色、深色或跟随系统，以及三种布局。",
