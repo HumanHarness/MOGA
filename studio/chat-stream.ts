@@ -28,18 +28,30 @@ class SignalState implements ChatState<UIMessage> {
 }
 class TurnChat extends AbstractChat<UIMessage> {}
 
-/** The agent's message in MOGA's shape, from the parts streamed so far. */
-export function fromParts(m: UIMessage): Pick<Message, 'text' | 'tools' | 'asks'> {
+type Streamed = Pick<Message, 'text' | 'tools' | 'thinking' | 'asks'>;
+
+/** The agent's message in MOGA's shape, from the parts streamed so far: each tool call and thought keeps its place in
+ * the text. */
+export function fromParts(m: UIMessage): Streamed {
   const text: string[] = [];
   const tools: NonNullable<Message['tools']> = [];
+  const thinking: NonNullable<Message['thinking']> = [];
   const asks: NonNullable<Message['asks']> = [];
+  // the length of the text the parts so far join into (below)
+  const at = () => text.reduce((n, x, k) => n + x.length + (k ? 2 : 0), 0);
   for (const p of m.parts) {
     if (p.type === 'text') text.push(p.text);
+    else if (p.type === 'reasoning') thinking.push({ text: p.text, at: at(), tools: tools.length });
     else if (p.type === 'data-ask') asks.push(p.data as NonNullable<Message['asks']>[number]);
     else if (p.type === 'dynamic-tool')
-      tools.push({ name: p.toolName, input: p.input, ...(p.state === 'output-error' ? { ok: false } : p.state === 'output-available' ? { ok: true } : {}) });
+      tools.push({
+        name: p.toolName,
+        input: p.input,
+        at: at(),
+        ...(p.state === 'output-error' ? { ok: false } : p.state === 'output-available' ? { ok: true } : {}),
+      });
   }
-  return { text: text.join('\n\n'), tools, asks };
+  return { text: text.join('\n\n'), tools, thinking, asks };
 }
 
 /** How long the stream may say nothing (the server says it is alive every 15 s) before the App stops waiting on it
@@ -50,7 +62,7 @@ const SILENT_MS = 45_000;
  * silent is dropped (`dropped`); the caller reads the turn from the server then. */
 export async function streamTurn(
   input: { chat: string; text: string; engine?: string; skill?: string; quotes?: Quote[]; refs?: Ref[] },
-  onReply: (m: Pick<Message, 'text' | 'tools' | 'asks'>) => void,
+  onReply: (m: Streamed) => void,
 ): Promise<{ error?: string; dropped?: boolean }> {
   let seen = Date.now();
   let dropped = false;

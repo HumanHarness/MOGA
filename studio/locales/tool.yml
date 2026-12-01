@@ -1,51 +1,409 @@
 # The Studio's words for tool, in English and Chinese. Keys name what a text is for; edit both languages together.
+# One per MOGA operation (ops/registry.ts) and per file or shell tool of the agents, as a chat lists the tools a reply used.
 _version: 2
 
+tool.Agent:
+  en: 'Hand off task'
+  zh: '委派子任务'
+tool.Bash:
+  en: 'Run command'
+  zh: '运行命令'
+tool.Edit:
+  en: 'Edit file'
+  zh: '编辑文件'
+tool.Glob:
+  en: 'Find files'
+  zh: '查找文件'
+tool.Grep:
+  en: 'Search files'
+  zh: '搜索文件内容'
+tool.LS:
+  en: 'List folder'
+  zh: '列出目录'
+tool.MultiEdit:
+  en: 'Edit file'
+  zh: '编辑文件'
+tool.NotebookEdit:
+  en: 'Edit notebook'
+  zh: '编辑笔记本'
+tool.Read:
+  en: 'Read file'
+  zh: '读取文件'
+tool.Skill:
+  en: 'Use skill'
+  zh: '使用技能'
+tool.Task:
+  en: 'Hand off task'
+  zh: '委派子任务'
+tool.TodoWrite:
+  en: 'Update to-dos'
+  zh: '更新待办'
+tool.ToolSearch:
+  en: 'Find tools'
+  zh: '查找工具'
+tool.WebFetch:
+  en: 'Read web page'
+  zh: '读取网页'
+tool.WebSearch:
+  en: 'Search the web'
+  zh: '搜索网页'
+tool.Write:
+  en: 'Write file'
+  zh: '写入文件'
+tool.accept_rule:
+  en: 'Accept rule'
+  zh: '采纳规则'
+tool.add_note:
+  en: 'Add note'
+  zh: '添加批注'
+tool.add_site:
+  en: 'Add website'
+  zh: '添加参考网站'
+tool.add_sound:
+  en: 'Add sound'
+  zh: '添加音效'
+tool.answer_agent:
+  en: 'Answer agent'
+  zh: '答复智能体'
+tool.answer_finding:
+  en: 'Answer finding'
+  zh: '回应评审意见'
+tool.browse:
+  en: 'Browse library'
+  zh: '浏览资源库'
+tool.cancel:
+  en: 'Cancel render job'
+  zh: '取消渲染任务'
+tool.cases:
+  en: 'List taste cases'
+  zh: '列出品味案例'
+tool.changes:
+  en: 'List changes'
+  zh: '列出改动'
+tool.chat_send:
+  en: 'Send message'
+  zh: '发送消息'
 tool.check_examples:
-  en: 'Checked bad examples'
+  en: 'Check bad examples'
   zh: '查反例'
+tool.ci:
+  en: 'Scene CI'
+  zh: '场景 CI'
+tool.clean:
+  en: 'Free disk space'
+  zh: '清理空间'
+tool.compare:
+  en: 'Compare with reference'
+  zh: '与参考视频对比'
+tool.delete_asset:
+  en: 'Delete asset'
+  zh: '删除素材'
+tool.delete_chat:
+  en: 'Delete chat'
+  zh: '删除对话'
+tool.delete_composition:
+  en: 'Delete composition'
+  zh: '删除合成'
+tool.delete_reference:
+  en: 'Remove reference video'
+  zh: '移除参考视频'
+tool.delete_site:
+  en: 'Remove website'
+  zh: '移除参考网站'
+tool.diff:
+  en: 'Compare versions'
+  zh: '比较版本'
+tool.distill:
+  en: 'Distill rules'
+  zh: '提炼规则'
+tool.export_item:
+  en: 'Export item'
+  zh: '导出条目'
+tool.export_project:
+  en: 'Export project'
+  zh: '导出项目'
+tool.features:
+  en: 'Measure layers'
+  zh: '度量图层'
+tool.find_media:
+  en: 'Find media'
+  zh: '查找媒体'
+tool.get_asset:
+  en: 'Read asset'
+  zh: '读取素材'
+tool.get_chat:
+  en: 'Read chat'
+  zh: '读取对话'
+tool.get_composition:
+  en: 'Read composition'
+  zh: '读取合成'
+tool.get_example:
+  en: 'Read example'
+  zh: '读取例子'
+tool.get_template:
+  en: 'Read template'
+  zh: '读取模板'
 tool.guard_example:
-  en: 'Guarded bad example'
+  en: 'Guard bad example'
   zh: '守护反例'
+tool.history:
+  en: 'Read history'
+  zh: '读取历史'
+tool.import_file:
+  en: 'Import file'
+  zh: '导入文件'
+tool.import_item:
+  en: 'Import item'
+  zh: '导入条目'
+tool.index_folder:
+  en: 'Index folder'
+  zh: '索引文件夹'
+tool.indexed_folders:
+  en: 'List indexed folders'
+  zh: '列出索引文件夹'
+tool.info:
+  en: 'Read project summary'
+  zh: '读取项目概况'
+tool.jobs:
+  en: 'Check render jobs'
+  zh: '查看渲染任务'
 tool.judge:
   en: 'Model review'
   zh: '模型评审'
+tool.layers_at:
+  en: 'Find layers on screen'
+  zh: '查看画面图层'
+tool.link_codebase:
+  en: 'Link codebase'
+  zh: '关联代码库'
+tool.link_reference:
+  en: 'Link reference video'
+  zh: '关联参考视频'
 tool.lint:
   en: 'Lint'
   zh: '检查'
+tool.list_assets:
+  en: 'List assets'
+  zh: '列出素材'
+tool.list_chats:
+  en: 'List chats'
+  zh: '列出对话'
+tool.list_codebases:
+  en: 'List codebases'
+  zh: '列出代码库'
+tool.list_components:
+  en: 'List components'
+  zh: '列出组件'
+tool.list_compositions:
+  en: 'List compositions'
+  zh: '列出合成'
+tool.list_dimensions:
+  en: 'List dimensions'
+  zh: '列出评分维度'
+tool.list_engines:
+  en: 'List agents'
+  zh: '列出智能体'
+tool.list_examples:
+  en: 'List examples'
+  zh: '列出例子'
+tool.list_media:
+  en: 'List media'
+  zh: '列出媒体'
+tool.list_motion:
+  en: 'List motion presets'
+  zh: '列出动效预设'
+tool.list_notes:
+  en: 'List notes'
+  zh: '列出批注'
+tool.list_phrases:
+  en: 'List phrases'
+  zh: '列出常用评语'
+tool.list_plugins:
+  en: 'List plugins'
+  zh: '列出插件'
+tool.list_projects:
+  en: 'List projects'
+  zh: '列出项目'
+tool.list_providers:
+  en: 'List model services'
+  zh: '列出模型服务'
+tool.list_references:
+  en: 'List reference videos'
+  zh: '列出参考视频'
+tool.list_sites:
+  en: 'List websites'
+  zh: '列出参考网站'
+tool.list_skills:
+  en: 'List skills'
+  zh: '列出技能'
+tool.list_strings:
+  en: 'List translations'
+  zh: '列出译文'
+tool.list_styles:
+  en: 'List style packages'
+  zh: '列出风格包'
+tool.list_templates:
+  en: 'List templates'
+  zh: '列出模板'
+tool.list_tokens:
+  en: 'List tokens'
+  zh: '列出设计令牌'
+tool.make_folder:
+  en: 'Make folder'
+  zh: '新建文件夹'
 tool.mark_example:
-  en: 'Saved example'
+  en: 'Save example'
   zh: '记录例子'
+tool.motion:
+  en: 'Read motion table'
+  zh: '读取动效表'
+tool.move_to_folder:
+  en: 'Move to folder'
+  zh: '移入文件夹'
+tool.move_track:
+  en: 'Move track'
+  zh: '移动轨道'
+tool.new_chat:
+  en: 'New chat'
+  zh: '新建对话'
 tool.new_composition:
   en: 'New composition'
   zh: '新建合成'
+tool.new_project:
+  en: 'New project'
+  zh: '新建项目'
+tool.open_project:
+  en: 'Open project'
+  zh: '打开项目'
 tool.patch_composition:
-  en: 'Edited document'
+  en: 'Edit document'
   zh: '改文档'
+tool.pick_variant:
+  en: 'Pick variant'
+  zh: '选定方案'
 tool.preview:
   en: 'Preview'
   zh: '预览'
 tool.promote_example:
-  en: 'Reused good example'
+  en: 'Reuse good example'
   zh: '复用正例'
+tool.put_asset:
+  en: 'Save asset'
+  zh: '保存素材'
+tool.put_composition:
+  en: 'Save composition'
+  zh: '保存合成'
+tool.put_strings:
+  en: 'Save translations'
+  zh: '保存译文'
+tool.rate_example:
+  en: 'Rate example'
+  zh: '给例子评分'
 tool.redo:
   en: 'Redo'
   zh: '重做'
+tool.reference_frame:
+  en: 'Look at reference'
+  zh: '看参考画面'
+tool.remove_dimension:
+  en: 'Remove dimension'
+  zh: '移除评分维度'
+tool.remove_example:
+  en: 'Delete example'
+  zh: '删除例子'
+tool.remove_folder:
+  en: 'Remove folder'
+  zh: '移除文件夹'
+tool.rename_chat:
+  en: 'Rename chat'
+  zh: '重命名对话'
+tool.rename_folder:
+  en: 'Rename folder'
+  zh: '重命名文件夹'
+tool.render:
+  en: 'Render'
+  zh: '渲染'
+tool.reply_note:
+  en: 'Reply to note'
+  zh: '回复批注'
+tool.resolve_note:
+  en: 'Resolve note'
+  zh: '解决批注'
+tool.restore:
+  en: 'Restore version'
+  zh: '恢复版本'
+tool.review_change:
+  en: 'Review change'
+  zh: '审阅改动'
+tool.review_note:
+  en: 'Review fix'
+  zh: '审阅修改'
+tool.search:
+  en: 'Search'
+  zh: '搜索'
+tool.set_dimension:
+  en: 'Set dimension'
+  zh: '设评分维度'
 tool.set_format:
-  en: 'Changed format'
+  en: 'Change format'
   zh: '改画幅帧率'
+tool.set_keyframe:
+  en: 'Set keyframe'
+  zh: '设关键帧'
 tool.set_motion:
-  en: 'Changed motion'
+  en: 'Change motion'
   zh: '改动效'
+tool.set_phrase:
+  en: 'Edit phrase'
+  zh: '编辑常用评语'
 tool.set_props:
-  en: 'Changed props'
+  en: 'Change props'
   zh: '改属性'
+tool.set_provider:
+  en: 'Set model service'
+  zh: '设置模型服务'
+tool.sheet:
+  en: 'Contact sheet'
+  zh: '生成画面总览'
+tool.show:
+  en: 'Read old version'
+  zh: '查看旧版本'
+tool.show_in_studio:
+  en: 'Show in MOGA'
+  zh: '在 MOGA 中展示'
+tool.snapshot:
+  en: 'Name version'
+  zh: '命名版本'
+tool.stagger_layers:
+  en: 'Stagger layers'
+  zh: '错开图层'
 tool.still:
-  en: 'Looked at frame'
+  en: 'Look at frame'
   zh: '看画面'
+tool.stop_chat:
+  en: 'Stop chat'
+  zh: '停止对话'
+tool.taste:
+  en: 'Read taste'
+  zh: '读取品味'
+tool.timeline:
+  en: 'Read timeline'
+  zh: '读取时间线'
+tool.trail:
+  en: 'Read note history'
+  zh: '读取批注历程'
 tool.undo:
   en: 'Undo'
   zh: '撤回'
+tool.undo_state:
+  en: 'Check undo'
+  zh: '查看撤回状态'
+tool.unlink_codebase:
+  en: 'Unlink codebase'
+  zh: '取消关联代码库'
+tool.update_original:
+  en: 'Update original'
+  zh: '更新原件'
 tool.use_template:
-  en: 'Inserted template'
+  en: 'Insert template'
   zh: '插入模板'
