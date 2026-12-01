@@ -29,8 +29,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO = path.join(REPO, 'studio');
 const MANIFEST = path.join(STUDIO, 'nsh.json');
 const OUT = path.join(REPO, 'out/release');
