@@ -81,5 +81,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:library', { timeout: 10000 });
     await app.wait(1200);
     await app.screenshot(out(`library-${colorScheme}`));
-  }, 90000);
+
+    // a reference video as a tab, a part of its frame circled
+    await app.press('id:segment-assets');
+    await app.press('label:打开参考 reference');
+    await app.waitFor('label:参考 reference', { timeout: 10000 });
+    await app.type('id:clock', '12');
+    await app.wait(1500);
+    await app.press('id:circle');
+    await app.drag('id:circle-area', { x: 300, y: 160 });
+    await app.wait(800);
+    await app.screenshot(out(`reference-${colorScheme}`));
+    await app.press('label:取消选中');
+
+    // a project plugin's panel on the rail, then settings
+    await app.press('id:rail-marks');
+    await app.wait(2000);
+    await app.screenshot(out(`plugin-${colorScheme}`));
+    await app.press('id:rail-settings');
+    await app.waitFor('id:settings', { timeout: 5000 });
+    await app.wait(600);
+    await app.screenshot(out(`settings-${colorScheme}`));
+  }, 120000);
 }

@@ -36,18 +36,20 @@ const label = (t: number, major: number) => {
   return `${m}:${(major < 1 ? s.toFixed(1) : Math.round(s).toString()).padStart(major < 1 ? 4 : 2, '0')}`;
 };
 
-const TYPE_ICON: Record<string, IconName> = { text: 'type', image: 'image', rect: 'rectangle-horizontal', component: 'component' };
+const TYPE_ICON: Record<string, IconName> = { text: 'type', image: 'image', rect: 'rectangle-horizontal', component: 'component', video: 'video' };
 const TYPE_TINT: Record<string, string> = {
   text: 'bg-primary-container',
   component: 'bg-tertiary-container',
   image: 'bg-secondary-container',
   rect: 'bg-surface-container-highest',
+  video: 'bg-secondary-container',
 };
 const TYPE_INK: Record<string, string> = {
   text: 'text-on-primary-container',
   component: 'text-on-tertiary-container',
   image: 'text-on-secondary-container',
   rect: 'text-foreground',
+  video: 'text-on-secondary-container',
 };
 
 // ---- the bar above the lanes: what is selected, the stretch it is about, and what to say about it
