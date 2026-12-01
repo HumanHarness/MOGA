@@ -10,7 +10,7 @@ import { computed, effect, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
 import type { Example, Note, Timeline } from '../api';
 import { answerFinding, composition, fmt, playhead, quote, resolveNote, selection, timeline, type Selection } from '../store';
@@ -62,7 +62,6 @@ const focused = signal<string | null>(null);
 
 function Bar() {
   const tl = timeline;
-  const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
   const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
     <View>
@@ -93,64 +92,90 @@ function Bar() {
         <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
         <IconButton icon="zoom-in" label="放大" size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </PanelHeader>
-      <If when={note()}>
-        <View class="flex-row items-start gap-(--space-3) bg-surface-container-low px-(--space-4) py-(--space-3)" testID="note-focus">
-          <Icon name={note()!.author === 'judge' ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
-          <View class="flex-1 gap-(--space-1)">
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {`${note()!.author === 'judge' ? '模型评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${note()!.status === 'resolved' ? ' · 已解决' : ''}`}
-            </Text>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
-            <If when={note()!.resolution && !note()!.answer}>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`处理：${note()!.resolution}`}</Text>
-            </If>
-            <If when={note()!.answer}>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="finding-answer">
-                {`${
-                  note()!.answer === 'agreed'
-                    ? `同意：记成了${note()!.verdict === 'good' ? '正例' : '反例'}${note()!.verdict === 'good' ? '' : '，等着修'}`
-                    : '不同意：下次评审不会再这样说'
-                }${note()!.why ? ` · ${note()!.why}` : ''}`}
-              </Text>
-            </If>
-            {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
-            <If when={note()!.author === 'judge' && !note()!.answer}>
-              <If when={answering()}>
-                <View class="flex-row items-center gap-(--space-2) pt-(--space-1)">
-                  <View class="flex-1">
-                    <TextField
-                      value={why()}
-                      onChange={why.set}
-                      onSubmit={() => answer(note())}
-                      autoFocus
-                      label={answering() === 'agree' ? '同意，因为' : '不同意，因为'}
-                      placeholder="可以不写"
-                      testID="finding-why"
-                    />
-                  </View>
-                  <Button label="确定" icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
-                  <IconButton icon="x" label="取消" size="sm" onPress={() => answering.set(null)} />
-                </View>
-              </If>
-              <If when={!answering()}>
-                <View class="flex-row items-center gap-(--space-2) pt-(--space-1)">
-                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                    {`模型觉得这里${note()!.verdict === 'good' ? '好' : '不好'}，你同意吗？`}
-                  </Text>
-                  <Button label="同意" icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
-                  <Button label="不同意" icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
-                </View>
-              </If>
-            </If>
-          </View>
-          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
-          <If when={note()!.status === 'open'}>
-            <Button label="解决" icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
-          </If>
+    </View>
+  );
+}
+
+/**
+ * The note picked on its lane, floating just under that lane next to where it sits (a tooltip, not a band of the
+ * panel): who said it, when, what, and for a model's finding, whether the person agrees.
+ */
+const LANE = 28 + 4; // h-7 and the gap under it
+function NoteCard() {
+  const tl = timeline;
+  const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
+  const W = 380;
+  // under its own lane (comments are the third lane, findings the fourth), beside its start, kept inside the lanes
+  const top = computed(() => LANE * (note()?.author === 'judge' ? 4 : 3) + 4);
+  const x = computed(() => {
+    const n = note();
+    return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
+  });
+  const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
+  const judge = () => note()!.author === 'judge';
+  return (
+    <If when={note()}>
+      <View
+        class="absolute gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg"
+        style={{ top: top(), left: 160 + 4 + x(), width: W }}
+        testID="note-focus"
+      >
+        {/* who, when, on what */}
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
+          <Text class={`flex-1 truncate ${small}`}>
+            {`${judge() ? 'AI 评审' : note()!.author === 'human' ? '我' : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${note()!.status === 'resolved' ? ' · 已解决' : ''}`}
+          </Text>
+          <IconButton icon="quote" label="引用" size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
           <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
         </View>
-      </If>
-    </View>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
+        <If when={note()!.resolution && !note()!.answer}>
+          <Text class={small}>{`处理：${note()!.resolution}`}</Text>
+        </If>
+        <If when={note()!.answer}>
+          <Text class={small} testID="finding-answer">
+            {`${
+              note()!.answer === 'agreed'
+                ? `同意：记成了${note()!.verdict === 'good' ? '正例' : '反例'}${note()!.verdict === 'good' ? '' : '，等着修'}`
+                : '不同意：下次评审不会再这样说'
+            }${note()!.why ? ` · ${note()!.why}` : ''}`}
+          </Text>
+        </If>
+        {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
+        <If when={judge() && !note()!.answer}>
+          <If when={answering()}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <View class="flex-1">
+                <TextField
+                  value={why()}
+                  onChange={why.set}
+                  onSubmit={() => answer(note())}
+                  autoFocus
+                  label={answering() === 'agree' ? '同意，因为' : '不同意，因为'}
+                  placeholder="可以不写"
+                  testID="finding-why"
+                />
+              </View>
+              <Button label="确定" icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
+              <IconButton icon="x" label="取消" size="sm" onPress={() => answering.set(null)} />
+            </View>
+          </If>
+          <If when={!answering()}>
+            <View class="flex-row items-center gap-(--space-2)">
+              <Text class={`flex-1 ${small}`}>{`AI 觉得这里${note()!.verdict === 'good' ? '好' : '不好'}，你同意吗？`}</Text>
+              <Button label="同意" icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
+              <Button label="不同意" icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
+            </View>
+          </If>
+        </If>
+        <If when={!judge() && note()!.status === 'open'}>
+          <View class="flex-row justify-end">
+            <Button label="解决" icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+          </View>
+        </If>
+      </View>
+    </If>
   );
 }
 
@@ -373,10 +398,22 @@ function Scenes(props: { tl: Timeline; pps: number }) {
   );
 }
 
+/** A model finding waiting for an answer says which way it leans (good or bad); answered and resolved ones go quiet. */
+const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
+const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : n.author !== 'judge' ? 'bg-primary-container' : n.verdict === 'good' ? 'bg-good' : 'bg-bad');
+const ink = (n: Note): Tone =>
+  !waiting(n) ? 'muted-foreground' : n.author !== 'judge' ? 'on-primary-container' : n.verdict === 'good' ? 'good-foreground' : 'bad-foreground';
+const INK_TEXT: Partial<Record<Tone, string>> = {
+  'muted-foreground': 'text-muted-foreground',
+  'on-primary-container': 'text-on-primary-container',
+  'good-foreground': 'text-good-foreground',
+  'bad-foreground': 'text-bad-foreground',
+};
+
 /** Comments (notes) as chips over the stretch they are about: open ones in the accent, resolved ones quiet. */
-function Comments(props: { notes: Note[]; pps: number }) {
+function Comments(props: { notes: Note[]; pps: number; testID: string }) {
   return (
-    <Lane row={ROW.lane} testID="comments-lane">
+    <Lane row={ROW.lane} testID={props.testID}>
       {props.notes.map((n) => {
         const w = n.to !== undefined ? Math.max(22, (n.to - n.t) * props.pps) : 22;
         const open = n.status === 'open';
@@ -387,23 +424,13 @@ function Comments(props: { notes: Note[]; pps: number }) {
               seek(n.t);
             }}
             selected={focused() === n.id}
-            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${open ? 'bg-primary-container' : 'bg-muted opacity-60'} selected:bg-primary-container selected:opacity-100`}
+            class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(n)} selected:opacity-100`}
             style={{ left: n.t * props.pps, width: w }}
             accessibilityLabel={`批注：${n.text}`}
             testID={`note-${n.id}`}
           >
-            <Icon
-              name={n.author === 'judge' ? 'sparkles' : open ? 'message-square' : 'check'}
-              size={16}
-              tone={open ? 'on-primary-container' : 'muted-foreground'}
-            />
-            {w > 60 ? (
-              <Text
-                class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${open ? 'text-on-primary-container' : 'text-muted-foreground'}`}
-              >
-                {n.text}
-              </Text>
-            ) : null}
+            <Icon name={n.author === 'judge' ? 'sparkles' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+            {w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
           </Press>
         );
       })}
@@ -536,75 +563,83 @@ export function TimelinePanel() {
   const d = computed(() => tl()?.duration || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
+  // people's comments and the model's findings each get a lane
+  const people = computed(() => (tl()?.notes ?? []).filter((n) => n.author !== 'judge'));
+  const findings = computed(() => (tl()?.notes ?? []).filter((n) => n.author === 'judge'));
   return (
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        {/* the ruler family stays put; the tracks scroll under it */}
-        <View class="flex-row">
-          <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-            <Press
-              onPress={() => {
-                pickComposition();
-                frameAll();
-              }}
-              selected={same(selection(), { scope: 'composition' })}
-              class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
-              accessibilityLabel="选中整段"
-              testID="select-composition"
-            >
-              <Icon name="film" size={16} tone="muted-foreground" />
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
-            </Press>
-            <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-            <HeaderCell title={`批注 ${tl()!.notes.filter((n) => n.status === 'open').length || ''}`} icon="message-square" row={ROW.lane} />
-            <HeaderCell title="评价" icon="thumbs-up" row={ROW.lane} />
-          </View>
-          <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
-            <Ruler pps={pps()} d={d()} />
-            <Scenes tl={tl()!} pps={pps()} />
-            <Comments notes={tl()!.notes} pps={pps()} />
-            <Verdicts tl={tl()!} pps={pps()} />
-          </View>
-        </View>
-        <Scroll class="flex-1">
+        <View class="relative flex-1">
+          {/* the ruler family stays put; the tracks scroll under it */}
           <View class="flex-row">
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-              {tl()!.tracks.map((t) => (
-                <HeaderCell
-                  title={t.track}
-                  icon={TYPE_ICON[t.type] ?? 'box'}
-                  row={ROW.track}
-                  onPress={() => pickTrack(t.track)}
-                  selected={same(selection(), { scope: 'track', track: t.track })}
-                  testID={`track-header-${t.track}`}
-                />
-              ))}
+              <Press
+                onPress={() => {
+                  pickComposition();
+                  frameAll();
+                }}
+                selected={same(selection(), { scope: 'composition' })}
+                class={`${ROW.ruler} mb-(--space-1) flex-row items-center gap-(--space-2) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container`}
+                accessibilityLabel="选中整段"
+                testID="select-composition"
+              >
+                <Icon name="film" size={16} tone="muted-foreground" />
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
+              </Press>
+              <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
+              <HeaderCell title={`批注 ${people().filter((n) => n.status === 'open').length || ''}`} icon="message-square" row={ROW.lane} />
+              <HeaderCell title={`AI 评审 ${findings().filter((n) => !n.answer && n.status === 'open').length || ''}`} icon="sparkles" row={ROW.lane} />
+              <HeaderCell title="评价" icon="thumbs-up" row={ROW.lane} />
             </View>
-            <View class="flex-1">
-              {tl()!.tracks.map((t, i) => (
-                <Track tl={tl()!} t={t} pps={pps()} index={i} />
-              ))}
+            <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
+              <Ruler pps={pps()} d={d()} />
+              <Scenes tl={tl()!} pps={pps()} />
+              <Comments notes={people()} pps={pps()} testID="comments-lane" />
+              <Comments notes={findings()} pps={pps()} testID="findings-lane" />
+              <Verdicts tl={tl()!} pps={pps()} />
             </View>
           </View>
-        </Scroll>
-        <If when={zoom() > 1}>
-          <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: 160 }}>
-            <Slider
-              value={Math.min(left(), maxLeft())}
-              min={0}
-              max={Math.max(maxLeft(), 0.01)}
-              step={1 / 30}
-              onChange={({ value }) => left.set(value as number)}
-              accessibilityLabel="时间线位置"
-              class="h-5 flex-1 justify-center"
-              trackClass="h-1 rounded-(--radius-full) bg-muted"
-              rangeClass="rounded-(--radius-full) bg-transparent"
-              thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
-              testID="timeline-scroll"
-            />
-          </View>
-        </If>
+          <Scroll class="flex-1">
+            <View class="flex-row">
+              <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
+                {tl()!.tracks.map((t) => (
+                  <HeaderCell
+                    title={t.track}
+                    icon={TYPE_ICON[t.type] ?? 'box'}
+                    row={ROW.track}
+                    onPress={() => pickTrack(t.track)}
+                    selected={same(selection(), { scope: 'track', track: t.track })}
+                    testID={`track-header-${t.track}`}
+                  />
+                ))}
+              </View>
+              <View class="flex-1">
+                {tl()!.tracks.map((t, i) => (
+                  <Track tl={tl()!} t={t} pps={pps()} index={i} />
+                ))}
+              </View>
+            </View>
+          </Scroll>
+          <If when={zoom() > 1}>
+            <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: 160 }}>
+              <Slider
+                value={Math.min(left(), maxLeft())}
+                min={0}
+                max={Math.max(maxLeft(), 0.01)}
+                step={1 / 30}
+                onChange={({ value }) => left.set(value as number)}
+                accessibilityLabel="时间线位置"
+                class="h-5 flex-1 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-transparent"
+                thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
+                testID="timeline-scroll"
+              />
+            </View>
+          </If>
+          <NoteCard />
+        </View>
       </If>
     </Panel>
   );
