@@ -1,0 +1,107 @@
+// A stage page in the tab (DP9): the same runtime/stage.html the desktop renders with, in a same-origin iframe, fed the
+// document directly. It stands in for the Playwright page the renderer and the checks drive: evaluate a function in
+// the page, wait for one to be true, and take a picture of a frame.
+import type { Project, Target } from '../../ops/project.ts';
+
+export type Theme = 'light' | 'dark';
+export type StageMeta = { duration: number; fps: number; width: number; height: number };
+type StageWindow = Window & {
+  renderFrameIndex(n: number): void;
+  renderFrame(t: number): void;
+  mogaCapture(scale: number): Promise<HTMLCanvasElement>;
+  mogaSettled(): Promise<void>;
+};
+
+export const STAGE_URL = new URL('stage.html', document.baseURI).href;
+
+/** The document and tokens the stage needs for a target, the way the desktop stage server answers /api/stage. */
+export function stagePayload(project: Project, tg: Target, theme?: Theme) {
+  const doc = tg.asset ? project.assetDoc(tg.asset, tg.lang) : project.stageDoc(tg.composition || '', tg.lang);
+  if (theme) doc.meta = { ...doc.meta, theme };
+  return { doc, tokens: project.tokens() };
+}
+
+export class StagePage {
+  readonly frame: HTMLIFrameElement;
+  readonly errors: string[] = [];
+  meta: StageMeta = { duration: 0, fps: 30, width: 1920, height: 1080 };
+  scale = 1;
+  private constructor(frame: HTMLIFrameElement) {
+    this.frame = frame;
+  }
+
+  /** Opens a stage off screen at the composition's size times scale, loaded with the target. */
+  static async open(project: Project, tg: Target, theme?: Theme, { scale = 1 }: { scale?: number } = {}): Promise<StagePage> {
+    const payload = stagePayload(project, tg, theme);
+    // laid out at full size, so text wraps and the checks measure exactly as in a render; pictures are scaled
+    const w = payload.doc.meta?.width ?? 1920;
+    const h = payload.doc.meta?.height ?? 1080;
+    const frame = document.createElement('iframe');
+    Object.assign(frame.style, { position: 'fixed', left: '-20000px', top: '0', width: `${w}px`, height: `${h}px`, border: '0', pointerEvents: 'none' });
+    frame.setAttribute('aria-hidden', 'true');
+    frame.src = STAGE_URL;
+    const page = new StagePage(frame);
+    page.scale = scale;
+    const loaded = new Promise<void>((ok) => frame.addEventListener('load', () => ok(), { once: true }));
+    document.body.appendChild(frame);
+    await loaded;
+    const win = frame.contentWindow!;
+    win.addEventListener('error', (e) => page.errors.push(e.message));
+    page.meta = await page.load(payload);
+    return page;
+  }
+
+  load(payload: { doc: unknown; tokens: unknown }): Promise<StageMeta> {
+    const win = this.frame.contentWindow!;
+    return new Promise((ok, fail) => {
+      const t = setTimeout(() => fail(new Error('the stage did not load in 20 s')), 20000);
+      const on = (e: MessageEvent) => {
+        if (e.source !== win || typeof e.data !== 'string') return;
+        const m = JSON.parse(e.data);
+        if (m.type !== 'loaded') return;
+        clearTimeout(t);
+        removeEventListener('message', on);
+        ok({ duration: m.duration, fps: m.fps, width: m.width, height: m.height });
+      };
+      addEventListener('message', on);
+      win.postMessage(JSON.stringify({ type: 'load', ...payload }), '*');
+    });
+  }
+
+  get window(): StageWindow {
+    return this.frame.contentWindow as StageWindow;
+  }
+
+  /** Runs a self-contained function inside the stage page, the way Playwright's page.evaluate does. */
+  async evaluate<A, R>(fn: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+    const inPage = (this.window as unknown as { eval(s: string): (a: A) => R }).eval(`(${fn.toString()})`);
+    return await inPage(arg as A);
+  }
+
+  async waitForFunction(fn: () => unknown, { timeout = 10000 } = {}): Promise<void> {
+    const end = Date.now() + timeout;
+    while (!(await this.evaluate(fn))) {
+      if (Date.now() > end) throw new Error('timed out waiting in the stage page');
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  }
+
+  /** Inspect, the render-level checks, is part of the web stage already. */
+  async addScriptTag(_o: unknown): Promise<void> {}
+
+  /** Paints frame n and takes a picture of it at the page's size. */
+  async capture(n: number, scale = this.scale): Promise<HTMLCanvasElement> {
+    this.window.renderFrameIndex(n);
+    await this.window.mogaSettled();
+    return this.window.mogaCapture(scale);
+  }
+
+  async close(): Promise<void> {
+    this.frame.remove();
+  }
+}
+
+export async function canvasPng(c: HTMLCanvasElement): Promise<Uint8Array> {
+  const blob = await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('could not encode PNG'))), 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}

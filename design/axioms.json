@@ -36,13 +36,18 @@
         "styles/",
         "vendor/m3e-kit/",
         "ops/library.ts",
+        "ops/feedback.ts",
         "ops/references.ts",
+        "ops/codebases.ts",
+        "ops/sites.ts",
+        "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
         "ops/history.ts",
         "ops/trail.ts",
         "ops/projects.ts",
-        "ops/exchange.ts"
+        "ops/exchange.ts",
+        "ops/review.ts"
       ],
       "dependsOn": [],
       "children": [
@@ -59,7 +64,7 @@
         {
           "id": "FR1.3",
           "fr": "Share colours, shapes and motion feel with the product.",
-          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas."
+          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas; the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use."
         },
         {
           "id": "FR1.4",
@@ -85,6 +90,11 @@
           "id": "FR1.8",
           "fr": "Keep every judgement a person makes about a video, good or bad, with exactly what was judged.",
           "dp": "DP1.8 Examples: a verdict, a scope (the whole video, a span, a moment with a circled region, a scene, a track, a layer or an asset), a note, the frame and a snapshot with a fingerprint of the judged element."
+        },
+        {
+          "id": "FR1.9",
+          "fr": "Let a person keep or take back each part of a change on its own, after seeing it before and after.",
+          "dp": "DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage."
         }
       ]
     },
@@ -179,6 +189,14 @@
       "level": 7,
       "modules": ["app/src/", "studio/"],
       "dependsOn": ["DP1", "DP2", "DP6"]
+    },
+    {
+      "id": "FR9",
+      "fr": "Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.",
+      "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach.",
+      "level": 8,
+      "modules": ["web/"],
+      "dependsOn": ["DP1", "DP2", "DP3", "DP6", "DP7", "DP8"]
     }
   ],
   "tooling": {

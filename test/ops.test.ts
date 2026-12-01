@@ -46,6 +46,9 @@ test('a preset late in a scene trips motion/unsettled; moving it back clears it'
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));
+  // a { light, dark } object is not drawn by the stage, so it is an error, not a silent no-op
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: { light: '#3b2414', dark: '#f3e6c8' } } });
+  assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/theme-object'));
   await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
@@ -475,4 +478,80 @@ test('a project adds Studio panels as plugins, and a refining note names what it
   const n = await run('add_note', { composition: 'teaser', t: 5, to: 10, text: '8 秒那里有个东西太快了' });
   const precise = await run('add_note', { composition: 'teaser', t: 7.8, to: 8.4, layer: 'cta', text: 'ctaButton 按下太快', author: 'agent', refines: n.id });
   assert.equal(precise.refines, n.id);
+});
+
+test('fast-forwarding footage (its in keyed linearly) is not linear motion', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const s = doc.scenes[0];
+  s.layers.unshift({
+    id: 'clip',
+    type: 'video',
+    props: { src: '/media/clip.mp4', in: 0, x: 960, y: 540, w: 1920, h: 1080 },
+    anim: [{ prop: 'in', to: 14, at: 0.5, ease: 'linear', dur: 2 }],
+    bleed: true,
+  });
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const issues = (await run('lint', { composition: 'teaser', render: false })).issues;
+    assert.ok(!issues.some((x: any) => x.rule === 'motion/linear' && String(x.layer ?? x.where ?? x.message).includes('clip')));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('a scene held on footage is not a dead hold: the clip keeps playing', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const s = doc.scenes[0];
+  s.end = s.start + 9; // long enough that the still layers leave a dead hold
+  doc.scenes = [s];
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const dead = async () => (await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'motion/dead-hold');
+    assert.ok(await dead());
+    s.layers.unshift({ id: 'clip', type: 'video', props: { src: '/media/clip.mp4', x: 960, y: 540, w: 1920, h: 1080 }, bleed: true });
+    await run('put_composition', { name: 'teaser', composition: doc });
+    assert.ok(!(await dead()));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
+test('marks in the library count as taste cases next to review notes', async () => {
+  const e = await run('mark_example', {
+    verdict: 'bad',
+    scope: 'layer',
+    composition: 'teaser',
+    scene: 'intro',
+    layer: 'headline',
+    note: 'bounces too much',
+    still: false,
+  });
+  try {
+    // a mark is the same feedback record as a review note, so its case carries the record's own id
+    const c = (await run('cases', {})).find((x: any) => x.id === 'teaser#' + e.id);
+    assert.ok(c, 'the mark is a case');
+    assert.equal(c.verdict, 'bad');
+    assert.ok(c.layerType);
+    assert.match(c.text, /bounces/);
+  } finally {
+    await run('remove_example', { id: e.id }).catch(() => {});
+  }
+});
+
+test('add_sound puts an imported file under the video and refuses one that is not there', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/bgm.mp3'), '');
+  try {
+    const r = await run('add_sound', { composition: 'teaser', src: '/media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    assert.deepEqual(r.sounds.at(-1), { src: 'media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
 });

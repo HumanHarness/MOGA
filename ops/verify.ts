@@ -10,6 +10,7 @@ import type { Compiled, Note } from '../core/types.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
+import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
@@ -191,9 +192,7 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
       visualDiffs: diffs,
       sheets,
       // a "good" case is a keeper, not something to fix
-      openNotes: tg.composition
-        ? (ctx.project.get('compositions', tg.composition).notes || []).filter((n) => n.status !== 'resolved' && n.verdict !== 'good')
-        : [],
+      openNotes: tg.composition ? notesOf(ctx.project, tg.composition).filter((n) => !n.mark && n.status !== 'resolved' && n.verdict !== 'good') : [],
     });
   }
   const failed = results.filter((r) => r.errors || r.visualDiffs.length);

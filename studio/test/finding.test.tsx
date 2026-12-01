@@ -8,7 +8,7 @@ const real = '三张卡片依次出场，节奏清楚';
 const wrong = '结尾 logo 太小，看不清';
 
 test('answer a model finding (light)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
   await app.press(`label:AI 评审：${real}`);
   await app.waitFor('id:finding-agree', { timeout: 5000 });
@@ -26,7 +26,7 @@ test('answer a model finding (light)', async () => {
 }, 60000);
 
 test('answered findings say what was decided (dark)', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
   await app.press(`label:AI 评审：${real}`);
   await app.waitFor('id:finding-answer', { timeout: 5000 });

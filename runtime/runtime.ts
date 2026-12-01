@@ -63,9 +63,9 @@ type Theme = 'light' | 'dark';
         }
         e.classList.add('layer', l.type);
         e.dataset.layer = l.id;
-        if (l.type === 'image') {
+        if (l.type === 'image' || l.type === 'video') {
           const img = document.createElement('img');
-          img.src = String(l.props.src);
+          if (l.type === 'image') img.src = local(String(l.props.src));
           e.appendChild(img);
         }
         // a fixed layer listed before the world's layers sits behind them, one listed after sits in front
@@ -77,8 +77,14 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  // A project file ("/media/x.webp") is fetched next to this page: the Studio serves a project it switched to under
+  // /p/<id>/ (this page is <base>/runtime/stage.html), so a path from the server's root would reach another project.
+  function local(src: string) {
+    return src.startsWith('/') ? '..' + src : src;
+  }
+
   // A split text layer enters unit by unit (characters, or words): its "char:*" props (opacity, y in px, blur in px,
-  // scale) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
+  // scale, fontWeight) are evaluated for unit i at lt − i × stagger, so one preset gives each unit the same move, one after another.
   function units(text: string, by: string): string[] {
     if (by === 'word') return text.split(/(\s+)/).filter((u) => u !== '');
     return Array.from(text);
@@ -107,6 +113,8 @@ type Theme = 'light' | 'dark';
       span.style.transform = `translateY(${v('char:y')}px) scale(${v('char:scale')})`;
       const b = v('char:blur');
       span.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : '';
+      // a weight wave: each unit's weight on the same curve, one after another (with font: flex it moves smoothly)
+      span.style.fontWeight = q['char:fontWeight'] === undefined ? '' : String(Number(q['char:fontWeight']));
       i++;
     }
   }
@@ -129,6 +137,8 @@ type Theme = 'light' | 'dark';
     sans: '',
     serif: "'Noto Serif', 'Noto Sans SC', serif",
     mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
+    // M3 Expressive's own face (bundled with m3e-kit): a variable font, so fontWeight can move smoothly from 1 to 1000
+    flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
   // cadenced typing (layer.typing): characters land on their own beats and fade in over a few frames; the caret is
@@ -179,6 +189,19 @@ type Theme = 'light' | 'dark';
       h = p.h || 0;
     e.style.transform = `translate(${p.x}px,${p.y + bob}px) translate(-50%,-50%) rotate(${p.rotate || 0}deg) scale(${p.scale})`;
     e.style.opacity = String(clamp(p.opacity));
+    // clip: the layer shows only inside a rounded box (clipX, clipY: its centre, clipW, clipH, clipR; world px), as a
+    // ripple stays inside the button it spreads across. The box stays put while the layer itself moves or scales.
+    if (p.clipW && p.clipH) {
+      const s = p.scale || 1,
+        lx = p.x - w / 2,
+        ly = p.y - h / 2;
+      const at = (v: number, c: number) => c + (v - c) / s;
+      const top = at(p.clipY - p.clipH / 2, p.y) - ly,
+        left = at(p.clipX - p.clipW / 2, p.x) - lx,
+        right = lx + w - at(p.clipX + p.clipW / 2, p.x),
+        bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
+      e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
+    } else e.style.clipPath = '';
     e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
     // depth: z orders layers; blur is screen pixels, plus depth-of-field blur away from the camera's focus
     const z = Number(p.z) || 0;
@@ -222,7 +245,8 @@ type Theme = 'light' | 'dark';
         e.style.width = w + 'px';
         e.classList.toggle('wrap', !!p.wrap);
       }
-    } else if (l.type === 'rect' || l.type === 'image') {
+    } else if (l.type === 'rect' || l.type === 'image' || l.type === 'video') {
+      if (l.type === 'video') paintFootage(e, p, lt);
       e.style.width = w + 'px';
       e.style.height = h + 'px';
       e.style.background = p.fill || 'transparent';
@@ -236,10 +260,64 @@ type Theme = 'light' | 'dark';
     }
   }
 
+  // a video layer shows the still for its clip's frame (stage server /footage): clip time = in + (lt − start) × rate,
+  // held on the first frame before start and on the last past the clip's end. A new still is waited for, so a render
+  // never captures a frame whose footage has not arrived (renderFrame returns that wait).
+  let pending: Promise<void>[] = [];
+  function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
+    const fps = C.meta.fps;
+    const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+    // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
+    if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
+    const img = e.firstElementChild as HTMLImageElement;
+    // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
+    const src = '../footage?src=' + encodeURIComponent(String(p.src).replace(/^\//, '')) + '&fps=' + fps + '&n=' + Math.floor(t * fps + 1e-6);
+    img.style.objectFit = String(p.fit || 'cover');
+    if (img.getAttribute('src') !== src) {
+      img.src = src;
+      pending.push(img.decode().catch(() => {}));
+    }
+  }
+
+  const clips = new Map<string, Promise<string>>();
+  const once = (v: HTMLVideoElement, ev: string) => new Promise<void>((r) => v.addEventListener(ev, () => r(), { once: true }));
+  function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
+    let v = e.firstElementChild as HTMLVideoElement;
+    if (v.tagName !== 'VIDEO') {
+      const nv = document.createElement('video');
+      nv.muted = true;
+      nv.playsInline = true;
+      nv.preload = 'auto';
+      nv.style.cssText = 'width:100%;height:100%;display:block;border-radius:inherit';
+      e.replaceChild(nv, v);
+      v = nv;
+    }
+    v.style.objectFit = String(p.fit || 'cover');
+    const src = String(p.src);
+    if (!clips.has(src)) clips.set(src, src.startsWith('blob:') ? Promise.resolve(src) : fetch(src).then(async (r) => URL.createObjectURL(await r.blob())));
+    const el = v;
+    pending.push(
+      (async () => {
+        const url = await clips.get(src)!;
+        if (el.dataset.src !== src) {
+          el.dataset.src = src;
+          el.src = url;
+          await once(el, 'loadeddata');
+        }
+        const at = Math.min(t, Math.max(0, el.duration - 1e-3));
+        if (Math.abs(el.currentTime - at) > 0.5 / fps) {
+          el.currentTime = at;
+          await once(el, 'seeked');
+        }
+      })().catch(() => {}),
+    );
+  }
+
   const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
-  function renderFrame(t: number) {
+  function renderFrame(t: number): Promise<void> | void {
     lastT = t;
+    pending = [];
     const live = scenesAt(C, t);
     const ids = new Set(live.map((x) => x.scene.id));
     for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
@@ -313,6 +391,7 @@ type Theme = 'light' | 'dark';
         (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
       for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
     });
+    if (pending.length) return Promise.all(pending).then(() => {});
   }
 
   async function load(doc: Doc, tokens: TokenTree) {
@@ -336,7 +415,7 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    renderFrame(lastT);
+    await renderFrame(lastT);
   }
   function setTheme(th: Theme) {
     theme = th;

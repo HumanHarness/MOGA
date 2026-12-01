@@ -244,6 +244,23 @@ test('compare: a render matches its own composition; a shifted one is called lat
   const late = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0.2, dur: 1.2 });
   assert.equal(late.lag, 6);
   assert.ok(late.findings.includes('the candidate is 6 frames (200 ms) late'));
+  // a mark on the reference names the stretch and the circled part: compare takes it instead of times and fractions
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.copyFileSync(path.join(ctx.project.dir, r.out), path.join(ctx.project.dir, 'media', 'opening.mp4'));
+  const mark = await run('mark_example', {
+    verdict: 'good',
+    scope: 'reference',
+    reference: 'media/opening.mp4',
+    from: 0.2,
+    to: 1.2,
+    region: { x: 480, y: 270, w: 960, h: 540 },
+    note: 'this entrance is worth copying',
+    still: false,
+  });
+  const byMark = await run('compare', { composition: 'teaser', example: mark.id });
+  assert.deepEqual([byMark.ref_t, byMark.dur, byMark.region], [0.2, 1, [0.25, 0.25, 0.5, 0.5]]);
+  assert.equal(byMark.lag, 0);
+  assert.deepEqual(byMark.findings, []);
 });
 
 test('stills name frames, and seconds, frames and beats hit the same frame', async () => {
@@ -347,19 +364,19 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     assert.equal(r.scores.legibility, 5);
     assert.equal(r.notes.length, 1);
     assert.equal(r.sheets.length, 2);
-    const notes = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge');
+    const notes = (await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge');
     assert.equal(notes.length, 1);
     assert.equal(notes[0].scene, 'action');
     assert.ok(notes[0].t <= 12);
     // a re-run replaces the judge's open notes instead of piling them up
     await run('judge', { composition: 'teaser' });
-    assert.equal((await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge').length, 1);
+    assert.equal((await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge').length, 1);
     // a finding disagreed with is closed, kept, and told to the judge next time; the re-run does not drop it
-    const [f] = (await run('get_composition', { name: 'teaser' })).notes.filter((n: any) => n.author === 'judge' && n.status === 'open');
+    const [f] = (await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge' && n.status === 'open');
     await run('answer_finding', { composition: 'teaser', id: f.id, answer: 'disagree', why: '停顿是故意的' });
     await run('judge', { composition: 'teaser' });
     assert.match(seen.body.messages[1].content[0].text, /people disagreed with[^\n]*\n.*Shorten the hold\..*停顿是故意的/);
-    assert.ok((await run('get_composition', { name: 'teaser' })).notes.some((n: any) => n.id === f.id && n.answer === 'disagreed'));
+    assert.ok((await run('list_notes', { composition: 'teaser' })).some((n: any) => n.id === f.id && n.answer === 'disagreed'));
   } finally {
     server.close();
     if (env.url === undefined) delete process.env.MOGA_JUDGE_URL;
@@ -411,4 +428,68 @@ test('a mark on a stretch keeps it as a clip and a strip, good or bad; removing 
   assert.equal((await run('get_example', { id: f.id })).clip, undefined); // a single frame has its still
   await run('remove_example', { id: e.id });
   for (const x of [got.clip, got.strip, got.still]) assert.ok(!fs.existsSync(path.join(ctx.project.dir, x)));
+});
+
+test('a video layer shows its clip frame by frame, and sounds are mixed under the picture', async () => {
+  const media = path.join(ctx.project.dir, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  // a 2 s clip whose frames count up in brightness, and a tone
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=black:s=320x180:r=30:d=2',
+    '-vf',
+    "geq=lum='min(255,N*4)':cb=128:cr=128",
+    path.join(media, 'ramp.mp4'),
+  ]);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', path.join(media, 'tone.wav')]);
+  const doc = {
+    version: 1,
+    meta: { width: 320, height: 180, fps: 30, theme: 'light', sounds: [{ src: 'media/tone.wav', at: 0.2, fadeIn: 0.1, volume: 0.5 }] },
+    scenes: [{ id: 'a', start: 0, end: 1, layers: [{ id: 'clip', type: 'video', props: { src: '/media/ramp.mp4', in: 0.5, x: 160, y: 90, w: 320, h: 180 } }] }],
+  };
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'footage.json'), JSON.stringify(doc));
+  const luma = (file: string, n: number) => {
+    const out = path.join(ctx.project.dir, 'out', `luma-${n}.gray`);
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      file,
+      '-vf',
+      `select=eq(n\\,${n}),scale=1:1`,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      out,
+    ]);
+    return fs.readFileSync(out)[0];
+  };
+  const clip = (n: number) => luma(path.join(media, 'ramp.mp4'), n);
+  const shown = (n: number) => luma(path.join(ctx.project.dir, 'out', 'footage.mp4'), n);
+  await run('render', { composition: 'footage' });
+  // frame 0 shows the clip's frame 15 (in: 0.5 s), frame 20 its frame 35: brightness follows the clip
+  for (const [n, k] of [
+    [0, 15],
+    [20, 35],
+  ])
+    assert.ok(Math.abs(shown(n) - clip(k)) < 6, `frame ${n} shows luma ${shown(n)}, the clip's frame ${k} is ${clip(k)}`);
+  const streams = execFileSync('ffprobe', [
+    '-v',
+    'error',
+    '-show_entries',
+    'stream=codec_type',
+    '-of',
+    'csv=p=0',
+    path.join(ctx.project.dir, 'out', 'footage.mp4'),
+  ]).toString();
+  assert.match(streams, /audio/);
 });

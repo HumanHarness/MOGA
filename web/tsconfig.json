@@ -1,0 +1,5 @@
+{
+  "extends": "../app/tsconfig.json",
+  "compilerOptions": { "noEmit": true, "types": ["vite/client"], "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"] },
+  "include": ["src", "worker.ts", "vite.config.ts"]
+}

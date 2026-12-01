@@ -3,6 +3,7 @@
 import { Text, View } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
+import { spot } from './spot';
 
 type Variant = 'filled' | 'tonal' | 'outlined' | 'text' | 'danger';
 const SURFACE: Record<Variant, string> = {
@@ -43,6 +44,7 @@ export function Button(props: {
   const sm = props.size === 'sm';
   return (
     <BaseButton
+      ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
@@ -92,6 +94,7 @@ export function IconButton(props: {
   const box = props.size === 'sm' ? 'h-8 w-8' : 'h-10 w-10';
   return (
     <BaseButton
+      ref={spot(props.testID, () => (props.disabled ? undefined : props.onPress))}
       onPress={props.onPress}
       disabled={props.disabled}
       selected={props.selected}

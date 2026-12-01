@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "moga-web",
+  // the same Cloudflare account as tobs.app (deepseekbot-site); trymoga.app is a zone on it
+  "account_id": "332e72d480d7cb3e60ee671d3ca0cad0",
+  "compatibility_date": "2026-10-01",
+  // the tab app is the assets; worker.ts relays providers a browser cannot call, captures sites, and sends www to the apex
+  "main": "worker.ts",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": true,
+  },
+  "preview_urls": true,
+  // websites taken as references are opened on Cloudflare's browsers (Browser Rendering, worker.ts capture)
+  "browser": { "binding": "BROWSER" },
+  // readSiteStyle is sent to the page as source: no name helpers in it
+  "keep_names": false,
+  "routes": [
+    // the Studio's own address; trymoga.app becomes the marketing site (its own Worker) once that is ready
+    { "pattern": "app.trymoga.app", "custom_domain": true },
+    { "pattern": "trymoga.app", "custom_domain": true },
+    { "pattern": "www.trymoga.app", "custom_domain": true },
+  ],
+}

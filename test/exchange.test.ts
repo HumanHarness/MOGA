@@ -37,7 +37,7 @@ test('a composition copied from another project brings its assets, says where it
   assert.equal(doc.meta?.from?.project, a.id);
   assert.ok(doc.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title-2')));
   assert.ok(!doc.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title')));
-  assert.equal(doc.notes, undefined);
+  assert.deepEqual(await run('list_notes', { composition: 'teaser' }), []);
   // it compiles and checks here
   assert.equal((await run('lint', { composition: 'teaser', render: false })).errors, 0);
 
@@ -53,7 +53,7 @@ test('a composition copied from another project brings its assets, says where it
 
   // the person asks to change the original too: it is written back there as a version of that project's own,
   // with the original's asset names and its own notes
-  const notes = source.project.get('compositions', 'teaser').notes;
+  const notes = await src('list_notes', { composition: 'teaser' });
   const back = await run('update_original', { kind: 'composition', name: 'teaser' });
   assert.equal(back.project, a.id);
   const orig = source.project.get('compositions', 'teaser');
@@ -61,7 +61,7 @@ test('a composition copied from another project brings its assets, says where it
   assert.ok(orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title')));
   assert.ok(!orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title-2')));
   assert.equal(orig.meta?.from, undefined);
-  assert.deepEqual(orig.notes, notes);
+  assert.deepEqual(await src('list_notes', { composition: 'teaser' }), notes);
   const h = await src('history', {});
   assert.match(h[0].message, /改了原件/);
   assert.equal(dst.project.get('compositions', 'teaser').meta?.from?.version, back.version);

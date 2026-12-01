@@ -6,7 +6,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`score a mark and reuse a phrase (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.drag('id:inspector', { x: 260, y: 140 });
     await app.wait(600);
@@ -39,6 +39,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:phrase-画面太简陋', { timeout: 5000 });
     await app.press('label:取消选中');
     await app.press('id:rail-settings');
+    await app.press('id:settings-nav-rating');
     await app.waitFor('id:dimension-可读性', { timeout: 5000 });
     await app.wait(500);
     await app.screenshot(out(`dimensions-${colorScheme}`));

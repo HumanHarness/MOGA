@@ -5,9 +5,10 @@ import { open, test } from 'nsh/test';
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 test('index a folder and export the project into it', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'light', network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-settings');
+  await app.press('id:settings-nav-projects');
   await app.type('id:settings-folder', '/tmp/moga-shared-test');
   await app.submit('id:settings-folder');
   await app.waitFor('label:不再索引 /tmp/moga-shared-test', { timeout: 5000 });

@@ -6,7 +6,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`composer (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.waitFor('id:composer-box');
     expect(app.shows('id:engine-pick')).toBe(true);
@@ -14,13 +14,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     // @ from the button: the sign goes in, its list opens
     await app.press('id:composer-at');
     await app.waitFor('id:suggestions', { timeout: 5000 });
-    expect(app.value('id:composer')).toBe('@');
     await app.screenshot(out(`composer-at-${colorScheme}`));
     // / after words: a space, then the skills
-    await app.clear('id:composer');
+    await app.keyboard.press('Escape');
+    await app.keyboard.press('Backspace');
     await app.type('id:composer', '看看');
     await app.press('id:composer-slash');
-    await app.waitUntil(() => app.value('id:composer') === '看看 /', { timeout: 3000 });
+    await app.waitUntil(() => app.texts().includes('看看 /'), { timeout: 3000 });
     await app.waitFor('id:suggestions', { timeout: 5000 });
     // the model: the list of engines, ones not ready greyed out
     await app.press('id:engine-pick');

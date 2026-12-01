@@ -1,75 +1,128 @@
-# MOGA
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.png">
+    <img alt="MOGA. Human taste, turned into lint. Agents make the motion graphics. You just say what's off." src="docs/readme/banner-light.png" width="100%">
+  </picture>
+</p>
 
-**Make Motion Graphic Easy to Adjust.** 动效是一份 JSON 文档，渲染是纯函数，所有能力都是带 JSON Schema 的操作：同一份注册表生成 CLI、MCP server 和 Studio 用的 HTTP API。Agent 做绝大部分工作，人在 Studio 里看 asset 和 composition、留评审意见。全部能在无头云端跑。
+<p align="center">
+  <b>Make Motion Graphics Easy to Adjust.</b><br>
+  You don't need complex. You just need human taste, and good human feedback that gives agents all the context.
+</p>
 
-```
-ops/registry.ts  ──►  moga <op> …            CLI（Agent、CI）
-   19 个操作      ──►  moga mcp               MCP server（每个操作一个 tool，渲染结果以图片返回）
-   JSON Schema    ──►  POST /api/ops/<op>      Studio（React）只用这些
-```
+<p align="center">
+  <a href="https://trymoga.app"><b>Try it in your browser</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
+  <a href="docs/taste.md">How taste works</a> ·
+  <a href="README.zh-CN.md">中文</a>
+</p>
 
-## 快速开始
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4e5e8c"></a>
+  <img alt="Runs headless" src="https://img.shields.io/badge/runs-headless-4e5e8c">
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-4e5e8c">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-4e5e8c">
+</p>
+
+---
+
+Every marketing video starts from scratch. You explain the same things again ("the cards bounce too much", "that lands too early"), the agent fixes this one, and the next video makes the same mistake.
+
+MOGA treats a video like code. A video is a JSON document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, turns it into a lint rule, and checks every later video against it. **Code has lint. Now taste does too.**
+
+## An agent makes the video
+
+<p align="center"><img src="docs/readme/agents-en.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
+
+Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
+
+## You say what's off, once
+
+<p align="center"><img src="docs/readme/taste-en.gif" alt="A bad note becomes the rule calm-cards, and lint catches the same problem in another video" width="100%"></p>
+
+A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](docs/taste.md)
+
+## What it makes
+
+<p align="center"><img src="docs/readme/opener-en.webp" alt="A promo opener rendered by MOGA from real footage and music" width="100%"></p>
+
+This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
+
+## Why it holds up
+
+- **The video is a document.** Compositions and assets are JSON files. Colours, corners and springs are design tokens (M3 Expressive, from m3e-kit), so a video can't drift off its design system.
+- **Frame-exact and headless.** Every frame renders the same way on a laptop or in CI, with no display and no GPU.
+- **Lint for motion.** Data rules and render rules check every sampled frame, in light and dark: too fast, never settles, text too small, outside the safe area, low contrast, overlapping layout, a pointer that misses its button.
+- **Taste is measured.** Good and bad marks are regression cases. A bad example that comes back unchanged is an error, not a judgement call. Copying a reference? `compare` reports when each element arrives and lands against it.
+- **One registry, three surfaces.** Each operation has a JSON Schema in `ops/registry.ts`. The CLI, the MCP server and the Studio's HTTP API are all generated from it, so an agent can do anything a person can.
+- **Multilingual.** One composition, many languages, each checked against its own golden frames.
+
+## The Studio
+
+The Studio is where a person watches and judges. Play the video, circle a part of a frame or select a stretch on the timeline, and say good or bad with one line of why. Talk to the agent about what you're looking at: `@` a scene, track or layer, `/review`, `/mark`, `/fix-notes`. The desktop app is native ([NSH](https://nsh.dev)); only the preview is a web view, and it is the render stage itself, so what you see is what renders.
+
+## Quick start
 
 ```bash
 pnpm install
-pnpm build && pnpm serve          # Studio → http://127.0.0.1:8790/
-pnpm check:fast                   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
-pnpm check                        # 本地 push 前（pre-push hook）：再加渲染测试、场景 CI、无头 Studio 测试
-pnpm design                       # 由 design/axioms.json 重新生成 docs/design.md
+pnpm build && pnpm serve          # Studio at http://127.0.0.1:8790/
+pnpm studio                       # the native desktop Studio (run pnpm serve first)
 ```
 
-### 桌面 App（NSH 原生）
-
-MOGA Studio 的桌面版用 [NSH](https://nsh.dev) 写：对话、素材、时间线都是原生组件，只有视频预览在 WebView 里（它就是渲染用的舞台页，所以看到的就是渲染出来的）。
+In any MOGA project folder:
 
 ```bash
-pnpm serve                         # 先起 MOGA 服务（127.0.0.1:8790）
-pnpm studio                        # 再起原生 App（macOS 上是 AppKit，带热重载）
-```
-
-- **对话**：和 Agent 聊这段视频。`@` 提到场景、轨道、图层、案例、模板；`/` 用技能（`/review`、`/mark`、`/fix-notes`、`/reuse`、`/lesson`）；在预览上圈一块区域就能引用那一帧。Agent 可以是 Claude Code、Codex（用你本机已登录的订阅）或 DeepSeek（OpenCode Go）。
-- **素材**：时间线上选整段、当前画面、场景、轨道或图层，说「好」或「不好」并写一句为什么。不好的存成反例（之后每次检查都对照它，像失败的测试用例），好的存成正例，可以一键存成可复用的片段、轨道或整段模板。
-
-在任意 MOGA 项目目录里：
-
-```bash
-moga help                          # 列出所有操作
-moga lint teaser                   # 场景 lint（数据级 + 渲染级，浅色 + 深色）
-moga set-keyframe --composition teaser --scene intro --layer headline --prop y --to 500 --at 0.3
-moga add-note --composition teaser --t 6.4 --layer cta --text "按钮按下太快，晚半拍"
-moga still teaser 4.4 --theme dark # 无头渲染一帧
+moga help                          # every operation
+moga lint teaser                   # scene lint: data and render rules, light and dark
+moga add-note --composition teaser --t 6.4 --layer cta --verdict bad --text "the button presses too fast"
+moga distill                       # propose rules from good and bad notes
+moga still teaser 4.4 --theme dark # render one frame
 moga render teaser                 # MP4
-moga ci                            # 每个 composition 和 asset：lint + golden 帧比对 + contact sheet
+moga ci                            # lint, golden frames and contact sheets for every composition
 ```
 
-MCP：仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用，就全局加一次：`claude mcp add moga -s user -- node <仓库>/cli/moga.ts mcp`。一个 server 可以在所有工程之间切换：启动时用 `--project`，或者所在的文件夹，或者上次打开的工程。之后 `use_project`（工程 id 或文件夹）、`open_project` 和 `new_project` 都会切过去，再用 `import_file {path}` 把电脑上的文件导进来。
+### Use it from Claude Code or Codex
 
-## 项目结构
+The repo's `.mcp.json` already registers `moga mcp`, so Claude Code picks it up when you open the repo. To use it in any folder:
+
+```bash
+claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp
+```
+
+One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.
+
+## Project layout
 
 ```
 moga.json                 { name, tokens }
-assets/<name>.json        可复用元素：type、props、anim、preview
-compositions/<name>.json  时间线：scenes → layers（"use": "<asset>"）→ anim 段；notes
-golden/                   CI 的基准帧
+TASTE.md                  the project's look, motion presets and learned rules
+assets/<name>.json        reusable elements: type, props, motion, preview
+compositions/<name>.json  timeline: scenes → layers ("use": "<asset>") → motion; notes
+library/                  marked examples: good ones to reuse, bad ones as regression cases
+golden/                   reference frames for CI
 ```
 
-## 代码结构
+## Contributing
 
-按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
+MOGA is built with [axiomatic design](docs/design.md): every feature starts as a functional requirement in `design/axioms.json`, and `pnpm lint` keeps the dependency matrix triangular. Each level may depend only on lower ones. Read [AGENTS.md](AGENTS.md) before changing code; agents and people follow the same rules.
 
-| 层  | DP           | 路径                                                                                           |
-| --- | ------------ | ---------------------------------------------------------------------------------------------- |
-| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `ops/library.ts`（案例和模板）, `tokens/`, `vendor/m3e-kit/` |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                              |
-| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                         |
-| 4   | 无头渲染     | `ops/render.ts`                                                                                |
-| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                  |
-| 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                     |
-| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                 |
-| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                              |
+| Level | Design parameter     | Paths                                                                                                  |
+| ----- | -------------------- | ------------------------------------------------------------------------------------------------------ |
+| 1     | Scene document model | `core/core.ts`, `ops/project.ts`, `ops/library.ts` (cases and templates), `tokens/`, `vendor/m3e-kit/` |
+| 2     | Deterministic stage  | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                                      |
+| 3     | Rule sets            | `core/lint.ts` (data), `runtime/inspect.ts` (render, injected only when checking)                      |
+| 4     | Headless render      | `ops/render.ts`                                                                                        |
+| 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                                 |
+| 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                          |
+| 6     | Operation surfaces   | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                         |
+| 7     | Review               | `studio/` (desktop app, NSH), `app/` (browser, React 19 + StyleX)                                      |
 
-工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
+```bash
+pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
+pnpm check        # before pushing: also render tests, scene CI and the headless Studio tests
+```
 
-## 许可证
+## License
 
-MIT，见 [LICENSE](LICENSE)。
+[MIT](LICENSE). Made by [HumanHarness](https://github.com/humanharness).

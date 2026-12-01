@@ -29,31 +29,56 @@ class SignalState implements ChatState<UIMessage> {
 class TurnChat extends AbstractChat<UIMessage> {}
 
 /** The agent's message in MOGA's shape, from the parts streamed so far. */
-export function fromParts(m: UIMessage): Pick<Message, 'text' | 'tools'> {
+export function fromParts(m: UIMessage): Pick<Message, 'text' | 'tools' | 'asks'> {
   const text: string[] = [];
   const tools: NonNullable<Message['tools']> = [];
+  const asks: NonNullable<Message['asks']> = [];
   for (const p of m.parts) {
     if (p.type === 'text') text.push(p.text);
+    else if (p.type === 'data-ask') asks.push(p.data as NonNullable<Message['asks']>[number]);
     else if (p.type === 'dynamic-tool')
       tools.push({ name: p.toolName, input: p.input, ...(p.state === 'output-error' ? { ok: false } : p.state === 'output-available' ? { ok: true } : {}) });
   }
-  return { text: text.join('\n\n'), tools };
+  return { text: text.join('\n\n'), tools, asks };
 }
 
-/** Sends one message and streams the reply: onReply gets the agent's message each time it grows. */
+/** How long the stream may say nothing (the server says it is alive every 15 s) before the App stops waiting on it
+ * and reads the saved conversation instead. */
+const SILENT_MS = 45_000;
+
+/** Sends one message and streams the reply: onReply gets the agent's message each time it grows. A stream that goes
+ * silent is dropped (`dropped`); the caller reads the turn from the server then. */
 export async function streamTurn(
   input: { chat: string; text: string; engine?: string; skill?: string; quotes?: Quote[]; refs?: Ref[] },
-  onReply: (m: Pick<Message, 'text' | 'tools'>) => void,
-): Promise<{ error?: string }> {
-  const turn = new TurnChat({
+  onReply: (m: Pick<Message, 'text' | 'tools' | 'asks'>) => void,
+): Promise<{ error?: string; dropped?: boolean }> {
+  let seen = Date.now();
+  let dropped = false;
+  const turn: TurnChat = new TurnChat({
     id: input.chat,
-    state: new SignalState((m) => onReply(fromParts(m))),
+    state: new SignalState((m) => {
+      seen = Date.now();
+      onReply(fromParts(m));
+    }),
+    onData: () => {
+      seen = Date.now();
+    },
     transport: new DefaultChatTransport({
       api: `${base()}/api/ops/chat_send`,
       // the operation's own input, not the SDK's default body: the server keeps the conversation
       prepareSendMessagesRequest: () => ({ body: { ...input, stream: true } }),
     }),
   });
-  await turn.sendMessage({ text: input.text });
+  const watch = setInterval(() => {
+    if (Date.now() - seen < SILENT_MS) return;
+    dropped = true;
+    void turn.stop();
+  }, 5000);
+  try {
+    await turn.sendMessage({ text: input.text });
+  } finally {
+    clearInterval(watch);
+  }
+  if (dropped) return { dropped };
   return turn.error ? { error: turn.error.message } : {};
 }

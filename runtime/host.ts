@@ -1,6 +1,6 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme? }   ← { type: "loaded", duration, fps, width, height }
+//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens? }  (doc and tokens inline: no stage server)   ← { type: "loaded", duration, fps, width, height }
 //   → { type: "load", reference }                          a reference video instead of the stage (its own pixels)
 //   → { type: "frame", t }                                   paints time t
 //   → { type: "theme", theme }                               light or dark
@@ -18,6 +18,8 @@ type Msg = {
   asset?: string;
   reference?: string;
   lang?: string;
+  /** A commit: the composition or asset as it was then (a change seen before and after). */
+  version?: string;
   theme?: 'light' | 'dark';
   t?: number;
   region?: { x: number; y: number; w: number; h: number };
@@ -27,6 +29,9 @@ type Msg = {
   layer?: string | null;
   layers?: string[];
   hidden?: string[];
+  /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
+  doc?: any;
+  tokens?: any;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
 
@@ -123,7 +128,9 @@ async function handle(m: Msg) {
   if (m.type === 'load') {
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
-    const { doc, tokens } = await fetch('../api/stage?' + key + (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '')).then((r) => r.json());
+    const at = (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') + (m.version ? '&version=' + encodeURIComponent(m.version) : '');
+    // the web version has no stage server: it sends the document itself
+    const { doc, tokens } = m.doc ? { doc: m.doc, tokens: m.tokens } : await fetch('../api/stage?' + key + at).then((r) => r.json());
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     await window.MOGA.load(doc, tokens);

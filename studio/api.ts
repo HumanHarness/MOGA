@@ -1,9 +1,16 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { computed, signal, Storage } from 'nsh';
 
-export const DEFAULT_SERVER = 'http://127.0.0.1:8790';
+// On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
+// of it) and answers on the page's own origin.
+type Page = { mogaInPage?: boolean; location?: { origin: string }; top?: Page | null };
+const page = ((globalThis as Page).top ?? globalThis) as Page;
+export const WEB = !!page.mogaInPage;
+export const DEFAULT_SERVER = WEB ? page.location!.origin : 'http://127.0.0.1:8790';
+// the app's frame is not one the page's service worker answers for, so its requests go out through the page
+if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page as unknown as { fetch: typeof fetch }).fetch(input, init);
 export const server = signal(DEFAULT_SERVER);
-Storage.getItem('moga.server').then((v) => v && server.set(v));
+if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
 export const projectId = signal('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
@@ -68,7 +75,8 @@ export type Note = {
   /** A person's answer to a model's finding: agreed (it became an example) or disagreed (the model's view was wrong). */
   answer?: 'agreed' | 'disagreed';
   why?: string;
-  example?: string;
+  /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
+  mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */
   thread?: { author: 'person' | 'agent'; text: string; at: string; commit?: string }[];
   /** The person's verdict on the last fix. */
@@ -105,11 +113,14 @@ export type Info = {
   assets: string[];
   langs: string[];
 };
+export type Media = { path: string; name: string; kind: 'image' | 'audio' | 'subtitle'; bytes: number };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
 /** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
 /** Reusable feedback, linked by id rather than retyped (list_phrases). */
 export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
+/** A product codebase linked to the project (list_codebases). */
+export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
 export type Lint = {
   errors: number;
@@ -118,7 +129,8 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
   composition?: string;
@@ -143,6 +155,8 @@ export type Message = {
   engine?: string;
   model?: string;
   tools?: ToolCall[];
+  /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered. */
+  asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
   /** The version the project was at when this reply started. */
@@ -160,6 +174,33 @@ export type Commit = {
   snapshot?: string;
 };
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
+/** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
+export type Place = { start: number; end: number; enter: number; at: number };
+/** One element a change touched (ops/review.ts): a layer, a scene, a composition's settings, an asset or a file. */
+export type Unit = {
+  id: string;
+  file: string;
+  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
+  composition?: string;
+  asset?: string;
+  scene?: string;
+  layer?: string;
+  status: 'added' | 'removed' | 'changed';
+  /** How to compare it: nothing before, nothing after, the same moment looks different, it moved in time, or both. */
+  change: 'added' | 'removed' | 'restyled' | 'retimed' | 'both';
+  before?: Place;
+  after?: Place;
+  fields: FieldChange[];
+  start?: number;
+  end?: number;
+  at?: number;
+  now: 'after' | 'before' | 'moved';
+  decision?: 'accepted' | 'rolled_back';
+  note?: string;
+  /** A layer moved here from another scene: the scene it was in. */
+  was?: { scene: string };
+};
+export type Changes = { from: string; to: string; units: Unit[] };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {
@@ -171,7 +212,7 @@ export type ChatSummary = {
   status: 'running' | 'done' | 'error' | 'empty';
   preview: string;
 };
-export type EngineId = 'claude' | 'codex' | 'deepseek';
+export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
 export type Skill = { name: string; description: string };
 

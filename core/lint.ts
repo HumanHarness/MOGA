@@ -9,6 +9,10 @@ type Where = { scene?: string; layer?: string; t?: number };
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
   'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 kit drive it.' },
+  'token/theme-object': {
+    sev: 'error',
+    doc: 'A value written as { light, dark }: the stage reads one string and drops it. Light and dark come from a token (its dark value), so use a {token} ref.',
+  },
   'token/raw-ease': { sev: 'warn', doc: 'Inline spring or easing instead of a {md.sys.motion.spring.*} token.' },
   'timeline/gap': { sev: 'error', doc: 'Scenes must tile the timeline with no gap or overlap.' },
   'timeline/off-frame': { sev: 'warn', doc: 'A time falls between frames; it was snapped to the nearest frame.' },
@@ -213,6 +217,13 @@ export function lintDoc(
     if (typeof v === 'string' && isRef(v) && !c.tokens[v.slice(1, -1)])
       add('token/unresolved', where, `${prop}: ${v} is not a token`, 'Pick an existing token path from tokens.json.');
     if (isColor(v)) add('token/raw-color', where, `${prop}: ${v} is a raw colour`, 'Replace with a {md.sys.color.*} token.');
+    if (v && typeof v === 'object' && !Array.isArray(v) && ('light' in v || 'dark' in v))
+      add(
+        'token/theme-object',
+        where,
+        `${prop}: ${JSON.stringify(v)} is not drawn`,
+        "Use one {token} ref whose dark value is the dark colour (a site's colours are {site.<name>.*}).",
+      );
   };
   for (const o of c.offFrame || [])
     add(
@@ -230,7 +241,9 @@ export function lintDoc(
       if (!m.curve) continue;
       const W = { ...L, t: m.t };
       const name = m.preset ? `${m.preset} (${m.role})` : 'hand-keyed';
-      if (m.curve.kind === 'linear' && m.role !== 'progress')
+      // a footage layer's playhead (its "in", keyed linearly to fast-forward a wait) is a clock, not a movement
+      const clock = l.type === 'video' && m.prop === 'in';
+      if (m.curve.kind === 'linear' && m.role !== 'progress' && !clock)
         add('motion/linear', W, `${name}: ${m.prop} moves at a constant speed`, 'Use a spring token, or a progress preset if it is a progress bar.');
       const allowed = EFFECT_PROPS.test(m.prop) ? 0.005 : m.role ? lim.overshoot[m.role] : Infinity;
       if (m.curve.overshoot > allowed + 1e-4)
@@ -301,6 +314,7 @@ export function lintDoc(
     const busy: [number, number][] = [];
     // the product's own surfaces, not a near miss (L-7)
     const bgv = s.background ?? c.meta.background;
+    walk(bgv, W, 'background');
     if (bgv !== undefined) {
       const ref = isRef(bgv) ? String(bgv).slice(1, -1) : null;
       // a project's own colour tokens are its product's colours; only the scheme's text and line roles are wrong here
@@ -376,7 +390,8 @@ export function lintDoc(
           );
         busy.push([seg.at, seg.at + settle]);
       });
-      if (l.idle) busy.push([0, len]);
+      // idle layers and footage (a video layer plays) keep the scene moving all the way through
+      if (l.idle || l.type === 'video') busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
       for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {

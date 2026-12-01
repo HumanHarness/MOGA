@@ -1,29 +1,31 @@
-// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, timeline) and a project's
-// plugins (plugins/<id>/plugin.json, an HTML page) go through the same registry, and a plugin with a built-in's id
-// replaces it. Each panel sits in a dock around the preview, and a person moves it by dragging its header:
-//   left    the column between the rail and the preview (side panels start here)
-//   right   a column on the far side of the preview
-//   bottom  under the preview (sub panels, the timeline, start here)
-// A panel dropped on another's header joins it: the two share one place as tabs in that header (as an editor's).
-// The rail's switch shows or hides a panel; in a dock, showing one hides the other unpinned one there, so a column
-// holds one panel plus the ones pinned to stay beside it.
+// Panels are registered, not hard-wired: MOGA's own (conversation, library, settings, preview, timeline) and a
+// project's plugins (plugins/<id>/plugin.json, an HTML page) go through the same registry, and a plugin with a
+// built-in's id replaces it.
+//
+// Where they are is a free layout, a tree as an editor's: a place (a stack of panels shown as tabs in its header, in
+// the order a person put them) or a split of places side by side (a row) or one over another (a column), nested as
+// deep as a person likes. The preview is a panel like the others and can sit in any column. A panel moves by its
+// handle (its header's icon and title, a tab, or its switch on the rail): dropped on a place's header it becomes a tab
+// there, at the spot dropped; on a place's left, right, top or bottom part it takes that side of it; at the window's
+// edge it takes a whole column or row there. Hidden, a panel remembers where it was and comes back there.
 import { computed, signal, Storage, type JSX } from 'nsh';
+import { WEB } from './api';
 import type { IconName } from './ui/icon';
 
-export type Dock = 'left' | 'right' | 'bottom';
 export type PanelDef = {
   id: string;
   title: string;
   icon: IconName;
+  /** Where it opens when it has no place yet: beside the conversation (side), or under the preview (sub). */
   place: 'side' | 'sub';
-  /** Order on the rail or in the preview's header; lower first. */
+  /** Order on the rail; lower first. */
   order: number;
   render: () => JSX.Element;
   /** Where it comes from: MOGA itself, or a project plugin. */
   source?: 'moga' | 'plugin';
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
-  /** false: render draws its own Panel and header (the timeline, whose header holds its actions). */
+  /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
   chrome?: boolean;
 };
 
@@ -36,190 +38,295 @@ export function registerPanel(def: PanelDef) {
 export function unregisterPanel(id: string) {
   panels.update((all) => all.filter((p) => p.id !== id));
 }
+const def = (id: string) => panels().find((p) => p.id === id);
 
-// what is open and where, kept on this device
-const shown = signal<Record<string, boolean>>({ chat: true, timeline: true });
-/** Panels kept open beside the others in their dock (the library beside the conversation, say). */
-const pins = signal<string[]>([]);
-/** Where a person moved a panel; the others are in their place's dock. */
-const moved = signal<Record<string, Dock>>({});
-/** A panel sharing another's place as a tab there: guest id → the host whose place it is. */
-const tabbed = signal<Record<string, string>>({});
-/** The tab showing in each shared place: host id → member id. */
-const front = signal<Record<string, string>>({});
-/** A panel stacked above or below another in that one's place (a vertical split): member id → where. */
-const split = signal<Record<string, { host: string; side: 'above' | 'below' }>>({});
-void Storage.getItem('moga.layout').then((v) => {
+export const PREVIEW = 'preview';
+export type Edge = 'left' | 'right' | 'top' | 'bottom';
+export type Stack = { t: 'stack'; id: string; tabs: string[] };
+export type Split = { t: 'split'; id: string; axis: 'row' | 'col'; kids: Node[] };
+export type Node = Stack | Split;
+/** Where a panel goes: into a place as a tab (at `index` among its tabs), beside a place, or at the window's edge. */
+export type Target = { near: string; where: 'tab'; index?: number } | { near: string; where: Edge } | { edge: Edge } | { split: string; index: number };
+
+let seq = 0;
+const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
+const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
+/** The conversation on the left; the preview over the timeline on the right. */
+const FULL = (): Node => ({
+  t: 'split',
+  id: 'root',
+  axis: 'row',
+  kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
+});
+/** The conversation and the preview only: the timeline is a switch on the rail away. */
+const SIMPLE = (): Node => ({ t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] });
+/** The web version starts simple. */
+const DEFAULT = (): Node => (WEB ? SIMPLE() : FULL());
+
+/** Ways to lay the window out to start from: what most people need, more for those who manage many files, and the
+ * least (talk and watch, as on the web). Each is a place to start; panels can still be moved and opened after. */
+export type Preset = 'default' | 'pro' | 'simple';
+export const PRESETS: { id: Preset; title: string; body: string; make: () => Node }[] = [
+  { id: 'default', title: '默认', body: '对话、预览和时间线', make: FULL },
+  {
+    id: 'pro',
+    title: '专业',
+    body: '再加上素材：点、拖或粘贴就能导入',
+    make: () => ({
+      t: 'split',
+      id: 'root',
+      axis: 'row',
+      kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }, stack('library')],
+    }),
+  },
+  {
+    id: 'simple',
+    title: '简洁',
+    body: '只有对话和预览，像网页版一样',
+    make: SIMPLE,
+  },
+];
+
+export const layout = signal<Node | null>(DEFAULT());
+/** The tab showing in each place: place id → panel id. */
+const fronts = signal<Record<string, string>>({});
+/** The sizes a person dragged a split's handles to: split id → one per part. */
+export const sizes = signal<Record<string, number[]>>({});
+/** Where a hidden panel was, to come back there. */
+const homes = signal<Record<string, Target>>({});
+
+const KEY = 'moga.layout.v2';
+void Storage.getItem(KEY).then((v) => {
   if (!v) return;
   try {
-    const l = JSON.parse(v) as {
-      shown?: Record<string, boolean>;
-      pins?: string[];
-      moved?: Record<string, Dock>;
-      tabbed?: Record<string, string>;
-      front?: Record<string, string>;
-      split?: Record<string, { host: string; side: 'above' | 'below' }>;
-    };
-    if (l.shown) shown.set(l.shown);
-    if (l.pins) pins.set(l.pins);
-    if (l.moved) moved.set(l.moved);
-    if (l.tabbed) tabbed.set(l.tabbed);
-    if (l.front) front.set(l.front);
-    if (l.split) split.set(l.split);
+    const l = JSON.parse(v) as { layout?: Node | null; fronts?: Record<string, string>; sizes?: Record<string, number[]>; homes?: Record<string, Target> };
+    if (l.layout !== undefined) layout.set(l.layout);
+    if (l.fronts) fronts.set(l.fronts);
+    if (l.sizes) sizes.set(l.sizes);
+    if (l.homes) homes.set(l.homes);
   } catch {
-    /* an older layout: the defaults */
+    /* an older layout: the default */
   }
 });
-const save = () =>
-  void Storage.setItem('moga.layout', JSON.stringify({ shown: shown(), pins: pins(), moved: moved(), tabbed: tabbed(), front: front(), split: split() }));
+const save = () => void Storage.setItem(KEY, JSON.stringify({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes() }));
+/** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
+export const preset = signal<Preset>(WEB ? 'simple' : 'default');
+void Storage.getItem('moga.preset').then((v) => {
+  if (v === 'default' || v === 'pro' || v === 'simple') preset.set(v);
+});
+/** Lays the window out as a preset: its panels in their places, at their first sizes. */
+export function applyPreset(id: Preset) {
+  const p = PRESETS.find((x) => x.id === id);
+  if (!p) return;
+  preset.set(id);
+  void Storage.setItem('moga.preset', id);
+  fronts.set({});
+  sizes.set({});
+  homes.set({});
+  layout.set(p.make());
+  save();
+}
+export function setSizes(split: string, s: number[]) {
+  sizes.set({ ...sizes(), [split]: s });
+  save();
+}
 
-/** The host whose place a panel is in: itself, unless it is a tab in another's. */
-export const hostOf = (id: string) => tabbed()[id] ?? id;
-/** The panels sharing a host's place, the host first. */
-export const stackOf = (host: string) => [...panels().filter((p) => p.id === host), ...panels().filter((p) => tabbed()[p.id] === host)];
-/** The tab showing in a host's place. */
-export const frontOf = (host: string) => {
-  const ids = stackOf(host).map((p) => p.id);
-  return ids.includes(front()[host] ?? '') ? front()[host]! : host;
+// ---------------------------------------------------------------- reading the tree
+const stacks = (n: Node | null): Stack[] => (!n ? [] : n.t === 'stack' ? [n] : n.kids.flatMap(stacks));
+/** The place a panel is in, if it is shown. */
+export const placeOf = (id: string) => stacks(layout()).find((s) => s.tabs.includes(id));
+const parentOf = (n: Node | null, child: Node): Split | null => {
+  if (!n || n.t === 'stack') return null;
+  if (n.kids.includes(child)) return n;
+  for (const k of n.kids) {
+    const p = parentOf(k, child);
+    if (p) return p;
+  }
+  return null;
 };
-/** Shows a tab of a shared place. */
-export function bringToFront(id: string) {
-  front.set({ ...front(), [hostOf(id)]: id });
-  save();
+/** A place's tabs that are registered panels, in its order. */
+export const tabsOf = (s: Stack) => s.tabs.map(def).filter((p): p is PanelDef => !!p);
+/** The tab showing in a place. */
+export const frontOf = (s: Stack) => {
+  const ids = tabsOf(s).map((p) => p.id);
+  return ids.includes(fronts()[s.id] ?? '') ? fronts()[s.id]! : (ids[0] ?? s.tabs[0]!);
+};
+/** Shown somewhere: in front of its place or behind another tab. */
+export const isShown = (id: string) => !!placeOf(id);
+/** Showing: in front of its place. */
+export const isOpen = (id: string): boolean => {
+  const s = placeOf(id);
+  return !!s && frontOf(s) === id;
+};
+/** Every place on screen, with the panel showing in it. */
+export const shownPlaces = () => stacks(layout()).map((s) => ({ place: s, id: frontOf(s), title: def(frontOf(s))?.title ?? '' }));
+/** Whether a panel can be a tab of the place `near` is in: both draw in a plain panel (the preview, the timeline draw their own). */
+export const canTab = (id: string, near: string) => {
+  const s = placeOf(near);
+  return !!s && [id, ...s.tabs].every((x) => def(x)?.chrome !== false);
+};
+
+// ---------------------------------------------------------------- changing it
+/** A part with one kid is that kid; parts in a part of the same axis join it; empty places and parts go. */
+function tidy(n: Node | null): Node | null {
+  if (!n) return null;
+  if (n.t === 'stack') return n.tabs.length ? n : null;
+  const kids = n.kids
+    .map(tidy)
+    .filter((k): k is Node => !!k)
+    .flatMap((k) => (k.t === 'split' && k.axis === n.axis ? k.kids : [k]));
+  if (!kids.length) return null;
+  if (kids.length === 1) return kids[0]!;
+  return { ...n, kids };
 }
-/** Whether a panel can go into another's place: both draw in a plain panel (the timeline draws its own). */
-export const canTab = (id: string, onto: string) =>
-  hostOf(id) !== hostOf(onto) && [id, hostOf(onto)].every((x) => panels().find((p) => p.id === x)?.chrome !== false);
-/** Puts a panel (and any tabs it had) into another's place, as the tab showing there. */
-export function joinTab(id: string, onto: string) {
-  const host = hostOf(onto);
-  if (!canTab(id, onto)) return;
-  leaveSplit(id);
-  const next = { ...tabbed() };
-  for (const [g, h] of Object.entries(next)) if (h === id) next[g] = host;
-  next[id] = host;
-  delete next[host];
-  tabbed.set(next);
-  pins.set(pins().filter((x) => x !== id));
-  front.set({ ...front(), [host]: id });
-  shown.set({ ...shown(), [host]: true, [id]: true });
-  save();
+const without = (n: Node | null, id: string): Node | null =>
+  !n
+    ? null
+    : n.t === 'stack'
+      ? { ...n, tabs: n.tabs.filter((x) => x !== id) }
+      : { ...n, kids: n.kids.map((k) => without(k, id)).filter((k): k is Node => !!k) };
+
+const axisOf = (e: Edge) => (e === 'left' || e === 'right' ? 'row' : 'col');
+const first = (e: Edge) => e === 'left' || e === 'top';
+function beside(n: Node, id: string, near: string, where: Edge | 'tab', index?: number): Node {
+  if (n.t === 'stack') {
+    if (!n.tabs.includes(near)) return n;
+    if (where === 'tab') {
+      const tabs = [...n.tabs];
+      tabs.splice(Math.min(index ?? tabs.length, tabs.length), 0, id);
+      return { ...n, tabs };
+    }
+    const fresh = stack(id);
+    return { t: 'split', id: uid(), axis: axisOf(where), kids: first(where) ? [fresh, n] : [n, fresh] };
+  }
+  // beside a part of a split along the same axis: one more part of it, not a split in a split
+  const k = n.kids.findIndex((x) => x.t === 'stack' && x.tabs.includes(near));
+  if (k >= 0 && where !== 'tab' && n.axis === axisOf(where)) {
+    const kids = [...n.kids];
+    kids.splice(first(where) ? k : k + 1, 0, stack(id));
+    return { ...n, kids };
+  }
+  return { ...n, kids: n.kids.map((x) => beside(x, id, near, where, index)) };
 }
-/** The place a panel's column slot belongs to: the panel a split member is stacked on, else its tab host. */
-const slotOf = (id: string) => split()[hostOf(id)]?.host ?? hostOf(id);
-/** The panels stacked above and below a place, showing. */
-export const splitOf = (host: string, side: 'above' | 'below') =>
-  panels().filter((p) => split()[p.id]?.host === host && split()[p.id]!.side === side && shown()[p.id]);
-/** Stacks a panel above or below another, sharing that one's place top and bottom. */
-export function splitWith(id: string, onto: string, side: 'above' | 'below') {
-  const host = slotOf(onto);
-  if (host === id || hostOf(onto) === hostOf(id)) return;
-  leaveTab(id);
-  const next = { ...split() };
-  for (const [m, w] of Object.entries(next)) if (w.host === id) next[m] = { ...w, host };
-  next[id] = { host, side };
-  delete next[host];
-  split.set(next);
-  pins.set(pins().filter((x) => x !== id));
-  shown.set({ ...shown(), [host]: true, [id]: true });
-  save();
-}
-function leaveSplit(id: string) {
-  if (!split()[id]) return;
-  const next = { ...split() };
-  delete next[id];
-  split.set(next);
-}
-/** Takes a panel out of a shared place, back to a place of its own. */
-function leaveTab(id: string) {
-  const host = tabbed()[id];
-  if (!host) return;
-  const next = { ...tabbed() };
-  delete next[id];
-  tabbed.set(next);
-  if (front()[host] === id) front.set({ ...front(), [host]: host });
+function atEdge(n: Node | null, id: string, e: Edge): Node {
+  const fresh = stack(id);
+  if (!n) return fresh;
+  if (n.t === 'split' && n.axis === axisOf(e)) return { ...n, kids: first(e) ? [fresh, ...n.kids] : [...n.kids, fresh] };
+  return { t: 'split', id: uid(), axis: axisOf(e), kids: first(e) ? [fresh, n] : [n, fresh] };
 }
 
-export const dockOf = (p: PanelDef): Dock => moved()[p.id] ?? (p.place === 'side' ? 'left' : 'bottom');
-/** The preview is a panel too, shown unless hidden; the others are hidden until opened. */
-export const PREVIEW = 'preview';
-export const isOpen = (id: string): boolean =>
-  id === PREVIEW
-    ? shown()[id] !== false
-    : tabbed()[id]
-      ? isOpen(tabbed()[id]!) && frontOf(tabbed()[id]!) === id
-      : split()[id]
-        ? !!shown()[id] && isOpen(split()[id]!.host)
-        : !!shown()[id];
-export const isPinned = (id: string) => pins().includes(id);
-/** The open panels of a dock, pinned ones first, in rail order. */
-export const inDock = (d: Dock) =>
-  panels()
-    .filter((p) => dockOf(p) === d && shown()[p.id] && !tabbed()[p.id] && !split()[p.id])
-    .sort((a, b) => Number(isPinned(b.id)) - Number(isPinned(a.id)));
+/** Where a panel is now, said so it can come back: a tab beside another, or a side of a neighbour. */
+function homeOf(id: string): Target | null {
+  const s = placeOf(id);
+  if (!s) return null;
+  const other = s.tabs.find((x) => x !== id);
+  if (other) return { near: other, where: 'tab', index: s.tabs.indexOf(id) };
+  const parent = parentOf(layout(), s);
+  if (!parent) return null;
+  const i = parent.kids.indexOf(s);
+  const after = parent.kids[i + 1];
+  const sib = after ?? parent.kids[i - 1]!;
+  const near = stacks(sib)[0]?.tabs[0];
+  if (!near) return null;
+  if (parent.axis === 'row') return { near, where: after ? 'left' : 'right' };
+  return { near, where: after ? 'top' : 'bottom' };
+}
 
-/** The panels with a place on screen now (each shared place by its host). */
-export const shownPlaces = () => (['left', 'right', 'bottom'] as Dock[]).flatMap((d) => inDock(d));
+function show(s: Stack, id: string) {
+  fronts.set({ ...fronts(), [s.id]: id });
+}
 
-/** Shows a panel (hiding the other unpinned one in its dock), or hides it when it is showing. */
+/** A new place at `index` among a split's parts (a column where columns meet, a row where rows meet). */
+const atGap = (n: Node | null, id: string, split: string, index: number): Node | null =>
+  !n || n.t === 'stack'
+    ? n
+    : n.id === split
+      ? { ...n, kids: [...n.kids.slice(0, index), stack(id), ...n.kids.slice(index)] }
+      : { ...n, kids: n.kids.map((k) => atGap(k, id, split, index)!) };
+const NEW = '\u0000new';
+const rename = (n: Node | null, from: string, to: string): Node | null =>
+  !n ? null : n.t === 'stack' ? { ...n, tabs: n.tabs.map((x) => (x === from ? to : x)) } : { ...n, kids: n.kids.map((k) => rename(k, from, to)!) };
+
+/** Puts a panel where `to` says (taking it from where it was), in front there. */
+export function place(id: string, to: Target) {
+  if ('split' in to) {
+    // marked where it goes first, while that split is still as it was measured; then taken from where it was
+    layout.set(tidy(rename(tidy(without(atGap(layout(), NEW, to.split, to.index), id)), NEW, id)));
+    const s = placeOf(id);
+    if (s) show(s, id);
+    save();
+    return;
+  }
+  if ('near' in to && to.near === id) return;
+  if ('near' in to && to.where === 'tab' && !canTab(id, to.near)) return;
+  let tree = tidy(without(layout(), id));
+  if ('edge' in to) tree = atEdge(tree, id, to.edge);
+  else if (!tree || !stacks(tree).some((s) => s.tabs.includes(to.near))) tree = atEdge(tree, id, 'left');
+  else tree = beside(tree, id, to.near, to.where, 'index' in to ? to.index : undefined);
+  layout.set(tidy(tree));
+  const s = placeOf(id);
+  if (s) show(s, id);
+  save();
+}
+
+/** Where a panel opens when it has never been anywhere: a side panel as a tab beside the conversation's; a sub
+ * panel under the preview; the preview on the right. */
+function firstPlace(id: string): Target {
+  const p = def(id);
+  if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
+  if (id === PREVIEW) return { edge: 'right' };
+  const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));
+  if (side && p?.chrome !== false) return { near: side.tabs[0]!, where: 'tab' };
+  return { edge: 'left' };
+}
+
+/** Shows a panel: in front of its place, or back where it was, or where it first goes. */
+export function open(id: string) {
+  const s = placeOf(id);
+  if (s) {
+    if (frontOf(s) !== id) {
+      show(s, id);
+      save();
+    }
+    return;
+  }
+  const home = homes()[id];
+  const ok = home && !('split' in home) && ('edge' in home || (isShown(home.near) && (home.where !== 'tab' || canTab(id, home.near))));
+  place(id, ok ? home! : firstPlace(id));
+}
+/** Takes a panel off screen; it remembers where it was. */
+export function hide(id: string) {
+  const home = homeOf(id);
+  if (!isShown(id)) return;
+  homes.set({ ...homes(), [id]: home ?? { edge: 'left' } });
+  layout.set(tidy(without(layout(), id)));
+  save();
+}
+/** The rail's switch: showing hides it; shown behind a tab or hidden, it comes to the front. */
 export function toggle(id: string) {
   if (isOpen(id)) return hide(id);
   open(id);
 }
-export function open(id: string) {
-  // a tab: show its place, with it in front
-  if (tabbed()[id]) {
-    front.set({ ...front(), [tabbed()[id]!]: id });
-    id = tabbed()[id]!;
-  }
-  // stacked on another: show that place too
-  if (split()[id]) {
-    shown.set({ ...shown(), [id]: true });
-    id = split()[id]!.host;
-  }
-  const p = panels().find((x) => x.id === id);
-  const next = { ...shown(), [id]: true };
-  // a side column holds one panel and its pinned ones; the bottom stacks every sub panel that is on
-  if (p && dockOf(p) !== 'bottom') for (const q of panels()) if (q.id !== id && dockOf(q) === dockOf(p) && !isPinned(q.id)) next[q.id] = false;
-  shown.set(next);
-  save();
-}
-export function hide(id: string) {
-  // a tab hides with its whole place
-  id = hostOf(id);
-  shown.set({ ...shown(), [id]: false });
-  pins.set(pins().filter((x) => x !== id));
-  save();
-}
-/** Keeps a panel open beside the others in its dock, or lets it go again. */
-export function togglePin(id: string) {
-  pins.set(isPinned(id) ? pins().filter((x) => x !== id) : [...pins(), id]);
-  if (!shown()[id]) shown.set({ ...shown(), [id]: true });
-  save();
-}
-/** Moves a panel to another dock, open there. */
-export function moveTo(id: string, d: Dock) {
-  leaveTab(id);
-  leaveSplit(id);
-  moved.set({ ...moved(), [id]: d });
-  // it joins the panels there rather than replacing them
-  if (!pins().includes(id) && inDock(d).some((p) => p.id !== id && dockOf(p) !== 'bottom')) pins.set([...pins(), id]);
-  shown.set({ ...shown(), [id]: true });
-  save();
-}
+/** Shows a tab of a place (pressing its handle). */
+export const bringToFront = open;
 
-// the names the rest of the Studio uses
+// the names the rest of the app uses
 export const toggleSide = toggle;
 export const toggleSub = toggle;
 export const openSide = open;
-export const subs = computed(() => shown());
+export const subs = computed(() => Object.fromEntries(panels().map((p) => [p.id, isShown(p.id)])) as Record<string, boolean>);
 
-/** A panel being dragged by its header, and the dock the pointer is over. */
+/** A panel being dragged by its handle, where the pointer is, and where it would land (drawn, with what happens). */
 export const draggingPanel = signal<string | null>(null);
-export const dropDock = signal<Dock | null>(null);
-/** The panel whose header the dragged one is over: dropped there, they share its place as tabs. */
-export const dropOnto = signal<string | null>(null);
-/** The place whose body the dragged panel is over, and which half: dropped there, it is stacked above or below. */
-export const dropSplit = signal<{ id: string; side: 'above' | 'below'; x: number; y: number; w: number; h: number } | null>(null);
-/** Where the pointer is while a panel is dragged, in the window. */
 export const dragAt = signal<{ x: number; y: number } | null>(null);
+export type Drop = {
+  to: Target;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  bar?: { x: number; y: number; w: number; h: number };
+  header?: string;
+};
+export const dropAt = signal<Drop | null>(null);

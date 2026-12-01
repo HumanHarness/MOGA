@@ -33,7 +33,8 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
-export type LayerType = 'text' | 'rect' | 'image' | 'component';
+/** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 export type LayoutAllow = { overlap?: string; crowded?: string };
@@ -52,9 +53,10 @@ export type Asset = {
 };
 /**
  * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
- * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono),
+ * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
  * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ * clipX, clipY, clipW, clipH, clipR (props): the layer shows only inside that rounded box (world px), e.g. a ripple inside its button.
  * typing: the text types itself out from `at` at `cps` characters a second, each character landing within a frame of
  * its beat and fading in over 3 frames, the caret solid while typing (use it instead of keying `typed`).
  * clicks: this layer is a pointer that presses the named layer; its hotspot ([0, 0] top-left, the tip of an arrow,
@@ -77,7 +79,16 @@ export type Layer = {
   clicks?: string;
   hotspot?: [number, number];
   on?: string;
+  path?: PathStop[];
 };
+/**
+ * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
+ * time (scene-local). The layer travels between stops the way screen recorders smooth a recorded cursor (Cap,
+ * OpenScreen): a spring-mass-damper (tension 470, friction 70, mass 3, near critical) chases each stop, setting off
+ * early enough to arrive on time, so moves are fast in the middle and soft at both ends with no hops. x and y then come
+ * from the path, not from props or anim. Give a stop for every press, and one where the pointer should rest.
+ */
+export type PathStop = { at: Time; x: number; y: number };
 /** Cadenced typing: start time (scene-local) and characters per second (default 14). */
 export type Typing = { at?: Time; cps?: number };
 /**
@@ -90,7 +101,8 @@ export type Scene = { id: string; start: Time; end: Time; transition?: Transitio
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
  * the person's taste: "good" (keep doing this) or "bad" (never again). Cases are what distill reads to propose taste
- * rules, and what an accepted rule is checked against.
+ * rules, and what an accepted rule is checked against. It is a view of a feedback record in the library (ops/feedback.ts):
+ * `mark` says the record is a good or bad mark, which keeps a snapshot of what was judged.
  */
 export type Note = {
   id: string;
@@ -124,6 +136,7 @@ export type Note = {
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
   anchor?: { offset: number; version: string };
+  mark?: boolean;
 };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**
@@ -158,11 +171,20 @@ export type Meta = {
   variant?: string;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
+  /** Sound under the picture (music, a voice-over, effects), mixed in when a video is rendered. */
+  sounds?: Sound[];
 };
+/**
+ * A sound clip on the video's timeline: src under media/ (or a linked absolute path), at = video seconds it starts,
+ * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
+ * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
+ */
+export type Sound = { src: string; at?: number; in?: number; dur?: number; volume?: number; fadeIn?: number; fadeOut?: number };
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
   scenes?: Scene[];
+  /** Where comments used to live: read once into the library (ops/project.ts) and gone from the file after. */
   notes?: Note[];
   assets?: Record<string, Asset>;
   motion?: Record<string, MotionPreset>;
@@ -175,8 +197,9 @@ export type TokenTree = { [k: string]: unknown };
 /** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
 export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
-export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing'> & {
+export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing' | 'path'> & {
   type: LayerType;
+  path?: { at: number; x: number; y: number }[];
   props: Props;
   anim: CompiledSegment[];
   description?: string;
