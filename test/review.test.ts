@@ -1,0 +1,174 @@
+// Reviewing a change element by element: an agent turn that touched several layers is shown unit by unit, a person
+// keeps one and takes another back (alone, with what else the turn did left as it is), and a reason becomes a note.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { stageDocAt } from '../ops/review.ts';
+import { tmpProject } from './helpers.ts';
+
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+const ctx = createContext(tmpProject());
+const agent = { ...createContext(ctx.project.dir), surface: 'mcp' as const };
+const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
+after(() => {
+  ctx.renderer.close();
+  agent.renderer.close();
+});
+const layer = (scene: string, id: string) =>
+  ctx.project
+    .get('compositions', 'teaser')
+    .scenes!.find((s) => s.id === scene)!
+    .layers!.find((l) => l.id === id)!;
+const doc = () => ctx.project.get('compositions', 'teaser');
+
+test('a turn that changed two layers is two units; one is taken back alone, the other stays', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  // where the turn starts
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 150 } });
+  const from = (await run('history', { limit: 1 }))[0].id;
+  // the agent's turn: two layers, two commits
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 260 } }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.5 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+
+  const c = await run('changes', { from, to });
+  const ids = c.units.map((u: { id: string }) => u.id).sort();
+  assert.deepEqual(ids, [`c:teaser/${first.id}/${a}`, 'c:teaser/endcard/logo'].sort());
+  const logo = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo');
+  assert.equal(logo.kind, 'layer');
+  assert.equal(logo.now, 'after');
+  assert.deepEqual(logo.fields, [{ path: '/scenes/endcard/layers/logo/props/fontSize', before: 150, after: 260 }]);
+  // placed on the timeline, with a moment to look at it
+  assert.ok(logo.at >= logo.start && logo.at < logo.end);
+
+  // keep the first layer, take the logo back with a reason
+  await run('review_change', { from, to, units: [`c:teaser/${first.id}/${a}`], decision: 'accept' });
+  const r = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'rollback', feedback: '太大了，压住了标语' });
+  assert.equal(layer('endcard', 'logo').props?.fontSize, 150);
+  assert.equal(layer(first.id, a).props?.opacity, 0.5, 'what else the turn did stays');
+  const note = ((await run('list_notes', { composition: 'teaser' })) as { id: string; layer?: string; verdict?: string }[]).find(
+    (n) => n.id === r.notes['c:teaser/endcard/logo'],
+  );
+  assert.ok(note, 'the reason is a note');
+  assert.equal(note!.layer, 'logo');
+  assert.equal(note!.verdict, 'bad');
+
+  const again = await run('changes', { from, to });
+  const by = (id: string) => again.units.find((u: { id: string }) => u.id === id);
+  assert.equal(by('c:teaser/endcard/logo').now, 'before');
+  assert.equal(by('c:teaser/endcard/logo').decision, 'rolled_back');
+  assert.equal(by('c:teaser/endcard/logo').note, note!.id);
+  assert.equal(by(`c:teaser/${first.id}/${a}`).decision, 'accepted');
+
+  // the rollback is a change of its own: undo puts the agent's value back
+  const h = (await run('history', { limit: 1 }))[0];
+  assert.equal(h.op, 'review_change');
+  assert.match(h.message, /回滚 endcard › logo：太大了/);
+  await run('undo', {});
+  assert.equal(layer('endcard', 'logo').props?.fontSize, 260);
+});
+
+test('a layer the agent added goes away on rollback; one it removed comes back where it was', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  const k = doc().scenes!.findIndex((s) => s.id === 'endcard');
+  const scene = doc().scenes![k]!;
+  const order = scene.layers!.map((l) => l.id);
+  const gone = order[0]!;
+  await run(
+    'patch_composition',
+    {
+      name: 'teaser',
+      patch: [
+        { op: 'add', path: '/scenes/' + k + '/layers/-', value: { id: 'sticker', type: 'text', props: { text: '新', x: 100, y: 100 } } },
+        { op: 'remove', path: '/scenes/' + k + '/layers/0' },
+      ],
+    },
+    agent,
+  );
+  const c = await run('changes', { from });
+  const added = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/sticker');
+  const removed = c.units.find((u: { id: string }) => u.id === `c:teaser/endcard/${gone}`);
+  assert.equal(added.status, 'added');
+  assert.equal(removed.status, 'removed');
+  assert.equal(added.change, 'added');
+  assert.ok(!added.before && added.after, 'nothing before it');
+  assert.equal(removed.change, 'removed');
+  await run('review_change', { from, units: [added.id, removed.id], decision: 'rollback' });
+  assert.deepEqual(
+    doc()
+      .scenes!.find((s) => s.id === 'endcard')!
+      .layers!.map((l) => l.id),
+    order,
+  );
+});
+
+test('the stage can paint a version as it was', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 300 } }, agent);
+  const then = stageDocAt(ctx.project, from, { composition: 'teaser' });
+  const now = stageDocAt(ctx.project, 'now', { composition: 'teaser' });
+  const size = (d: typeof then) => d.scenes!.find((s) => s.id === 'endcard')!.layers!.find((l) => l.id === 'logo')!.props?.fontSize;
+  assert.notEqual(size(then), 300);
+  assert.equal(size(now), 300);
+  assert.ok(then.assets && Object.keys(then.assets).length, 'with the assets of that version');
+});
+
+test('each change says what kind it is: restyled, or retimed with where it comes in before and after', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  const scenes = doc().scenes!;
+  const k = scenes.findIndex((s) => s.layers?.some((l) => l.motion?.length));
+  const j = scenes[k]!.layers!.findIndex((l) => l.motion?.length);
+  const l = scenes[k]!.layers![j]!;
+  const at = (l.motion![0] as { at?: number }).at ?? 0;
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/scenes/${k}/layers/${j}/motion/0/at`, value: at + 0.5 }] }, agent);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 222 } }, agent);
+  const c = await run('changes', { from });
+  const moved = c.units.find((u: { id: string }) => u.id === `c:teaser/${scenes[k]!.id}/${l.id}`);
+  assert.equal(moved.change, 'retimed');
+  assert.ok(moved.before && moved.after, 'placed in both versions');
+  const logo = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo');
+  assert.equal(logo.change, 'restyled');
+});
+
+test('a layer taken from one scene to another is one move, compared across scenes and put back whole', async () => {
+  const from = (await run('history', { limit: 1 }))[0].id;
+  const scenes = doc().scenes!;
+  const k = scenes.findIndex((s) => s.id === 'endcard');
+  const j = k > 0 ? k - 1 : k + 1;
+  const there = scenes[j]!.id;
+  const order = scenes[k]!.layers!.map((l) => l.id);
+  const moving = scenes[k]!.layers!.find((l) => l.id === 'logo')!;
+  const at = order.indexOf('logo');
+  await run(
+    'patch_composition',
+    {
+      name: 'teaser',
+      patch: [
+        { op: 'remove', path: `/scenes/${k}/layers/${at}` },
+        { op: 'add', path: `/scenes/${j}/layers/-`, value: moving },
+      ],
+    },
+    agent,
+  );
+  const c = await run('changes', { from });
+  const logo = c.units.filter((u: { layer?: string }) => u.layer === 'logo');
+  assert.equal(logo.length, 1, 'one move, not a removal and an addition');
+  assert.equal(logo[0].id, `c:teaser/${there}/logo`);
+  assert.deepEqual(logo[0].was, { scene: 'endcard' });
+  assert.equal(logo[0].status, 'changed');
+  assert.equal(logo[0].change, 'retimed', 'the same layer at another time');
+  assert.ok(logo[0].before && logo[0].after && logo[0].before.start !== logo[0].after.start);
+  await run('review_change', { from, units: [logo[0].id], decision: 'rollback' });
+  assert.deepEqual(
+    doc()
+      .scenes!.find((s) => s.id === 'endcard')!
+      .layers!.map((l) => l.id),
+    order,
+  );
+  assert.ok(!doc().scenes![j]!.layers!.some((l) => l.id === 'logo'));
+});

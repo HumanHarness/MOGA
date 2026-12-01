@@ -46,7 +46,12 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
-export type Tab = { kind: 'composition' | 'asset' | 'reference'; name: string };
+export type Tab = {
+  kind: 'composition' | 'asset' | 'reference' | 'compare';
+  name: string;
+  /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
+  compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
+};
 export const tabs = signal<Tab[]>([]);
 export const active = signal(0);
 /** The composition on screen ('' when the tab shows an asset). */
@@ -204,6 +209,8 @@ export async function refresh() {
 const views = new Map<string, { playhead: number; selection: Selection | null }>();
 let poster = '';
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
+/** The tab in front. */
+export const activeTab = computed(() => tabs()[active()] ?? null);
 function keep() {
   const cur = tabs()[active()];
   if (cur) views.set(keyOf(cur), { playhead: playhead(), selection: selection() });
@@ -217,8 +224,9 @@ function show(i: number) {
     playing.set(false);
     timeline.set(null);
     lint.set(null);
-    composition.set(t.kind === 'composition' ? t.name : '');
-    asset.set(t.kind === 'asset' ? t.name : '');
+    // a compare tab shows its change on a composition or an asset: the timeline and the playhead are that one's
+    composition.set(t.kind === 'composition' ? t.name : (t.compare?.composition ?? ''));
+    asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
@@ -386,7 +394,13 @@ export const sessionsOpen = signal(false);
 export const withTab = signal(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
-  return t ? { kind: t.kind, id: t.name, focus: true } : null;
+  if (!t) return null;
+  // a compare tab is about the composition (or asset) it shows
+  if (t.kind === 'compare') {
+    const c = t.compare;
+    return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
+  }
+  return { kind: t.kind, id: t.name, focus: true };
 };
 
 export async function loadChats() {
