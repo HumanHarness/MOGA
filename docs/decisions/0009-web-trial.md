@@ -11,36 +11,49 @@ with nothing installed and no MOGA backend holding their project or key.
 
 ## Options
 
-|                           | Run the registry in the tab (chosen)                                                                                       | Server-side MOGA per visitor     | Connect to a local MOGA (MCP, Agent SDK) |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------- |
-| Install                   | none                                                                                                                       | none                             | the desktop app or CLI                   |
-| Our server state          | none: a stateless Worker relays only providers without CORS                                                                | projects, keys, render workers   | none                                     |
-| Same behaviour as desktop | same `ops/registry.ts`, `core/`, `runtime/`, `agent/chat.ts`; only `ops/render.ts` and `agent/engines.ts` are swapped      | same                             | same                                     |
-| Export                    | stage frames pictured in the tab (snapdom) and encoded with WebCodecs (mediabunny), as ClipCombo does                      | headless Chromium + ffmpeg       | the local renderer                       |
-| Agent                     | AI SDK with the visitor's own key: DeepSeek, OpenCode Go, OpenRouter, Anthropic, OpenAI, Gemini, any OpenAI-compatible URL | our keys or theirs on our server | their subscription                       |
+|                           | Run the registry in the tab (chosen)                                                                                                    | Server-side MOGA per visitor     | Connect to a local MOGA (MCP, Agent SDK) |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------- |
+| Install                   | none                                                                                                                                    | none                             | the desktop app or CLI                   |
+| Our server state          | none: a stateless Worker relays only providers without CORS                                                                             | projects, keys, render workers   | none                                     |
+| Same behaviour as desktop | same `ops/registry.ts`, `core/`, `runtime/`, `agent/chat.ts`; only `ops/render.ts` and `agent/engines.ts` are swapped                   | same                             | same                                     |
+| Export                    | stage frames pictured in the tab (snapdom) and encoded with WebCodecs (mediabunny), as ClipCombo does                                   | headless Chromium + ffmpeg       | the local renderer                       |
+| Agent                     | one tool-calling loop on the visitor's own key: DeepSeek, OpenCode Go, OpenRouter, Anthropic, OpenAI, Gemini, any OpenAI-compatible URL | our keys or theirs on our server | their subscription                       |
 
 A local subscription (Claude Code, Codex) cannot be reached from a web page without the person running something
 locally, which defeats "no install"; that stays the desktop's job, and the page links to it.
 
 ## Decision
 
-`web/` (DP9) builds the tab app with Vite. Node built-ins are aliased: `node:fs` is a memfs volume, mirrored to the
-origin private file system so the project survives a reload, and a service worker serves `media/` from it to the
-stage, as the desktop stage server does. `node:crypto` is a small @noble/hashes shim; process-spawning modules are
-stubs that say they need the desktop. The stage page is `runtime/stage.html` with the document sent inline over the
-host channel (`runtime/host.ts` accepts `doc` and `tokens` in `load`), so preview and export use the page that the
-desktop renders with. The agent is `web/src/engines.ts`: AI SDK `streamText` over the registry's operations as tools,
-inside the same `agent/chat.ts` conversations; keys stay in `sessionStorage` unless the person asks to remember them.
+The web version is the Studio itself, not a second UI: `studio/` packaged by NSH for the web target
+(`pnpm web:studio`), unchanged, with only its first steps different. `web/` (DP9) runs MOGA in the page behind it:
+`web/src/boot.ts` starts the project, the registry and `server/http.ts`'s handler (`web/src/serve.ts`, a node:http
+shim), and the service worker answers the Studio's `/api/*`, `/media/*`, `/footage`, `/p/<id>/…` requests from it,
+exactly as `moga serve` answers the desktop app. Node built-ins are aliased: `node:fs` is a memfs volume mirrored to
+the origin private file system, so projects and settings survive a reload; process-spawning modules are stubs that say
+they need the desktop, except ffprobe, which answers from what the tab read ahead with the browser's decoders
+(`web/src/media.ts`, mediabunny), which also decodes a video layer's stills. The Studio's preview frame is sandboxed
+by NSH (an opaque origin), so it gets the document inline, with media as data URLs, and plays video layers in a video
+element.
 
-`web/worker.ts` is the only server code. It serves the build as Cloudflare assets and relays `/relay/<provider>/…`
-to providers that refuse browser calls (OpenCode Go today), only for pages on its own origin, forwarding the key and
-body and nothing else. It is deployed as `moga-web` to trymoga.app on the same Cloudflare account as tobs.app
-(`pnpm web:deploy`).
+The agent is the `api` engine (`agent/providers.ts`, `agent/api-chat.ts`): one OpenAI-compatible tool-calling loop on
+the person's own key for DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any compatible URL. It is the
+same on the desktop (tools from the MCP server) and on the web (tools from the registry in the tab), and is set up in
+Settings › Agent, or on the web's first screen. The key is kept in the MOGA home (`providers.json`), which on the web
+is browser storage.
+
+On the web the first screen is the conversation and the preview: set up a model service (or look at the sample
+project first), then pick an example site (Hacker News, Shopify, Shopee) or paste one's own. The Control Rail shows a
+highlighted download switch for the desktop app, with the mark of the visitor's system.
+
+`web/worker.ts` is the only server code. It serves the build as Cloudflare assets, relays `/relay/<provider>/…` to
+providers that refuse browser calls (OpenCode Go, Anthropic, Gemini), and opens websites taken as references
+(`add_site`) on Cloudflare's browsers (Browser Rendering, `/capture`) with the same in-page reading as the desktop
+(`ops/site-style.ts`). Both are only for pages on its own origin, and it keeps nothing. It is deployed as `moga-web`
+to trymoga.app on the same Cloudflare account as tobs.app (`pnpm web:deploy`).
 
 ## Consequences
 
-- Export runs at about 4–5 frames a second for a 1280×720 teaser in Chromium; long or 4K videos belong on the desktop.
-- Operations that need a process (headless render, contact sheets, desktop agents) report that they need the
-  desktop app; the agent's system note tells it so.
-- A GitHub repository is read over the REST API and raw files (README, manifest, a few docs, up to six pictures),
-  without git; private repositories are out of scope.
+- Rendering video, contact sheets, references and the judge need the desktop; the agent's system note says so, and
+  the Studio's export on the web is still to come (`web/src/export.ts`, WebCodecs).
+- Claude Code and Codex subscriptions stay on the desktop: a page cannot run them.
+- Every project the person makes lives in their browser; clearing site data clears it.
