@@ -6,7 +6,7 @@ import { computed, effect, Image, Scroll, signal, Storage, Text, untracked, View
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { Picker } from '../ui/select';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
@@ -887,7 +887,8 @@ function Tabs() {
         <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
           {tabs().map((t, i) => (
             <View
-              class={`h-9 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
+              // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
+              class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
               testID={`tab-${t.kind}-${t.name}`}
               onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
             >
@@ -895,12 +896,13 @@ function Tabs() {
                 onPress={() => switchTab(i)}
                 onContextMenu={(e) => void Menu.popup(tabMenu(i), e.pagePosition)}
                 selected={i === active()}
-                class="h-9 flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
+                class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
                 accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
+                tooltip={<Hint>{title(t)}</Hint>}
               >
                 <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
                 <Text
-                  class={`max-w-48 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                  class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
                 >
                   {title(t)}
                 </Text>
