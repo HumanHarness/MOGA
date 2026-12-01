@@ -376,7 +376,8 @@ export function lintDoc(
           );
         busy.push([seg.at, seg.at + settle]);
       });
-      if (l.idle) busy.push([0, len]);
+      // idle layers and footage (a video layer plays) keep the scene moving all the way through
+      if (l.idle || l.type === 'video') busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
       for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {

@@ -476,3 +476,21 @@ test('a project adds Studio panels as plugins, and a refining note names what it
   const precise = await run('add_note', { composition: 'teaser', t: 7.8, to: 8.4, layer: 'cta', text: 'ctaButton 按下太快', author: 'agent', refines: n.id });
   assert.equal(precise.refines, n.id);
 });
+
+test('a scene held on footage is not a dead hold: the clip keeps playing', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const s = doc.scenes[0];
+  s.end = s.start + 9; // long enough that the still layers leave a dead hold
+  doc.scenes = [s];
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const dead = async () => (await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'motion/dead-hold');
+    assert.ok(await dead());
+    s.layers.unshift({ id: 'clip', type: 'video', props: { src: '/media/clip.mp4', x: 960, y: 540, w: 1920, h: 1080 }, bleed: true });
+    await run('put_composition', { name: 'teaser', composition: doc });
+    assert.ok(!(await dead()));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
