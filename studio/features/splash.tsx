@@ -17,11 +17,14 @@ const ZOOM = 750;
 const loaded = signal(false);
 /** The project (or its absence) has loaded: the launch can end. */
 export const splashReady = () => loaded.set(true);
+/** True once the launch has zoomed into the app (or there was none): what opens over the app waits for it. */
+export const splashDone = signal(false);
 
 type Phase = 'loading' | 'settling' | 'zoom' | 'done';
 
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
+  effect(() => phase() === 'done' && splashDone.set(true));
   // only the step into the zoom swaps what is drawn: the tile and its mark are kept through loading and settling, so
   // the mark morphs back from wherever it is instead of starting over
   const zooming = computed(() => phase() === 'zoom');

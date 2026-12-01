@@ -1,0 +1,24 @@
+# The Studio's words for changelog, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+changelog.title:
+  en: 'Changelog'
+  zh: '更新日志'
+changelog.new_title:
+  en: "What's new in MOGA %{version}"
+  zh: 'MOGA %{version} 带来了什么'
+changelog.current:
+  en: 'Current version'
+  zh: '当前版本'
+changelog.on_web:
+  en: 'View on the website'
+  zh: '在网站上看'
+changelog.done:
+  en: 'Got it'
+  zh: '知道了'
+changelog.open:
+  en: 'View'
+  zh: '查看'
+changelog.row_body:
+  en: 'What each version brings. When a new version opens, it lists everything since the one you last saw.'
+  zh: '每个版本带来了什么。打开新版本时会自动列出你上次看过之后的所有更新。'
