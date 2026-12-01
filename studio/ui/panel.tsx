@@ -161,17 +161,25 @@ const headers = new Map<string, ViewRef>();
 const handles = new Map<string, ViewRef>();
 /** Where each place is drawn: its first tab → its view. */
 export const bodies = new Map<string, ViewRef>();
+/** Each part of a split, where it is drawn: `<split id>:<index>` → its view, so where two meet can take a drop. */
+export const parts = new Map<string, ViewRef>();
 /** The layout's whole area (right of the rail). */
 export const area = { ref: null as ViewRef | null };
-const seen = signal<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; area: Rect | null }>({ headers: [], handles: [], bodies: [], area: null });
+const seen = signal<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null }>({
+  headers: [],
+  handles: [],
+  bodies: [],
+  parts: [],
+  area: null,
+});
 async function rect(id: string, r: ViewRef): Promise<Rect | null> {
   const m = await r.measure().catch(() => null);
   return m && m.bounds.size.width > 0 ? { id, x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
 }
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
-  const [h, t, b, a] = await Promise.all([all(headers), all(handles), all(bodies), area.ref ? rect('area', area.ref) : null]);
-  seen.set({ headers: h, handles: t, bodies: b, area: a });
+  const [h, t, b, p, a] = await Promise.all([all(headers), all(handles), all(bodies), all(parts), area.ref ? rect('area', area.ref) : null]);
+  seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a });
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
@@ -183,7 +191,7 @@ export const windowSize = signal({ width: 1440, height: 900 });
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
   const me = titleOf(id);
   const own = placeOf(id);
-  const { headers: hs, handles: ts, bodies: bs, area: a } = seen();
+  const { headers: hs, handles: ts, bodies: bs, parts: ps, area: a } = seen();
   // a header: a tab there, between the tabs the pointer is between
   const h = hs.find((r) => inside(r, p));
   if (h) {
@@ -198,11 +206,20 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
         to: { near: others[0]!, where: 'tab', index },
         ...h,
         label: s === own ? `松开，${me}换到这个位置` : `松开，${me}放进${host}当标签`,
-        bar: { x: at, y: h.y + 8, h: h.h - 16 },
+        bar: { x: at - 2, y: h.y + 8, w: 4, h: h.h - 16 },
         header: h.id,
       };
     }
   }
+  // where two parts of a split meet: a new column (or row) right there
+  const g = gapAt(ps, p);
+  if (g)
+    return {
+      to: { split: g.split, index: g.index },
+      ...g.line,
+      label: `松开，${me}在这里插入${g.row ? '一列' : '一行'}`,
+      bar: g.line,
+    };
   // the layout's edge: a column or row of its own
   if (a && inside(a, p)) {
     const e: Edge | null = p.x < a.x + EDGE ? 'left' : p.x > a.x + a.w - EDGE ? 'right' : p.y > a.y + a.h - EDGE ? 'bottom' : p.y < a.y + EDGE ? 'top' : null;
@@ -248,6 +265,32 @@ export async function holdDrag(id: string, at: { x: number; y: number }) {
   draggingPanel.set(id);
   await measure();
   follow(at);
+}
+/** The meeting line of two parts of a split under the pointer (a few points either side of the gap count). */
+function gapAt(ps: Rect[], p: { x: number; y: number }) {
+  const SLOP = 6;
+  const bySplit = new Map<string, { i: number; r: Rect }[]>();
+  for (const r of ps) {
+    const k = r.id.lastIndexOf(':');
+    const split = r.id.slice(0, k);
+    bySplit.set(split, [...(bySplit.get(split) ?? []), { i: Number(r.id.slice(k + 1)), r }]);
+  }
+  for (const [split, list] of bySplit) {
+    list.sort((x, y) => x.i - y.i);
+    for (let k = 0; k + 1 < list.length; k++) {
+      const a = list[k]!.r,
+        b = list[k + 1]!.r;
+      const row = b.x >= a.x + a.w - 1;
+      const line = row
+        ? { x: a.x + a.w - SLOP, y: Math.max(a.y, b.y), w: b.x - (a.x + a.w) + 2 * SLOP, h: Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) }
+        : { x: Math.max(a.x, b.x), y: a.y + a.h - SLOP, w: Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h: b.y - (a.y + a.h) + 2 * SLOP };
+      if (p.x >= line.x && p.x <= line.x + line.w && p.y >= line.y && p.y <= line.y + line.h) {
+        const mid = row ? { x: line.x + line.w / 2 - 2, y: line.y, w: 4, h: line.h } : { x: line.x, y: line.y + line.h / 2 - 2, w: line.w, h: 4 };
+        return { split, index: list[k + 1]!.i, row, line: mid };
+      }
+    }
+  }
+  return null;
 }
 export function follow(at: { x: number; y: number }) {
   dragAt.set(at);

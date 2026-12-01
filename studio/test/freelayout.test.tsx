@@ -104,3 +104,33 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
   await app.wait(300);
   expect(box(app, 'id:panel-preview').x - (rail.x + rail.width)).toBe(gap);
 }, 60000);
+
+test('dropped where two places meet, a panel takes a new column (or row) right there', async () => {
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
+  await app.waitFor('id:panel-chat');
+  // the gap between the conversation and the preview: a column between them
+  const chat = box(app, 'id:panel-chat'),
+    preview = box(app, 'id:panel-preview');
+  const between = { x: (chat.x + chat.width + preview.x) / 2, y: 300 };
+  const from = mid(app, 'id:rail-history');
+  await app.dragAndHold('id:rail-history', { x: between.x - from.x, y: between.y - from.y });
+  await app.waitFor('id:drop-gap', { timeout: 3000 });
+  await app.waitFor('text:松开，历史在这里插入一列');
+  await app.drop();
+  await app.waitFor('id:panel-history');
+  await app.wait(300);
+  expect(box(app, 'id:panel-chat').x).toBeLessThan(box(app, 'id:panel-history').x);
+  expect(box(app, 'id:panel-history').x).toBeLessThan(box(app, 'id:panel-preview').x);
+  expect(box(app, 'id:panel-history').height).toBeGreaterThan(800);
+  // the gap between the preview and the timeline: a row between them, in that column
+  const p = box(app, 'id:panel-preview'),
+    t = box(app, 'id:timeline');
+  await dragTo(app, 'id:rail-comments', { x: p.x + p.width / 2, y: (p.y + p.height + t.y) / 2 });
+  await app.waitFor('id:panel-comments');
+  await app.wait(300);
+  const c = box(app, 'id:panel-comments');
+  expect(c.y).toBeGreaterThan(box(app, 'id:panel-preview').y);
+  expect(c.y).toBeLessThan(box(app, 'id:timeline').y);
+  expect(Math.abs(c.x - box(app, 'id:panel-preview').x)).toBeLessThan(2);
+}, 90000);

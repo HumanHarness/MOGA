@@ -6,7 +6,7 @@
 import { colorScheme, effect, mount, Storage, Text, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
-import { area, bodies, follow, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
+import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
@@ -91,7 +91,12 @@ function Part(props: { n: Node }) {
       onResize={(e) => setSizes(n.id, e.sizes)}
     >
       {n.kids.map((k, i) => (
-        <ResizablePanel size={saved()?.[i] ?? want(k, n.axis, n.kids)} minSize={n.axis === 'row' ? 280 : 160} class="flex">
+        <ResizablePanel
+          ref={(r: ViewRef) => parts.set(`${n.id}:${i}`, r)}
+          size={saved()?.[i] ?? want(k, n.axis, n.kids)}
+          minSize={n.axis === 'row' ? 280 : 160}
+          class="flex"
+        >
           <Part n={k} />
         </ResizablePanel>
       ))}
@@ -99,7 +104,7 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : `drop-${t.where}`);
+const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -123,13 +128,13 @@ function DropHint() {
       </View>
       <If when={d()!.bar}>
         <View
-          class="absolute w-1 rounded-(--radius-full) bg-primary"
-          style={{ pointerEvents: 'none', left: d()!.bar!.x - 2, top: d()!.bar!.y, height: d()!.bar!.h }}
+          class="absolute rounded-(--radius-full) bg-primary"
+          style={{ pointerEvents: 'none', left: d()!.bar!.x, top: d()!.bar!.y, width: d()!.bar!.w, height: d()!.bar!.h }}
           testID="drop-bar"
         />
         <View
           class="absolute rounded-(--radius-full) bg-primary px-(--space-4) py-(--space-2)"
-          style={{ pointerEvents: 'none', left: d()!.x + 12, top: d()!.y + d()!.h + 6 }}
+          style={{ pointerEvents: 'none', left: d()!.bar!.x + d()!.bar!.w + 8, top: d()!.bar!.y + Math.min(d()!.bar!.h, 40) / 2 - 16 }}
         >
           <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-primary-foreground" testID="drop-label">
             {d()!.label}

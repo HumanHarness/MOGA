@@ -45,7 +45,7 @@ export type Stack = { t: 'stack'; id: string; tabs: string[] };
 export type Split = { t: 'split'; id: string; axis: 'row' | 'col'; kids: Node[] };
 export type Node = Stack | Split;
 /** Where a panel goes: into a place as a tab (at `index` among its tabs), beside a place, or at the window's edge. */
-export type Target = { near: string; where: 'tab'; index?: number } | { near: string; where: Edge } | { edge: Edge };
+export type Target = { near: string; where: 'tab'; index?: number } | { near: string; where: Edge } | { edge: Edge } | { split: string; index: number };
 
 let seq = 0;
 const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -193,8 +193,27 @@ function show(s: Stack, id: string) {
   fronts.set({ ...fronts(), [s.id]: id });
 }
 
+/** A new place at `index` among a split's parts (a column where columns meet, a row where rows meet). */
+const atGap = (n: Node | null, id: string, split: string, index: number): Node | null =>
+  !n || n.t === 'stack'
+    ? n
+    : n.id === split
+      ? { ...n, kids: [...n.kids.slice(0, index), stack(id), ...n.kids.slice(index)] }
+      : { ...n, kids: n.kids.map((k) => atGap(k, id, split, index)!) };
+const NEW = '\u0000new';
+const rename = (n: Node | null, from: string, to: string): Node | null =>
+  !n ? null : n.t === 'stack' ? { ...n, tabs: n.tabs.map((x) => (x === from ? to : x)) } : { ...n, kids: n.kids.map((k) => rename(k, from, to)!) };
+
 /** Puts a panel where `to` says (taking it from where it was), in front there. */
 export function place(id: string, to: Target) {
+  if ('split' in to) {
+    // marked where it goes first, while that split is still as it was measured; then taken from where it was
+    layout.set(tidy(rename(tidy(without(atGap(layout(), NEW, to.split, to.index), id)), NEW, id)));
+    const s = placeOf(id);
+    if (s) show(s, id);
+    save();
+    return;
+  }
   if ('near' in to && to.near === id) return;
   if ('near' in to && to.where === 'tab' && !canTab(id, to.near)) return;
   let tree = tidy(without(layout(), id));
@@ -230,7 +249,7 @@ export function open(id: string) {
     return;
   }
   const home = homes()[id];
-  const ok = home && ('edge' in home || (isShown(home.near) && (home.where !== 'tab' || canTab(id, home.near))));
+  const ok = home && !('split' in home) && ('edge' in home || (isShown(home.near) && (home.where !== 'tab' || canTab(id, home.near))));
   place(id, ok ? home! : firstPlace(id));
 }
 /** Takes a panel off screen; it remembers where it was. */
@@ -258,5 +277,14 @@ export const subs = computed(() => Object.fromEntries(panels().map((p) => [p.id,
 /** A panel being dragged by its handle, where the pointer is, and where it would land (drawn, with what happens). */
 export const draggingPanel = signal<string | null>(null);
 export const dragAt = signal<{ x: number; y: number } | null>(null);
-export type Drop = { to: Target; x: number; y: number; w: number; h: number; label: string; bar?: { x: number; y: number; h: number }; header?: string };
+export type Drop = {
+  to: Target;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  bar?: { x: number; y: number; w: number; h: number };
+  header?: string;
+};
 export const dropAt = signal<Drop | null>(null);
