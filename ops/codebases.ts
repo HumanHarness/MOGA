@@ -245,7 +245,8 @@ export function findCode(all: Codebase[], i: { codebase?: string; q?: string; ro
         let score = 1.5;
         let ok = true;
         for (const w of words) {
-          if (base === w) score -= 4;
+          // "chat" or "ui/chat" names this folder itself, not just a file somewhere under it
+          if (base === w || hay.endsWith('/' + w)) score -= 4;
           else if (base.startsWith(w)) score -= 3;
           else if (hay.includes(w)) score -= 1;
           else {
