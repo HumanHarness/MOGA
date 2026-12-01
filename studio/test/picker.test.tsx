@@ -6,7 +6,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`@ and / pickers by keyboard (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');

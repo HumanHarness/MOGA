@@ -109,10 +109,17 @@ const applyScheme = (id: string) => {
   const s = (themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>)[id];
   setTheme(id === DEFAULT_SCHEME || !s ? null : { cssVars: { theme: base.cssVars.theme, light: s.light, dark: s.dark } });
 };
+/** Light, dark, or whatever the system shows (and changes to): kept on this device. */
+export type Appearance = 'light' | 'dark' | 'system';
+export const appearance = signal<Appearance>('system');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
   lang.set(s.lang ?? null);
+  if (s.appearance) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
+  }
   defaultEngine.set(s.engine ?? null);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
@@ -120,19 +127,23 @@ void Storage.getItem('moga.settings').then((v) => {
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
   if (s.lang !== undefined) lang.set(s.lang);
+  if (s.appearance !== undefined) {
+    appearance.set(s.appearance);
+    setColorScheme(s.appearance);
+  }
   if (s.engine !== undefined) defaultEngine.set(s.engine);
   if (s.scheme !== undefined) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme() }));
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
 }
 
-export function setMode(m: 'light' | 'dark') {
-  mode.set(m);
-  setColorScheme(m);
+/** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
+export function setMode(m: Appearance) {
+  saveSettings({ appearance: m });
 }
 
 export async function loadProject() {
@@ -539,3 +550,11 @@ export async function stop() {
   const c = chat();
   if (c) await op('stop_chat', { id: c.id });
 }
+
+/** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
+ * as the tests do). It shows on every launch, and again from the projects panel. */
+export const launching = signal<boolean | null>(null);
+void Storage.getItem('moga.launcher')
+  .catch(() => null)
+  .then((v) => launching.set(v !== 'off'));
+export const showLauncher = () => launching.set(true);

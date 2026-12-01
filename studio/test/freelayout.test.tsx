@@ -19,7 +19,7 @@ async function dragTo(app: App, sel: string, to: { x: number; y: number }) {
 const box = (app: App, sel: string) => app.layout(sel)!;
 
 test('tabs keep their order; a tab comes out beside a place, and a column goes anywhere', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the library from the rail: a tab beside the conversation, after it, in front
@@ -84,7 +84,7 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
 }, 120000);
 
 test('one gap everywhere: between columns, between rows, by the rail and at the window edge', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   const rail = box(app, 'id:rail'),
@@ -106,7 +106,7 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
 }, 60000);
 
 test('dropped where two places meet, a panel takes a new column (or row) right there', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
+  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', storage: { 'moga.launcher': 'off' } });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
   // the gap between the conversation and the preview: a column between them
