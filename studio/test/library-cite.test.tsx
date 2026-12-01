@@ -46,5 +46,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(200);
     expect(app.shows('id:draft-chips >> text:botCard')).toBe(false);
     expect(app.shows('id:notice')).toBe(false);
-    await app.press('id:handle-library');
+    await app.rightClick('id:handle-library');
+    await app.press('id:close-library');
   }, 90000);

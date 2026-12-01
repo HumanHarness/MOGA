@@ -79,8 +79,12 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
   await dragTo(app, 'id:rail-history', { x: head.x + head.width - 40, y: head.y + head.height / 2 });
   await app.waitFor('id:panel-history');
   expect(app.shows('id:handle-chat')).toBe(true);
-  // hidden from its handle, it comes back where it was
+  // closed from its handle's menu (a press does nothing, so a quick second one cannot close it), it comes back where it was
   await app.press('id:handle-history');
+  await app.wait(300);
+  expect(app.shows('id:panel-history')).toBe(true);
+  await app.rightClick('id:handle-history');
+  await app.chooseMenuItem('关闭');
   await app.wait(300);
   expect(app.shows('id:panel-history')).toBe(false);
   await app.press('id:rail-history');
