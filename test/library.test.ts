@@ -397,3 +397,12 @@ test('everything can be filed in folders, like a project panel; browse shows a f
   await run('remove_folder', { folder: '开场' });
   assert.equal((await run('browse', { q: 'botCard' })).items[0].folder, '');
 });
+
+test('show_in_studio points the Studio at a moment without changing the project', async () => {
+  const s = await run('show_in_studio', { composition: 'teaser', t: 6.2, layer: 'cta' });
+  assert.equal(s.t, 6.2);
+  const file = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8'));
+  assert.equal(file.layer, 'cta');
+  await assert.rejects(run('show_in_studio', { composition: 'nope' }), /no composition/);
+  await assert.rejects(run('show_in_studio', {}), /say what to show/);
+});

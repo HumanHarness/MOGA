@@ -1,0 +1,76 @@
+// The Studio follows what agents do outside it. The server's event stream says when a project file changes (an agent
+// editing through the CLI or MCP, or one in this window's conversation) and when an agent points the Studio at
+// something with the show_in_studio operation; the Studio redraws, or goes there.
+import { effect } from 'nsh';
+import { base } from '../api';
+import { asset, composition, openTab, refresh, revision, timeline } from '../store';
+import { pickLayer, seek } from './feedback';
+
+type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; at: string };
+
+let wait: ReturnType<typeof setTimeout> | undefined;
+let seen = '';
+function changed(file: string) {
+  const f = file.replace(/\\/g, '/');
+  // what is on the stage changed: draw it again
+  if ((composition() && f === `compositions/${composition()}.json`) || (asset() && f.startsWith('assets/')) || f.startsWith('tokens'))
+    revision.update((n) => n + 1);
+  clearTimeout(wait);
+  wait = setTimeout(() => void refresh(), 150);
+}
+async function show(s: Show) {
+  // the stream may tell one show twice (the file is written once, watched twice)
+  if (s.at === seen) return;
+  seen = s.at;
+  openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
+  if (s.t !== undefined) seek(s.t);
+  if (!s.layer) return;
+  // the layer's scene: the one named, else the one on screen at t
+  for (let i = 0; i < 40 && timeline()?.composition !== (s.composition ?? null); i++) await new Promise((r) => setTimeout(r, 50));
+  const tl = timeline();
+  const t = s.t ?? 0;
+  const scene = s.scene ?? tl?.scenes.find((x) => t >= x.start && t < x.end)?.id;
+  if (scene) pickLayer(scene, s.layer);
+}
+
+/** Listens for as long as the window is on this server and project; reconnects when the stream drops. */
+export function followProject() {
+  effect(() => {
+    const url = `${base()}/api/events`;
+    const stop = new AbortController();
+    const listen = async () => {
+      while (!stop.signal.aborted) {
+        try {
+          const r = await fetch(url, { signal: stop.signal });
+          const reader = r.body!.getReader();
+          const text = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += text.decode(value, { stream: true });
+            let k;
+            while ((k = buf.indexOf('\n\n')) >= 0) {
+              const block = buf.slice(0, k);
+              buf = buf.slice(k + 2);
+              const data = block
+                .split('\n')
+                .filter((l) => l.startsWith('data: '))
+                .map((l) => l.slice(6))
+                .join('\n');
+              if (!data) continue;
+              const e = JSON.parse(data) as { file?: string; show?: Show };
+              if (e.show) void show(e.show);
+              else if (e.file) changed(e.file);
+            }
+          }
+        } catch {
+          /* the server went away or the window moved on: try again shortly */
+        }
+        if (!stop.signal.aborted) await new Promise((r) => setTimeout(r, 1000));
+      }
+    };
+    void listen();
+    return () => stop.abort();
+  });
+}
