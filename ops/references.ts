@@ -203,7 +203,8 @@ export function findMedia(root: string, o: { kind?: MediaKind; query?: string; l
   for (const m of out.slice(0, o.probe ?? 20)) {
     if (m.kind === 'subtitle') continue;
     const p = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height:format=duration', '-of', 'json', m.path]);
-    if (p.status) continue;
+    // no ffprobe on this machine (spawn error), or a file it cannot read: list it without duration and size
+    if (p.status !== 0 || !p.stdout) continue;
     const j = JSON.parse(p.stdout.toString()) as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
     const s = j.streams?.find((x) => x.width);
     if (m.kind !== 'image' && j.format?.duration && j.format.duration !== 'N/A') m.duration = +Number(j.format.duration).toFixed(2);
