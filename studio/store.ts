@@ -417,6 +417,11 @@ export async function resolveNote(id: string) {
   await op('resolve_note', { composition: composition(), id });
   await refresh();
 }
+/** A person marks feedback (a note or a good / bad mark) handled, or open again. */
+export async function settleNote(id: string, status: 'open' | 'resolved') {
+  await op('set_note_status', { composition: composition(), id, status });
+  await refresh();
+}
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
 export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
   await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });

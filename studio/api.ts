@@ -47,6 +47,8 @@ export type Example = {
   /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
   address?: string;
   tags: string[];
+  /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
+  status?: 'open' | 'resolved';
   scores?: Record<string, number>;
   phrases?: string[];
   still?: string;
