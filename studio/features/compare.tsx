@@ -407,7 +407,7 @@ export function CompareStage(props: { room: { width: number; height: number } })
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
     const rows = units().filter((u) => u.start !== undefined && u.composition === target()?.composition).length;
-    const h = Math.max(80, props.room.height - rows * (STRIP_ROW + 4) - 48 - 24 - (rejecting() ? 132 : 0));
+    const h = Math.max(80, props.room.height - rows * (STRIP_ROW + 4) - 48 - 24);
     const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
     const k = Math.max(0, Math.min(w / aw, h / ah));
     return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
@@ -418,12 +418,14 @@ export function CompareStage(props: { room: { width: number; height: number } })
         <View class="flex-1 items-center justify-center">
           <Frames width={frame().width} height={frame().height} />
         </View>
-        <If when={rejecting() && unit() && target()}>
-          {/* not agreeing: the reason sits right over the chips, taking height from the frames, not covering them */}
-          <View class="self-end">{unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}</View>
-        </If>
         <Strip />
         <Controls />
+        <If when={rejecting() && unit() && target()}>
+          {/* not agreeing: the reason floats over the preview from the buttons, taking no room from the frames */}
+          <View class="absolute right-0" style={{ bottom: 48 }}>
+            {unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}
+          </View>
+        </If>
       </View>
     </If>
   );
