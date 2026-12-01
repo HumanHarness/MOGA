@@ -841,12 +841,21 @@ function Tabs() {
     strip?.scrollTo({ x: v, animated: false });
     x.set(v);
   };
+  // the tab last brought into view. The strip is laid out again whenever an arrow shows or hides, and bringing the
+  // active tab back into view on each of those pulled a hand scroll back to it, so it happens once per tab made active
+  let shown = '';
   effect(() => {
-    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view
-    const box = edges[active()];
+    // re-run when a tab opens or the strip is laid out, so a new active tab comes into view once it has a place
+    const i = active();
+    const t = tabs()[i];
+    edges.length = tabs().length;
+    const box = edges[i];
     const w = view();
     content();
-    if (!box || !w) return;
+    if (!t || !box || !w) return;
+    const key = `${t.kind}:${t.name}`;
+    if (key === shown) return;
+    shown = key;
     const now = untracked(x);
     if (box.x < now) to(box.x);
     else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
