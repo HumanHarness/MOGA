@@ -346,7 +346,7 @@ export function UsagePage() {
             {r()!.totals.calls ? (
               <Text class={`${SMALL} text-muted-foreground`}>
                 {tr('usage.sources', { reported: r()!.totals.reported, priced: r()!.totals.calls - r()!.totals.reported - r()!.totals.unpriced })}
-                {r()!.totals.unpriced ? ` ${tr('usage.unpriced', { n: r()!.totals.unpriced })}` : ''}
+                {r()!.totals.unpriced ? tr('usage.unpriced', { n: r()!.totals.unpriced }) : ''}
               </Text>
             ) : null}
             {r()!.totals.calls ? <StackedChart r={r()!} /> : <Text class={`${MEDIUM} text-muted-foreground`}>{tr('usage.empty')}</Text>}

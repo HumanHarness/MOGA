@@ -128,5 +128,5 @@ usage.total:
   en: 'Cost'
   zh: '费用'
 usage.unpriced:
-  en: '%{n} calls have neither, and are not in the total.'
+  en: ' %{n} calls have neither, and are not in the total.'
   zh: '另有 %{n} 次既没有回传费用也没有官方价，没算进总额。'
