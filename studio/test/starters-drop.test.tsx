@@ -7,7 +7,13 @@ import { expect, open, test } from 'nsh/test';
 const MARK = new URL('../art/moga-mark.svg', import.meta.url).href.replace(/^asset:/, 'file://');
 
 test('a file dropped for a starter is imported and referenced', async () => {
-  const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live', platform: 'macos', storage: { 'moga.onboarded': '1' } });
+  const app = await open('../App.tsx', {
+    width: 1440,
+    height: 900,
+    network: 'live',
+    platform: 'macos',
+    storage: { 'moga.launcher': 'off', 'moga.onboarded': '1' },
+  });
   await app.waitFor('id:composer', { timeout: 20000 });
   if (!app.shows('id:new-chat')) await app.press('id:rail-chat');
   await app.press('id:new-chat');

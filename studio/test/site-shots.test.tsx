@@ -6,7 +6,7 @@ const out = (name: string) => `../out/studio-nsh/codebase/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`site (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:composer', { timeout: 20000 });
     await app.wait(1500);
     await app.type('id:composer', '照这个官网的风格做一个 15 秒宣传片 @tobs-s');

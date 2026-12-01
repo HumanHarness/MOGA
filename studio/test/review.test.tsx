@@ -7,7 +7,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`the changes of a reply, before and after (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.launcher': 'off' } });
     await app.waitFor('id:stage', { timeout: 15000 });
     // the conversation is open at launch; pressing its switch would close it
     await app.waitFor('id:messages', { timeout: 15000 }).catch(() => app.press('label:对话'));
