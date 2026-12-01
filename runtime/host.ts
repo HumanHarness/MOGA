@@ -71,7 +71,7 @@ const visible = (l: HTMLElement) => {
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
 };
 function applySolo() {
-  for (const l of document.querySelectorAll<HTMLElement>('.layer')) {
+  for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
     l.style.visibility = (solo.length && !solo.includes(name)) || hidden.includes(name) ? 'hidden' : '';
   }
@@ -186,9 +186,9 @@ async function handle(m: Msg) {
     const layers: { layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
     let scene = '';
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
-      const l = (el as HTMLElement).closest<HTMLElement>('.layer');
+      const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
-      scene ||= l.closest<HTMLElement>('.scene')?.dataset.scene ?? '';
+      scene ||= l.closest<HTMLElement>('[data-scene]')?.dataset.scene ?? '';
       const b = l.getBoundingClientRect();
       layers.push({ layer: l.dataset.layer, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
     }
@@ -201,10 +201,10 @@ async function handle(m: Msg) {
     const inRegion = () => {
       const boxes: Record<string, Box> = {};
       let scene = '';
-      for (const el of document.querySelectorAll<HTMLElement>('.scene')) {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-scene]')) {
         if (el.style.display === 'none') continue;
         scene = el.dataset.scene || scene;
-        for (const l of el.querySelectorAll<HTMLElement>('.layer')) {
+        for (const l of el.querySelectorAll<HTMLElement>('[data-layer]')) {
           const b = l.getBoundingClientRect();
           if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
           const x = b.left / k,

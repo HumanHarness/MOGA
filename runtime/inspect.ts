@@ -199,8 +199,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
           }
         }
         if (l.type === 'rect' && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
-        // footage or a picture under text: its colours are not tokens, so contrast against it is not judged from them
-        if ((l.type === 'video' || l.type === 'image') && p.opacity > 0.9) rects.push({ box, fill: '' });
+        // footage, a picture or a nested composition under text: its colours are not tokens, so contrast against it is not judged from them
+        if ((l.type === 'video' || l.type === 'image' || l.type === 'composition') && p.opacity > 0.9) rects.push({ box, fill: '' });
         // a filled M3E shape is a surface too (a number on a cookie badge)
         const shapeFill = l.type === 'component' && p.tag === 'm3e-shape' ? resolve(p.attrs?.color, C.tokens, theme) : undefined;
         if (isColor(shapeFill) && p.opacity > 0.9) rects.push({ box, fill: shapeFill });

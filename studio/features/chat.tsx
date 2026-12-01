@@ -76,6 +76,7 @@ const TOOLS = new Set([
   'set_props',
   'new_composition',
   'set_format',
+  'nest_composition',
   'undo',
   'redo',
   'set_motion',

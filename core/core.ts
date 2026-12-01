@@ -368,7 +368,12 @@ function expandMotion(
 }
 
 // Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc.
-export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
+export function compile(doc: Doc, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
+  // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
+  if (!nested && doc.precomps) {
+    nested = {};
+    for (const [name, d] of Object.entries(doc.precomps)) nested[name] = compile({ ...d, precomps: undefined }, tokenTree, nested);
+  }
   const tokens = flattenTokens(tokenTree, { seed: doc.meta?.seed, variant: doc.meta?.variant });
   const assets = doc.assets || {};
   const meta: Compiled['meta'] = { fps: 30, width: 1920, height: 1080, theme: 'light', ...doc.meta };
@@ -417,7 +422,11 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
         : {}),
       layers: (s.layers || []).map((l): CompiledLayer => {
         const a = l.use ? assets[l.use] : null;
-        const props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
+        const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
+        // a nested composition is drawn at its own size unless the layer gives a box
+        const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
+        if (child && !props.w) props.w = child.meta.width;
+        if (child && !props.h) props.h = child.meta.height;
         const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
           ...seg,
           at: snap(seg.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: `anim[${j}].at` }, offFrame) / fps,
@@ -449,7 +458,49 @@ export function compile(doc: Doc, tokenTree: TokenTree): Compiled {
     };
   });
   const frames = Math.max(0, ...scenes.map((s) => s.endFrame));
-  return { doc, tokens, scenes, meta, frames, offFrame, unknownMotion };
+  return { doc, tokens, scenes, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
+}
+
+/**
+ * The time inside a nested composition (a composition layer) at scene-local time lt: in + (lt − start) × rate, held on
+ * its first frame before start; past its end it starts over (loop) or is gone (null).
+ */
+export function nestedTime(p: Record<string, any>, lt: number, child: Compiled): number | null {
+  const len = duration(child);
+  if (!(len > 0)) return null;
+  const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
+  // on a frame of its own (its frame rate can differ from the outer one), so its renders stay frame-exact too
+  const fps = child.meta.fps;
+  const on = (x: number) => Math.floor(x * fps + 1e-6) / fps;
+  if (p.loop) return on(((t % len) + len) % len);
+  return t < len ? on(Math.max(0, t)) : null;
+}
+
+/** Common composition sizes by name: landscape 16:9 at 720p to 4K, vertical 9:16 for short video, square, 4:5 and 4:3. */
+export const FORMATS: Record<string, { width: number; height: number; label: string }> = {
+  '720p': { width: 1280, height: 720, label: '16:9 HD 1280×720' },
+  '1080p': { width: 1920, height: 1080, label: '16:9 Full HD 1920×1080' },
+  '2k': { width: 2560, height: 1440, label: '16:9 2K 2560×1440' },
+  '4k': { width: 3840, height: 2160, label: '16:9 4K UHD 3840×2160' },
+  vertical: { width: 1080, height: 1920, label: '9:16 vertical 1080×1920 (short video)' },
+  'vertical-2k': { width: 1440, height: 2560, label: '9:16 vertical 2K 1440×2560' },
+  'vertical-4k': { width: 2160, height: 3840, label: '9:16 vertical 4K 2160×3840' },
+  square: { width: 1080, height: 1080, label: '1:1 square 1080×1080' },
+  portrait: { width: 1080, height: 1350, label: '4:5 portrait 1080×1350 (feed post)' },
+  '4:3': { width: 1440, height: 1080, label: '4:3 1440×1080' },
+};
+
+/** Names of the compositions a document nests directly (its composition layers, through assets too). */
+export function nestedNames(doc: Doc): string[] {
+  const out = new Set<string>();
+  for (const s of doc.scenes || [])
+    for (const l of s.layers || []) {
+      const a = l.use ? doc.assets?.[l.use] : undefined;
+      if ((l.type || a?.type) !== 'composition') continue;
+      const name = l.props?.composition ?? a?.props?.composition;
+      if (typeof name === 'string' && name) out.add(name);
+    }
+  return [...out];
 }
 
 export function easeSpec(seg: Pick<Segment, 'ease' | 'dur'>, tokens: Tokens): EaseSpec | null {

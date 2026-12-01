@@ -54,6 +54,17 @@
         height: 100%;
         transform-origin: 0 0;
       }
+      /* a nested composition, drawn at its own size and scaled into its layer's box */
+      .layer.composition {
+        overflow: hidden;
+      }
+      .precomp {
+        position: absolute;
+        left: 0;
+        top: 0;
+        overflow: hidden;
+        transform-origin: 0 0;
+      }
       .caret {
         display: inline-block;
         width: 0.07em;

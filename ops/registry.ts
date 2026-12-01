@@ -66,9 +66,29 @@ function allCases(ctx: Context): Case[] {
 function evenSides(i: { width?: number; height?: number }) {
   for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
 }
+/** A size from a named format (and an orientation that turns it), else width × height as given, else the fallback. */
+function formatSize(i: { format?: string; orientation?: string; width?: number; height?: number }, fallback: { width: number; height: number }) {
+  const f = i.format ? MG.FORMATS[i.format] : undefined;
+  if (i.format && !f) throw new Error(`unknown format "${i.format}" (${Object.keys(MG.FORMATS).join(', ')})`);
+  let width = i.width ?? f?.width ?? fallback.width,
+    height = i.height ?? f?.height ?? fallback.height;
+  if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
+  return { width, height };
+}
 const S = {
   side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second: 24, 25, 30, 50 or 60' },
+  format: {
+    type: 'string',
+    enum: Object.keys(MG.FORMATS),
+    description:
+      'A named size: ' +
+      Object.entries(MG.FORMATS)
+        .map(([k, f]) => `${k} = ${f.label}`)
+        .join('; ') +
+      '. width / height given too win.',
+  },
+  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
+  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
@@ -266,7 +286,8 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
   // a new name starts from an empty document (put_composition creates)
   const draft: Doc = ctx.project.list('compositions').includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { scenes: [] };
   const next = fn(draft) || draft;
-  MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
+  // throws on a broken doc, or one that nests itself (through the compositions it nests)
+  MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
 }
 /**
@@ -337,6 +358,7 @@ export const OPERATIONS: Operation[] = [
           width: c.meta.width,
           height: c.meta.height,
           fps: c.meta.fps,
+          nests: MG.nestedNames(c.doc),
           openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
         };
       }),
@@ -394,7 +416,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_compositions',
     fr: 'FR1',
-    description: 'List compositions with title, duration and open review notes.',
+    description: 'List compositions with title, duration, size (width × height, fps), the compositions each nests, and open review notes.',
     input: { type: 'object', properties: {} },
     run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
   },
@@ -539,17 +561,19 @@ export const OPERATIONS: Operation[] = [
     name: 'new_composition',
     fr: 'FR1',
     description:
-      'Start an empty composition with its format: size in pixels (1920x1080 landscape, 1080x1920 vertical, 1080x1080 square, 3840x2160 4K) and frame rate (24, 25, 30, 50, 60). The format sets how the preview steps and what render writes. One empty scene of `duration` seconds to start from.',
+      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. One empty scene of `duration` seconds to start from. Nest it in another composition with nest_composition.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['name', 'width', 'height', 'fps'],
+      required: ['name'],
       properties: {
         name: S.name,
         title: { type: 'string' },
+        format: S.format,
+        orientation: S.orientation,
         width: S.side,
         height: S.side,
-        fps: S.fps,
+        fps: { ...S.fps, default: 30 },
         duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
         theme: { enum: ['light', 'dark'], default: 'light' },
       },
@@ -557,10 +581,11 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (ctx, i) => {
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
-      evenSides(i);
+      const size = formatSize(i, { width: 1920, height: 1080 });
+      evenSides(size);
       const doc = mutateComposition(ctx, i.name, () => ({
         version: 1,
-        meta: { ...(i.title ? { title: i.title } : {}), width: i.width, height: i.height, fps: i.fps, theme: i.theme ?? 'light' },
+        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, theme: i.theme ?? 'light' },
         scenes: [{ id: 'scene-1', start: 0, end: i.duration ?? 5, layers: [] }],
       }));
       return { name: i.name, meta: doc.meta };
@@ -570,16 +595,76 @@ export const OPERATIONS: Operation[] = [
     name: 'set_format',
     fr: 'FR1',
     description:
-      "Change a composition's size (width, height in pixels) or frame rate. Times stay in seconds, so scenes keep their length; frames are counted at the new rate.",
+      "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so scenes keep their length; frames are counted at the new rate. Layers keep their pixel positions: move them for the new frame.",
     mutates: true,
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, width: S.side, height: S.side, fps: S.fps } },
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: { composition: S.composition, format: S.format, orientation: S.orientation, width: S.side, height: S.side, fps: S.fps },
+    },
     positional: ['composition'],
     run: (ctx, i) => {
-      evenSides(i);
+      const cur = ctx.project.compiled({ composition: i.composition }).meta;
+      const size = formatSize(i, { width: cur.width, height: cur.height });
+      evenSides(size);
       const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
+        d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'nest_composition',
+    fr: 'FR1',
+    description:
+      'Place one composition inside another as a layer (a precomp, as in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, scenes and camera and plays from the layer\'s `start` (scene seconds) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any layer), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The layer is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'nested'],
+      properties: {
+        composition: S.composition,
+        nested: { type: 'string', description: 'The composition to place inside (list_compositions)' },
+        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
+        id: { type: 'string', description: "Layer id (default: the nested composition's name)" },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: "Box width in px (default: the nested composition's width)" },
+        h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
+        scale: { type: 'number', exclusiveMinimum: 0 },
+        fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
+        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the layer's start" },
+        start: { type: 'number', minimum: 0, description: 'Scene seconds it starts playing (held on its first frame before)' },
+        rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
+        loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition', 'nested'],
+    run: (ctx, i) => {
+      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (list_compositions)`);
+      const outer = ctx.project.compiled({ composition: i.composition }).meta;
+      const id = i.id ?? i.nested;
+      const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
+      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      mutateComposition(ctx, i.composition, (d) => {
+        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
+        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
+        s.layers = s.layers || [];
+        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
+        s.layers.push({ id, type: 'composition', props: props as Layer['props'] });
+      });
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
+      const l = scene.layers.find((x) => x.id === id)!;
+      const n = c.nested![i.nested].meta;
+      return {
+        composition: i.composition,
+        scene: scene.id,
+        layer: id,
+        nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
+        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
+      };
     },
   },
   {

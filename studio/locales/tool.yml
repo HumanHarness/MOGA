@@ -34,6 +34,9 @@ tool.redo:
 tool.set_format:
   en: 'Changed format'
   zh: '改画幅帧率'
+tool.nest_composition:
+  en: 'Nested a composition'
+  zh: '嵌套合成'
 tool.set_motion:
   en: 'Changed motion'
   zh: '改动效'
