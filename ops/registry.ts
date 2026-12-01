@@ -1363,6 +1363,14 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'list_media',
+    fr: 'FR1',
+    description:
+      "Pictures, sounds and subtitle files under media/ (videos are list_references): path in the project (media/…; an image layer's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listMedia(ctx.project.dir),
+  },
+  {
     name: 'find_media',
     fr: 'FR1',
     description:
@@ -2392,11 +2400,11 @@ export const OPERATIONS: Operation[] = [
           type: 'string',
           enum: ['onboarding', 'studio'],
           description:
-            'Plays the onboarding instead (studio is the same one): seven tasks (new composition, Claude Code as the agent, a stretch on the timeline, an asset, feedback, a message and its reply, an import); in each a pointer does it on the real Studio, then the person does it.',
+            'Plays the onboarding instead (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it.',
         },
         task: {
           type: 'string',
-          enum: ['composition', 'agent', 'range', 'asset', 'feedback', 'chat', 'import'],
+          enum: ['composition', 'agent', 'range', 'feedback', 'chat', 'mention'],
           description: 'With guide: start at this task.',
         },
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
@@ -2734,10 +2742,19 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'new_project',
     fr: 'FR1',
-    description: 'Make an empty project (moga.json, compositions/, assets/, media/): in dir, or a folder named after it in the MOGA home. Returns its id.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 }, dir: { type: 'string' } } },
+    description:
+      "Make a project: empty (moga.json, compositions/, assets/, media/), or with sample: a copy of MOGA's sample project (a short film with footage, pictures and music to try things on; the copy is the person's own). In dir, or a folder named after it in the MOGA home; a sample already copied there is opened again. Returns its id.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', minLength: 1, maxLength: 80 },
+        dir: { type: 'string' },
+        sample: { type: 'boolean', description: "Start from MOGA's sample project." },
+      },
+    },
     positional: ['name'],
-    run: (_ctx, i) => projects.newProject(i.name, i.dir),
+    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample),
   },
   {
     name: 'import_item',

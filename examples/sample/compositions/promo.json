@@ -1,0 +1,357 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "MOGA 宣传片（样例）",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "sounds": [
+      {
+        "src": "/media/music.mp3",
+        "at": 0,
+        "dur": 15,
+        "volume": 0.6,
+        "fadeIn": 0.2,
+        "fadeOut": 1.5
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "id": "postcard",
+      "start": 0,
+      "end": 5.0,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "postcard",
+          "type": "image",
+          "props": {
+            "src": "/media/postcard.webp",
+            "x": 960,
+            "y": 470,
+            "w": 900,
+            "h": 600,
+            "radius": "{md.sys.shape.corner.large}"
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.3
+            }
+          ],
+          "idle": true
+        },
+        {
+          "id": "say",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 900,
+            "w": 560,
+            "h": 88,
+            "fill": "{md.sys.color.tertiary-container}",
+            "radius": "{md.sys.shape.corner.full}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 1.0
+            }
+          ]
+        },
+        {
+          "id": "say-t",
+          "type": "text",
+          "props": {
+            "text": "说一句，画面就动起来",
+            "x": 960,
+            "y": 900,
+            "fontSize": 38,
+            "color": "{md.sys.color.on-tertiary-container}",
+            "fontWeight": 600,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 1.2
+            }
+          ],
+          "allow": {
+            "overlap": "on the chip"
+          }
+        }
+      ]
+    },
+    {
+      "id": "material",
+      "start": 5.0,
+      "end": 10.5,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "coffee",
+          "type": "image",
+          "props": {
+            "src": "/media/coffee.webp",
+            "x": 380,
+            "y": 300,
+            "w": 360,
+            "h": 216,
+            "radius": "{md.sys.shape.corner.large}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 0.3
+            }
+          ],
+          "allow": {
+            "overlap": "photos on the board"
+          }
+        },
+        {
+          "id": "desk",
+          "type": "image",
+          "props": {
+            "src": "/media/desk.webp",
+            "x": 380,
+            "y": 540,
+            "w": 360,
+            "h": 216,
+            "radius": "{md.sys.shape.corner.large}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 0.467
+            }
+          ],
+          "allow": {
+            "overlap": "photos on the board"
+          }
+        },
+        {
+          "id": "street",
+          "type": "image",
+          "props": {
+            "src": "/media/street.webp",
+            "x": 380,
+            "y": 780,
+            "w": 360,
+            "h": 216,
+            "radius": "{md.sys.shape.corner.large}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 0.634
+            }
+          ],
+          "allow": {
+            "overlap": "photos on the board"
+          }
+        },
+        {
+          "id": "app",
+          "type": "video",
+          "props": {
+            "src": "/media/app.webm",
+            "in": 0,
+            "start": 0.9,
+            "x": 1180,
+            "y": 540,
+            "w": 1120,
+            "h": 684,
+            "clipX": 1180,
+            "clipY": 540,
+            "clipW": 1120,
+            "clipH": 684,
+            "clipR": 28
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 0.9
+            }
+          ]
+        },
+        {
+          "id": "say2",
+          "type": "rect",
+          "props": {
+            "x": 1180,
+            "y": 960,
+            "w": 560,
+            "h": 88,
+            "fill": "{md.sys.color.tertiary-container}",
+            "radius": "{md.sys.shape.corner.full}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 1.4
+            }
+          ]
+        },
+        {
+          "id": "say2-t",
+          "type": "text",
+          "props": {
+            "text": "点住一帧，说哪里要改",
+            "x": 1180,
+            "y": 960,
+            "fontSize": 38,
+            "color": "{md.sys.color.on-tertiary-container}",
+            "fontWeight": 600,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 1.5999999999999999
+            }
+          ],
+          "allow": {
+            "overlap": "on the chip"
+          }
+        }
+      ],
+      "transition": {
+        "type": "blur",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "end",
+      "start": 10.5,
+      "end": 15.0,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "tile",
+          "type": "rect",
+          "props": {
+            "x": 640,
+            "y": 470,
+            "w": 260,
+            "h": 260,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": "{md.sys.shape.corner.extra-large-increased}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "mark",
+          "type": "component",
+          "props": {
+            "tag": "m3e-shape",
+            "x": 640,
+            "y": 470,
+            "w": 170,
+            "h": 170,
+            "attrs": {
+              "from": "circle",
+              "to": "soft-burst",
+              "width": 170,
+              "height": 170,
+              "color": "{md.sys.color.primary}"
+            },
+            "attr:morph": 0,
+            "attr:rotation": -60
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.4
+            }
+          ],
+          "anim": [
+            {
+              "prop": "attr:morph",
+              "to": 1,
+              "at": 0.6,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 0,
+              "at": 0.6,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ],
+          "allow": {
+            "overlap": "the mark sits on its tile"
+          }
+        },
+        {
+          "id": "word",
+          "type": "text",
+          "props": {
+            "text": "MOGA",
+            "x": 1130,
+            "y": 470,
+            "fontSize": 200,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.07,
+            "letterSpacing": 0
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 0.8
+            }
+          ],
+          "anim": [
+            {
+              "prop": "char:fontWeight",
+              "from": 100,
+              "to": 800,
+              "at": 0.8,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "tagline",
+          "type": "text",
+          "props": {
+            "text": "人的品味，好的反馈",
+            "x": 960,
+            "y": 760,
+            "fontSize": 48,
+            "color": "{md.sys.color.on-surface-variant}",
+            "fontWeight": 600,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 1.4
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "blur",
+        "dur": 0.4
+      }
+    }
+  ]
+}

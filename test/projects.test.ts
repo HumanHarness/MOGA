@@ -81,3 +81,16 @@ test('an indexed folder lists the projects in it; exporting puts a copy there fo
   assert.deepEqual(await run('index_folder', { dir: shared, remove: true }), []);
   assert.ok(!(await run('list_projects', {})).some((p: any) => p.dir === other));
 });
+
+test('the sample project is copied, never opened in place, and a second ask opens the same copy', async () => {
+  const a = await run('new_project', { name: 'MOGA 样例工程', sample: true });
+  assert.notEqual(path.resolve(a.dir), path.resolve('examples/sample'));
+  assert.ok(fs.existsSync(path.join(a.dir, 'compositions', 'promo.json')));
+  assert.ok(fs.existsSync(path.join(a.dir, 'media', 'postcard.webp')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, 'moga.json'), 'utf8')).name, 'MOGA 样例工程');
+  // the copy is the person's: a change there stays there
+  fs.writeFileSync(path.join(a.dir, 'compositions', 'promo.json'), '{}');
+  const b = await run('new_project', { name: 'MOGA 样例工程', sample: true });
+  assert.equal(b.id, a.id);
+  assert.notEqual(fs.readFileSync('examples/sample/compositions/promo.json', 'utf8'), '{}');
+});

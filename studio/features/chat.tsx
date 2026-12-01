@@ -32,9 +32,11 @@ import {
   draftRefs,
   draftSkill,
   prefill,
+  asking,
   engines,
   examples,
   references,
+  media,
   mention,
   dragging,
   newChat,
@@ -57,8 +59,9 @@ const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
 import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
+import { Starters } from './starters';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 const TOOL_NAME: Record<string, string> = {
@@ -534,6 +537,17 @@ function mentionOptions(query: string): Option[] {
       icon: 'video',
       ref: { kind: 'reference', id: r.path, label: r.name },
     });
+  // a picture, a sound or subtitles in media/, by its file name
+  for (const m of media())
+    out.push({
+      key: 'media:' + m.path,
+      label: m.name,
+      detail: { image: '图片', audio: '音频', subtitle: '字幕' }[m.kind],
+      search: m.path,
+      group: '素材',
+      icon: 'image',
+      ref: { kind: 'media', id: m.path, label: m.name },
+    });
   for (const a of info()?.assets ?? [])
     if (!tabs().some((t) => t.kind === 'asset' && t.name === a))
       out.push({ key: 'asset:' + a, label: a, detail: '素材', group: '素材', icon: 'shapes', ref: { kind: 'asset', id: a, label: a } });
@@ -749,6 +763,7 @@ function Composer() {
     const t = wordsOf(ed.getJSON());
     const s = skill();
     shown = new Set();
+    asking.set(null);
     ed.setContent('');
     words.set(false);
     skill.set('');
@@ -771,7 +786,9 @@ function Composer() {
   };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
-    for (const x of await got) {
+    const all = await got;
+    if (all.length) asking.set(null);
+    for (const x of all) {
       if (x.kind === 'skill') skill.set(x.name);
       else mention(refOfImport(x));
     }
@@ -794,48 +811,78 @@ function Composer() {
           {over() ? '松开就导入并引用' : `松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}
         </Text>
       </If>
+      {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
+          project's media and goes along as a chip, as a drop anywhere on the composer does */}
+      <If when={asking()}>
+        <View
+          class={`items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-4) ${over() ? 'bg-primary-container' : 'bg-surface-container-high'}`}
+          testID="composer-drop-zone"
+        >
+          <View class="absolute right-(--space-1) top-(--space-1)">
+            <IconButton icon="x" label="不用了" size="sm" onPress={() => asking.set(null)} testID="drop-zone-close" />
+          </View>
+          <Icon name="folder-input" size={24} tone={over() ? 'on-primary-container' : 'muted-foreground'} />
+          <Text class="text-center text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+            {`把${asking()}拖到这里`}
+          </Text>
+          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            文件会放进这个工程的素材里，并在消息里引用。
+          </Text>
+          <View class="flex-row gap-(--space-2)">
+            <Button label="选择文件" icon="folder-open" variant="tonal" size="sm" onPress={() => void bring(importPicked())} testID="drop-zone-pick" />
+            <Button label="从工程里 @" icon="at-sign" variant="text" size="sm" onPress={() => insert('@')} testID="drop-zone-at" />
+          </View>
+        </View>
+      </If>
       <If when={options().length}>
         <Scroll class="max-h-96 rounded-(--radius-lg) bg-surface-container-high" contentClass="gap-(--space-1) p-(--space-2)" testID="suggestions">
-          {options().map((o, i) => (
-            <>
-              {o.group !== options()[i - 1]?.group ? (
-                <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                  {o.group}
-                </Text>
-              ) : null}
-              <Press
-                ref={(r: ViewRef) => (rows[i] = r)}
-                onPress={() => pick(o)}
-                selected={i === hi()}
-                class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-                accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
-                testID={`option-${o.key}`}
-              >
-                {o.file ? (
-                  <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
-                    {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
-                  </View>
-                ) : (
-                  <View class="w-8 items-center">
-                    <Icon name={o.icon} size={16} tone="muted-foreground" />
-                  </View>
-                )}
-                <View class="flex-1 gap-(--space-1)">
+          {options().map((o, i) => {
+            // the guide's pointer picks an option the way a click does
+            const at = spot(`option-${o.key}`, () => () => pick(o));
+            return (
+              <>
+                {o.group !== options()[i - 1]?.group ? (
+                  <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                    {o.group}
+                  </Text>
+                ) : null}
+                <Press
+                  ref={(r: ViewRef) => {
+                    rows[i] = r;
+                    at?.(r);
+                  }}
+                  onPress={() => pick(o)}
+                  selected={i === hi()}
+                  class="flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
+                  accessibilityLabel={`@${o.file ? `${o.file.name} ${o.file.time ?? ''} ${o.detail}` : o.label}`}
+                  testID={`option-${o.key}`}
+                >
                   {o.file ? (
-                    <View class="flex-row items-center gap-(--space-2)">
-                      <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
-                      {o.label ? (
-                        <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
-                      ) : null}
+                    <View class="w-16 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted" style={{ aspectRatio: 16 / 9 }}>
+                      {o.thumb ? <Image src={o.thumb} class="h-full w-full object-cover" /> : <Icon name={o.icon} size={16} tone="muted-foreground" />}
                     </View>
                   ) : (
-                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                    <View class="w-8 items-center">
+                      <Icon name={o.icon} size={16} tone="muted-foreground" />
+                    </View>
                   )}
-                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
-                </View>
-              </Press>
-            </>
-          ))}
+                  <View class="flex-1 gap-(--space-1)">
+                    {o.file ? (
+                      <View class="flex-row items-center gap-(--space-2)">
+                        <Chip label={o.file.time ? `${o.file.name} · ${o.file.time}` : o.file.name} icon={o.file.icon} tone={o.verdict ?? 'neutral'} />
+                        {o.label ? (
+                          <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.label}</Text>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{o.label}</Text>
+                    )}
+                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.detail}</Text>
+                  </View>
+                </Press>
+              </>
+            );
+          })}
         </Scroll>
       </If>
       {/* one rounded box is the field: the open tab and the skill, the words with their chips, then @, /, the model and send */}
@@ -865,6 +912,12 @@ function Composer() {
               const kept = (ed.getJSON().content ?? []).flatMap((b) => (b.content ?? []).filter((n) => n.type === 'chip'));
               const words = t ? [{ type: 'text', text: (kept.length ? ' ' : '') + t }] : [];
               ed.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [...kept, ...words] }] });
+              changed();
+            },
+            // a key at the caret, as typed: an @ opens its list, a pick leaves its chip in the words
+            key: (ch) => {
+              ed.focus();
+              ed.insertContent(ch);
               changed();
             },
           })}
@@ -989,18 +1042,14 @@ export function ChatPane() {
         <If
           when={chat()?.messages.length}
           else={
-            <View class="flex-1">
+            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)" testID="chat-empty">
               <Empty
                 icon="message-square"
                 title="和 agent 一起改片子"
-                body="在右边画面上圈出一块，或在素材里选中轨道、图层，再说哪里好、哪里不好。说好的会存成可复用的正例，说不好的会存成反例，之后每次检查都会对照。"
+                body="在画面上圈出一块，或选中轨道、图层，说哪里好、哪里不好；说过的都会记下，之后每次检查都会对照。也可以从下面挑一个开始。"
               />
-              <View class="flex-row flex-wrap justify-center gap-(--space-3) px-(--space-7) pb-(--space-7)">
-                {skills().map((s) => (
-                  <Button label={`/${s.name}`} variant="outlined" size="sm" onPress={() => send(`/${s.name}`, s.name)} />
-                ))}
-              </View>
-            </View>
+              <Starters />
+            </Scroll>
           }
         >
           <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">

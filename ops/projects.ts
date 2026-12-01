@@ -97,9 +97,31 @@ export function openProject(dir: string): ProjectEntry {
 }
 
 /** Makes an empty project: in `dir`, or a folder named after it under the MOGA home's projects/. */
-export function newProject(name: string, dir?: string): ProjectEntry {
+/** The sample project MOGA ships (examples/sample): a short film with its footage, pictures and music, to try things on. */
+export const SAMPLE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'examples', 'sample');
+
+/** Makes a project: empty, or (sample) a copy of the sample project that is the person's own to change. A sample
+ * already copied under that name is opened again rather than copied twice. */
+export function newProject(name: string, dir?: string, sample = false): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
-  if (fs.existsSync(path.join(d, 'moga.json'))) throw new Error(`${d} is a project already (open_project opens it)`);
+  if (fs.existsSync(path.join(d, 'moga.json'))) {
+    if (sample) return openProject(d);
+    throw new Error(`${d} is a project already (open_project opens it)`);
+  }
+  if (sample) {
+    // renders and golden frames are made again where they are needed
+    fs.cpSync(SAMPLE, d, {
+      recursive: true,
+      filter: (f) =>
+        !path
+          .relative(SAMPLE, f)
+          .split(path.sep)
+          .some((p) => p === 'out' || p === 'golden'),
+    });
+    const m = JSON.parse(fs.readFileSync(path.join(d, 'moga.json'), 'utf8'));
+    fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ ...m, name }, null, 2) + '\n');
+    return openProject(d);
+  }
   for (const sub of ['compositions', 'assets', 'media']) fs.mkdirSync(path.join(d, sub), { recursive: true });
   fs.writeFileSync(path.join(d, 'moga.json'), JSON.stringify({ name }, null, 2) + '\n');
   return openProject(d);
