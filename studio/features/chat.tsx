@@ -372,6 +372,56 @@ type Option = {
   /** Something to do instead of a reference: the whole frame at the playhead goes in as a moment. */
   run?: () => void;
 };
+// the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
+// which searches every file; the look comes first: tokens, components, styles)
+const codebases = signal<Codebase[]>([]);
+/** Websites kept for their look (list_sites). */
+const sites = signal<{ name: string; url: string; title: string }[]>([]);
+/** A file or folder of a codebase, as browse lists it for @. */
+type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
+const codeHits = signal<CodeRow[]>([]);
+function codeOptions(query: string): Option[] {
+  const words = query
+    .toLowerCase()
+    .split(/[\s+]+/)
+    .filter(Boolean);
+  const out: Option[] = codebases()
+    .filter((c) => words.every((w) => `${c.name} 代码库 codebase`.toLowerCase().includes(w)))
+    .map((c) => ({
+      key: 'codebase:' + c.name,
+      label: c.name,
+      detail: `代码库 · ${c.files} 个文件`,
+      group: '代码',
+      icon: 'folder-code' as const,
+      search: c.path,
+      ref: { kind: 'codebase' as const, id: c.name, label: c.name },
+    }));
+  for (const w of sites())
+    if (words.every((x) => `${w.name} ${w.title} ${w.url} 网站 官网 site`.toLowerCase().includes(x)))
+      out.push({
+        key: 'site:' + w.name,
+        label: w.name,
+        detail: `网站 · ${w.title || w.url}`,
+        group: '素材',
+        icon: 'globe',
+        search: w.url,
+        ref: { kind: 'site', id: w.name, label: w.name },
+      });
+  for (const f of codeHits()) {
+    const at = f.name.slice(0, f.name.lastIndexOf('/'));
+    out.push({
+      key: 'code:' + f.name,
+      label: f.title,
+      detail: `${f.detail} · ${at}`,
+      group: '代码',
+      icon: f.isFolder ? 'folder-code' : 'file-code',
+      search: f.name,
+      ref: { kind: 'code', id: f.name, label: f.title },
+    });
+  }
+  return out;
+}
+
 /** The file a mark is about: a reference's file name, an asset, or a composition. */
 function fileOf(e: Example): { name: string; icon: IconName; time?: string } {
   const time = span(e.from ?? e.t, e.to);
@@ -506,10 +556,8 @@ function mentionOptions(query: string): Option[] {
   const hits = out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w)));
   // what is on screen now repeats in its own group further down: once is enough
   const seen = new Set(hits.filter((o) => o.key.startsWith('now:')).map((o) => o.key.replace(/^now:/, '')));
-  return rank(
-    hits.filter((o) => !seen.has(o.key)),
-    query,
-  ).slice(0, 12);
+  // code files were matched by the server (fuzzy letters too), so they join after the words filter
+  return rank([...hits.filter((o) => !seen.has(o.key)), ...codeOptions(query)], query).slice(0, 12);
 }
 /** How well an option matches what was typed: the label itself, its start, a word in it, then anywhere. */
 function score(o: Option, query: string): number {
@@ -592,6 +640,25 @@ function Composer() {
     // opening the list is at once; narrowing it waits for a pause
     if (!cur || cur.sign !== q.sign) query.set(q);
     else if (cur.query !== q.query) wait = setTimeout(() => query.set(q), 120);
+  });
+  // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
+  let open = false;
+  let latest = '';
+  effect(() => {
+    const a = query();
+    const at = !!a && a.sign === '@';
+    if (at && !open) {
+      void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
+      void op<{ name: string; url: string; title: string }[]>('list_sites').then(sites.set, () => sites.set([]));
+    }
+    open = at;
+    latest = at ? a!.query.trim() : '';
+    if (!latest) return codeHits.set([]);
+    const q = latest;
+    void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
+      (r) => latest === q && codeHits.set(r.items.slice(0, 8)),
+      () => codeHits.set([]),
+    );
   });
   const dismissed = signal('');
   const options = computed<Option[]>(() => {

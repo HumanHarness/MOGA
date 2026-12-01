@@ -26,6 +26,8 @@ export type TurnInput = {
   conversation: string;
   turn?: string;
   projectDir: string;
+  /** Folders beyond the project the agent may read without asking: the product codebases linked to it. */
+  dirs?: string[];
   repo: string;
   signal?: AbortSignal;
   /** The model to answer with (an id from models()); the engine's default without it. */
@@ -127,6 +129,8 @@ const claude: Engine = {
         settingSources: ['user', 'project', 'local'],
         ...(i.model ? { model: i.model } : {}),
         allowedTools: ['mcp__moga'],
+        // the product's codebases are part of the workspace: reading its components and tokens needs no question
+        ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
         permissionMode: 'default',
         // what their settings would ask them about, asked in the conversation
         canUseTool: async (tool, input) =>

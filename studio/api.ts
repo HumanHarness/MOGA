@@ -111,6 +111,8 @@ export type Reference = { path: string; name: string; duration: number; fps: num
 export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
 /** Reusable feedback, linked by id rather than retyped (list_phrases). */
 export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
+/** A product codebase linked to the project (list_codebases). */
+export type Codebase = { name: string; path: string; missing?: boolean; branch?: string; files: number; tokens: string[]; components: number; styles: number };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
 export type Lint = {
   errors: number;
@@ -119,7 +121,8 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
   composition?: string;
