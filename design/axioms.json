@@ -37,6 +37,7 @@
         "vendor/m3e-kit/",
         "ops/library.ts",
         "ops/references.ts",
+        "ops/codebases.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
         "ops/history.ts",
@@ -59,7 +60,7 @@
         {
           "id": "FR1.3",
           "fr": "Share colours, shapes and motion feel with the product.",
-          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas."
+          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas; the product's own codebases, linked where they are, whose components and tokens the agent reads."
         },
         {
           "id": "FR1.4",

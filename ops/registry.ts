@@ -9,6 +9,20 @@ import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
+import {
+  codebases,
+  checkCodebaseName,
+  cloneDir,
+  cloneRepo,
+  findCode,
+  isGitUrl,
+  nameFor,
+  readCode,
+  repoName,
+  splitCodeId,
+  summarize,
+  type Codebase,
+} from './codebases.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
@@ -1336,7 +1350,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true. Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true. Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -1347,9 +1361,14 @@ export const OPERATIONS: Operation[] = [
         replace: { type: 'boolean', default: false },
       },
     },
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
       if (i.path && !path.isAbsolute(i.path)) throw new Error('path must be absolute');
+      // a folder dropped on the library is a codebase: linked where it is, never copied
+      if (i.path && !i.data && fs.statSync(i.path, { throwIfNoEntry: false })?.isDirectory()) {
+        const c = (await registry.run('link_codebase', { path: i.path }, ctx)) as { name: string; path: string };
+        return { kind: 'codebase', name: c.name, path: c.path };
+      }
       const base = path.basename(i.name ?? i.path);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
@@ -1456,10 +1475,129 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'link_codebase',
+    fr: 'FR1',
+    description:
+      'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and code_files / read_code read them. Returns what it holds: how many source files, the token files, how many components and styles.',
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Absolute path of the folder' },
+        url: { type: 'string', description: 'Or a Git remote: https://…, ssh://… or git@host:path' },
+        name: { type: 'string', description: 'What @ calls it (default: the folder or repository name)' },
+      },
+    },
+    positional: ['path'],
+    run: (ctx, i) => {
+      // a remote given where a path goes (moga link_codebase https://…) is a remote
+      const url: string | undefined = i.url ?? (i.path && isGitUrl(i.path) ? i.path : undefined);
+      if (!url && !i.path) throw new Error('give the folder (path) or a Git remote (url)');
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const all: Codebase[] = cfg.codebases ?? [];
+      let dir: string;
+      let name: string | undefined = i.name;
+      if (url) {
+        const same = all.find((c) => c.url === url);
+        name =
+          same?.name ??
+          name ??
+          nameFor(
+            repoName(url),
+            all.map((c) => c.name),
+          );
+        checkCodebaseName(name);
+        dir = same?.path ?? cloneDir(name);
+        cloneRepo(url, dir);
+        if (same) return summarize(same);
+      } else {
+        if (!path.isAbsolute(i.path)) throw new Error('link a codebase by its absolute path');
+        dir = path.resolve(i.path);
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`"${i.path}" is not a folder`);
+        const same = all.find((c) => path.resolve(c.path) === dir);
+        if (same) return summarize(same);
+        name ??= nameFor(
+          dir,
+          all.map((c) => c.name),
+        );
+        checkCodebaseName(name);
+      }
+      if (all.some((c) => c.name === name)) throw new Error(`a codebase is called "${name}" already: pick another name`);
+      const cb: Codebase = { name, path: dir, ...(url ? { url } : {}) };
+      cfg.codebases = [...all, cb];
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.codebases = cfg.codebases;
+      return summarize(cb);
+    },
+  },
+  {
+    name: 'list_codebases',
+    fr: 'FR1',
+    description:
+      'The product codebases linked to this project: name, folder, git branch, how many source files, the files that hold its design tokens, and how many components and styles it has. A codebase whose folder is gone says missing.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => codebases(ctx.project.config).map(summarize),
+  },
+  {
+    name: 'unlink_codebase',
+    fr: 'FR1',
+    description: 'Stop using a linked codebase. Its folder on disk is left alone (a clone stays in the MOGA home).',
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const all: Codebase[] = cfg.codebases ?? [];
+      if (!all.some((c) => c.name === i.name)) throw new Error(`no codebase "${i.name}" (list_codebases)`);
+      cfg.codebases = all.filter((c) => c.name !== i.name);
+      if (!cfg.codebases.length) delete cfg.codebases;
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.codebases = cfg.codebases;
+      forget(ctx.project, { kind: 'codebase', name: i.name });
+      return { unlinked: i.name };
+    },
+  },
+  {
+    name: 'code_files',
+    fr: 'FR1',
+    description:
+      'Find source files, and folders of them, in the linked codebases. q: words that must all appear in the path (or the letters of one in order: "btn" finds Button.tsx); role: tokens (design tokens, themes, colours, tailwind config), component, style, code or doc. The look comes first: tokens, then components, then styles. Each file is { codebase, path, role, bytes }, a folder { codebase, path, folder: true, files }; "<codebase>/<path>" is how @ and read_code name it.',
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string' },
+        codebase: { type: 'string' },
+        role: { enum: ['tokens', 'component', 'style', 'code', 'doc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500, default: 30 },
+      },
+    },
+    positional: ['q'],
+    run: (ctx, i) => findCode(codebases(ctx.project.config), i),
+  },
+  {
+    name: 'read_code',
+    fr: 'FR1',
+    description:
+      'Read a source file of a linked codebase, whole or lines from..to (1-based), up to 256 KB at a time. file is "<codebase>/<path>" as code_files and @ name it. Returns the text with how many lines the file has and where it is on disk.',
+    input: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string' }, from: { type: 'integer', minimum: 1 }, to: { type: 'integer', minimum: 1 } },
+    },
+    positional: ['file'],
+    run: (ctx, i) => {
+      const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.file);
+      if (!rel) throw new Error('name a file: "<codebase>/<path>" (code_files lists them)');
+      return readCode(codebase, rel, i.from, i.to);
+    },
+  },
+  {
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -1501,7 +1639,7 @@ export const OPERATIONS: Operation[] = [
         bad?: number;
         verdict?: 'good' | 'bad';
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code';
         still?: string;
         clip?: string;
         gone?: boolean;
@@ -1563,6 +1701,20 @@ export const OPERATIONS: Operation[] = [
           media: m.kind,
           folder: folderOf('media', m.path),
           tags: [],
+        });
+      // the product's own source, linked where it is: @ reaches its files, the agent builds from its components and tokens
+      for (const c of codebases(ctx.project.config).map(summarize))
+        rows.push({
+          kind: 'codebase',
+          name: c.name,
+          title: c.name,
+          detail: c.missing
+            ? `代码库 · 文件夹不在了 · ${c.path}`
+            : `代码库 · ${c.files} 个文件${c.components ? ` · ${c.components} 个组件` : ''}${c.tokens.length ? ` · ${c.tokens.length} 个设计令牌文件` : ''} · ${c.path}`,
+          media: 'code',
+          folder: folderOf('codebase', c.name),
+          tags: [],
+          ...(c.missing ? { gone: true } : {}),
         });
       for (const t of (await registry.run('list_templates', {}, ctx)) as { name: string; kind: string; duration: number; description: string }[])
         rows.push({
@@ -1944,7 +2096,7 @@ export const OPERATIONS: Operation[] = [
     name: 'chat_send',
     fr: 'FR8',
     description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
+      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
     mutates: true,
     input: {
       type: 'object',
@@ -1960,7 +2112,7 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media'] },
+              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code'] },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },

@@ -13,6 +13,8 @@ export const ICONS = [
   'pin-off',
   'folder-plus',
   'folder-input',
+  'folder-code',
+  'file-code',
   'arrow-up',
   'bot',
   'user',

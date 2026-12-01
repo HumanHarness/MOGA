@@ -99,7 +99,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -126,8 +126,8 @@ type Listing = {
 };
 
 // what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
-// 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle';
+// 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code';
 const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'motion', label: '动效', icon: 'component' },
@@ -135,6 +135,7 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'image', label: '图片', icon: 'image' },
   { id: 'audio', label: '音频', icon: 'mic' },
   { id: 'subtitle', label: '字幕', icon: 'type' },
+  { id: 'code', label: '代码', icon: 'folder-code' },
 ];
 const media = signal<Media[]>([]);
 const KIND_NAME: Record<Kind, string> = {
@@ -142,6 +143,7 @@ const KIND_NAME: Record<Kind, string> = {
   asset: '素材',
   reference: '素材',
   media: '素材',
+  codebase: '代码库',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -151,6 +153,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   asset: 'shapes',
   reference: 'video',
   media: 'image',
+  codebase: 'folder-code',
   template: 'layout-template',
   skill: 'slash',
   example: 'quote',
@@ -176,8 +179,8 @@ export async function browse() {
     await op<Listing>('browse', {
       folder: folder(),
       scope: scope(),
-      // 素材 covers the videos brought in to learn from too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media'] : [k])),
+      // 素材 covers the videos brought in to learn from, and the product's codebases, too
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -269,6 +272,27 @@ async function importPicked() {
   });
   if (files.length) await importFiles(files);
 }
+/** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
+ * files and folders, its components and design tokens.
+ * A folder dropped on the library is linked the same way. */
+const linking = signal(false);
+const codePath = signal('');
+async function linkCodebase() {
+  const p = codePath().trim();
+  if (!p) return;
+  try {
+    // a Git remote is cloned; a folder is linked where it is
+    const remote = /^(https?:\/\/|ssh:\/\/|git@)/.test(p);
+    if (remote) tell(`正在克隆 ${p}…`);
+    const c = await op<{ name: string; files: number }>('link_codebase', remote ? { url: p } : { path: p });
+    tell(`链接了代码库 ${c.name}（${c.files} 个文件），在对话里 @ 文件名就能引用`);
+    linking.set(false);
+    codePath.set('');
+  } catch (e) {
+    tell((e as Error).message);
+  }
+  await browse();
+}
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
   folder.set(f);
@@ -290,7 +314,7 @@ function said(text: string, refs: Ref[], skill = false) {
   tell(text, { label: '撤回', run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media';
+const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media' && r.kind !== 'codebase';
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -539,6 +563,12 @@ export function AssetsPane() {
           <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
         </View>
         <IconButton icon="plus" label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）" onPress={() => void importPicked()} testID="import" />
+        <IconButton
+          icon="folder-code"
+          label="添加代码库：本地源码文件夹或 Git 仓库，之后 @ 就能引用里面的文件和文件夹"
+          onPress={() => linking.set(!linking())}
+          testID="link-codebase"
+        />
         <IconButton icon="folder-plus" label="新建文件夹" onPress={() => making.set(!making())} testID="new-folder" />
       </View>
       {/* which projects: this one, every project (to import from), or what of this one other projects use */}
@@ -551,7 +581,7 @@ export function AssetsPane() {
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
         {SHOWN.map((k) => (
           <Chip
-            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) : 0) || ''}`}
+            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) : 0) || ''}`}
             icon={KIND_ICON[k]}
             selected={kinds().includes(k)}
             onPress={() => toggle(k)}
@@ -574,6 +604,22 @@ export function AssetsPane() {
         </View>
       </If>
       <Crumbs />
+      <If when={linking()}>
+        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
+          <View class="flex-1">
+            <TextField
+              value={codePath()}
+              onChange={codePath.set}
+              onSubmit={linkCodebase}
+              autoFocus
+              label="代码文件夹或 Git 仓库"
+              placeholder="源码文件夹的完整路径，或 https://github.com/… 仓库地址；也可以把文件夹拖进来"
+              testID="codebase-path"
+            />
+          </View>
+          <Button label="链接" icon="folder-code" size="sm" onPress={linkCodebase} testID="codebase-link" />
+        </View>
+      </If>
       <If when={making()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
           <View class="flex-1">

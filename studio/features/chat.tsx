@@ -368,6 +368,43 @@ type Option = {
   /** Something to do instead of a reference: the whole frame at the playhead goes in as a moment. */
   run?: () => void;
 };
+// the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
+// which searches every file; the look comes first: tokens, components, styles)
+const codebases = signal<Codebase[]>([]);
+const codeHits = signal<CodeFile[]>([]);
+const ROLE_NAME: Record<CodeFile['role'], string> = { tokens: '设计令牌', component: '组件', style: '样式', code: '代码', doc: '文档' };
+function codeOptions(query: string): Option[] {
+  const words = query
+    .toLowerCase()
+    .split(/[\s+]+/)
+    .filter(Boolean);
+  const out: Option[] = codebases()
+    .filter((c) => words.every((w) => `${c.name} 代码库 codebase`.toLowerCase().includes(w)))
+    .map((c) => ({
+      key: 'codebase:' + c.name,
+      label: c.name,
+      detail: `代码库 · ${c.files} 个文件`,
+      group: '代码',
+      icon: 'folder-code' as const,
+      search: c.path,
+      ref: { kind: 'codebase' as const, id: c.name, label: c.name },
+    }));
+  for (const f of codeHits()) {
+    const name = f.path.split('/').pop() ?? f.path;
+    const dir = f.path.slice(0, f.path.length - name.length).replace(/\/$/, '');
+    out.push({
+      key: `code:${f.codebase}/${f.path}`,
+      label: f.folder ? name + '/' : name,
+      detail: f.folder ? `文件夹 · ${f.files} 个文件 · ${f.codebase}${dir ? '/' + dir : ''}` : `${ROLE_NAME[f.role]} · ${f.codebase}${dir ? '/' + dir : ''}`,
+      group: '代码',
+      icon: f.folder ? 'folder-code' : 'file-code',
+      search: f.path,
+      ref: { kind: 'code', id: `${f.codebase}/${f.path}`, label: f.folder ? name + '/' : name },
+    });
+  }
+  return out;
+}
+
 /** m:ss, with a tenth when either end of the stretch is not on a whole second. */
 const clock = (t: number, tenth = !Number.isInteger(+t.toFixed(1))) => {
   const m = Math.floor(t / 60);
@@ -514,10 +551,8 @@ function mentionOptions(query: string): Option[] {
   const hits = out.filter((o) => words.every((w) => `${o.label} ${o.detail} ${o.search ?? ''}`.toLowerCase().includes(w)));
   // what is on screen now repeats in its own group further down: once is enough
   const seen = new Set(hits.filter((o) => o.key.startsWith('now:')).map((o) => o.key.replace(/^now:/, '')));
-  return rank(
-    hits.filter((o) => !seen.has(o.key)),
-    query,
-  ).slice(0, 12);
+  // code files were matched by the server (fuzzy letters too), so they join after the words filter
+  return rank([...hits.filter((o) => !seen.has(o.key)), ...codeOptions(query)], query).slice(0, 12);
 }
 /** How well an option matches what was typed: the label itself, its start, a word in it, then anywhere. */
 function score(o: Option, query: string): number {
@@ -551,6 +586,8 @@ const REF_ICON: Record<Ref['kind'], IconName> = {
   note: 'message-square',
   template: 'layout-template',
   reference: 'video',
+  codebase: 'folder-code',
+  code: 'file-code',
 };
 
 function Composer() {
@@ -577,6 +614,22 @@ function Composer() {
     // opening the list is at once; narrowing it waits for a pause
     if (!cur || cur.sign !== q.sign) query.set(q);
     else wait = setTimeout(() => query.set(q), 120);
+  });
+  // the codebases when the @ list opens, and the files matching each query as it narrows (the last answer asked wins)
+  let open = false;
+  let latest = '';
+  effect(() => {
+    const a = query();
+    const at = !!a && a.sign === '@';
+    if (at && !open) void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
+    open = at;
+    latest = at ? a!.query.trim() : '';
+    if (!latest) return codeHits.set([]);
+    const q = latest;
+    void op<CodeFile[]>('code_files', { q, limit: 8 }).then(
+      (hits) => latest === q && codeHits.set(hits),
+      () => codeHits.set([]),
+    );
   });
   const dismissed = signal('');
   const options = computed<Option[]>(() => {
