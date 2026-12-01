@@ -35,6 +35,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:reply-stats');
     await app.wait(1500);
     await app.screenshot(out(`chat-steps-${colorScheme}`));
+    // scrolled back up, it stays there with a way back down; pressing it goes to the end again
+    await app.scroll('id:messages', -2000);
+    await app.waitFor('id:to-end', { timeout: 5000 });
+    await app.screenshot(out(`chat-to-end-${colorScheme}`));
+    await app.press('id:to-end');
+    await app.wait(300);
+    expect(app.shows('id:to-end')).toBe(false);
   }, 90000);
 
 test('send key: Enter starts a line under Ctrl/⌘+Enter', async () => {

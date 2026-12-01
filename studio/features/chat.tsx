@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -1146,6 +1146,59 @@ function Previews(props: { drafts: Draft[] }) {
   );
 }
 
+/** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
+const AT_END = 48;
+
+/** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
+ * read back and it stays where you put it, with a button to go back down (and follow again). */
+function Messages() {
+  let box: ScrollRef | undefined;
+  const y = signal(0);
+  const view = signal(0);
+  const content = signal(0);
+  const follow = signal(true);
+  const end = () => Math.max(0, content() - view());
+  const toEnd = () => {
+    follow.set(true);
+    box?.scrollTo({ y: end(), animated: false });
+  };
+  // another conversation opens at its end
+  effect(() => {
+    if (chat()?.id) untracked(() => follow.set(true));
+  });
+  // while following, every change of size (a new message, a reply growing) goes to the end
+  effect(() => {
+    const to = end();
+    if (untracked(follow) && view()) box?.scrollTo({ y: to, animated: false });
+  });
+  return (
+    <View class="flex-1">
+      <Scroll
+        class="flex-1"
+        testID="messages"
+        ref={(r) => (box = r)}
+        scrollEventThrottle={50}
+        onScroll={(e) => {
+          y.set(e.offset.y);
+          follow.set(end() - e.offset.y < AT_END);
+        }}
+        onLayout={(e) => view.set(e.bounds.size.height)}
+      >
+        <View class="gap-(--space-5) p-(--space-5)" onLayout={(e) => content.set(e.bounds.size.height)}>
+          {(chat()?.messages ?? []).map((m) => (
+            <Bubble m={m} />
+          ))}
+        </View>
+      </Scroll>
+      <If when={!follow() && end() - y() >= AT_END}>
+        <View class="absolute top-(--space-3) right-(--space-3)">
+          <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={toEnd} testID="to-end" />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function ChatPane() {
   return (
     <View class="flex-1">
@@ -1160,11 +1213,7 @@ export function ChatPane() {
             </Scroll>
           }
         >
-          <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">
-            {(chat()?.messages ?? []).map((m) => (
-              <Bubble m={m} />
-            ))}
-          </Scroll>
+          <Messages />
         </If>
         <Composer />
       </If>

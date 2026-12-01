@@ -202,6 +202,9 @@ chat.thought_less:
 chat.thought_more:
   en: 'Show all of the thinking'
   zh: '展开思考'
+chat.to_end:
+  en: 'Back to the latest'
+  zh: '回到底部'
 chat.tokens_in:
   en: '%{n} in'
   zh: '输入 %{n}'
