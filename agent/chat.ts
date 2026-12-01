@@ -272,15 +272,15 @@ When the person says something is good or bad, record it with mark_example (scop
       ...(i.skill ? { skill: i.skill } : {}),
     };
     const prompt = this.compose(c, user);
-    // an engine without its own session gets the conversation so far
-    const history =
-      c.session || c.engine !== 'deepseek'
-        ? ''
-        : c.messages
-            // a turn that failed taught the model nothing: leave it and its question out
-            .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
-            .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
-            .join('\n');
+    // an engine without a session of this conversation (DeepSeek always; any engine switched to mid-conversation, whose
+    // session cannot carry over) gets the conversation so far, so a switch keeps the thread
+    const history = c.session
+      ? ''
+      : c.messages
+          // a turn that failed taught the model nothing: leave it and its question out
+          .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
+          .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
+          .join('\n');
     const reply: Message = {
       id: newId('m'),
       role: 'agent',

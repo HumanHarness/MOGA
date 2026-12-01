@@ -4,10 +4,11 @@ import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View 
 import { Button as Press, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
+import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -37,6 +38,8 @@ import {
   openChat,
   quote,
   send,
+  sendingTo,
+  nextEngine,
   skills,
   stop,
   timeline,
@@ -595,6 +598,14 @@ function Composer() {
     skill.set('');
     await send(t || `/${s}`, s || undefined);
   };
+  const hasChips = () => !!(focusRef() || skill() || draftQuotes().length || draftRefs().length);
+  // @ or / from the buttons: the sign goes in at the end (after a space), which opens its list as typing it would
+  const insert = (sign: string) => {
+    const t = text();
+    const next = t + (t && !/\s$/.test(t) ? ' ' : '') + sign;
+    text.set(next);
+    caret.set(next.length);
+  };
   // a library row or mark dragged here and let go becomes a reference, the same one @ makes
   const drop = () => {
     const r = dragging();
@@ -603,7 +614,7 @@ function Composer() {
     dragging.set(null);
   };
   return (
-    <View class={`gap-(--space-3) rounded-(--radius-lg) p-(--space-4) ${dragging() ? 'bg-primary-container' : ''}`} onMouseUp={drop} testID="composer-area">
+    <View class="gap-(--space-3) p-(--space-4)" onMouseUp={drop} testID="composer-area">
       <If when={dragging()}>
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{`松开就引用 ${dragging()?.label ?? dragging()?.id ?? ''}`}</Text>
       </If>
@@ -650,44 +661,60 @@ function Composer() {
           ))}
         </Scroll>
       </If>
-      <View class="flex-row flex-wrap gap-(--space-2)" testID="draft-chips">
-        <If when={focusRef()}>
-          <Chip
-            label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
-            icon="app-window"
-            selected={withTab()}
-            onPress={() => withTab.set(!withTab())}
-            testID="tab-context"
-          />
-        </If>
-        {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
-        {draftQuotes().map((q) => (
-          <Chip
-            label={quoteLabel(q, examples(), timeline()?.notes)}
-            icon={q.kind === 'moment' ? 'scan' : 'quote'}
-            tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
-            onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
-          />
-        ))}
-        {draftRefs().map((r) => (
-          <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
-        ))}
-      </View>
-      <View class="flex-row items-end gap-(--space-3)">
-        <View class="flex-1">
-          <TextField
-            value={text()}
-            onChange={text.set}
-            onSelectionChange={caret.set}
-            multiline
-            label="给 agent 发消息"
-            placeholder="说说哪里好、哪里不好。@ 提到素材，/ 用技能"
-            testID="composer"
-          />
+      {/* one rounded box is the field: what goes along, the words, then a row of @, /, the model and send */}
+      <View class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() ? 'bg-primary-container' : 'bg-muted'}`} testID="composer-box">
+        <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
+          <If when={focusRef()}>
+            <Chip
+              label={withTab() ? `正在看 ${tabTitle(focusRef()!.kind, focusRef()!.id)}` : `不带上 ${tabTitle(focusRef()!.kind, focusRef()!.id)}`}
+              icon="app-window"
+              selected={withTab()}
+              onPress={() => withTab.set(!withTab())}
+              testID="tab-context"
+            />
+          </If>
+          {skill() ? <Chip label={`/${skill()}`} icon="slash" tone="primary" onRemove={() => skill.set('')} /> : null}
+          {draftQuotes().map((q) => (
+            <Chip
+              label={quoteLabel(q, examples(), timeline()?.notes)}
+              icon={q.kind === 'moment' ? 'scan' : 'quote'}
+              tone={q.kind === 'example' ? (examples().find((e) => e.id === (q as { id: string }).id)?.verdict ?? 'neutral') : 'neutral'}
+              onRemove={() => draftQuotes.update((all) => all.filter((x) => x !== q))}
+            />
+          ))}
+          {draftRefs().map((r) => (
+            <Chip label={r.label ?? r.id} icon={REF_ICON[r.kind]} onRemove={() => draftRefs.update((all) => all.filter((x) => x !== r))} />
+          ))}
         </View>
-        <If when={busy()} else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}>
-          <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
-        </If>
+        <TextField
+          value={text()}
+          onChange={text.set}
+          onSelectionChange={caret.set}
+          multiline
+          bare
+          label="给 agent 发消息"
+          placeholder="说说哪里好、哪里不好"
+          testID="composer"
+        />
+        <View class="flex-row items-center gap-(--space-1)">
+          <IconButton icon="at-sign" label="提到素材、组件、反馈" size="sm" onPress={() => insert('@')} testID="composer-at" />
+          <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
+          <View class="flex-1" />
+          <Picker
+            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok }))}
+            value={sendingTo()}
+            placeholder="选模型"
+            onChange={(v) => nextEngine.set(v as Engine['id'])}
+            label="回答的模型"
+            testID="engine-pick"
+          />
+          <If
+            when={busy()}
+            else={<IconButton icon="send" label="发送" variant="filled" onPress={submit} disabled={!text().trim() && !skill()} testID="send" />}
+          >
+            <IconButton icon="square" label="停止" variant="tonal" onPress={stop} />
+          </If>
+        </View>
       </View>
     </View>
   );

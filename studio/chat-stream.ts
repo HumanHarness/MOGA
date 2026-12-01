@@ -42,7 +42,7 @@ export function fromParts(m: UIMessage): Pick<Message, 'text' | 'tools'> {
 
 /** Sends one message and streams the reply: onReply gets the agent's message each time it grows. */
 export async function streamTurn(
-  input: { chat: string; text: string; skill?: string; quotes?: Quote[]; refs?: Ref[] },
+  input: { chat: string; text: string; engine?: string; skill?: string; quotes?: Quote[]; refs?: Ref[] },
   onReply: (m: Pick<Message, 'text' | 'tools'>) => void,
 ): Promise<{ error?: string }> {
   const turn = new TurnChat({

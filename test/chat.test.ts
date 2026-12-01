@@ -120,6 +120,26 @@ test('a second message carries the conversation so far, quoting the agent', asyn
   assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
 });
 
+test('switching the model mid-conversation drops the old session and hands the new one the conversation so far', async () => {
+  const chat = await run('new_chat', { engine: 'claude' });
+  // a conversation another engine held, with a session only it could resume
+  const c = ctxRef.chats.get(chat.id);
+  c.session = 'claude-session';
+  c.messages.push(
+    { id: 'm1', role: 'user', text: '标题出现太慢', at: new Date().toISOString() },
+    { id: 'm2', role: 'agent', text: '把淡入改成 0.3 秒了。', at: new Date().toISOString(), engine: 'claude' },
+  );
+  ctxRef.chats.save(c);
+  seen.length = 0;
+  await run('chat_send', { chat: chat.id, text: '还是慢', engine: 'deepseek' });
+  const after = await run('get_chat', { id: chat.id });
+  assert.equal(after.engine, 'deepseek');
+  assert.notEqual(after.session, 'claude-session');
+  const prompt = seen[0].body.messages[1].content;
+  assert.match(prompt, /<user>[\s\S]*标题出现太慢[\s\S]*<\/user>/);
+  assert.match(prompt, /<agent>\n把淡入改成 0\.3 秒了。\n<\/agent>/);
+});
+
 test('an unknown skill or an engine that is not set up is refused before anything is saved', async () => {
   const chat = await run('new_chat', { engine: 'deepseek' });
   await assert.rejects(run('chat_send', { chat: chat.id, text: 'x', skill: 'no-such' }), /unknown skill/);

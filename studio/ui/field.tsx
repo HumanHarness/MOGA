@@ -16,6 +16,8 @@ export function TextField(props: {
   autoFocus?: boolean;
   /** A leading icon, e.g. search. */
   icon?: IconName;
+  /** No fill of its own, for a field inside a box that is the field (the composer). */
+  bare?: boolean;
 }) {
   const input = (
     <Input
@@ -29,7 +31,7 @@ export function TextField(props: {
       autoFocus={props.autoFocus}
       testID={props.testID}
       accessibilityLabel={props.label}
-      class={`rounded-(--radius) bg-muted px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground focus:bg-surface-container-highest ${props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
+      class={`rounded-(--radius) ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'py-(--space-3) min-h-11 max-h-40' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}
     />
   );
   if (!props.icon) return input;

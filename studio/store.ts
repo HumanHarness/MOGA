@@ -1,5 +1,5 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, setColorScheme, signal, Storage } from 'nsh';
+import { batch, computed, setColorScheme, signal, Storage } from 'nsh';
 import {
   op,
   projectId,
@@ -409,14 +409,23 @@ export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }
 
+/** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
+export const nextEngine = signal<Engine['id'] | null>(null);
+/** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
+export const sendingTo = computed<Engine['id'] | null>(() => nextEngine() ?? chat()?.engine ?? defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null);
+
 export async function send(text: string, skill?: string) {
   let c = chat();
+  const to = sendingTo();
   if (!c) {
-    const ready = engines().find((e) => e.ok);
+    const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error('没有可用的 agent：登录 Claude Code 或 Codex，或者设置 OPENCODE_GO_API_KEY');
     await newChat(ready.id);
     c = chat()!;
   }
+  // a model switched to mid-conversation answers from here on; the server hands it the conversation so far
+  const engine = to && to !== c.engine ? to : undefined;
+  nextEngine.set(null);
   const quotes = draftQuotes();
   const f = withTab() ? focusRef() : null;
   const refs = [...(f ? [f] : []), ...draftRefs()];
@@ -426,14 +435,17 @@ export async function send(text: string, skill?: string) {
   });
   // the person's message and the agent's, shown at once; the agent's fills in as the stream arrives
   const mine: Message = { id: 'local-user', role: 'user', text, at: new Date().toISOString(), refs, quotes, ...(skill ? { skill } : {}) };
-  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: c.engine, tools: [], status: 'running' };
-  chat.set({ ...c, messages: [...c.messages, mine, reply] });
+  const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: engine ?? c.engine, tools: [], status: 'running' };
+  chat.set({ ...c, ...(engine ? { engine } : {}), messages: [...c.messages, mine, reply] });
   const id = c.id;
-  const r = await streamTurn({ chat: id, text, ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) }, (m) => {
-    const cur = chat();
-    if (cur?.id !== id) return;
-    chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
-  });
+  const r = await streamTurn(
+    { chat: id, text, ...(engine ? { engine } : {}), ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) },
+    (m) => {
+      const cur = chat();
+      if (cur?.id !== id) return;
+      chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
+    },
+  );
   if (r.error) error.set(r.error);
   // the saved conversation is the truth: read it back, with the list and what the agent changed
   if (chat()?.id === id) chat.set(await op<Chat>('get_chat', { id }));
