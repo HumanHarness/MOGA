@@ -1,0 +1,87 @@
+// The revision trail (FR7): a note is a thread. The person says what is wrong; the agent answers with what it
+// changed (the commit); the person says fixed or not yet, and can go on. When a fix is accepted, the values it set are
+// kept: each with the value the person rejected and the one they accepted. An agent's change that sets a kept value
+// back to the rejected one is refused (guard), so iterating only moves forward unless the person asks to go back.
+import type { Doc, Note, NoteReply } from '../core/types.ts';
+import * as history from './history.ts';
+import { fieldDiff } from './history.ts';
+import type { Project } from './project.ts';
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A value in a document by a history path (/scenes/endcard/layers/logo/props/fontSize: items with ids by id). */
+export function valueAt(doc: unknown, path: string): unknown {
+  let at: any = doc;
+  for (const seg of path.split('/').slice(1)) {
+    if (at === undefined || at === null) return undefined;
+    if (Array.isArray(at)) at = at.find((x) => x && typeof x === 'object' && x.id === seg) ?? at[Number(seg)];
+    else at = at[seg];
+  }
+  return at;
+}
+
+/** What the fixes in a note's thread changed in its composition: each field from its first value to its last. */
+export function keepOf(p: Project, composition: string, thread: NoteReply[]): Note['keep'] {
+  const file = `compositions/${composition}.json`;
+  const first = new Map<string, unknown>();
+  const last = new Map<string, unknown>();
+  for (const r of thread) {
+    if (!r.commit) continue;
+    const c = history.get(p, r.commit);
+    if (!c.parent || !c.changes.some((x) => x.path === file)) continue;
+    const before = history.show(p, c.parent, file);
+    const after = history.show(p, c.id, file);
+    for (const f of fieldDiff(before, after)) {
+      if (f.path.startsWith('/notes')) continue;
+      if (!first.has(f.path)) first.set(f.path, f.before);
+      last.set(f.path, f.after);
+    }
+  }
+  return [...last.keys()].filter((k) => !same(first.get(k), last.get(k))).map((k) => ({ path: k, rejected: first.get(k), accepted: last.get(k) }));
+}
+
+/** Kept values a document sets back to what the person rejected. */
+export function regressions(doc: Doc): { note: Note; path: string; value: unknown }[] {
+  return (doc.notes || []).flatMap((n) =>
+    n.review === 'accepted'
+      ? (n.keep || [])
+          .filter((k) => k.rejected !== undefined && same(valueAt(doc, k.path), k.rejected))
+          .map((k) => ({ note: n, path: k.path, value: k.rejected }))
+      : [],
+  );
+}
+
+/** Throws when a change sets a kept value back: the caller undoes the change. */
+export function guard(p: Project, changed: string[]) {
+  for (const f of changed) {
+    const m = /^compositions\/(.+)\.json$/.exec(f);
+    if (!m || !p.list('compositions').includes(m[1])) continue;
+    const bad = regressions(p.get('compositions', m[1]));
+    if (bad.length)
+      throw new Error(
+        `refused, nothing was changed: this sets ${bad.map((b) => `${b.path} back to ${JSON.stringify(b.value)}`).join(', ')}, which the person rejected in note ${bad.map((b) => `${b.note.id} "${b.note.text}"`).join(', ')} and accepted a fix for. Read trail for what they want. Only if the person asks to go back, use restore.`,
+      );
+  }
+}
+
+/** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */
+export function trail(p: Project, composition: string) {
+  const doc = p.get('compositions', composition);
+  const file = `compositions/${composition}.json`;
+  const change = (id: string) => {
+    const c = history.get(p, id);
+    return {
+      message: c.message,
+      at: c.at,
+      fields: c.parent ? history.diff(p, c.parent, c.id, file).files.flatMap((f) => f.changes.filter((x) => !x.path.startsWith('/notes'))) : [],
+    };
+  };
+  return {
+    composition,
+    notes: (doc.notes || []).map((n) => ({
+      ...n,
+      thread: (n.thread || []).map((r) => (r.commit ? { ...r, change: change(r.commit) } : r)),
+    })),
+    kept: regressions(doc).length ? 'BROKEN: a kept value is back to a rejected one' : 'all kept values hold',
+  };
+}

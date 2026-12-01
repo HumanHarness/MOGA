@@ -119,7 +119,12 @@ function write(p: Project, c: Commit): Commit {
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
  * the person), then the operation's own change is recorded under its author.
  */
-export async function around<T>(p: Project, c: { author: Author; op: string; message: string }, run: () => T | Promise<T>): Promise<T> {
+export async function around<T>(
+  p: Project,
+  c: { author: Author; op: string; message: string },
+  run: () => T | Promise<T>,
+  guard?: (changed: string[]) => void,
+): Promise<T> {
   const base = treeNow(p);
   // the very first change in a project: what was there before is where history starts
   if (!head(p)) {
@@ -127,6 +132,22 @@ export async function around<T>(p: Project, c: { author: Author; op: string; mes
     for (const [h, b] of base.bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
   } else record(p, { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' });
   const out = await run();
+  if (guard) {
+    const now = treeNow(p).tree;
+    const changed = diffTrees(base.tree, now).map((x) => x.path);
+    try {
+      guard(changed);
+    } catch (e) {
+      // undo the change: the files go back to what they were before the operation
+      for (const f of changed) {
+        const abs = path.join(p.dir, f);
+        const h = base.tree[f];
+        if (h) fs.writeFileSync(abs, base.bodies.get(h)!);
+        else fs.rmSync(abs, { force: true });
+      }
+      throw e;
+    }
+  }
   record(p, c, base.tree);
   return out;
 }

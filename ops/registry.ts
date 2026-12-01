@@ -20,6 +20,7 @@ import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
+import { guard, keepOf, trail } from './trail.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -235,6 +236,15 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
   const next = fn(draft) || draft;
   MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
   return ctx.project.put('compositions', name, next);
+}
+function onNote(ctx: Context, composition: string, id: string, fn: (n: Note) => void): Note {
+  let note: Note | undefined;
+  mutateComposition(ctx, composition, (d) => {
+    note = (d.notes || []).find((n) => n.id === id);
+    if (!note) throw new Error(`note ${id} not found`);
+    fn(note);
+  });
+  return note!;
 }
 const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
   const s = (doc.scenes || []).find((x) => x.id === scene);
@@ -670,22 +680,64 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'resolve_note',
     fr: 'FR7',
-    description: 'Mark a review note resolved, with what was changed.',
+    description:
+      "Mark a review note fixed, saying what was changed: the answer joins the note's thread with the change that made the fix (commit; default the latest change), and the note waits for the person's review_note.",
     mutates: true,
     input: {
       type: 'object',
       required: ['composition', 'id'],
-      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' } },
+      properties: { composition: S.composition, id: { type: 'string' }, resolution: { type: 'string' }, commit: { type: 'string' } },
     },
-    run: (ctx, i) => {
-      let note: Note | undefined;
-      mutateComposition(ctx, i.composition, (d) => {
-        note = (d.notes || []).find((n) => n.id === i.id);
-        if (!note) throw new Error(`note ${i.id} not found`);
-        Object.assign(note, { status: 'resolved', ...(i.resolution ? { resolution: i.resolution } : {}) });
-      });
-      return note;
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        const commit = i.commit ?? history.head(ctx.project)?.id;
+        const by = commitOf(ctx, 'resolve_note', {}).author.kind;
+        note.thread = [...(note.thread || []), { author: by, text: i.resolution || '改好了', at: new Date().toISOString(), ...(commit ? { commit } : {}) }];
+        Object.assign(note, { status: 'resolved', review: 'waiting', ...(i.resolution ? { resolution: i.resolution } : {}) });
+      }),
+  },
+  {
+    name: 'reply_note',
+    fr: 'FR7',
+    description: "Add to a note's thread: a follow-up, a question, or why something was done.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'text'],
+      properties: { composition: S.composition, id: { type: 'string' }, text: { type: 'string', minLength: 1 } },
     },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        note.thread = [...(note.thread || []), { author: commitOf(ctx, 'reply_note', {}).author.kind, text: i.text, at: new Date().toISOString() }];
+      }),
+  },
+  {
+    name: 'review_note',
+    fr: 'FR7',
+    description:
+      "The person's verdict on a fix. accepted: the note is done, and what its fixes changed is kept (each value with the one it replaced); an agent can no longer set those back. not_fixed: the note opens again, and text says what is still wrong.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'verdict'],
+      properties: { composition: S.composition, id: { type: 'string' }, verdict: { enum: ['accepted', 'not_fixed'] }, text: { type: 'string' } },
+    },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
+        if (i.verdict === 'accepted')
+          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) });
+        else Object.assign(note, { status: 'open', review: 'rejected' });
+      }),
+  },
+  {
+    name: 'trail',
+    fr: 'FR7',
+    description:
+      'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values kept from accepted fixes, which must not go back to what was rejected. Move forward from it: do not undo an earlier fix unless the person asks.',
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
+    positional: ['composition'],
+    run: (ctx, i) => trail(ctx.project, i.composition),
   },
   {
     name: 'answer_finding',
@@ -2170,7 +2222,10 @@ export const registry = {
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
-    const result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, commitOf(ctx, name, i), () => op.run(ctx, i)) : await op.run(ctx, i);
+    const who = commitOf(ctx, name, i);
+    // an agent may not set back what the person accepted a fix for; going back on purpose is a restore
+    const check = who.author.kind === 'agent' && name !== 'restore' ? (changed: string[]) => guard(ctx.project, changed) : undefined;
+    const result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i), check) : await op.run(ctx, i);
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
   },

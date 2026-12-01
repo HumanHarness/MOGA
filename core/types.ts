@@ -112,7 +112,14 @@ export type Note = {
   why?: string;
   /** The example an agreed finding became. */
   example?: string;
+  /** The conversation on the note: the agent's fixes (with the change each made) and the person's follow-ups. */
+  thread?: NoteReply[];
+  /** The person's verdict on the last fix: waiting for it, accepted, or rejected (the note is open again). */
+  review?: 'waiting' | 'accepted' | 'rejected';
+  /** What an accepted fix set, each with the value the person rejected: an agent may not set it back. */
+  keep?: { path: string; rejected: unknown; accepted: unknown }[];
 };
+export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**
  * A rule of a person's taste, written in TASTE.md (rules:) by hand or accepted from distill. It bounds one measured
  * feature of a layer (or of a scene, for scene.* features): max/min for numbers, not/only for names. cases are the

@@ -39,7 +39,8 @@
         "ops/references.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
-        "ops/history.ts"
+        "ops/history.ts",
+        "ops/trail.ts"
       ],
       "dependsOn": [],
       "children": [
