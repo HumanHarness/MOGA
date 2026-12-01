@@ -51,7 +51,9 @@ test('a turn that changed two layers is two units; one is taken back alone, the 
   const r = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'rollback', feedback: '太大了，压住了标语' });
   assert.equal(layer('endcard', 'logo').props?.fontSize, 150);
   assert.equal(layer(first.id, a).props?.opacity, 0.5, 'what else the turn did stays');
-  const note = doc().notes!.find((n) => n.id === r.notes['c:teaser/endcard/logo']);
+  const note = ((await run('list_notes', { composition: 'teaser' })) as { id: string; layer?: string; verdict?: string }[]).find(
+    (n) => n.id === r.notes['c:teaser/endcard/logo'],
+  );
   assert.ok(note, 'the reason is a note');
   assert.equal(note!.layer, 'logo');
   assert.equal(note!.verdict, 'bad');
