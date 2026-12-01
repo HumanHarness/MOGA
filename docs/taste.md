@@ -30,7 +30,8 @@ say what to copy, and `compare { composition, example }` measures a copy against
 `features { composition, scene?, layer? }` lists what can be measured about a layer: its entrance and exit (preset,
 time, time after the cut, spring stiffness, damping and bounce, overshoot, settle, peak speed, distance), text (size at 1080p,
 split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). `cases` lists every
-good and bad note in the project, measured.
+good and bad note in the project, measured. `pick_variant` turns a choice between variants into cases: the pick is
+good, the others bad.
 
 ## 3. Distill
 
