@@ -244,6 +244,23 @@ test('compare: a render matches its own composition; a shifted one is called lat
   const late = await run('compare', { composition: 'teaser', reference: r.out, t: 0, ref_t: 0.2, dur: 1.2 });
   assert.equal(late.lag, 6);
   assert.ok(late.findings.includes('the candidate is 6 frames (200 ms) late'));
+  // a mark on the reference names the stretch and the circled part: compare takes it instead of times and fractions
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.copyFileSync(path.join(ctx.project.dir, r.out), path.join(ctx.project.dir, 'media', 'opening.mp4'));
+  const mark = await run('mark_example', {
+    verdict: 'good',
+    scope: 'reference',
+    reference: 'media/opening.mp4',
+    from: 0.2,
+    to: 1.2,
+    region: { x: 480, y: 270, w: 960, h: 540 },
+    note: 'this entrance is worth copying',
+    still: false,
+  });
+  const byMark = await run('compare', { composition: 'teaser', example: mark.id });
+  assert.deepEqual([byMark.ref_t, byMark.dur, byMark.region], [0.2, 1, [0.25, 0.25, 0.5, 0.5]]);
+  assert.equal(byMark.lag, 0);
+  assert.deepEqual(byMark.findings, []);
 });
 
 test('stills name frames, and seconds, frames and beats hit the same frame', async () => {
