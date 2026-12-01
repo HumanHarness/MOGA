@@ -286,6 +286,40 @@ test('the frame cache: a second preview renders nothing; editing one scene re-re
   assert.equal((await run('preview', { composition: 'teaser', scene: 'intro', strip: 0 })).rendered, 0);
 });
 
+test('a nested composition renders inside its layer, and an edit to it renders the outer frames again', async () => {
+  await run('new_composition', { name: 'nest-card', format: 'vertical', duration: 1 });
+  await run('patch_composition', {
+    name: 'nest-card',
+    patch: [
+      { op: 'add', path: '/meta/background', value: '{md.sys.color.primary}' },
+      { op: 'add', path: '/scenes/0/layers/-', value: { id: 't', type: 'text', props: { text: '竖', x: 540, y: 960, fontSize: 200 } } },
+    ],
+  });
+  await run('new_composition', { name: 'nest-film', format: '720p', duration: 1 });
+  await run('nest_composition', { composition: 'nest-film', nested: 'nest-card', x: 640, y: 360, w: 360, h: 640, start: 0.5 });
+  const page = await ctx.renderer.page({ composition: 'nest-film' });
+  const at = (t: number) =>
+    page.evaluate(async (x) => {
+      await window.renderFrame(x);
+      const inner = document.querySelector<HTMLElement>('[data-layer="nest-card"] .precomp')!;
+      const b = inner.getBoundingClientRect();
+      return {
+        shown: inner.style.display !== 'none',
+        w: Math.round(b.width),
+        h: Math.round(b.height),
+        scenes: document.querySelectorAll('[data-scene]').length,
+      };
+    }, t);
+  // drawn at its own size, scaled into the box; only the outer composition's scenes are named
+  assert.deepEqual(await at(0.2), { shown: true, w: 360, h: 640, scenes: 1 });
+  await page.close();
+  const v = await run('render', { composition: 'nest-film' });
+  assert.deepEqual(probe(v.out), { w: 1280, h: 720, frames: 30 });
+  assert.equal((await run('render', { composition: 'nest-film' })).rendered, 0);
+  await run('set_props', { composition: 'nest-card', scene: 'scene-1', layer: 't', props: { text: '横' } });
+  assert.ok((await run('render', { composition: 'nest-film' })).rendered > 0, 'the nested edit renders the outer film again');
+});
+
 test('a background render reports progress and cancels cleanly: no pages or encoders left behind', async () => {
   const live = { ...ctx, surface: 'mcp' as const };
   fs.rmSync(ctx.renderer.cacheDir(), { recursive: true, force: true });

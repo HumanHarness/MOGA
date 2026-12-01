@@ -47,6 +47,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
       if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
       const msg = rec(rec(body.choices?.[0]).message);
+      if (msg.reasoning_content) on({ kind: 'thinking', text: msg.reasoning_content });
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({
         role: 'assistant',

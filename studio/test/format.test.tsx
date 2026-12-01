@@ -46,6 +46,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('text:新建合成…');
     await app.waitFor('id:format-name');
     await app.type('id:format-name', `vert-${colorScheme}`);
+    // 9:16 for short video, then its 2K size; a custom size swaps sides; back to 9:16 1080p at 25 fps
+    await app.press('id:shape-tall');
+    await app.press('id:size-1440x2560');
+    await app.waitFor('text:1440×2560 · 9:16 竖屏');
+    await app.screenshot(out(`format-shapes-${colorScheme}`));
+    await app.press('id:shape-custom');
+    await app.press('id:format-swap');
+    await app.waitFor('text:2560×1440 · 16:9 横屏');
+    await app.screenshot(out(`format-custom-${colorScheme}`));
+    await app.press('id:shape-tall');
     await app.press('id:size-1080x1920');
     await app.press('id:segment-25');
     await app.screenshot(out(`format-new-${colorScheme}`));

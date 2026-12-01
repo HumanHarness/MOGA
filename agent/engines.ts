@@ -133,6 +133,7 @@ const claude: Engine = {
       }
       if (msg.type === 'assistant')
         for (const b of rec(msg.message).content ?? []) {
+          if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
           if (b.type === 'text' && b.text) {
             text += (text ? '\n\n' : '') + b.text;
             on({ kind: 'text', text: b.text });
@@ -260,6 +261,10 @@ const codex: Engine = {
         }
         if (m.method === 'item/completed') {
           const item = rec(params.item);
+          if (item.type === 'reasoning') {
+            const said = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])].join('\n\n');
+            if (said) on({ kind: 'thinking', text: said });
+          }
           if (item.type === 'agentMessage' && item.text) {
             text += (text ? '\n\n' : '') + item.text;
             on({ kind: 'text', text: item.text });

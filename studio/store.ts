@@ -119,9 +119,19 @@ const applyScheme = (id: string) => {
 /** Light, dark, or whatever the system shows (and changes to): kept on this device. */
 export type Appearance = 'light' | 'dark' | 'system';
 export const appearance = signal<Appearance>('system');
+/** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
+export type SendKey = 'enter' | 'mod-enter';
+export const sendKey = signal<SendKey>('enter');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance };
+  const s = JSON.parse(v) as {
+    lang?: string | null;
+    ui?: string | null;
+    engine?: Engine['id'] | null;
+    scheme?: string;
+    appearance?: Appearance;
+    send?: SendKey;
+  };
   lang.set(s.lang ?? null);
   uiLang.set(s.ui ?? null);
   if (s.ui) setLocale(s.ui);
@@ -130,13 +140,22 @@ void Storage.getItem('moga.settings').then((v) => {
     setColorScheme(s.appearance);
   }
   defaultEngine.set(s.engine ?? null);
+  if (s.send) sendKey.set(s.send);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
 });
-export function saveSettings(s: { lang?: string | null; ui?: string | null; engine?: Engine['id'] | null; scheme?: string; appearance?: Appearance }) {
+export function saveSettings(s: {
+  lang?: string | null;
+  ui?: string | null;
+  engine?: Engine['id'] | null;
+  scheme?: string;
+  appearance?: Appearance;
+  send?: SendKey;
+}) {
+  if (s.send !== undefined) sendKey.set(s.send);
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.ui !== undefined) {
     uiLang.set(s.ui);
@@ -151,7 +170,10 @@ export function saveSettings(s: { lang?: string | null; ui?: string | null; engi
     scheme.set(s.scheme);
     applyScheme(s.scheme);
   }
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance() }));
+  void Storage.setItem(
+    'moga.settings',
+    JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance(), send: sendKey() }),
+  );
 }
 
 /** Light, dark or the system's: `mode` follows what is shown (App.tsx), so the system's changes reach it too. */
@@ -293,6 +315,26 @@ export function closeTab(i: number) {
   if (wasActive) show(Math.min(i, next.length - 1));
   else if (i < active()) active.set(active() - 1);
 }
+/** Closes every tab `stay` does not keep. Tab `i` stays and comes to the front if the one in front was closed. */
+function closeTabsBut(i: number, stay: (j: number) => boolean) {
+  const t = tabs()[i];
+  if (!t) return;
+  const front = tabs()[active()];
+  const next = tabs().filter((_, j) => stay(j));
+  for (const x of tabs()) if (!next.includes(x)) views.delete(keyOf(x));
+  const k = front ? next.findIndex((x) => keyOf(x) === keyOf(front)) : -1;
+  if (k >= 0)
+    return batch(() => {
+      tabs.set(next);
+      active.set(k);
+    });
+  tabs.set(next);
+  show(next.findIndex((x) => keyOf(x) === keyOf(t)));
+}
+/** Closes every tab but tab `i`. */
+export const closeOtherTabs = (i: number) => closeTabsBut(i, (j) => j === i);
+/** Closes the tabs to the right of tab `i`. */
+export const closeTabsRight = (i: number) => closeTabsBut(i, (j) => j <= i);
 export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
@@ -415,6 +457,11 @@ export async function answerFinding(id: string, answer: 'agree' | 'disagree', wh
 }
 export async function resolveNote(id: string) {
   await op('resolve_note', { composition: composition(), id });
+  await refresh();
+}
+/** A person marks feedback (a note or a good / bad mark) handled, or open again. */
+export async function settleNote(id: string, status: 'open' | 'resolved') {
+  await op('set_note_status', { composition: composition(), id, status });
   await refresh();
 }
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */

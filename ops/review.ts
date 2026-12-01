@@ -83,7 +83,7 @@ export function stageDocAt(p: Project, version: Version, target: { composition?:
   }
   const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
   if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
-  return p.stageDocOf(doc, assetsAt(p, version), target.lang);
+  return p.stageDocOf(doc, assetsAt(p, version), target.lang, target.composition);
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

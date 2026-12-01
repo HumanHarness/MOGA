@@ -1,5 +1,7 @@
 // A composition's format: its size and frame rate. Chosen when a composition is made (the tab bar's + → 新建合成) and
-// changed from the chip in the preview's header. The frame rate is how the preview steps and what a render writes.
+// changed from the chip in the preview's header. Sizes come by shape (16:9, 9:16 for short video, 1:1, 4:5, 4:3) and
+// resolution (720p to 4K), or any width × height; the frame rate is a common one or any from 1 to 120. The frame rate
+// is how the preview steps and what a render writes.
 import { computed, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -10,53 +12,89 @@ import { op } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 
-const SIZES = [
+/** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
+type Shape = 'wide' | 'tall' | 'square' | 'feed' | 'classic' | 'custom';
+const SHAPES: { value: Shape; ratio?: string; sizes: { w: number; h: number; name: string }[] }[] = [
   {
-    value: '1920x1080',
-    get label() {
-      return tr('format.landscape');
-    },
+    value: 'wide',
+    ratio: '16:9',
+    sizes: [
+      { w: 1280, h: 720, name: '720p' },
+      { w: 1920, h: 1080, name: '1080p' },
+      { w: 2560, h: 1440, name: '2K' },
+      { w: 3840, h: 2160, name: '4K' },
+    ],
   },
   {
-    value: '1080x1920',
-    get label() {
-      return tr('format.portrait');
-    },
+    value: 'tall',
+    ratio: '9:16',
+    sizes: [
+      { w: 1080, h: 1920, name: '1080p' },
+      { w: 1440, h: 2560, name: '2K' },
+      { w: 2160, h: 3840, name: '4K' },
+    ],
   },
   {
-    value: '1080x1080',
-    get label() {
-      return tr('format.square');
-    },
+    value: 'square',
+    ratio: '1:1',
+    sizes: [
+      { w: 1080, h: 1080, name: '1080' },
+      { w: 2160, h: 2160, name: '4K' },
+    ],
   },
-  { value: '3840x2160', label: '4K 3840×2160' },
   {
-    value: 'custom',
-    get label() {
-      return tr('format.custom');
-    },
+    value: 'feed',
+    ratio: '4:5',
+    sizes: [
+      { w: 1080, h: 1350, name: '1080' },
+      { w: 2160, h: 2700, name: '4K' },
+    ],
   },
+  {
+    value: 'classic',
+    ratio: '4:3',
+    sizes: [
+      { w: 1440, h: 1080, name: '1080' },
+      { w: 2880, h: 2160, name: '4K' },
+    ],
+  },
+  { value: 'custom', sizes: [] },
 ];
-const RATES = ['24', '25', '30', '50', '60'].map((v) => ({ value: v, label: `${v} fps` }));
+const RATE_VALUES = ['24', '25', '30', '50', '60'];
+const DIALOG_WIDTH = 560;
+
+const shapeOf = (wh: string): Shape => SHAPES.find((s) => s.sizes.some((z) => `${z.w}x${z.h}` === wh))?.value ?? 'custom';
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+/** 1920×1080 → 16:9; a size with no short ratio shows its decimal one (2.39:1). */
+function ratioOf(w: number, h: number) {
+  if (!(w > 0 && h > 0)) return '';
+  const g = gcd(w, h);
+  return w / g <= 32 && h / g <= 32 ? `${w / g}:${h / g}` : `${(w / h).toFixed(2)}:1`;
+}
 
 /** null: closed; 'new': making a composition; 'edit': changing the open one's format. */
 export const formatDialog = signal<'new' | 'edit' | null>(null);
 
 const name = signal('');
+const shape = signal<Shape>('wide');
 const size = signal('1920x1080');
 const w = signal('1920');
 const h = signal('1080');
 const fps = signal('30');
+const ownFps = signal('');
 const problem = signal('');
 
 export function openFormat(mode: 'new' | 'edit') {
   const tl = timeline();
   const cur = mode === 'edit' && tl ? `${tl.width}x${tl.height}` : '1920x1080';
+  const rate = mode === 'edit' && tl ? String(tl.fps) : '30';
   name.set('');
-  size.set(SIZES.some((s) => s.value === cur) ? cur : 'custom');
+  shape.set(shapeOf(cur));
+  size.set(cur);
   w.set(cur.split('x')[0]);
   h.set(cur.split('x')[1]);
-  fps.set(mode === 'edit' && tl ? String(tl.fps) : '30');
+  fps.set(RATE_VALUES.includes(rate) ? rate : 'custom');
+  ownFps.set(rate);
   problem.set('');
   formatDialog.set(mode);
 }
@@ -68,25 +106,42 @@ export function FormatChip() {
 }
 
 export function FormatDialog() {
-  const sides = computed(() => (size() === 'custom' ? [Number(w()), Number(h())] : size().split('x').map(Number)));
+  const sides = computed(() => (shape() === 'custom' ? [Number(w()), Number(h())] : size().split('x').map(Number)));
+  const rate = computed(() => Number(fps() === 'custom' ? ownFps() : fps()));
   const valid = computed(() => {
     const [a, b] = sides();
     const okSide = (v: number) => Number.isInteger(v) && v >= 16 && v <= 7680 && v % 2 === 0;
-    return (formatDialog() === 'edit' || /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name())) && okSide(a) && okSide(b);
+    const okRate = rate() >= 1 && rate() <= 120;
+    return (formatDialog() === 'edit' || /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name())) && okSide(a) && okSide(b) && okRate;
   });
+  const pickShape = (v: Shape) => {
+    shape.set(v);
+    const first = SHAPES.find((s) => s.value === v)!.sizes;
+    // the same resolution class in the new shape (1080p stays 1080p), else its first size
+    const [cw, ch] = size().split('x').map(Number);
+    const same = first.find((z) => Math.min(z.w, z.h) === Math.min(cw, ch)) ?? first[0];
+    if (same) size.set(`${same.w}x${same.h}`);
+    else [cw, ch].forEach((v, i) => (i ? h : w).set(String(v)));
+  };
+  const swap = () => {
+    const a = w();
+    w.set(h());
+    h.set(a);
+  };
   const save = async () => {
     if (!valid()) return;
     const [width, height] = sides();
+    const f = rate();
     try {
       if (formatDialog() === 'new') {
-        await op('new_composition', { name: name(), width, height, fps: Number(fps()) });
+        await op('new_composition', { name: name(), width, height, fps: f });
         await loadProject();
         openTab({ kind: 'composition', name: name() });
-        tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: fps() }));
+        tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: String(f) }));
       } else {
-        await op('set_format', { composition: composition(), width, height, fps: Number(fps()) });
+        await op('set_format', { composition: composition(), width, height, fps: f });
         await refresh();
-        tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: fps() }));
+        tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: String(f) }));
       }
       formatDialog.set(null);
     } catch (e) {
@@ -99,7 +154,7 @@ export function FormatDialog() {
       open={!!formatDialog()}
       onOpenChange={({ open }) => !open && formatDialog.set(null)}
       accessibilityLabel={formatDialog() === 'new' ? tr('format.new') : tr('format.title')}
-      style={{ width: 480 }}
+      style={{ width: DIALOG_WIDTH }}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="format-dialog"
@@ -121,14 +176,10 @@ export function FormatDialog() {
           />
         </View>
       ) : null}
-      <View class="gap-(--space-2)">
+      <View class="gap-(--space-3)">
         <Text class={label}>{tr('format.size')}</Text>
-        <View class="flex-row flex-wrap gap-(--space-2)">
-          {SIZES.map((s) => (
-            <Chip label={s.label} selected={size() === s.value} onPress={() => size.set(s.value)} testID={`size-${s.value}`} />
-          ))}
-        </View>
-        {size() === 'custom' ? (
+        <Segmented value={shape()} onChange={pickShape} testID="shape" items={SHAPES.map((s) => ({ value: s.value, label: s.ratio ?? tr('format.custom') }))} />
+        {shape() === 'custom' ? (
           <View class="flex-row items-center gap-(--space-3)">
             <View class="flex-1">
               <TextField value={w()} onChange={w.set} label={tr('format.width_label')} placeholder={tr('format.width')} testID="format-width" />
@@ -137,12 +188,39 @@ export function FormatDialog() {
             <View class="flex-1">
               <TextField value={h()} onChange={h.set} label={tr('format.height_label')} placeholder={tr('format.height')} testID="format-height" />
             </View>
+            <Button label={tr('format.swap')} variant="text" size="sm" onPress={swap} testID="format-swap" />
           </View>
-        ) : null}
+        ) : (
+          <View class="flex-row flex-wrap gap-(--space-2)">
+            {SHAPES.find((s) => s.value === shape())!.sizes.map((z) => (
+              <Chip
+                label={`${z.name} · ${z.w}×${z.h}`}
+                selected={size() === `${z.w}x${z.h}`}
+                onPress={() => size.set(`${z.w}x${z.h}`)}
+                testID={`size-${z.w}x${z.h}`}
+              />
+            ))}
+          </View>
+        )}
+        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="format-summary">
+          {tr(sides()[1] > sides()[0] ? 'format.summary_tall' : sides()[1] < sides()[0] ? 'format.summary_wide' : 'format.summary_square', {
+            size: `${sides()[0]}×${sides()[1]}`,
+            ratio: ratioOf(sides()[0], sides()[1]),
+          })}
+        </Text>
       </View>
       <View class="gap-(--space-2)">
         <Text class={label}>{tr('format.fps')}</Text>
-        <Segmented value={fps()} onChange={fps.set} items={RATES} />
+        <Segmented
+          value={fps()}
+          onChange={fps.set}
+          items={[...RATE_VALUES.map((v) => ({ value: v, label: `${v} fps` })), { value: 'custom', label: tr('format.custom') }]}
+        />
+        {fps() === 'custom' ? (
+          <View class="w-40">
+            <TextField value={ownFps()} onChange={ownFps.set} label={tr('format.fps_label')} placeholder="29.97" testID="format-fps" />
+          </View>
+        ) : null}
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
       </View>
       {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}

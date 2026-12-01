@@ -26,6 +26,7 @@ import {
   refresh,
   saveSettings,
   scheme,
+  sendKey,
   setAfterSaying,
   type AfterSaying,
   uiLang,
@@ -356,6 +357,16 @@ function Page(props: { id: Section }) {
               label={tr('settings.engine')}
               outlined
               testID="settings-engine"
+            />
+          </Row>
+          <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
+            <Segmented
+              value={sendKey()}
+              items={[
+                { value: 'enter', label: keymap.label('enter') },
+                { value: 'mod-enter', label: keymap.label('mod+enter') },
+              ]}
+              onChange={(v) => saveSettings({ send: v })}
             />
           </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>

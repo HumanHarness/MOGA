@@ -1,7 +1,7 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ViewRef } from 'nsh';
-import { Button as Press, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type ViewRef } from 'nsh';
+import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
@@ -53,13 +53,14 @@ import {
   versions,
   listedAsNote,
   engineLabel,
+  sendKey,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
-import { chipOf, chipsIn, clock, draftEditor, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
+import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
@@ -68,25 +69,13 @@ import { t as tr } from 'nsh/i18n';
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
 const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? engineLabel(e).split(' · ').pop()! : engineLabel(e));
-const TOOLS = new Set([
-  'mark_example',
-  'guard_example',
-  'promote_example',
-  'use_template',
-  'set_props',
-  'new_composition',
-  'set_format',
-  'undo',
-  'redo',
-  'set_motion',
-  'patch_composition',
-  'lint',
-  'check_examples',
-  'still',
-  'preview',
-  'judge',
-]);
-const toolName = (name: string) => (TOOLS.has(name) ? tr(`tool.${name}`) : name);
+/** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
+ * shell tools; one with no name there (another MCP server's) shows as it is called. */
+const toolName = (name: string) => {
+  const key = `tool.${name.replace(/^mcp__moga__/, '')}`;
+  const said = tr(key);
+  return said.endsWith(key) ? name : said;
+};
 
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
@@ -240,20 +229,89 @@ const MD = {
   codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
 
-/** The tools a turn used, once each, with how many times; a failed one in the error tone. */
-function Tools(props: { tools: NonNullable<Message['tools']> }) {
-  const used = new Map<string, { n: number; failed: boolean }>();
-  for (const t of props.tools) {
-    const u = used.get(t.name) ?? { n: 0, failed: false };
-    used.set(t.name, { n: u.n + 1, failed: u.failed || t.ok === false });
+// what a call was about, to tell one call from the next: the first of these its input names
+const ABOUT = ['composition', 'asset', 'name', 'layer', 'reference', 'file_path', 'path', 'command', 'pattern', 'query', 'q', 'url'];
+const aboutOf = (input: unknown) => {
+  const i = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const k = ABOUT.find((x) => typeof i[x] === 'string' && i[x]);
+  return k ? String(i[k]) : '';
+};
+
+type Step = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; calls: NonNullable<Message['tools']> };
+/** A reply in the order it happened: its text cut where each thought and tool call came, calls that came together
+ * kept together, one row each (a reply saved before calls knew their place lists them after the text). */
+export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thinking: NonNullable<Message['thinking']> = []): Step[] {
+  // a thought comes before the tool calls that followed it; ties keep the order they came in
+  const marks = [
+    ...thinking.map((x) => ({ at: x.at, order: x.tools - 0.5, thought: x.text })),
+    ...tools.map((c, k) => ({ at: c.at ?? text.length, order: k, call: c })),
+  ].sort((x, y) => x.order - y.order);
+  const steps: Step[] = [];
+  let from = 0;
+  for (const mark of marks) {
+    const at = Math.min(Math.max(mark.at, from), text.length);
+    const said = text.slice(from, at).trim();
+    if (said) steps.push({ kind: 'text', text: said });
+    from = at;
+    const last = steps[steps.length - 1];
+    if ('thought' in mark) {
+      if (mark.thought.trim()) steps.push({ kind: 'thinking', text: mark.thought.trim() });
+    } else if (last?.kind === 'tools') last.calls.push(mark.call);
+    else steps.push({ kind: 'tools', calls: [mark.call] });
   }
+  const rest = text.slice(from).trim();
+  if (rest) steps.push({ kind: 'text', text: rest });
+  return steps;
+}
+
+/** What the model thought: a few lines, all of it on a press. */
+function Thought(props: { text: string }) {
+  const open = signal(false);
   return (
-    <View class="flex-row flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) pt-(--space-2)">
-      <Icon name="wrench" size={16} tone="muted-foreground" />
-      {[...used].map(([name, u]) => (
-        <Text
-          class={`text-(length:--type-label-small) leading-(--type-label-small-line) ${u.failed ? 'text-destructive' : 'text-muted-foreground'}`}
-        >{`${toolName(name)}${u.n > 1 ? ' ×' + u.n : ''}`}</Text>
+    <Press
+      onPress={() => open.set(!open())}
+      accessibilityLabel={open() ? tr('chat.thought_less') : tr('chat.thought_more')}
+      class="gap-(--space-1) rounded-(--radius-sm) active:opacity-80"
+      testID="thinking"
+    >
+      <View class="flex-row items-center gap-(--space-2)">
+        <Icon name="sparkles" size={16} tone="muted-foreground" />
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{tr('chat.thought')}</Text>
+        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </View>
+      <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>{props.text}</Text>
+    </Press>
+  );
+}
+
+const count = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+/** Under a finished reply: tokens in and out, how fast it wrote and how long it took (what the engine reported). */
+export function statsOf(u: NonNullable<Message['usage']>) {
+  const parts: string[] = [];
+  if (u.input) parts.push(tr('chat.tokens_in', { n: count(u.input) }));
+  if (u.output) parts.push(tr('chat.tokens_out', { n: count(u.output) }));
+  if (u.output && u.ms) parts.push(tr('chat.tps', { n: (u.output / (u.ms / 1000)).toFixed(1) }));
+  if (u.ms) parts.push(tr('chat.took', { n: (u.ms / 1000).toFixed(1) }));
+  return parts.join(' · ');
+}
+
+/** Tools called one after another, each on its own row in the order they ran: its name, what it was about, and a
+ * failed one in the error tone. */
+function Tools(props: { calls: NonNullable<Message['tools']> }) {
+  return (
+    <View class="gap-(--space-1)" testID="tool-calls">
+      {props.calls.map((c) => (
+        <View class="flex-row items-center gap-(--space-2)" testID="tool-call">
+          <Icon name={c.ok === false ? 'x' : 'wrench'} size={16} tone={c.ok === false ? 'destructive' : 'muted-foreground'} />
+          <Text
+            class={`text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+          >
+            {toolName(c.name)}
+          </Text>
+          <If when={aboutOf(c.input)}>
+            <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
+          </If>
+        </View>
       ))}
     </View>
   );
@@ -307,30 +365,45 @@ function Bubble(props: { m: Message }) {
             ))}
           </View>
         </If>
-        <If when={m.text}>
-          {mine ? (
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
+        <If when={mine && m.text}>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
+        </If>
+        {/* the reply as it streams: what it said and each tool it called, in turn */}
+        {(mine ? [] : stepsOf(m.text, m.tools ?? [], m.thinking)).map((step, k, all) =>
+          step.kind === 'tools' ? (
+            <Tools calls={step.calls} />
+          ) : step.kind === 'thinking' ? (
+            <Thought text={step.text} />
           ) : (
             <TextView
-              markdown={m.text}
-              options={{ streaming: m.status === 'running' }}
+              markdown={step.text}
+              options={{ streaming: m.status === 'running' && k === all.length - 1 }}
               class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
               classes={MD}
             />
-          )}
-        </If>
-        <If when={m.status === 'running' && !m.text}>
+          ),
+        )}
+        <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
         </If>
         <If when={m.error}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
         </If>
-        <If when={m.tools?.length}>
-          <Tools tools={m.tools ?? []} />
-        </If>
         {(m.asks ?? []).map((a) => (
           <Asked a={a} running={m.status === 'running'} />
         ))}
+        {/* whether the reply is still coming, and once it is done what it took */}
+        <If when={!mine && m.status === 'running'}>
+          <View class="flex-row items-center gap-(--space-2)" testID="reply-streaming">
+            <Dot tone="primary" />
+            <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{tr('chat.answering')}</Text>
+          </View>
+        </If>
+        <If when={!mine && m.status === 'done' && m.usage && statsOf(m.usage)}>
+          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="reply-stats">
+            {statsOf(m.usage ?? {})}
+          </Text>
+        </If>
       </View>
       <View class="flex-row items-center gap-(--space-2) px-(--space-2)">
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
@@ -614,9 +687,29 @@ function rank(options: Option[], query: string): Option[] {
   );
 }
 
+/** How long (ms) after a composition ends an Enter is still taken as the one that ended it. */
+const COMPOSED_MS = 80;
+
 function Composer() {
-  const ed = draftEditor();
-  cleanup(() => ed.dispose());
+  // Enter sends or starts a new line, by the setting (Settings › Agent)
+  // an Enter that confirms what an input method composes is the method's: it neither sends nor splits. It is heard a turn
+  // after the press, when the composition it ended may be over already, so one that ended just now counts too
+  let confirming = false;
+  let confirmed: ReturnType<typeof setTimeout> | undefined;
+  const composition = (composing: boolean) => {
+    clearTimeout(confirmed);
+    confirming = true;
+    if (!composing) confirmed = setTimeout(() => (confirming = false), COMPOSED_MS);
+  };
+  const ed = draftEditor((key) => {
+    if (ed.composing || confirming) return;
+    if (sends(key, sendKey())) void submit();
+    else ed.run(command('splitBlock'));
+  });
+  cleanup(() => {
+    clearTimeout(confirmed);
+    ed.dispose();
+  });
   // the words typed, and whether any were (chips alone can be sent: what they point at is the message)
   const words = signal(false);
   const skill = draftSkill;
@@ -985,6 +1078,7 @@ function Composer() {
             accessibilityLabel={tr('chat.message_agent')}
             onChange={changed}
             onSelectionChange={follow}
+            onCompositionChange={(e) => composition(e.composing)}
             onPasteFiles={(e) =>
               void bring(
                 (async () => [
@@ -1094,6 +1188,60 @@ function Previews(props: { drafts: Draft[] }) {
   );
 }
 
+/** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
+const AT_END = 48;
+
+/** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
+ * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again). */
+function Messages() {
+  let box: ScrollRef | undefined;
+  const y = signal(0);
+  const view = signal(0);
+  const content = signal(0);
+  const follow = signal(true);
+  const end = () => Math.max(0, content() - view());
+  const toEnd = () => {
+    follow.set(true);
+    box?.scrollTo({ y: end(), animated: false });
+  };
+  // another conversation opens at its end
+  effect(() => {
+    if (chat()?.id) untracked(() => follow.set(true));
+  });
+  // while following, every change of size (a new message, a reply growing) goes to the end
+  effect(() => {
+    const to = end();
+    if (untracked(follow) && view()) box?.scrollTo({ y: to, animated: false });
+  });
+  return (
+    <View class="flex-1">
+      <Scroll
+        class="flex-1"
+        testID="messages"
+        ref={(r) => (box = r)}
+        scrollEventThrottle={50}
+        onScroll={(e) => {
+          y.set(e.offset.y);
+          follow.set(end() - e.offset.y < AT_END);
+        }}
+        onLayout={(e) => view.set(e.bounds.size.height)}
+      >
+        <View class="gap-(--space-5) p-(--space-5)" onLayout={(e) => content.set(e.bounds.size.height)}>
+          {(chat()?.messages ?? []).map((m) => (
+            <Bubble m={m} />
+          ))}
+        </View>
+      </Scroll>
+      <If when={!follow() && end() - y() >= AT_END}>
+        {/* a row of its own between the list and the composer, on the right, a gap apart from the composer */}
+        <View class="flex-row justify-end px-(--space-5) pt-(--space-2) pb-(--space-2)">
+          <Button label={tr('chat.to_end')} icon="chevron-down" variant="tonal" size="sm" onPress={toEnd} testID="to-end" />
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function ChatPane() {
   return (
     <View class="flex-1">
@@ -1108,11 +1256,7 @@ export function ChatPane() {
             </Scroll>
           }
         >
-          <Scroll class="flex-1" contentClass="gap-(--space-5) p-(--space-5)" testID="messages">
-            {(chat()?.messages ?? []).map((m) => (
-              <Bubble m={m} />
-            ))}
-          </Scroll>
+          <Messages />
         </If>
         <Composer />
       </If>

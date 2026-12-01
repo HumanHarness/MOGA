@@ -97,6 +97,12 @@ function studioPage(): Plugin {
         html
           .replace('<html lang="en">', '<html lang="zh-CN">')
           .replace(/<title>[^<]*<\/title>/, '<title>MOGA · 在浏览器里试用</title>')
+          // the app icon cropped to its tile (public/): the packaged icons keep the macOS margin and show small in a tab
+          .replace(
+            /<link rel="icon"[^>]*>/,
+            '<link rel="icon" type="image/svg+xml" href="/favicon.svg">\n<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">',
+          )
+          .replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
           .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile()}`)
           .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
       );

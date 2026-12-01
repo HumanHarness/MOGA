@@ -40,6 +40,7 @@ const OPS = new Set([
   'redo',
   'new_composition',
   'set_format',
+  'nest_composition',
 ]);
 /** An operation in words, in the app's language; one without words keeps its name. */
 export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o}`) : o);

@@ -96,6 +96,8 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
+  'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },
+  'composition/stretched': { sev: 'warn', doc: 'A nested composition is stretched (fit: fill) into a box of another shape, so its picture is distorted.' },
 };
 
 // Every prop a component layer sets: attrs{}, "attr:<name>" props, and keyframes on "attr:<name>".
@@ -527,6 +529,22 @@ export function lintDoc(
           `${early[0].preset || early[0].prop} starts at ${early[0].at.toFixed(2)}s, in the first half of the ${s.transition!.type} into the scene`,
           `Start it at ${(tin / 2).toFixed(2)}s or later, once the new shot is mostly in.`,
         );
+      if (l.type === 'composition') {
+        const name = String(l.props.composition ?? '');
+        const child = c.nested?.[name];
+        if (!child) add('composition/missing', L, `composition "${name}" does not exist`, 'Name one from list_compositions, or make it with new_composition.');
+        else if (l.props.fit === 'fill') {
+          const a = child.meta.width / child.meta.height,
+            b = Number(l.props.w) / Number(l.props.h);
+          if (Math.abs(a / b - 1) > 0.01)
+            add(
+              'composition/stretched',
+              L,
+              `"${name}" (${child.meta.width}×${child.meta.height}) is stretched into ${l.props.w}×${l.props.h}`,
+              'Use fit "contain" or "cover", or give the layer a box of the same shape.',
+            );
+        }
+      }
       if (l.type === 'component' && opts.components) {
         const tag = String(l.props.tag || '');
         const schema = opts.components[tag];
