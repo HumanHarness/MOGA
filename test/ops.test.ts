@@ -535,3 +535,19 @@ test('marks in the library count as taste cases next to review notes', async () 
     await run('remove_example', { id: e.id }).catch(() => {});
   }
 });
+
+test('add_sound puts an imported file under the video and refuses one that is not there', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media/bgm.mp3'), '');
+  try {
+    const r = await run('add_sound', { composition: 'teaser', src: '/media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    assert.deepEqual(r.sounds.at(-1), { src: 'media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
