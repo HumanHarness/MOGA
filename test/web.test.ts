@@ -34,8 +34,19 @@ test('the relay forwards the key and the body to the provider, and nothing else'
 });
 
 test('pages come from the assets, and www goes to the apex', async () => {
-  assert.equal(await (await worker.fetch(new Request('https://trymoga.app/'), { ASSETS: assets })).text(), 'asset');
-  const www = await worker.fetch(new Request('https://www.trymoga.app/a?b=1'), { ASSETS: assets });
+  assert.equal(await (await worker.fetch(new Request('https://trymoga.app/'), { ASSETS: assets, BROWSER: {} as never })).text(), 'asset');
+  const www = await worker.fetch(new Request('https://www.trymoga.app/a?b=1'), { ASSETS: assets, BROWSER: {} as never });
   assert.equal(www.status, 301);
   assert.equal(www.headers.get('location'), 'https://trymoga.app/a?b=1');
+});
+
+test('capture opens only http(s) sites, only for pages on its own origin', async () => {
+  const post = (body: unknown, origin = 'https://trymoga.app') =>
+    worker.fetch(new Request('https://trymoga.app/capture', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }), {
+      ASSETS: assets,
+      BROWSER: {} as never,
+    });
+  assert.equal((await post({ url: 'https://news.ycombinator.com/' }, 'https://evil.example')).status, 403);
+  assert.equal((await post({ url: 'file:///etc/passwd' })).status, 400);
+  assert.equal((await post({ url: 'not a url' })).status, 400);
 });

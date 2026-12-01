@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
 import type { Project, Target } from '../../ops/project.ts';
+import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, canvasPng, type Theme } from './stage.ts';
 
 export type { Theme };
@@ -68,6 +69,20 @@ export class Renderer extends EventEmitter {
     return Promise.reject(new Error(`no job ${id}`));
   }
   async close(): Promise<void> {}
+  /** A website taken as a reference (add_site): a tab cannot open another site, so this site's Worker opens it on
+   * Cloudflare's browsers (worker.ts capture) and the pictures are kept here as the desktop keeps them. */
+  async site(url: string, outDir: string): Promise<SiteCapture> {
+    const res = await fetch(`${location.origin}/capture`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }) });
+    const body = (await res.json().catch(() => ({}))) as { error?: string; url: string; title: string; style: SiteStyle; shots: Record<string, string> };
+    if (!res.ok) throw new Error(body.error ?? `capturing ${url} failed (${res.status})`);
+    fs.mkdirSync(outDir, { recursive: true });
+    const shots: Record<string, string> = {};
+    for (const [k, b64] of Object.entries(body.shots)) {
+      shots[k] = path.join(outDir, `${k}.png`);
+      fs.writeFileSync(shots[k], Buffer.from(b64, 'base64'));
+    }
+    return { url: body.url, title: body.title, style: body.style, shots };
+  }
 }
 
 export function contactSheet(): string {

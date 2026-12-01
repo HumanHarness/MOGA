@@ -125,7 +125,7 @@ const api: Engine = {
 
 // what is different in a tab, so the agent does not reach for what is not there
 const WEB_NOTE = `
-This is MOGA's web version: everything runs in the person's browser. Rendering video (render, preview, sheet), references and the judge are not available here; look at frames with still and check with lint, motion and layers_at. The person exports the video themselves with the Export button. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, start from new_composition, look at list_components, list_motion and taste, then build scenes with put_composition or patch_composition.`;
+This is MOGA's web version: everything runs in the person's browser. Rendering video (render, preview, sheet), references and the judge are not available here; look at frames with still and check with lint, motion and layers_at. The person exports the video themselves with the Export button. When the person gives a website address, take it first with add_site (it opens on this site's browsers and keeps its screens and design values under sites/), then build in its style from those values and its own words. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, start from new_composition, look at list_components, list_motion and taste, then build scenes with put_composition or patch_composition.`;
 
 export const ENGINES: Record<EngineId, Engine> = {
   api,

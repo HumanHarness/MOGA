@@ -56,6 +56,7 @@
     "@astryxdesign/cli": "0.7.17",
     "@astryxdesign/core": "^0.7.17",
     "@astryxdesign/theme-neutral": "^0.7.17",
+    "@cloudflare/puppeteer": "2.0.1",
     "@noble/hashes": "2.4.0",
     "@stylexjs/stylex": "0.19.2",
     "@stylexjs/unplugin": "^0.19.2",

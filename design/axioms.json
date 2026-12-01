@@ -40,6 +40,7 @@
         "ops/references.ts",
         "ops/codebases.ts",
         "ops/sites.ts",
+        "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
         "ops/history.ts",
