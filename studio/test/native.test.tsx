@@ -10,7 +10,12 @@ const out = (name: string) => `../out/studio-native/${name}.png`;
 test('launch: one window, the preview draws the composition', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, network: 'live' });
   await app.waitFor('id:stage', { timeout: 20000 });
-  await app.wait(2500);
+  // the stage page reports when it has loaded the composition: if it never does, the WebView or the server is at fault,
+  // and if it does but the pictures show nothing, the screenshot misses the WebView
+  await app.waitFor('id:stage-ready', { timeout: 20000 }).catch(() => {
+    throw new Error('the stage never said it loaded the composition (the WebView page or the server failed, not the screenshot)');
+  });
+  await app.wait(1000);
   // a second, empty window at launch is a bug
   // (the web target has no windows, so it reports none: the check is for the desktop hosts)
   const ids = app.windowIds();

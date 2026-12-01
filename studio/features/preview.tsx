@@ -675,6 +675,18 @@ export function PreviewPane() {
                 testID="stage"
               />
             </If>
+            {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
+                native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
+            <If
+              when={ready()}
+              else={
+                <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                  <Text class="text-sm text-muted-foreground">{stageHtml() ? '预览加载中…' : '连不上服务器，预览打不开'}</Text>
+                </View>
+              }
+            >
+              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
+            </If>
             <PickedRegion width={size().width} />
           </View>
           <If when={circling()} else={<Inspector width={size().width} />}>
