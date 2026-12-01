@@ -59,6 +59,25 @@ motion:
       steps:
         - { prop: 'attr:pressed', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.fast}' }
         - { prop: 'attr:pressed', to: 0, at: '8f', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+    squish:
+      role: emphasis
+      description: 'A control is pressed by hand (a rect button, a card): it squishes to 95 % and springs back after 5 frames. Pair it with halo behind it and tap on the pointer.'
+      steps:
+        - { prop: scale, to: '-0.05', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+        - { prop: scale, at: '5f', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+    halo:
+      role: emphasis
+      description: 'A soft ring behind a pressed control (a separate layer above the page, at rest at opacity 0): it swells from 92 % to 112 % while it flashes to half opacity and fades by 7 frames.'
+      steps:
+        - { prop: opacity, from: 0, to: 0.5, ease: '{md.sys.motion.spring.standard.effects.fast}' }
+        - { prop: scale, from: '-0.08', to: '+0.12', ease: '{md.sys.motion.spring.standard.spatial.default}' }
+        - { prop: opacity, to: 0, at: '7f', ease: '{md.sys.motion.spring.standard.effects.default}' }
+    tap:
+      role: emphasis
+      description: The pointer or fingertip taps (scale to 82 %, back after 4 frames), on the frame its target squishes or presses.
+      steps:
+        - { prop: scale, to: '-0.18', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
+        - { prop: scale, at: '4f', ease: '{md.sys.motion.spring.standard.spatial.fast}' }
     breathe:
       role: emphasis
       description: A slow 4 % push on something held, so the hold still breathes.
@@ -76,6 +95,13 @@ motion:
       steps:
         - { prop: 'char:opacity', from: 0, to: 1, ease: '{md.sys.motion.spring.standard.effects.default}' }
         - { prop: 'char:blur', from: 12, to: 0, ease: '{md.sys.motion.spring.standard.effects.default}' }
+    chars-in:
+      role: enter
+      description: 'Each character fades in, sharpens from a 10 px blur and rises 14 px, all three together on the soft measured spring, about one frame apart (split text). The finest of the per-character entrances.'
+      steps:
+        - { prop: 'char:opacity', from: 0, to: 1, ease: '{video.motion.spring.soft}' }
+        - { prop: 'char:blur', from: 10, to: 0, ease: '{video.motion.spring.soft}' }
+        - { prop: 'char:y', from: '+14', ease: '{video.motion.spring.soft}' }
     tracking-in:
       role: enter
       description: Letters arrive piled together and spread to their spacing. For a short word or a name.

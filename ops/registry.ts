@@ -8,8 +8,10 @@ import { MG, applyPatch, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames } from './verify.ts';
 import { layerMoves } from '../core/lint.ts';
-import { listStyles } from './taste.ts';
+import { listStyles, checkRule, writeRule } from './taste.ts';
+import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
+import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -27,6 +29,11 @@ export type Operation = {
   run: (ctx: Context, i: In) => unknown;
   validate?: ValidateFunction;
 };
+
+// every good and bad case in the project, measured
+function allCases(ctx: Context): Case[] {
+  return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, ctx.project.get('compositions', n).notes || []));
+}
 
 const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
@@ -386,7 +393,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'add_note',
     fr: 'FR7',
-    description: 'Leave a review note at a moment (and optionally a layer). Humans and judges both write here; agents read open notes and fix them.',
+    description:
+      'Leave a review note at a moment (and optionally a layer). Humans and judges both write here; agents read open notes and fix them. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -398,6 +406,8 @@ export const OPERATIONS: Operation[] = [
         scene: { type: 'string' },
         layer: { type: 'string' },
         author: { type: 'string', default: 'human' },
+        verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
+        tags: { type: 'array', items: { type: 'string' } },
       },
     },
     run: (ctx, i) => {
@@ -413,10 +423,67 @@ export const OPERATIONS: Operation[] = [
           text: i.text,
           author: i.author || 'human',
           status: 'open',
+          ...(i.verdict ? { verdict: i.verdict } : {}),
+          ...(i.tags?.length ? { tags: i.tags } : {}),
         };
         d.notes = [...(d.notes || []), note!];
       });
       return note;
+    },
+  },
+  {
+    name: 'features',
+    fr: 'FR3',
+    description:
+      'What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). Taste rules and cases speak in these names.',
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, scene: S.scene, layer: { type: 'string' } } },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      const c = ctx.project.compiled({ composition: i.composition });
+      return c.scenes
+        .filter((s) => !i.scene || s.id === i.scene)
+        .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+    },
+  },
+  {
+    name: 'cases',
+    fr: 'FR3',
+    description: "Every good and bad case (a note with a verdict) in the project's compositions, measured at its layer or scene.",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => allCases(ctx),
+  },
+  {
+    name: 'distill',
+    fr: 'FR3',
+    description:
+      'Propose taste rules from the good and bad cases: for each measured feature, a bound every bad case breaks and no good case does (a max or min halfway between, or the names to avoid), ranked by how many cases back it. Proposals are not applied; accept_rule writes one into TASTE.md. Rules TASTE.md already has for a feature are not proposed again.',
+    input: { type: 'object', properties: { min_support: { type: 'integer', minimum: 2, default: 2 }, limit: { type: 'integer', minimum: 1, default: 10 } } },
+    run: (ctx, i) => {
+      const cases = allCases(ctx);
+      return {
+        cases: { good: cases.filter((x) => x.verdict === 'good').length, bad: cases.filter((x) => x.verdict === 'bad').length },
+        proposals: distill(cases, ctx.project.taste().rules, i.min_support || 2).slice(0, i.limit || 10),
+      };
+    },
+  },
+  {
+    name: 'accept_rule',
+    fr: 'FR3',
+    mutates: true,
+    description:
+      'Write a taste rule into TASTE.md (rules:), replacing one with the same id: usually a proposal from distill, as is or adjusted. It must still hold for its own cases (each bad value breaks it, no good one does); CI keeps checking that.',
+    input: {
+      type: 'object',
+      required: ['rule'],
+      properties: { rule: { type: 'object', description: '{ id, feature, max? | min? | not? | only?, where?: { type }, severity?, because?, cases? }' } },
+    },
+    run: (ctx, i) => {
+      const rule = checkRule(i.rule);
+      if (typeof rule === 'string') throw new Error(`not a taste rule: ${rule}`);
+      const broken = regressions(rule);
+      if (broken.length) throw new Error(`the rule contradicts its own cases: ${broken.join('; ')}`);
+      writeRule(ctx.project.dir, rule);
+      return { rule, file: 'TASTE.md' };
     },
   },
   {
@@ -694,6 +761,49 @@ export const OPERATIONS: Operation[] = [
       'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare with golden frames, write contact sheets and out/ci/report.json. update=true rewrites the goldens.',
     input: { type: 'object', properties: { update: { type: 'boolean', default: false }, composition: S.composition } },
     run: (ctx, i) => ci(ctx, i),
+  },
+  {
+    name: 'compare',
+    fr: 'FR5',
+    description:
+      'Compare a stretch of a composition with the same stretch of a reference video, frame by frame: how much is on screen (ink), where it sits, how sharp it is. Returns the lag that lines them up (positive: the composition is late), when each arrives and lands, and plain findings ("arrives sharp where the reference arrives blurred"). region crops both to [x, y, w, h] fractions, e.g. around one headline.',
+    input: {
+      type: 'object',
+      required: ['composition', 'reference', 't', 'ref_t', 'dur'],
+      properties: {
+        composition: S.composition,
+        reference: { type: 'string', description: 'Reference video: a path in the project (media/ref.mov) or an absolute path' },
+        t: { ...S.time, description: 'Start in the composition' },
+        ref_t: { type: 'number', minimum: 0, description: 'Start in the reference, seconds' },
+        dur: { type: 'number', exclusiveMinimum: 0, maximum: 10, description: 'Seconds to compare' },
+        region: { type: 'array', items: { type: 'number', minimum: 0, maximum: 1 }, minItems: 4, maxItems: 4 },
+        theme: S.theme,
+        rows: { type: 'boolean', default: false, description: 'Include the per-frame measurements' },
+      },
+    },
+    positional: ['composition', 'reference'],
+    run: async (ctx, i) => {
+      const c = ctx.project.compiled(target(i));
+      const fps = c.meta.fps;
+      const first = toFrame(ctx, i, i.t);
+      const n = Math.min(Math.round(i.dur * fps), c.frames - first);
+      const ref = path.isAbsolute(i.reference) ? i.reference : path.join(ctx.project.dir, i.reference);
+      const region = i.region as Region | undefined;
+      const stills = await ctx.renderer.stills(
+        target(i),
+        Array.from({ length: n }, (_, k) => first + k),
+        { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'compare-' + i.composition) },
+      );
+      const r = compareSeries(
+        videoFrames(ref, i.ref_t, n, fps, region).map(measure),
+        imageFrames(
+          stills.map((s) => s.file),
+          region,
+        ).map(measure),
+        fps,
+      );
+      return i.rows ? r : { ...r, rows: undefined };
+    },
   },
   {
     name: 'judge',
