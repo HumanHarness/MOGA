@@ -175,7 +175,7 @@ function Frames(props: { width: number; height: number }) {
           <View class="absolute top-0 w-0.5 bg-primary" style={{ left: Math.round(w * split()) - 1, height: h, pointerEvents: 'none' }} />
           <View
             class="absolute h-8 w-8 items-center justify-center rounded-(--radius-full) bg-primary"
-            style={{ left: Math.round(w * split()) - 16, top: h / 2 - 16, pointerEvents: 'none' }}
+            style={{ left: Math.round(w * split()) - 16, top: h - 40, pointerEvents: 'none' }}
           >
             <Icon name="git-compare" size={16} tone="primary-foreground" />
           </View>
@@ -263,7 +263,7 @@ function Focus() {
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(unit()!)}</Text>
           <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{unitWhat(unit()!)}</Text>
           {unitState(unit()!) ? <Chip label={unitState(unit()!)!.label} icon={unitState(unit()!)!.icon} tone={unitState(unit()!)!.tone} size="sm" /> : null}
-          <UnitActions from={target()!.from} to={target()!.to} u={unit()!} onFeedback={() => writing.set(!writing())} />
+          <UnitActions from={target()!.from} to={target()!.to} u={unit()!} onFeedback={() => writing.set(!writing())} where="focus" />
         </View>
         <If when={unit()!.status === 'changed'}>
           <View class="flex-row flex-wrap gap-x-(--space-4) gap-y-(--space-1)">
@@ -307,7 +307,6 @@ export function CompareStage(props: { room: { width: number; height: number } })
           <Chip label="并排" icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
           <Chip label="滑杆" icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
           <Chip label="叠影" icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-          <View class="mx-(--space-1) h-5 w-px bg-outline" />
           <Chip label="整个画面" icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
           <If when={unit() && (unit()!.kind === 'layer' || unit()!.kind === 'asset')}>
             <Chip label={`只看 ${unitName(unit()!)}`} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />

@@ -101,22 +101,18 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
 }
 
 /** Keep / take back / take back and say why, for one element. */
-export function UnitActions(props: { from: string; to: string; u: Unit; onFeedback: () => void }) {
+export function UnitActions(props: { from: string; to: string; u: Unit; onFeedback: () => void; where?: 'card' | 'focus' }) {
+  // the same element has buttons in the reply's card and in the compare tab: each place its own ids
+  const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
   const u = props.u;
   return (
     <View class="flex-row items-center">
       <If when={!(u.decision === 'accepted') && u.now !== 'before'}>
-        <IconButton icon="check" label={`接受 ${unitName(u)}`} size="sm" onPress={() => void accept(props.from, props.to, [u])} testID={`accept-${u.id}`} />
+        <IconButton icon="check" label={`接受 ${unitName(u)}`} size="sm" onPress={() => void accept(props.from, props.to, [u])} testID={id('accept')} />
       </If>
       <If when={u.now !== 'before'}>
-        <IconButton
-          icon="undo-2"
-          label={`回滚 ${unitName(u)}`}
-          size="sm"
-          onPress={() => void rollback(props.from, props.to, [u])}
-          testID={`rollback-${u.id}`}
-        />
-        <IconButton icon="thumbs-down" label={`退回 ${unitName(u)} 并说明`} size="sm" onPress={props.onFeedback} testID={`reject-${u.id}`} />
+        <IconButton icon="undo-2" label={`回滚 ${unitName(u)}`} size="sm" onPress={() => void rollback(props.from, props.to, [u])} testID={id('rollback')} />
+        <IconButton icon="thumbs-down" label={`退回 ${unitName(u)} 并说明`} size="sm" onPress={props.onFeedback} testID={id('reject')} />
       </If>
     </View>
   );

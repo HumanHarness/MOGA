@@ -9,7 +9,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`the changes of a reply, before and after (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
-    await app.press('label:对话');
+    // the conversation is open at launch; pressing its switch would close it
+    await app.waitFor('id:messages', { timeout: 15000 }).catch(() => app.press('label:对话'));
     await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
     await app.wait(600);
     await app.screenshot(out(`review-card-${colorScheme}`));
@@ -28,11 +29,19 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`review-onion-${colorScheme}`));
     await app.press('id:look-side');
     await app.press('id:scope-frame');
-    // keep the press fix, take the logo back with a reason
-    await app.press('id:accept-c:teaser/action/cta');
-    await app.press('id:reject-c:teaser/endcard/logo');
+    // take the logo back with a reason, from the compare tab (writing it changes nothing until it is sent, so each
+    // theme starts from the same demo)
+    await app.press('id:focus-reject-c:teaser/endcard/logo');
     await app.type('id:reject-reason', '太大了，压住了下面的标语');
     await app.wait(400);
     await app.screenshot(out(`review-reason-${colorScheme}`));
+    // any step in the history opens before and after too
+    await app.press('label:历史');
+    await app.waitFor('id:history', { timeout: 10000 });
+    await app.press('text:结尾 logo 放大到 200，看得清');
+    await app.press('id:version-compare');
+    await app.waitFor('id:stage-before', { timeout: 10000 });
+    await app.wait(2500);
+    await app.screenshot(out(`review-history-${colorScheme}`));
   }, 90000);
 }

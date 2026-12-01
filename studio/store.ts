@@ -380,7 +380,13 @@ export const sessionsOpen = signal(false);
 export const withTab = signal(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
-  return t ? { kind: t.kind, id: t.name, focus: true } : null;
+  if (!t) return null;
+  // a compare tab is about the composition (or asset) it shows
+  if (t.kind === 'compare') {
+    const c = t.compare;
+    return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
+  }
+  return { kind: t.kind, id: t.name, focus: true };
 };
 
 export async function loadChats() {

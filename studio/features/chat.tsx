@@ -434,7 +434,8 @@ function mentionOptions(query: string): Option[] {
           ref: { kind: 'layer', id: p.layer, scene: p.scene, label: p.layer },
         });
   }
-  for (const t of tabs())
+  for (const t of tabs()) {
+    if (t.kind === 'compare') continue;
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
@@ -443,6 +444,7 @@ function mentionOptions(query: string): Option[] {
       icon: t.kind === 'composition' ? 'clapperboard' : 'shapes',
       ref: { kind: t.kind, id: t.name, label: tabTitle(t.kind, t.name) },
     });
+  }
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,

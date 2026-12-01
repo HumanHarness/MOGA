@@ -74,7 +74,9 @@ import { CompareStage, comparing } from './compare';
 
 let web: WebViewRef | null = null;
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
-const post = (m: object) => !comparing() && web?.postMessage(JSON.stringify(m));
+const post = (m: object) => {
+  if (!comparing()) web?.postMessage(JSON.stringify(m));
+};
 const ready = signal(false);
 const stageHtml = signal('');
 let hitWaiter: ((r: { scene: string; layers: string[] }) => void) | null = null;
