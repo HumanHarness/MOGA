@@ -6,7 +6,7 @@ import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type 
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
-import { spot } from '../ui/spot';
+import { spot, type Point } from '../ui/spot';
 import { Enter } from '../ui/motion';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
@@ -225,6 +225,21 @@ function Canvas(props: { width: number; height: number }) {
       label: `圈选 ${regionText(region)}${layers.length ? ' · ' + layers.join('、') : ''}`,
     });
   };
+  const grant = (e: Point) => {
+    playing.set(false);
+    adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+    from.set({ x: e.locationX, y: e.locationY });
+    to.set({ x: e.locationX, y: e.locationY });
+  };
+  const move = (e: Point) => to.set({ x: e.locationX, y: e.locationY });
+  const release = () => {
+    const b = box(),
+      a = from();
+    from.set(null);
+    to.set(null);
+    if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
+    else if (a) void click(a.x, a.y);
+  };
   return (
     <View
       class="absolute inset-0"
@@ -238,22 +253,12 @@ function Canvas(props: { width: number; height: number }) {
         playing.set(false);
         playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
       }}
+      // the guide's pointer drags a box (or clicks) here through these same handlers
+      ref={spot('inspector', undefined, { drag: { grant, move, release } })}
       onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        playing.set(false);
-        adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
-        from.set({ x: e.locationX, y: e.locationY });
-        to.set({ x: e.locationX, y: e.locationY });
-      }}
-      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
-      onResponderRelease={() => {
-        const b = box(),
-          a = from();
-        from.set(null);
-        to.set(null);
-        if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
-        else if (a) void click(a.x, a.y);
-      }}
+      onResponderGrant={grant}
+      onResponderMove={move}
+      onResponderRelease={release}
       onResponderTerminate={() => {
         from.set(null);
         to.set(null);

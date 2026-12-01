@@ -2145,7 +2145,7 @@ export const OPERATIONS: Operation[] = [
     name: 'show_in_studio',
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays a walk-through of the Studio. Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
@@ -2156,10 +2156,16 @@ export const OPERATIONS: Operation[] = [
         layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
         guide: {
           type: 'string',
-          enum: ['studio'],
-          description: 'Plays a walk-through instead: a pointer moves to each control, says what it is for and clicks it.',
+          enum: ['onboarding', 'studio'],
+          description:
+            'Plays the onboarding instead (studio is the same one): seven tasks (new composition, Claude Code as the agent, a stretch on the timeline, an asset, feedback, a message and its reply, an import); in each a pointer does it on the real Studio, then the person does it.',
         },
-        auto: { type: 'boolean', description: 'With guide: it goes on by itself, for a recording.' },
+        task: {
+          type: 'string',
+          enum: ['composition', 'agent', 'range', 'asset', 'feedback', 'chat', 'import'],
+          description: 'With guide: start at this task.',
+        },
+        auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
       },
     },
     run: (ctx, i) => {

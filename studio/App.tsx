@@ -40,7 +40,7 @@ import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { followProject } from './features/live';
-import { Guide } from './features/guide';
+import { firstRun, Guide } from './features/guide';
 
 registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
@@ -185,7 +185,8 @@ function App() {
       projectId.set('');
       return loadProject();
     })
-    .then(() => Promise.all([loadChats(), loadPlugins()]));
+    .then(() => Promise.all([loadChats(), loadPlugins()]))
+    .then(firstRun);
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"

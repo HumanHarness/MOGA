@@ -1,53 +1,163 @@
-// The guide: a pointer that walks through the Studio. It glides to a control, the rest of the window dims, a card says
-// what the control is for, and on 点一下看看 the pointer clicks it: the control's own press, so what follows on screen is
-// what a person's click does. Plays the steps in guides.ts, from Settings or when an agent asks (show_in_studio).
-import { Animated, createAnimatedValue, type CompositeAnimation, Easing, Image, reduceMotion, signal, Text, View } from 'nsh';
+// The onboarding: seven tasks, each shown by a pointer on the real Studio and then done by the person. A stepper across
+// the top says where they are; a caption chip says what the pointer is doing; a tooltip beside the pointer names the
+// action (点击, 输入, 拖动, 选「…」, 松开). The pointer works the controls through their own handlers (ui/spot.ts): its
+// press is the button's press, its typing goes through the field's onChange a character at a time, its drag runs the
+// lane's or the stage's responder, its drop brings a file in as a dropped one is. So everything that changes on screen
+// is the real thing. Then it is the person's turn: the guide lights the place and waits until the same kind of change
+// happens again. Plays ONBOARDING (guides.ts), on first launch, from Settings, or when an agent asks (show_in_studio).
+//
+// How the pointer moves (the feel of Screen Studio's smoothed cursor): a hand does not go in a straight line at a
+// constant speed. It follows a slight arc (a quadratic curve bowed by an eighth of the distance), on a minimum-jerk
+// profile (10t³ − 15t⁴ + 6t⁵: it eases out, cruises and eases in with no jolt at either end), and takes longer for a
+// longer way, as Fitts's law says (≈ 300 ms + 110 ms per doubling of distance, at most 1.1 s). A drag goes straight and
+// a little slower, since the hand is holding something. Positions are set every frame, so a drag hands every point to
+// the view's own move handler.
+import { Animated, batch, createAnimatedValue, Easing, Image, reduceMotion, signal, Storage, Text, token, View } from 'nsh';
 import pointer from '../art/pointer.svg';
+import cookie from '../art/cookie-9.svg';
 import { open } from '../panels';
 import { Button } from '../ui/button';
+import { Icon } from '../ui/icon';
+import { Enter } from '../ui/motion';
 import { windowSize } from '../ui/panel';
-import { spots } from '../ui/spot';
-import { GUIDES, type GuideStep } from './guides';
+import { spots, type Point } from '../ui/spot';
+import { tell } from '../store';
+import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
 
-type Run = { name: string; steps: GuideStep[]; i: number; pressed: boolean; auto: boolean };
+type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
+type Run = { tasks: Task[]; i: number; phase: Phase; done: boolean[]; auto: boolean };
 type Rect = { x: number; y: number; w: number; h: number };
 
 export const guide = signal<Run | null>(null);
-/** The control the guide is on, where it is drawn (null while it looks for it). */
+/** What the pointer is doing, said in the caption chip. */
+const caption = signal<string | (() => string)>('');
+/** The action, in the tooltip beside the pointer. */
+const action = signal<string | null>(null);
+/** The place lit up. */
 const box = signal<Rect | null>(null);
-const busy = signal(false);
-// the pointer's tip, and its press
-const tipX = createAnimatedValue(-40);
-const tipY = createAnimatedValue(-40);
+/** A file being carried in from outside the window. */
+const carrying = signal<string | null>(null);
+const shown = signal(false);
+// the pointer's tip (set every frame), its press, and the ring that spreads where it presses
+const tipX = createAnimatedValue(-60);
+const tipY = createAnimatedValue(-60);
 const tap = createAnimatedValue(1);
 const ripple = createAnimatedValue(0);
-let timer: ReturnType<typeof setTimeout> | undefined;
+let cx = -60;
+let cy = -60;
+/** Bumped to stop whatever is playing (skip, end, replay). */
+let token_ = 0;
+const DONE_KEY = 'moga.onboarded';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** An animation, given at most its length (and a little) to finish: the guide goes on even where it never reports back. */
-const play = (a: CompositeAnimation, ms: number) => Promise.race([a.start(), wait(ms + 150)]);
-const step = () => {
+const task = () => {
   const g = guide();
-  return g ? g.steps[g.i] : undefined;
+  return g ? g.tasks[g.i] : undefined;
+};
+class Stopped extends Error {}
+const check = (t: number) => {
+  if (t !== token_ || !guide()) throw new Stopped();
 };
 
-/** Plays a guide by name; `auto` goes on by itself (for a recording). Unknown names do nothing. */
-export function startGuide(name: string, opts: { auto?: boolean } = {}) {
-  const g = GUIDES[name];
-  if (!g) return;
-  guide.set({ name, steps: g.steps, i: 0, pressed: false, auto: !!opts.auto });
-  void arrive();
+/** Plays the onboarding (any name plays it: it is the one guide); `auto` goes on by itself and skips the person's
+ * turns, for a recording. */
+export function startGuide(_name = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
+  token_++;
+  remember();
+  const tasks = ONBOARDING.tasks;
+  const i = Math.max(
+    0,
+    tasks.findIndex((t) => t.id === opts.at),
+  );
+  guide.set({ tasks, i, phase: opts.at ? 'demo' : 'intro', done: tasks.map(() => false), auto: !!opts.auto });
+  caption.set('');
+  if (opts.at || opts.auto) void playTask();
 }
 
 export function endGuide() {
-  clearTimeout(timer);
-  guide.set(null);
-  box.set(null);
+  token_++;
+  batch(() => {
+    guide.set(null);
+    box.set(null);
+    action.set(null);
+    carrying.set(null);
+    shown.set(false);
+  });
+  void Storage.setItem(DONE_KEY, '1');
 }
 
-async function measure(id: string): Promise<Rect | null> {
-  // the control may take a moment to mount (a panel just opened)
-  for (let k = 0; k < 40; k++) {
+/** On a first launch, the onboarding is offered once, in the snack bar (it never covers the window uninvited). */
+export async function firstRun() {
+  if (await Storage.getItem(DONE_KEY).catch(() => '1')) return;
+  void Storage.setItem(DONE_KEY, 'offered');
+  tell('第一次用 MOGA？跟着指针做 7 个小任务', { label: '开始', run: () => startGuide() });
+}
+
+// ---- the pointer
+
+const frame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
+/** Calls `f` with 0…1 on every frame for `ms`. */
+function frames(ms: number, f: (t: number) => void) {
+  return new Promise<void>((done) => {
+    const t0 = Date.now();
+    const tick = () => {
+      const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - t0) / ms);
+      f(t);
+      if (t >= 1) done();
+      else frame(tick);
+    };
+    tick();
+  });
+}
+const minJerk = (t: number) => t * t * t * (10 + t * (-15 + 6 * t));
+const put = (x: number, y: number) => {
+  cx = x;
+  cy = y;
+  tipX.set(x);
+  tipY.set(y);
+};
+
+/** Moves the tip to (x, y) as a hand does; with `drag`, straight and a little slower, handing each point on. */
+async function glide(x: number, y: number, drag?: (x: number, y: number) => void) {
+  const x0 = cx;
+  const y0 = cy;
+  const d = Math.hypot(x - x0, y - y0);
+  if (d < 1 || reduceMotion()) {
+    put(x, y);
+    drag?.(x, y);
+    return;
+  }
+  const ms = Math.min(1100, 300 + 110 * Math.log2(1 + d / 16)) * (drag ? 1.5 : 1);
+  // the arc bows to the right of the way (clockwise), as a wrist pivots; a drag goes straight
+  const bow = drag ? 0 : d / 8;
+  const mx = (x0 + x) / 2 + (-(y - y0) / d) * bow;
+  const my = (y0 + y) / 2 + ((x - x0) / d) * bow;
+  await frames(ms, (t) => {
+    const s = minJerk(t);
+    const u = 1 - s;
+    const px = u * u * x0 + 2 * u * s * mx + s * s * x;
+    const py = u * u * y0 + 2 * u * s * my + s * s * y;
+    put(px, py);
+    drag?.(px, py);
+  });
+}
+
+/** Presses down (and, unless `hold`, lets go): the arrow dips and a ring spreads from its tip. */
+async function pressDown(hold = false) {
+  ripple.set(1);
+  const ms = reduceMotion() ? 0 : 420;
+  void Animated.timing(ripple, { toValue: 0, duration: ms, easing: Easing.out(Easing.ease) }).start();
+  await Animated.timing(tap, { toValue: 0.86, duration: reduceMotion() ? 0 : 90 }).start();
+  if (!hold) await letGo();
+}
+const letGo = () => Animated.timing(tap, { toValue: 1, duration: reduceMotion() ? 0 : 140 }).start();
+
+// ---- where things are
+
+const resolve = (t: Target | undefined) => (typeof t === 'function' ? t() : (t ?? null));
+async function measure(id: string, tries = 40): Promise<Rect | null> {
+  // the control may take a moment to mount (a panel just opened, a card coming in)
+  for (let k = 0; k < tries; k++) {
     const s = spots.get(id);
     const m = s ? await Promise.race([s.ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
     if (m && m.bounds.size.width > 0) return { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height };
@@ -55,188 +165,448 @@ async function measure(id: string): Promise<Rect | null> {
   }
   return null;
 }
+const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const at = (r: Rect, f: [number, number]) => ({ x: r.x + r.w * f[0], y: r.y + r.h * f[1] });
+const point = (p: { x: number; y: number }, r: Rect): Point => ({
+  locationX: p.x - r.x,
+  locationY: p.y - r.y,
+  pageX: p.x,
+  pageY: p.y,
+  modifiers: { shift: false, platform: false },
+});
+/** Time to read a caption. */
+const reading = (s: string | (() => string)) => Math.max(900, (typeof s === 'function' ? s() : s).length * 70);
 
-/** Goes to the current step's control: shows its panel, finds it, glides there. A control that never shows is skipped. */
-async function arrive() {
-  const s = step();
-  if (!s) return endGuide();
-  busy.set(true);
-  box.set(null);
-  if (s.open) open(s.open);
-  const r = await measure(s.target);
-  if (!guide()) return;
-  if (!r) {
-    busy.set(false);
-    return advance();
-  }
+// ---- playing
+
+/** Plays one beat on the real Studio. A beat whose target never shows is passed over. */
+async function beat(b: Beat, t: number) {
+  if (b.skip?.()) return;
+  if (b.open) open(b.open);
+  caption.set(b.say);
+  const target = resolve(b.do === 'drag' ? b.on : b.target);
+  const r = target ? await measure(target) : null;
+  check(t);
   box.set(r);
-  const to = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-  const ms = reduceMotion() ? 0 : 650;
-  await play(
-    Animated.parallel([
-      Animated.timing(tipX, { toValue: to.x, duration: ms, easing: Easing.inOut(Easing.ease) }),
-      Animated.timing(tipY, { toValue: to.y, duration: ms, easing: Easing.inOut(Easing.ease) }),
-    ]),
-    ms,
-  );
-  busy.set(false);
-  hold();
+  if (target && !r && b.do !== 'wait') return;
+  shown.set(true);
+  switch (b.do) {
+    case 'point': {
+      action.set(null);
+      await glide(centre(r!).x, centre(r!).y);
+      await wait(reading(b.say));
+      break;
+    }
+    case 'press': {
+      action.set('点击');
+      await glide(centre(r!).x, centre(r!).y);
+      await wait(160);
+      check(t);
+      await pressDown();
+      spots.get(target!)?.press?.();
+      await wait(Math.max(500, reading(b.say) / 2));
+      break;
+    }
+    case 'type': {
+      action.set('点击');
+      await glide(centre(r!).x, centre(r!).y);
+      await pressDown();
+      action.set('输入');
+      const s = spots.get(target!);
+      const text = typeof b.text === 'function' ? b.text() : b.text;
+      // about 16 characters a second, unevenly, as a person types
+      for (let k = 1; k <= text.length; k++) {
+        check(t);
+        s?.type?.(text.slice(0, k));
+        await wait(reduceMotion() ? 0 : 45 + ((k * 37) % 40));
+      }
+      await wait(500);
+      break;
+    }
+    case 'choose': {
+      const item = typeof b.item === 'function' ? b.item() : b.item;
+      action.set('点击');
+      await glide(centre(r!).x, centre(r!).y);
+      await pressDown();
+      action.set(`选「${item}」`);
+      await wait(700);
+      check(t);
+      spots.get(target!)?.choose?.(typeof b.value === 'function' ? b.value() : b.value);
+      await wait(600);
+      break;
+    }
+    case 'drag': {
+      const via = resolve(b.via) ?? target!;
+      const vr = via === target ? r! : await measure(via);
+      const h = spots.get(via)?.drag;
+      if (!vr || !h) return;
+      // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
+      const a = { x: at(vr, b.from).x, y: at(r!, b.from).y };
+      const z = { x: at(vr, b.to).x, y: at(r!, b.to).y };
+      action.set('按住');
+      await glide(a.x, a.y);
+      await pressDown(true);
+      h.grant(point(a, vr));
+      action.set('拖动');
+      await glide(z.x, z.y, (x, y) => h.move(point({ x, y }, vr)));
+      action.set('松开');
+      await wait(200);
+      h.release(point(z, vr));
+      await letGo();
+      await wait(Math.max(600, reading(b.say) / 2));
+      break;
+    }
+    case 'drop': {
+      // the file comes in from beyond the window's right edge, carried by the pointer
+      const { width } = windowSize();
+      const c = centre(r!);
+      put(width + 40, c.y - 40);
+      carrying.set(b.file);
+      action.set('拖进来');
+      await glide(c.x, c.y);
+      action.set('松开');
+      await wait(250);
+      check(t);
+      carrying.set(null);
+      spots.get(target!)?.drop?.(b.file, b.bytes());
+      await wait(600);
+      break;
+    }
+    case 'wait': {
+      action.set(null);
+      if (r) await glide(centre(r).x, centre(r).y);
+      const until = Date.now() + (b.timeout ?? 6000);
+      while (!b.until() && Date.now() < until) {
+        check(t);
+        await wait(150);
+      }
+      await wait(reading(b.say) / 2);
+      break;
+    }
+  }
+  action.set(null);
 }
 
-/** In auto mode, goes on once there has been time to read the card. */
-function hold() {
-  clearTimeout(timer);
+/** Plays the current task: its demo, then the person's turn (or, in auto, the next task). */
+async function playTask() {
+  const t = ++token_;
+  const k = task();
   const g = guide();
-  const s = step();
-  if (!g?.auto || !s) return;
-  const text = g.pressed && s.after ? s.after : s.say;
-  timer = setTimeout(() => void next(), Math.max(2400, text.length * 140));
+  if (!k || !g) return;
+  const why = k.blocked?.();
+  if (why) {
+    guide.set({ ...g, phase: 'blocked' });
+    caption.set(why);
+    box.set(null);
+    shown.set(false);
+    if (g.auto) setTimeout(() => t === token_ && advance(), reading(why));
+    return;
+  }
+  guide.set({ ...g, phase: 'demo' });
+  try {
+    for (const b of k.demo) await beat(b, t);
+    check(t);
+  } catch (e) {
+    if (e instanceof Stopped) return;
+    throw e;
+  }
+  if (k.yours && !guide()!.auto) return yours(t);
+  finish(t);
 }
 
-/** The pointer presses down and lets go, and the control does what it does. */
-async function click(s: GuideStep) {
-  busy.set(true);
-  ripple.set(1);
-  await play(
-    Animated.parallel([
-      Animated.sequence([Animated.timing(tap, { toValue: 0.82, duration: 90 }), Animated.timing(tap, { toValue: 1, duration: 140 })]),
-      Animated.timing(ripple, { toValue: 0, duration: 420 }),
-    ]),
-    420,
-  );
-  spots.get(s.target)?.press?.();
-  // what the press changed settles, then the card says what happened, over where the control is now
-  await wait(350);
-  const r = await measure(s.target);
-  if (r) box.set(r);
-  busy.set(false);
+/** The person's turn: the place is lit, the pointer steps aside, and the guide watches for the change. */
+async function yours(t: number) {
+  const k = task()!;
+  const y = k.yours!;
+  guide.set({ ...guide()!, phase: 'yours' });
+  caption.set(y.say);
+  action.set(null);
+  shown.set(false);
+  if (y.open) open(y.open);
+  const id = resolve(y.target);
+  box.set(id ? await measure(id) : null);
+  const before = y.done();
+  while (t === token_ && guide()) {
+    const now = y.done();
+    if (now && now !== before) return finish(t);
+    await wait(250);
+  }
+}
+
+function finish(t: number) {
+  if (t !== token_ || !guide()) return;
+  const g = guide()!;
+  guide.set({ ...g, phase: 'done', done: g.done.map((d, i) => d || i === g.i) });
+  caption.set('做到了');
+  box.set(null);
+  action.set(null);
+  setTimeout(() => t === token_ && advance(), g.auto ? 900 : 1400);
 }
 
 function advance() {
   const g = guide();
   if (!g) return;
-  if (g.i + 1 >= g.steps.length) return endGuide();
-  guide.set({ ...g, i: g.i + 1, pressed: false });
-  void arrive();
+  if (g.i + 1 >= g.tasks.length) {
+    token_++;
+    shown.set(false);
+    box.set(null);
+    guide.set({ ...g, phase: 'finished' });
+    if (g.auto) setTimeout(endGuide, 2000);
+    return;
+  }
+  guide.set({ ...g, i: g.i + 1 });
+  void playTask();
 }
 
-/** The card's button: click the control (if this step does), say what changed, then the next step. */
-export async function next() {
-  clearTimeout(timer);
+/** Jumps to a task (the stepper), or plays the current one again. */
+function goTo(i: number) {
   const g = guide();
-  const s = step();
-  if (!g || !s || busy()) return;
-  if (s.press && !g.pressed) {
-    await click(s);
-    if (!guide()) return;
-    guide.set({ ...guide()!, pressed: true });
-    if (s.after) return hold();
-  }
-  advance();
+  if (!g) return;
+  guide.set({ ...g, i });
+  void playTask();
 }
+const skip = () => {
+  token_++;
+  advance();
+};
+
+// ---- what is drawn
 
 const PAD = 6;
-const CARD_W = 320;
-const CARD_H = 184;
-const GAP = 16;
-/** Beside the control: right of it, else left, else under, else over; always inside the window. */
-function cardAt(r: Rect | null) {
-  const { width, height } = windowSize();
-  if (!r) return { left: (width - CARD_W) / 2, top: (height - CARD_H) / 2 };
-  const clampY = (y: number) => Math.min(Math.max(y, GAP), height - CARD_H - GAP);
-  const clampX = (x: number) => Math.min(Math.max(x, GAP), width - CARD_W - GAP);
-  if (r.x + r.w + PAD + GAP + CARD_W < width) return { left: r.x + r.w + PAD + GAP, top: clampY(r.y) };
-  if (r.x - PAD - GAP - CARD_W > 0) return { left: r.x - PAD - GAP - CARD_W, top: clampY(r.y) };
-  if (r.y + r.h + PAD + GAP + CARD_H < height) return { left: clampX(r.x), top: r.y + r.h + PAD + GAP };
-  return { left: clampX(r.x), top: clampY(r.y - PAD - GAP - CARD_H) };
-}
+const CAPTION_W = 680;
+const CARD_W = 440;
+/** Room for the tooltip beside the pointer (it hugs its words inside). */
+const TIP_W = 240;
+const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
+const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
-/** The window dimmed all round the control: four panes, so the control itself stays lit and pressable. */
-function Dim() {
+/** In a demo, the window dimmed all round the place (four panes, so it stays lit); in the person's turn only a ring,
+ * so everything stays theirs to use. */
+function Spot() {
   const { width, height } = windowSize();
   const r = box();
-  if (!r) return <View class="absolute inset-0 bg-scrim/40" />;
+  if (!r) return null;
   const x0 = Math.max(r.x - PAD, 0);
   const y0 = Math.max(r.y - PAD, 0);
   const x1 = Math.min(r.x + r.w + PAD, width);
   const y1 = Math.min(r.y + r.h + PAD, height);
+  const dim = guide()?.phase === 'demo';
   return (
     <>
-      <View class="absolute bg-scrim/40" style={{ left: 0, top: 0, width, height: y0 }} />
-      <View class="absolute bg-scrim/40" style={{ left: 0, top: y1, width, height: height - y1 }} />
-      <View class="absolute bg-scrim/40" style={{ left: 0, top: y0, width: x0, height: y1 - y0 }} />
-      <View class="absolute bg-scrim/40" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0 }} />
-      {/* a ring round the control */}
+      <If when={dim}>
+        <View class="absolute bg-scrim/30" style={{ left: 0, top: 0, width, height: y0, pointerEvents: 'none' }} />
+        <View class="absolute bg-scrim/30" style={{ left: 0, top: y1, width, height: height - y1, pointerEvents: 'none' }} />
+        <View class="absolute bg-scrim/30" style={{ left: 0, top: y0, width: x0, height: y1 - y0, pointerEvents: 'none' }} />
+        <View class="absolute bg-scrim/30" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0, pointerEvents: 'none' }} />
+      </If>
       <View
-        class="absolute rounded-(--radius-sm) bg-primary/10"
+        class="absolute rounded-(--radius) bg-tertiary/10"
         style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, pointerEvents: 'none' }}
         testID="guide-spot"
       >
-        <View class="absolute inset-x-0 top-0 h-0.5 bg-primary" />
-        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-        <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
-        <View class="absolute inset-y-0 right-0 w-0.5 bg-primary" />
+        <View class="absolute inset-x-0 top-0 h-0.5 bg-tertiary" />
+        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tertiary" />
+        <View class="absolute inset-y-0 left-0 w-0.5 bg-tertiary" />
+        <View class="absolute inset-y-0 right-0 w-0.5 bg-tertiary" />
       </View>
     </>
   );
 }
 
-function Card() {
+/** The seven tasks across the top: done ones checked, the current one open with its title, the rest numbered. */
+function Stepper() {
   const g = () => guide()!;
-  const s = () => step()!;
-  const said = () => (g().pressed && s().after ? s().after! : s().say);
-  const last = () => g().i + 1 >= g().steps.length && (!s().press || g().pressed);
-  const label = () => (s().press && !g().pressed ? '点一下看看' : last() ? '完成' : '下一步');
   return (
     <View
-      class="absolute gap-(--space-3) rounded-(--radius-lg) bg-surface-container-highest p-(--space-5) shadow-lg"
-      style={{ width: CARD_W, ...cardAt(box()) }}
-      testID="guide-card"
+      class="flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-surface-container-highest py-(--space-2) pl-(--space-3) pr-(--space-2) shadow-lg"
+      testID="guide-stepper"
     >
-      <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary" testID="guide-count">
-        {`${g().i + 1} / ${g().steps.length}`}
-      </Text>
-      <Text class="text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground" testID="guide-title">
-        {s().title}
-      </Text>
-      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground" testID="guide-say">
-        {said()}
-      </Text>
-      <View class="flex-row items-center pt-(--space-1)">
-        <Button label="跳过导览" variant="text" size="sm" onPress={endGuide} testID="guide-skip" />
-        <View class="flex-1" />
-        <Button label={label()} size="sm" disabled={busy()} onPress={() => void next()} testID="guide-next" />
+      {g().tasks.map((k, i) => (
+        <Step k={k} i={i} />
+      ))}
+      <View class="w-(--space-2)" />
+      <Button label="跳过引导" variant="text" size="sm" onPress={endGuide} testID="guide-skip" />
+    </View>
+  );
+}
+function Step(props: { k: Task; i: number }) {
+  const g = () => guide()!;
+  const now = () => g().i === props.i && g().phase !== 'intro' && g().phase !== 'finished';
+  const done = () => g().done[props.i];
+  return (
+    <View
+      onPress={() => goTo(props.i)}
+      role="button"
+      accessibilityLabel={`第 ${props.i + 1} 步 ${props.k.title}`}
+      class={`h-8 flex-row items-center gap-(--space-3) rounded-(--radius-full) ${now() ? 'bg-tertiary-container pl-(--space-1) pr-(--space-4)' : 'px-(--space-1)'}`}
+      testID={`guide-step-${props.k.id}`}
+    >
+      <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${done() ? 'bg-tertiary' : now() ? 'bg-tertiary' : 'bg-surface-container'}`}>
+        {done() ? (
+          <Icon name="check" size={16} tone="on-tertiary" />
+        ) : (
+          <Text
+            class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${now() ? 'text-on-tertiary' : 'text-muted-foreground'}`}
+          >
+            {String(props.i + 1)}
+          </Text>
+        )}
       </View>
+      <If when={now()}>
+        <Text class={`${label} text-on-tertiary-container`}>{props.k.title}</Text>
+      </If>
     </View>
   );
 }
 
-/** The pointer: its tip is the point it is at; a ring spreads from the tip when it clicks. */
+/** The caption: a tertiary pill, the task's number on a nine-sided cookie, what is happening, and the buttons of the
+ * moment. It sits at the bottom centre, out of the way of what the pointer does. */
+function Caption() {
+  const g = () => guide()!;
+  const k = () => task()!;
+  const said = () => {
+    const c = caption();
+    return typeof c === 'function' ? c() : c;
+  };
+  return (
+    <>
+      <View
+        style={{ maxWidth: CAPTION_W }}
+        class="flex-row items-center gap-(--space-4) rounded-(--radius-full) bg-tertiary-container py-(--space-3) pl-(--space-3) pr-(--space-5) shadow-lg"
+        testID="guide-card"
+      >
+        <View class="h-10 w-10 items-center justify-center">
+          <Image src={cookie} style={{ position: 'absolute', width: 40, height: 40, tintColor: token('tertiary') }} />
+          {g().done[g().i] ? (
+            <Icon name="check" size={18} tone="on-tertiary" />
+          ) : (
+            <Text class="tabular-nums text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-on-tertiary" testID="guide-count">
+              {String(g().i + 1)}
+            </Text>
+          )}
+        </View>
+        <View class="shrink gap-(--space-1)">
+          <Text class={`${label} text-on-tertiary-container/80`} testID="guide-title">
+            {k().title}
+          </Text>
+          <Text class={`${body} text-on-tertiary-container`} testID="guide-say">
+            {said()}
+          </Text>
+        </View>
+        <If when={g().phase === 'yours'}>
+          <View class="flex-row items-center gap-(--space-1)">
+            <Button label="再看一遍" variant="text" size="sm" onPress={() => goTo(g().i)} testID="guide-replay" />
+            <Button label="跳过这步" variant="tonal" size="sm" onPress={skip} testID="guide-next" />
+          </View>
+        </If>
+        <If when={g().phase === 'demo'}>
+          <Button label="跳过这步" variant="text" size="sm" onPress={skip} testID="guide-skip-step" />
+        </If>
+        <If when={g().phase === 'blocked'}>
+          <Button label="下一步" size="sm" onPress={skip} testID="guide-next" />
+        </If>
+      </View>
+    </>
+  );
+}
+
+/** Before the first task and after the last: what this is, and how it ends. */
+function Card(props: { last: boolean }) {
+  const g = () => guide()!;
+  return (
+    <View class="absolute inset-0 items-center justify-center bg-scrim/30">
+      <Enter from="grow">
+        <View style={{ width: CARD_W }} class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-7) shadow-lg" testID="guide-intro">
+          <View class="h-14 w-14 items-center justify-center">
+            <Image src={cookie} style={{ position: 'absolute', width: 56, height: 56, tintColor: token('tertiary') }} />
+            <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
+          </View>
+          <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{props.last ? '都会了' : ONBOARDING.title}</Text>
+          <Text class={`${body} tabular-nums text-muted-foreground`}>
+            {props.last
+              ? `${g().done.filter(Boolean).length} 个任务完成。想再看哪一步，在「设置」里点「新手引导」。`
+              : `${g().tasks.length} 个小任务：新建合成、接上 Claude Code、框选一段、选素材、给反馈、和 AI 对话、导入素材。每个任务先看指针在真的界面上做一遍，再你自己来。`}
+          </Text>
+          <View class="flex-row justify-end gap-(--space-2) pt-(--space-2)">
+            {props.last ? (
+              <Button label="完成" onPress={endGuide} testID="guide-finish" />
+            ) : (
+              <>
+                <Button label="以后再说" variant="text" onPress={endGuide} testID="guide-later" />
+                <Button label="开始" onPress={() => void playTask()} testID="guide-start" />
+              </>
+            )}
+          </View>
+        </View>
+      </Enter>
+    </View>
+  );
+}
+
+/** The pointer: its tip is the point it is at; a ring spreads from the tip when it presses; the action rides beside it. */
 function Pointer() {
   return (
     <View class="absolute left-0 top-0" style={{ pointerEvents: 'none', transform: [{ translateX: tipX }, { translateY: tipY }] }} testID="guide-pointer">
       <View
-        class="absolute h-10 w-10 rounded-(--radius-full) bg-primary/40"
+        class="absolute h-10 w-10 rounded-(--radius-full) bg-tertiary/40"
         style={{ left: -20, top: -20, opacity: ripple, transform: [{ scale: ripple.mul(-1).add(2) }] }}
       />
+      <If when={carrying()}>
+        <View class="absolute items-start" style={{ left: 14, top: 10, width: TIP_W }}>
+          <View
+            class="flex-row items-center gap-(--space-2) rounded-(--radius) bg-surface-container-highest px-(--space-3) py-(--space-2) shadow-lg"
+            testID="guide-file"
+          >
+            <Icon name="image" size={16} tone="primary" />
+            <Text class={`${body} truncate text-foreground`}>{carrying()!}</Text>
+          </View>
+        </View>
+      </If>
       {/* the arrow's tip sits at (5, 3) in its picture */}
       <View style={{ position: 'absolute', left: -5, top: -3, transform: [{ scale: tap }] }}>
         <Image src={pointer} style={{ width: 28, height: 28 }} />
       </View>
+      <If when={action() && !carrying()}>
+        <View class="absolute items-start" style={{ left: 22, top: 22, width: TIP_W }}>
+          <View class="rounded-(--radius-full) bg-inverse-surface px-(--space-4) py-(--space-2)" testID="guide-action">
+            <Text class={`${label} truncate text-inverse-on-surface`}>{action()!}</Text>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }
 
-/** Over the whole window while a guide plays. */
+/** Whether the guide's own controls go to the top: the lit place is in the lower half of the window. */
+const high = () => {
+  const r = box();
+  return !!r && r.y + r.h / 2 > windowSize().height / 2;
+};
+
+/** Over the whole window while the onboarding plays. Only its own controls take presses; the Studio under it stays
+ * the person's to use in their turn. */
 export function Guide() {
+  const g = () => guide();
   return (
-    <If when={guide()}>
-      <View class="absolute inset-0" testID="guide">
-        <Dim />
-        <If when={step()}>
-          <Card />
+    <If when={g()}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="guide">
+        <If when={g()!.phase === 'intro' || g()!.phase === 'finished'} else={<Spot />}>
+          <Card last={g()!.phase === 'finished'} />
         </If>
-        <Pointer />
+        <If when={g()!.phase !== 'intro' && g()!.phase !== 'finished'}>
+          {/* the stepper and the caption ride together, at the bottom, or at the top while the lit place is low */}
+          <View
+            class={`absolute inset-x-0 items-center gap-(--space-3) ${high() ? 'top-(--space-5)' : 'bottom-(--space-7)'}`}
+            style={{ pointerEvents: 'box-none' }}
+            testID="guide-dock"
+          >
+            <Stepper />
+            <Caption />
+          </View>
+        </If>
+        <If when={shown()}>
+          <Pointer />
+        </If>
       </View>
     </If>
   );

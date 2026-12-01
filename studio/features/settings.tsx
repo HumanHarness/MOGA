@@ -142,8 +142,8 @@ export function SettingsPane() {
           ]}
         />
       </Row>
-      <Row title="导览" body="一个指针带你走一遍 MOGA：每个地方是做什么的，并且真的点给你看。">
-        <Button label="看一遍" icon="mouse-pointer-click" variant="tonal" size="sm" onPress={() => startGuide('studio')} testID="settings-guide" />
+      <Row title="新手引导" body="7 个小任务：指针先在真的界面上做一遍，再你自己来。">
+        <Button label="开始" icon="mouse-pointer-click" variant="tonal" size="sm" onPress={() => startGuide()} testID="settings-guide" />
       </Row>
       <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
         <Picker

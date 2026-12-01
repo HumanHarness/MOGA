@@ -20,6 +20,7 @@ const seek = (t: number) => {
   playhead.set(t);
 };
 import { SCOPE, where } from './describe';
+import { spot } from '../ui/spot';
 
 /** A good / bad mark: the frame it was judged on (a stretch plays its clip as it looked then), what was said, and what
  * to do with it. */
@@ -169,6 +170,8 @@ const query = signal('');
 const listing = signal<Listing | null>(null);
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = signal<string[]>([]);
+/** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
+export const libraryRows = () => listing()?.items ?? [];
 const making = signal(false);
 const newName = signal('');
 export async function browse() {
@@ -216,6 +219,9 @@ export async function importFiles(files: { name: string; file: File | null }[]) 
   await refresh();
   await browse();
 }
+/** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
+export const importBytes = (name: string, bytes: Uint8Array) =>
+  importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
 async function importPaths(uris: string[]) {
   const done: string[] = [];
@@ -421,6 +427,7 @@ function ItemRow(props: { r: Row }) {
           picked.set([k]);
         }}
         role="button"
+        ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
         class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
         accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
         testID={`item-${r.kind}-${r.name}`}
@@ -533,6 +540,7 @@ export function AssetsPane() {
         void importPaths(e.uris);
       }}
       testID="library-drop"
+      ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
       <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
         <View class="flex-1">

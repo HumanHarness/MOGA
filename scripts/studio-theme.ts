@@ -61,6 +61,8 @@ const ROLES: Record<string, string> = {
   'on-primary-container': 'on-primary-container',
   'secondary-container': 'secondary-container',
   'on-secondary-container': 'on-secondary-container',
+  tertiary: 'tertiary',
+  'on-tertiary': 'on-tertiary',
   'tertiary-container': 'tertiary-container',
   'on-tertiary-container': 'on-tertiary-container',
   // a bad example: the error container

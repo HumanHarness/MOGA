@@ -1,47 +1,88 @@
-// The guide: from Settings, a pointer walks the Studio. Each step lights one control and says what it is for; on
-// 点一下看看 the pointer clicks it and the Studio really does what that click does (it plays, a panel opens).
+// The onboarding: from Settings, seven tasks. In each a pointer does the task on the real Studio (a new composition
+// really opens, the timeline really holds a stretch, the feedback is really saved, the file is really imported), then
+// it is the person's turn and the guide waits until they did it too.
+// Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
 import { expect, open, test } from 'nsh/test';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
-/** The pointer has arrived (or clicked): the card's button takes a press again. */
-async function ready(app: Awaited<ReturnType<typeof open>>) {
-  for (let i = 0; i < 150 && !app.enabled('id:guide-next'); i++) await app.wait(100);
-  if (!app.enabled('id:guide-next')) throw new Error('the guide never got ready: ' + app.texts().slice(-6).join(' | '));
+type App = Awaited<ReturnType<typeof open>>;
+const TITLES: Record<string, string> = {
+  composition: '新建一个合成',
+  range: '在时间线上框选一段',
+  asset: '选一个素材',
+  feedback: '给一条反馈',
+  chat: '发一条消息，等 AI 回复',
+  import: '把素材导入工程',
+};
+
+/** Waits for the person's turn in the task `id` (or that task to be done or passed over). */
+async function turn(app: App, id: string, timeout = 30000) {
+  await app.waitFor(`id:guide-step-${id} >> text:${TITLES[id]}`, { timeout });
+  await app.waitFor('id:guide-replay', { timeout });
 }
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`a walk-through that clicks for real (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
+  test(`onboarding: watch each task, then do one yourself (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.onboarded': '1' } });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-settings');
     await app.press('id:settings-guide');
-    // step 1: the conversation, lit, with its card beside it
-    await app.waitFor('id:guide-card >> text:对话', { timeout: 5000 });
-    expect(app.shows('id:guide-card >> text:1 / 8')).toBe(true);
-    expect(app.shows('id:panel-chat')).toBe(true);
-    await ready(app);
-    await app.screenshot(out(`guide-step-${colorScheme}`));
+    await app.waitFor('id:guide-intro');
+    await app.screenshot(out(`onboarding-intro-${colorScheme}`));
+    await app.press('id:guide-start');
+
+    // 1: the pointer makes a composition; it opens as a tab
+    await app.waitFor('id:guide-action', { timeout: 10000 });
+    await app.screenshot(out(`onboarding-1-demo-${colorScheme}`));
+    await turn(app, 'composition');
+    expect(app.shows('id:tab-composition-my-first-1')).toBe(true);
+    await app.screenshot(out(`onboarding-1-yours-${colorScheme}`));
     await app.press('id:guide-next');
-    await app.waitFor('id:guide-card >> text:告诉它要什么');
-    await ready(app);
+
+    // 2: Claude Code as the default agent (no turn of the person's: it is a setting)
+    await app.waitFor('id:guide-step-range', { timeout: 20000 });
+    // 3: the pointer brushes a stretch on a track: the ruler gets its handles
+    await app.waitFor('id:range-to', { timeout: 20000 }).catch(async (e) => {
+      await app.screenshot(out('debug'));
+      throw e;
+    });
+    await app.screenshot(out(`onboarding-3-demo-${colorScheme}`));
+    await turn(app, 'range');
+    // the person's own drag on another track ends the task
+    await app.press('label:取消选中').catch(() => undefined);
+    await app.drag('id:track-cardLabel', { x: 200 });
+    await app.waitFor('id:guide-card >> text:做到了', { timeout: 5000 });
+    await app.screenshot(out(`onboarding-3-done-${colorScheme}`));
+
+    // 4: an asset picked and cited
+    await turn(app, 'asset');
+    await app.press('id:rail-chat');
+    expect(app.shows('id:draft-chips >> text:botCard')).toBe(true);
     await app.press('id:guide-next');
-    // play: the pointer clicks it, and it really plays
-    await app.waitFor('id:guide-card >> text:播放');
-    await ready(app);
-    expect(app.shows('id:guide-next >> text:点一下看看')).toBe(true);
+
+    // 5: a box on the frame, 👎, a sentence, saved
+    await app.waitFor('id:marquee', { timeout: 20000 });
+    await app.screenshot(out(`onboarding-5-marquee-${colorScheme}`));
+    await app.waitFor('id:feedback-draft', { timeout: 20000 });
+    await turn(app, 'feedback');
     await app.press('id:guide-next');
-    await ready(app);
-    await app.waitFor('id:guide-card >> text:正在播放。再点一下就停在这一帧。', { timeout: 5000 });
-    expect(app.shows('label:暂停')).toBe(true);
-    await app.screenshot(out(`guide-clicked-${colorScheme}`));
+
+    // 6: a message to the agent, answered (or passed over where no agent is ready)
+    await app.waitFor('id:guide-step-chat', { timeout: 10000 });
+    await app.waitFor('id:messages >> text:标题出现得再慢一点，带一点弹性', { timeout: 30000 });
+    // the real agent works for a while; the caption follows its steps. Watching all of it is optional
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('AI 在改，已经做了')), { timeout: 60000 });
+    await app.screenshot(out(`onboarding-6-sent-${colorScheme}`));
+    await app.press('id:guide-skip-step');
+
+    // 7: a file carried in from outside and dropped on the library
+    await app.waitFor('id:guide-file', { timeout: 20000 });
+    await app.screenshot(out(`onboarding-7-drop-${colorScheme}`));
+    await turn(app, 'import');
+    expect(app.shows('id:browser >> text:moga-logo.svg')).toBe(true);
     await app.press('id:guide-next');
-    await app.waitFor('id:guide-card >> text:停下来');
-    await ready(app);
-    await app.press('id:guide-next');
-    await app.waitFor('id:guide-card >> text:停住了。现在说的反馈都会带上这个时间点。', { timeout: 5000 });
-    expect(app.shows('label:播放')).toBe(true);
-    // skipped from here: the guide is gone and the Studio is as the clicks left it
-    await app.press('id:guide-skip');
-    await app.wait(200);
+    await app.waitFor('id:guide-finish', { timeout: 10000 });
+    await app.screenshot(out(`onboarding-finished-${colorScheme}`));
+    await app.press('id:guide-finish');
     expect(app.shows('id:guide')).toBe(false);
-  }, 120000);
+  }, 420000);

@@ -34,6 +34,7 @@ import {
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
+import { spot, type Point } from '../ui/spot';
 import {
   hiddenTracks,
   pickComposition,
@@ -481,26 +482,31 @@ function Lane(props: {
   /** A height of its own (pixels), for a lane that grows (feedback that stacks into rows). */
   height?: number;
 }) {
+  // a scrub follows the pointer from where it went down: locationX stays in the view the finger went down on, so after
+  // the first point it is the pointer's travel (pageX) that moves the playhead, not where it is now over whichever mark
+  // or label lies under it
+  const grant = (e: Point) => {
+    if (!props.scrub) return brushStart(e, e.locationX / pps(), props.track);
+    scrubFrom = { x: e.locationX, page: e.pageX };
+    props.scrub(e.locationX);
+  };
+  const move = (e: Point) => (props.scrub ? props.scrub(scrubFrom.x + e.pageX - scrubFrom.page) : brushMove(e));
   return (
     <View
       style={props.height !== undefined ? { height: props.height } : undefined}
       class={`${props.row} relative mb-(--space-1) overflow-hidden bg-surface-container-lowest`}
+      ref={spot(props.testID)}
       testID={props.testID}
       onLayout={props.track !== undefined ? (e) => (rows[props.track!] = { y: e.bounds.origin.y, h: e.bounds.size.height + GAP }) : undefined}
     >
       <View
         class="absolute inset-y-0"
         style={{ left: -left() * pps(), width: extent() }}
+        // the guide drags here with these same handlers (its pointer brushes a stretch the way a hand does)
+        ref={spot(props.testID && `${props.testID}-body`, undefined, { drag: { grant, move, release: () => !props.scrub && brushEnd() } })}
         onStartShouldSetResponder={() => true}
-        // a scrub follows the pointer from where it went down: locationX stays in the view the finger went down on,
-        // so after the first point it is the pointer's travel (pageX) that moves the playhead, not where it is now
-        // over whichever mark or label lies under it
-        onResponderGrant={(e) => {
-          if (!props.scrub) return brushStart(e, e.locationX / pps(), props.track);
-          scrubFrom = { x: e.locationX, page: e.pageX };
-          props.scrub(e.locationX);
-        }}
-        onResponderMove={(e) => (props.scrub ? props.scrub(scrubFrom.x + e.pageX - scrubFrom.page) : brushMove(e))}
+        onResponderGrant={grant}
+        onResponderMove={move}
         onResponderRelease={props.scrub ? undefined : brushEnd}
         onResponderTerminate={props.scrub ? undefined : brushEnd}
         accessibilityLabel={props.label}
@@ -585,6 +591,10 @@ function Chapters(props: { tl: Timeline; pps: number }) {
     <>
       {props.tl.scenes.map((s) => (
         <Press
+          ref={spot(`scene-${s.id}`, () => () => {
+            seek(s.start);
+            pickScene(s.id);
+          })}
           onPress={() => {
             seek(s.start);
             pickScene(s.id);
