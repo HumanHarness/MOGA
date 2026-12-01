@@ -174,7 +174,8 @@ function AssetList() {
               <Chip label={`不好 ${a.bad.length}`} icon="thumbs-down" tone="bad" />
             </If>
             <Button
-              label={`打开 ${a.name}`}
+              label="打开"
+              accessibilityLabel={`打开素材 ${a.name}`}
               icon="app-window"
               variant="tonal"
               size="sm"
