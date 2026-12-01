@@ -16,13 +16,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
     DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time.
   - **FR1.3** Share colours, shapes and motion feel with the product.
-    DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas.
+    DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas; the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use.
   - **FR1.4** Put every change on an exact frame.
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
   - **FR1.5** Show the same video in another language by translating only its words.
