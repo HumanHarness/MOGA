@@ -13,6 +13,7 @@ import { notesOf } from '../ops/feedback.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
+import { getSite } from '../ops/sites.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 
@@ -42,8 +43,8 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code';
-  /** A codebase by its name; a code file as "<codebase>/<path>". */
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
   /** The composition a note belongs to. */
@@ -243,6 +244,26 @@ export class Chats {
         const folder = fs.statSync(f).isDirectory();
         return `<${tag} kind="${folder ? 'code-folder' : 'code'}" codebase="${codebase.name}" path="${esc(f)}"${folder ? '' : ` role="${roleOf(rel)}"`}/>`;
       }
+      if (r.kind === 'site') {
+        // a website for its look: the pictures to look at, and the values it uses, so the promo is built in its style
+        const w = getSite(this.project.dir, r.id);
+        const st = w.style;
+        const shots = Object.entries(w.shots).map(([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"/>`);
+        return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">${shots.join('')}
+  <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
+  <fonts>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
+  <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
+    Object.keys(st.vars).length
+      ? `\n  <css-vars>${Object.entries(st.vars)
+          .slice(0, 60)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join('; ')}</css-vars>`
+      : ''
+  }
+  <headings>${esc(st.headings.join(' | '))}</headings>
+  <buttons>${esc(st.buttons.join(' | '))}</buttons>
+</${tag}>`;
+      }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -264,7 +285,7 @@ export class Chats {
 
   system(c: Chat): string {
     return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then carry its colours, type, corners and the feel of its components into the project's tokens and assets, and write the promo in that style; its own words and logo stay out unless it is the person's product.
 ${this.codeNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When you fix a note, resolve_note it saying what you changed, so it waits for their review. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;

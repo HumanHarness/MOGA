@@ -107,7 +107,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -135,7 +135,7 @@ type Listing = {
 
 // what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
-type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code';
+type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
 const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'motion', label: '动效', icon: 'component' },
@@ -144,6 +144,7 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'audio', label: '音频', icon: 'mic' },
   { id: 'subtitle', label: '字幕', icon: 'type' },
   { id: 'code', label: '代码', icon: 'folder-code' },
+  { id: 'web', label: '网站', icon: 'globe' },
 ];
 const media = signal<Media[]>([]);
 const KIND_NAME: Record<Kind, string> = {
@@ -153,6 +154,7 @@ const KIND_NAME: Record<Kind, string> = {
   media: '素材',
   codebase: '代码库',
   code: '代码文件',
+  site: '网站',
   template: '模板',
   skill: '技能',
   example: '案例',
@@ -164,6 +166,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   media: 'image',
   codebase: 'folder-code',
   code: 'file-code',
+  site: 'globe',
   template: 'layout-template',
   skill: 'slash',
   example: 'quote',
@@ -192,7 +195,7 @@ export async function browse() {
       folder: folder(),
       scope: scope(),
       // 素材 covers the videos brought in to learn from, and the product's codebases, too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase'] : [k])),
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -296,11 +299,20 @@ async function linkCodebase() {
   const p = codePath().trim();
   if (!p) return;
   try {
-    // a Git remote is cloned; a folder is linked where it is
-    const remote = /^(https?:\/\/|ssh:\/\/|git@)/.test(p);
-    if (remote) tell(`正在克隆 ${p}…`);
-    const c = await op<{ name: string; files: number }>('link_codebase', remote ? { url: p } : { path: p });
-    tell(`链接了代码库 ${c.name}（${c.files} 个文件），在对话里 @ 文件名就能引用`);
+    // a repository is cloned, a folder linked where it is; any other web address is a site to take the look from
+    const repo =
+      /^(ssh:\/\/|git@)/.test(p) ||
+      /^https?:\/\/(www\.)?(github\.com|gitlab\.com|bitbucket\.org|codeberg\.org)\/[^/]+\/[^/]+/.test(p) ||
+      /^https?:\/\/.+\.git\/?$/.test(p);
+    if (/^https?:\/\//.test(p) && !repo) {
+      tell(`正在打开 ${p}，截图并读取它的设计风格…`);
+      const w = await op<{ name: string; title: string }>('add_site', { url: p });
+      tell(`加入了网站 ${w.title || w.name}，在对话里 @${w.name} 就能照它的风格做`);
+    } else {
+      if (repo) tell(`正在克隆 ${p}…`);
+      const c = await op<{ name: string; files: number }>('link_codebase', repo ? { url: p } : { path: p });
+      tell(`链接了代码库 ${c.name}（${c.files} 个文件），在对话里 @ 文件名就能引用`);
+    }
     linking.set(false);
     codePath.set('');
   } catch (e) {
@@ -329,7 +341,7 @@ function said(text: string, refs: Ref[], skill = false) {
   tell(text, { label: '撤回', run: () => (skill ? draftSkill.set('') : refs.forEach(unmention)) });
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
-const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media' && r.kind !== 'codebase';
+const opens = (r: Row) => r.kind !== 'template' && r.kind !== 'skill' && r.kind !== 'media' && r.kind !== 'codebase' && r.kind !== 'site';
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -582,7 +594,7 @@ export function AssetsPane() {
         <IconButton icon="plus" label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）" onPress={() => void importPicked()} testID="import" />
         <IconButton
           icon="folder-code"
-          label="添加代码库：本地源码文件夹或 Git 仓库，之后 @ 就能引用里面的文件和文件夹"
+          label="添加代码库或网站：源码文件夹、Git 仓库，或照着做风格的官网网址"
           onPress={() => linking.set(!linking())}
           testID="link-codebase"
         />
@@ -598,7 +610,7 @@ export function AssetsPane() {
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
         {SHOWN.map((k) => (
           <Chip
-            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) : 0) || ''}`}
+            label={`${KIND_NAME[k]} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
             icon={KIND_ICON[k]}
             selected={kinds().includes(k)}
             onPress={() => toggle(k)}
@@ -629,12 +641,12 @@ export function AssetsPane() {
               onChange={codePath.set}
               onSubmit={linkCodebase}
               autoFocus
-              label="代码文件夹或 Git 仓库"
-              placeholder="源码文件夹的完整路径，或 https://github.com/… 仓库地址；也可以把文件夹拖进来"
+              label="代码库或网站"
+              placeholder="源码文件夹路径、Git 仓库地址，或官网网址"
               testID="codebase-path"
             />
           </View>
-          <Button label="链接" icon="folder-code" size="sm" onPress={linkCodebase} testID="codebase-link" />
+          <Button label="加入" icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
         </View>
       </If>
       <If when={making()}>

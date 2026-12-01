@@ -372,6 +372,8 @@ type Option = {
 // the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
 // which searches every file; the look comes first: tokens, components, styles)
 const codebases = signal<Codebase[]>([]);
+/** Websites kept for their look (list_sites). */
+const sites = signal<{ name: string; url: string; title: string }[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
 const codeHits = signal<CodeRow[]>([]);
@@ -391,6 +393,17 @@ function codeOptions(query: string): Option[] {
       search: c.path,
       ref: { kind: 'codebase' as const, id: c.name, label: c.name },
     }));
+  for (const w of sites())
+    if (words.every((x) => `${w.name} ${w.title} ${w.url} 网站 官网 site`.toLowerCase().includes(x)))
+      out.push({
+        key: 'site:' + w.name,
+        label: w.name,
+        detail: `网站 · ${w.title || w.url}`,
+        group: '素材',
+        icon: 'globe',
+        search: w.url,
+        ref: { kind: 'site', id: w.name, label: w.name },
+      });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
     out.push({
@@ -589,6 +602,7 @@ const REF_ICON: Record<Ref['kind'], IconName> = {
   reference: 'video',
   codebase: 'folder-code',
   code: 'file-code',
+  site: 'globe',
 };
 
 function Composer() {
@@ -622,7 +636,10 @@ function Composer() {
   effect(() => {
     const a = query();
     const at = !!a && a.sign === '@';
-    if (at && !open) void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
+    if (at && !open) {
+      void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
+      void op<{ name: string; url: string; title: string }[]>('list_sites').then(sites.set, () => sites.set([]));
+    }
     open = at;
     latest = at ? a!.query.trim() : '';
     if (!latest) return codeHits.set([]);

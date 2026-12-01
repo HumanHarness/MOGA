@@ -12,6 +12,7 @@ import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts'
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
+import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
 import { spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
@@ -1567,6 +1568,55 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'add_site',
+    fr: 'FR1',
+    description:
+      "Take a website as a reference for a promo's look, lighter than a codebase: open url, keep its first screen in light and dark and the whole page (sites/<name>/light.png, dark.png, full.png), and the design values it really uses: colours by how much of the screen they cover, the CSS custom properties on :root, fonts, corner radii, and the words of its headings and buttons. Adding the same name again captures it afresh. Then @ reaches it, and the agent builds in that style.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['url'],
+      properties: {
+        url: { type: 'string', description: 'http or https address' },
+        name: { type: 'string', description: 'What @ calls it (default: its host)' },
+      },
+    },
+    positional: ['url'],
+    run: async (ctx, i) => {
+      const url = checkSiteUrl(i.url);
+      const kept = listSites(ctx.project.dir);
+      const name =
+        i.name ??
+        kept.find((x) => x.url === url)?.name ??
+        siteName(
+          url,
+          kept.map((x) => x.name),
+        );
+      const c = await ctx.renderer.site(url, path.join(sitesDir(ctx.project.dir), name));
+      return saveSite(ctx.project.dir, name, c);
+    },
+  },
+  {
+    name: 'list_sites',
+    fr: 'FR1',
+    description: 'Websites kept as references (add_site): name, address, title, when captured, the pictures and the design values read from them.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => listSites(ctx.project.dir),
+  },
+  {
+    name: 'delete_site',
+    fr: 'FR1',
+    description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
+    mutates: true,
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (ctx, i) => {
+      removeSite(ctx.project.dir, i.name);
+      forget(ctx.project, { kind: 'site', name: i.name });
+      return { deleted: i.name };
+    },
+  },
+  {
     name: 'browse',
     fr: 'FR1',
     description:
@@ -1612,7 +1662,7 @@ export const OPERATIONS: Operation[] = [
         bad?: number;
         verdict?: 'good' | 'bad';
         /** What kind of 素材 it is: code that moves (motion), or imported media. */
-        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code';
+        media?: 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
         /** A file or folder in a codebase (kind code): what it is for, and whether it is a folder. */
         role?: string;
         isFolder?: boolean;
@@ -1723,6 +1773,18 @@ export const OPERATIONS: Operation[] = [
           ...(e.still ? { still: e.still } : {}),
           ...(e.clip ? { clip: e.clip } : {}),
           ...((e as { gone?: boolean }).gone ? { gone: true } : {}),
+        });
+      // websites taken as references for a look
+      for (const w of listSites(ctx.project.dir))
+        rows.push({
+          kind: 'site',
+          name: w.name,
+          title: w.title || w.name,
+          detail: `网站 · ${w.url}`,
+          media: 'web',
+          ...(w.shots.light ? { still: w.shots.light } : {}),
+          folder: folderOf('site', w.name),
+          tags: [],
         });
       // files and folders of the codebases, only when asked for by kind and searched for: what @ lists as it narrows
       if (i.kind?.includes('code') && (i.q ?? '').trim())
@@ -2103,7 +2165,9 @@ export const OPERATIONS: Operation[] = [
             type: 'object',
             required: ['kind', 'id'],
             properties: {
-              kind: { enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code'] },
+              kind: {
+                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+              },
               id: { type: 'string' },
               scene: { type: 'string' },
               composition: { type: 'string', description: 'For a note: the composition it is on' },

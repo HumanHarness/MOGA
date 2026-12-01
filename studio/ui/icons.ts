@@ -9,6 +9,7 @@ import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
 import folderCode from '../icons/folder-code.svg';
 import fileCode from '../icons/file-code.svg';
+import globe from '../icons/globe.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
@@ -87,6 +88,7 @@ export const ICONS = {
   'folder-input': folderInput,
   'folder-code': folderCode,
   'file-code': fileCode,
+  globe: globe,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,

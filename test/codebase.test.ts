@@ -100,3 +100,48 @@ test('a Git remote is told from a path, and named by its repository', async () =
   assert.equal(repoName('git@github.com:a/tobs-web'), 'tobs-web');
   await assert.rejects(run('link_codebase', { url: 'file:///etc' }), /not a Git remote/);
 });
+
+test('a website kept for its look: named by its host, listed, @-mentioned with its pictures and values', async () => {
+  const { checkSiteUrl, saveSite, siteName } = await import('../ops/sites.ts');
+  assert.throws(() => checkSiteUrl('file:///etc/passwd'), /only http/);
+  assert.throws(() => checkSiteUrl('not a url'), /not a web address/);
+  assert.equal(siteName('https://www.tobs.dev/zh', []), 'tobs-dev');
+  assert.equal(siteName('https://tobs.dev', ['tobs-dev']), 'tobs-dev-2');
+  // what add_site keeps after the renderer opened the page
+  const dir = path.join(ctx.project.dir, 'sites', 'tobs-dev');
+  fs.mkdirSync(dir, { recursive: true });
+  saveSite(ctx.project.dir, 'tobs-dev', {
+    url: 'https://tobs.dev/',
+    title: 'Tobs',
+    shots: { light: path.join(dir, 'light.png'), dark: path.join(dir, 'dark.png') },
+    style: {
+      description: '',
+      colors: [{ color: 'rgb(246, 231, 193)', share: 1, as: 'background' }],
+      vars: { '--accent': '#3b5bdb' },
+      fonts: [{ family: 'Fusion Pixel', share: 0.8 }],
+      radii: [{ radius: '0px 0px', count: 3 }],
+      headings: ['托布 Tobs'],
+      buttons: ['复制提示词安装桌面端'],
+    },
+  });
+  assert.deepEqual(
+    (await run('list_sites', {})).map((w: { name: string; shots: Record<string, string> }) => [w.name, w.shots.light]),
+    [['tobs-dev', 'sites/tobs-dev/light.png']],
+  );
+  const lib = await run('browse', { kind: ['site'] });
+  assert.equal(lib.items[0].detail, '网站 · https://tobs.dev/');
+  const words = ctx.chats.compose(ctx.chats.create('deepseek'), {
+    id: 'm3',
+    role: 'user',
+    text: '照这个官网的风格做个宣传片',
+    at: '',
+    refs: [{ kind: 'site', id: 'tobs-dev' }],
+  });
+  assert.match(words, /<mention kind="site" name="tobs-dev" url="https:\/\/tobs.dev\/" title="Tobs">/);
+  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png"\/>/);
+  assert.match(words, /background rgb\(246, 231, 193\) 100%/);
+  assert.match(words, /--accent: #3b5bdb/);
+  assert.match(words, /Fusion Pixel 80%/);
+  await run('delete_site', { name: 'tobs-dev' });
+  assert.ok(!fs.existsSync(dir));
+});
