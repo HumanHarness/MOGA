@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -61,20 +61,23 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`)
+- **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
+  DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach. (`web/`)
 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP8 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP9 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP6 | DP7 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  |  |  |
-| **FR8** | X |  |  |  |  | **X** |  |  |
-| **FR6** | X | X | X | X | X | X | **X** |  |
-| **FR7** | X | X |  |  |  |  | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP6 | DP7 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** |  |  |  |
+| **FR6** | X | X | X | X | X | X | **X** |  |  |
+| **FR7** | X | X |  |  |  |  | X | **X** |  |
+| **FR9** | X | X | X |  |  | X | X | X | **X** |

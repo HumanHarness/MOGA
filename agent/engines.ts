@@ -5,37 +5,18 @@
 // conversation (TurnInput.ask), going on once they answer.
 //   claude    Claude Code, through the Claude Agent SDK, on the person's Claude subscription (their `claude` login)
 //   codex     Codex, through `codex app-server`, on the person's ChatGPT subscription (their `codex` login)
-//   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), with MCP tools passed as functions
+//   api       A model service the person brings a key for (providers.ts: DeepSeek, OpenCode Go, OpenRouter, Claude,
+//             OpenAI, Gemini, any OpenAI-compatible URL), set up in Settings; MCP tools passed as functions
+//   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), the same way
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
+import { apiTurn, type Tool, type Tools } from './api-chat.ts';
+import { active, listModels, readProviders } from './providers.ts';
 
-export type EngineId = 'claude' | 'codex' | 'deepseek';
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
-/** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit. */
-export type Ask = { id: string; tool: string; input?: unknown; title?: string };
-export type TurnEvent =
-  | { kind: 'text'; text: string }
-  | { kind: 'tool'; call: ToolCall }
-  | { kind: 'ask'; ask: Ask }
-  | { kind: 'answered'; id: string; allow: boolean };
-export type TurnInput = {
-  system: string;
-  prompt: string;
-  session?: string;
-  conversation: string;
-  turn?: string;
-  projectDir: string;
-  /** Folders beyond the project the agent may read without asking: the product codebases linked to it. */
-  dirs?: string[];
-  repo: string;
-  signal?: AbortSignal;
-  /** The model to answer with (an id from models()); the engine's default without it. */
-  model?: string;
-  /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
-  ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
-};
-export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
+export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
+export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
+import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 /** A model an engine can answer with: Claude Code's (Opus, Sonnet, Haiku…), Codex's, an API's. */
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
@@ -299,7 +280,6 @@ const codex: Engine = {
 };
 
 // ---------------------------------------------------------------- DeepSeek on OpenCode Go, with a small MCP client
-type McpTool = { name: string; description?: string; inputSchema: unknown };
 class McpClient {
   private child: ChildProcess;
   private next = 1;
@@ -326,7 +306,7 @@ class McpClient {
   async start() {
     await this.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'moga-studio', version: '1' } });
     this.child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-    return ((await this.request('tools/list', {})).tools ?? []) as McpTool[];
+    return ((await this.request('tools/list', {})).tools ?? []) as Tool[];
   }
   close() {
     this.child.stdin!.end();
@@ -338,7 +318,22 @@ export const DEEPSEEK = {
   url: process.env.MOGA_AGENT_URL || 'https://opencode.ai/inference/go/v1',
   model: process.env.MOGA_AGENT_MODEL || 'deepseek-v4.1-flash',
 };
-type Msg = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | null; tool_calls?: unknown[]; tool_call_id?: string };
+/** MOGA's operations as functions, from the MCP server a person's own agent would use. */
+export function mcpTools(i: TurnInput): Tools {
+  const mcp = new McpClient(mcpCommand(i));
+  return {
+    list: () => mcp.start(),
+    async call(name, input) {
+      const r = await mcp.request('tools/call', { name, arguments: input });
+      const text = (r.content ?? [])
+        .filter((c: Record<string, any>) => c.type === 'text')
+        .map((c: Record<string, any>) => c.text)
+        .join('\n');
+      return { ok: !r.isError, text };
+    },
+    close: () => mcp.close(),
+  };
+}
 // A DeepSeek conversation has no server-side session: its history is the chat itself, which the caller passes in the prompt.
 const deepseek: Engine = {
   id: 'deepseek',
@@ -356,58 +351,37 @@ const deepseek: Engine = {
   async turn(i, on) {
     const key = process.env.OPENCODE_GO_API_KEY;
     if (!key) throw new Error('DeepSeek: set OPENCODE_GO_API_KEY');
-    const mcp = new McpClient(mcpCommand(i));
-    try {
-      const list = await mcp.start();
-      const tools = list.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
-      const messages: Msg[] = [
-        { role: 'system', content: i.system },
-        { role: 'user', content: i.prompt },
-      ];
-      const calls: ToolCall[] = [];
-      let text = '';
-      for (let step = 0; step < 24; step++) {
-        if (i.signal?.aborted) throw new Error('stopped');
-        const res = await fetch(DEEPSEEK.url.replace(/\/$/, '') + '/chat/completions', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-opencode-session': `moga-chat-${i.conversation}` },
-          body: JSON.stringify({ model: i.model ?? DEEPSEEK.model, messages, tools, tool_choice: 'auto' }),
-          signal: i.signal,
-        });
-        const body = rec(await res.json());
-        if (!res.ok) throw new Error(`DeepSeek answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
-        const msg = rec(rec(body.choices?.[0]).message);
-        messages.push({ role: 'assistant', content: msg.content ?? null, ...(msg.tool_calls ? { tool_calls: msg.tool_calls } : {}) });
-        if (msg.content) {
-          text += (text ? '\n\n' : '') + msg.content;
-          on({ kind: 'text', text: msg.content });
-        }
-        if (!msg.tool_calls?.length) return { text, tools: calls, model: i.model ?? DEEPSEEK.model };
-        for (const tc of msg.tool_calls) {
-          let input: unknown = {};
-          try {
-            input = JSON.parse(tc.function.arguments || '{}');
-          } catch {
-            // the model sent broken arguments: the tool reports it
-          }
-          const r = await mcp
-            .request('tools/call', { name: tc.function.name, arguments: input })
-            .catch((e: Error) => ({ isError: true, content: [{ type: 'text', text: e.message }] }));
-          const call = { name: tc.function.name, input, ok: !r.isError };
-          calls.push(call);
-          on({ kind: 'tool', call });
-          const out = (r.content ?? [])
-            .filter((c: Record<string, any>) => c.type === 'text')
-            .map((c: Record<string, any>) => c.text)
-            .join('\n');
-          messages.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, 20000) || '(no output)' });
-        }
-      }
-      return { text: text || '(stopped after 24 tool steps)', tools: calls, model: i.model ?? DEEPSEEK.model };
-    } finally {
-      mcp.close();
-    }
+    return apiTurn({ url: DEEPSEEK.url.replace(/\/$/, ''), key, model: i.model ?? DEEPSEEK.model }, mcpTools(i), i, on);
   },
 };
 
-export const ENGINES: Record<EngineId, Engine> = { claude, codex, deepseek };
+/** The models the service set up in Settings offers on its key, the chosen one first as the default. */
+export async function apiModels(): Promise<EngineModel[]> {
+  const a = active();
+  if ('missing' in a) return [];
+  const ids = await listModels(a.provider, a.key, readProviders()).catch(() => [a.model]);
+  return [a.model, ...ids.filter((m) => m !== a.model)].map((id, n) => ({ id, name: id, ...(n === 0 ? { isDefault: true } : {}) }));
+}
+
+/** The model service the person set up in Settings, on their own key (providers.ts). */
+export function apiEngine(tools: (i: TurnInput) => Tools): Engine {
+  return {
+    id: 'api',
+    get label() {
+      const a = active();
+      return 'missing' in a ? '自己的模型' : `${a.provider.label} · ${a.model}`;
+    },
+    available: () => {
+      const a = active();
+      return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
+    },
+    models: apiModels,
+    async turn(i, on) {
+      const a = active();
+      if ('missing' in a) throw new Error(a.missing);
+      return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers }, tools(i), i, on);
+    },
+  };
+}
+
+export const ENGINES: Record<EngineId, Engine> = { api: apiEngine(mcpTools), claude, codex, deepseek };

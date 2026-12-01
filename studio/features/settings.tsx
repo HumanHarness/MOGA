@@ -19,6 +19,7 @@ import { panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { ProviderSettings } from './providers';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -72,6 +73,7 @@ function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => v
 
 /** How each agent is reached: a subscription one signs in to, or an API key (and whose, when it is not the agent's maker). */
 const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
+  api: { ok: 'API key · 你自己的模型服务', missing: 'API key · 在上面选一家模型服务，填上 key' },
   claude: { ok: '订阅 · 用你的 Claude Code 登录', missing: '订阅 · 装好 Claude Code，运行一次 claude 登录' },
   codex: { ok: '订阅 · 用你的 Codex 登录', missing: '订阅 · 装好 Codex，运行 codex login' },
   deepseek: { via: 'opencode', ok: 'API key · OpenCode Go', missing: 'API key · 设置 OPENCODE_GO_API_KEY' },
@@ -256,6 +258,12 @@ function Page(props: { id: Section }) {
     case 'agent':
       return (
         <>
+          <Row
+            title="模型服务"
+            body="用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。"
+          >
+            <ProviderSettings />
+          </Row>
           <Row title="默认 Agent" body="新对话用它。已有的对话保持原来的 Agent。">
             <Picker
               items={engines().map((e) => ({ value: e.id, title: e.ok ? e.label : `${e.label}（不可用）`, disabled: !e.ok, brand: engineBrand(e) }))}

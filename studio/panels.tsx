@@ -9,6 +9,7 @@
 // there, at the spot dropped; on a place's left, right, top or bottom part it takes that side of it; at the window's
 // edge it takes a whole column or row there. Hidden, a panel remembers where it was and comes back there.
 import { computed, signal, Storage, type JSX } from 'nsh';
+import { WEB } from './api';
 import type { IconName } from './ui/icon';
 
 export type PanelDef = {
@@ -50,13 +51,17 @@ export type Target = { near: string; where: 'tab'; index?: number } | { near: st
 let seq = 0;
 const uid = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
 const stack = (...tabs: string[]): Stack => ({ t: 'stack', id: uid(), tabs });
-/** The conversation on the left; the preview over the timeline on the right. */
-const DEFAULT = (): Node => ({
-  t: 'split',
-  id: 'root',
-  axis: 'row',
-  kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
-});
+/** The conversation on the left; the preview over the timeline on the right. The web version starts with the
+ * conversation and the preview only: the timeline is a switch on the rail away. */
+const DEFAULT = (): Node =>
+  WEB
+    ? { t: 'split', id: 'root', axis: 'row', kids: [stack('chat'), stack(PREVIEW)] }
+    : {
+        t: 'split',
+        id: 'root',
+        axis: 'row',
+        kids: [stack('chat'), { t: 'split', id: 'main', axis: 'col', kids: [stack(PREVIEW), stack('timeline')] }],
+      };
 
 export const layout = signal<Node | null>(DEFAULT());
 /** The tab showing in each place: place id → panel id. */
