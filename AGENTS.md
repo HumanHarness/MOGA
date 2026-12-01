@@ -46,6 +46,12 @@ Layout: a Control Rail at the left edge shows and hides the panels (conversation
 - Updates (ADR 0008): the Studio updates itself through `nsh/updater` (`studio/features/update.tsx`) from the source in `studio/nsh.json` `"updater"`. Release with `node scripts/studio-release.ts` (`keys` once, then `package` on each OS, `upload`, `publish`); raise `version` and `build` first. Never commit a `.secret`.
 - Run it: `pnpm serve`, then `pnpm studio` (`nsh run`). Type check: `nsh check studio` (or `node_modules/.bin/tsc -p studio` once `.nsh/` types exist). Light and dark pictures: `pnpm studio:shots` (`nsh test --target web`, against a running `moga serve` with a project that has a chat, examples and a template); they land in `out/studio-nsh/`.
 
+## Pull requests
+
+- Write the body with [visual-pr](.agents/skills/visual-pr/SKILL.md) and the template in `.github/pull_request_template.md`: why in one sentence, 1–3 things to note (merge risk, verification, design review), then a change outline of small structural views, not prose.
+- A Studio change shows Before and After screenshots, light and dark, and a short recording when it moves or takes several steps; a change to how videos look shows the frames. Publish them with `pnpm evidence:publish`, never commit them; the `pr-visual-evidence` check enforces it ([guide](docs/agents/pr-visual-evidence.md)).
+- When a change crosses DPs or a data flow that the outline cannot make clear, add a [PR Lens](docs/agents/visual-pr-pr-lens.md) diagram.
+
 ## Axiomatic design (the spec for every feature)
 
 MOGA follows Suh's axiomatic design ([reference](https://www.helywin.com/posts/20261127154500/)). The design lives in `design/axioms.json`; `docs/design.md` is generated from it (`pnpm design`). Read both before adding a feature.
