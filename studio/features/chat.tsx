@@ -6,6 +6,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { Picker } from '../ui/select';
+import { engineBrand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
@@ -938,7 +939,7 @@ function Composer() {
           <IconButton icon="slash" label="用技能" size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <Picker
-            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok }))}
+            items={engines().map((e) => ({ value: e.id, title: ENGINE_NAME[e.id] ?? e.label, disabled: !e.ok, brand: engineBrand(e) }))}
             value={sendingTo()}
             placeholder="选模型"
             onChange={(v) => nextEngine.set(v as Engine['id'])}
