@@ -12,7 +12,8 @@ import { Button as Press, Slider } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
-import type { Example, Note, Timeline } from '../api';
+import { op, type Example, type Note, type Timeline } from '../api';
+import { Picker } from '../ui/select';
 import {
   answerFinding,
   composition,
@@ -20,6 +21,7 @@ import {
   phrases,
   playhead,
   quote,
+  refresh,
   replyNote,
   resolveNote,
   reviewNote,
@@ -56,7 +58,9 @@ const ROW = { ruler: 'h-12', lane: 'h-7', track: 'h-10' } as const;
 const RULER = 48 + 4;
 // the playhead's head is h-2.5 w-2.5 (10 px), centred on the time it marks
 const HEAD = 10;
-const HEADER = 'w-40';
+// the track headers' column: name, eye, solo and 层级; HEAD_W is its width in points, for what is placed by hand
+const HEADER = 'w-48';
+const HEAD_W = 192;
 
 const same = (a: Partial<Selection> | null, b: Partial<Selection>) =>
   !!a && a.scope === b.scope && a.scene === b.scene && a.track === b.track && a.layer === b.layer;
@@ -157,7 +161,7 @@ function NoteCard() {
     <If when={note()}>
       <View
         class="absolute gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg"
-        style={{ top: top(), left: 160 + 4 + x(), width: W }}
+        style={{ top: top(), left: HEAD_W + 4 + x(), width: W }}
         onLayout={(e) => cardH.set(e.bounds.size.height)}
         testID="note-focus"
       >
@@ -756,7 +760,7 @@ function Chooser() {
     <If when={c()}>
       <View
         class="absolute gap-(--space-1) rounded-(--radius-lg) bg-surface-container-high p-(--space-2) shadow-lg"
-        style={{ top: RULER + LANE + 4, left: 160 + 4 + x(), width: W }}
+        style={{ top: RULER + LANE + 4, left: HEAD_W + 4 + x(), width: W }}
         testID="feed-chooser"
       >
         {c()!.items.map((it) => {
@@ -944,6 +948,20 @@ function HeaderCell(props: { title: string; icon?: IconName; row: string; onPres
 }
 
 /** A track's name, and how the preview shows it: hidden, or alone (with the other soloed tracks). */
+// a scene draws its layers in order, the last on top; a track moves among them in every scene it is in
+const LAYER_MOVES = [
+  { to: 'front', title: '移到最上层' },
+  { to: 'forward', title: '上移一层' },
+  { to: 'backward', title: '下移一层' },
+  { to: 'back', title: '移到最下层' },
+];
+async function moveTrack(track: string, to: string) {
+  const c = composition();
+  if (!c) return;
+  await op('move_track', { composition: c, track, to });
+  await refresh();
+}
+
 function TrackHeader(props: { track: string; icon: IconName }) {
   const off = () => hiddenTracks().includes(props.track);
   const alone = () => soloTracks().includes(props.track);
@@ -978,6 +996,14 @@ function TrackHeader(props: { track: string; icon: IconName }) {
         variant={alone() ? 'tonal' : 'standard'}
         onPress={() => toggleSolo(props.track)}
         testID={`solo-${props.track}`}
+      />
+      <Picker
+        icon="layers"
+        label={`${props.track} 的层级`}
+        value={null}
+        items={LAYER_MOVES.map((m) => ({ value: m.to, title: m.title }))}
+        onChange={(to) => void moveTrack(props.track, to)}
+        testID={`order-${props.track}`}
       />
     </View>
   );
@@ -1075,7 +1101,7 @@ export function TimelinePanel() {
             </View>
           </Scroll>
           <If when={zoom() > 1}>
-            <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: 160 }}>
+            <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: HEAD_W }}>
               <Slider
                 value={Math.min(left(), maxLeft())}
                 min={0}
@@ -1095,7 +1121,7 @@ export function TimelinePanel() {
           <If when={playhead() >= left() && (playhead() - left()) * pps() <= width()}>
             <View
               class="absolute top-0 bottom-0 w-px bg-destructive"
-              style={{ left: 160 + 2 + (playhead() - left()) * pps(), pointerEvents: 'none' }}
+              style={{ left: HEAD_W + 2 + (playhead() - left()) * pps(), pointerEvents: 'none' }}
               testID="playhead-line"
             />
           </If>

@@ -579,6 +579,36 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => mutateComposition(ctx, i.name, (d) => applyPatch(d, i.patch)),
   },
   {
+    name: 'move_track',
+    fr: 'FR1',
+    description:
+      "Change which layers a track sits above or below. In every scene the track is in, its layer moves among that scene's layers, which are drawn in order (the last on top): front (top of all), forward (above the next one), backward (below the one under it), back (under all).",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'track', 'to'],
+      properties: { composition: S.composition, track: { type: 'string' }, to: { enum: ['front', 'forward', 'backward', 'back'] } },
+    },
+    run: (ctx, i) => {
+      let moved = 0;
+      mutateComposition(ctx, i.composition, (d) => {
+        for (const s of d.scenes || []) {
+          const ls = s.layers || [];
+          const k = ls.findIndex((l) => trackOf(l) === i.track);
+          if (k < 0) continue;
+          const to = i.to === 'front' ? ls.length - 1 : i.to === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (i.to === 'forward' ? 1 : -1)));
+          if (to === k) continue;
+          const [l] = ls.splice(k, 1);
+          ls.splice(to, 0, l);
+          moved++;
+        }
+        if (!moved && !(d.scenes || []).some((s) => (s.layers || []).some((l) => trackOf(l) === i.track)))
+          throw new Error(`track "${i.track}" is not in ${i.composition}`);
+      });
+      return { track: i.track, to: i.to, scenes: moved };
+    },
+  },
+  {
     name: 'set_props',
     fr: 'FR1',
     description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{md.sys.color.primary}".',
@@ -949,7 +979,8 @@ export const OPERATIONS: Operation[] = [
         width: c.meta.width,
         height: c.meta.height,
         scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
-        tracks: [...tracks.values()],
+        // the top layer first, as an editor or Figma lists them: a scene draws its layers in order, the last on top
+        tracks: [...tracks.values()].reverse(),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         notes: i.composition ? placeNotes(ctx, i.composition, c, (raw.notes || []) as Note[]) : [],
         // a copy taken from another project says where from

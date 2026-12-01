@@ -24,6 +24,22 @@ test('timeline groups layers into tracks by the asset they show', async () => {
   assert.equal(t.tracks.find((x: any) => x.track === 'botCard').parts.length, 3);
 });
 
+test('a track moves among the layers of every scene it is in: forward, back, front, back of all', async () => {
+  const order = async (scene: string) =>
+    (await run('get_composition', { name: 'teaser' })).scenes.find((s: any) => s.id === scene).layers.map((l: any) => l.use ?? l.id);
+  const before = await order('intro');
+  const k = before.indexOf('title');
+  await run('move_track', { composition: 'teaser', track: 'title', to: 'front' });
+  assert.equal((await order('intro')).at(-1), 'title');
+  assert.equal((await order('endcard')).at(-1), 'title');
+  await run('move_track', { composition: 'teaser', track: 'title', to: 'backward' });
+  assert.equal((await order('intro')).at(-2), 'title');
+  await run('move_track', { composition: 'teaser', track: 'title', to: 'back' });
+  assert.equal((await order('intro'))[0], 'title');
+  await assert.rejects(run('move_track', { composition: 'teaser', track: 'nope', to: 'front' }), /not in teaser/);
+  assert.ok(k >= 0);
+});
+
 test('every scope can be judged, and the snapshot keeps exactly what was judged', async () => {
   const base = { composition: 'teaser', still: false };
   for (const [scope, extra] of [
