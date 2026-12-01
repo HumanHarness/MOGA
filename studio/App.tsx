@@ -3,10 +3,10 @@
 // Every panel is a ui/panel Panel: a rounded tonal block with a fixed-height header of icon + label; one gap token
 // (--panel-gap) separates them and shows the window's darker tone (no lines). Panels come from the registry in
 // panels.tsx, so a plugin can add one or replace a built-in.
-import { colorScheme, computed, effect, mount, Storage, Text, View } from 'nsh';
+import { colorScheme, effect, mount, Storage, Text, View } from 'nsh';
 import { ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
-import { Panel, PanelBody, PanelHeader } from './ui/panel';
+import { dockAt, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { IconButton } from './ui/button';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
@@ -17,7 +17,7 @@ import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
-import { panels, pinned, registerPanel, side, subs, togglePin, toggleSide, toggleSub, type PanelDef } from './panels';
+import { draggingPanel, dropDock, inDock, isPinned, registerPanel, togglePin, type Dock, type PanelDef } from './panels';
 import { error, loadChats, loadProject, mode, notice } from './store';
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -30,26 +30,62 @@ registerPanel({ id: 'history', title: '历史', icon: 'rotate-ccw-clock', place:
 registerPanel({ id: 'settings', title: '设置', icon: 'settings', place: 'side', order: 90, bottom: true, render: () => <SettingsPane /> });
 registerPanel({ id: 'timeline', title: '时间线', icon: 'panel-bottom', place: 'sub', order: 10, chrome: false, render: () => <TimelinePanel /> });
 
-function Framed(props: { p: PanelDef; onClose: () => void }) {
+function Framed(props: { p: PanelDef }) {
   if (props.p.chrome === false) return props.p.render();
-  const isPinned = () => pinned() === props.p.id;
   return (
     <Panel testID={`panel-${props.p.id}`}>
-      <PanelHeader icon={props.p.icon} title={props.p.title} onClose={props.onClose}>
+      <PanelHeader icon={props.p.icon} title={props.p.title} handle={props.p.id}>
         <View class="flex-1" />
-        {props.p.place === 'side' ? (
-          <IconButton
-            icon={isPinned() ? 'pin-off' : 'pin'}
-            label={isPinned() ? `不再钉住 ${props.p.title}` : `钉住 ${props.p.title}，在旁边再开一个面板`}
-            size="sm"
-            selected={isPinned()}
-            onPress={() => togglePin(props.p.id)}
-            testID={`pin-${props.p.id}`}
-          />
-        ) : null}
+        <IconButton
+          icon={isPinned(props.p.id) ? 'pin-off' : 'pin'}
+          label={isPinned(props.p.id) ? `不再钉住 ${props.p.title}` : `钉住 ${props.p.title}，在旁边再开一个面板`}
+          size="sm"
+          selected={isPinned(props.p.id)}
+          onPress={() => togglePin(props.p.id)}
+          testID={`pin-${props.p.id}`}
+        />
       </PanelHeader>
       <PanelBody>{props.p.render()}</PanelBody>
     </Panel>
+  );
+}
+
+/** Where a dragged panel would land, lit while the pointer is over it. */
+function DropZone(props: { dock: Dock }) {
+  return (
+    <If when={draggingPanel()}>
+      <View
+        class={`absolute rounded-(--radius-lg) ${dropDock() === props.dock ? 'bg-primary/30' : 'bg-primary/10'}`}
+        style={{
+          pointerEvents: 'none',
+          ...(props.dock === 'left'
+            ? { left: 0, top: 0, bottom: 0, width: '30%' }
+            : props.dock === 'right'
+              ? { right: 0, top: 0, bottom: 0, width: '25%' }
+              : { left: '30%', right: '25%', bottom: 0, height: '45%' }),
+        }}
+        testID={`drop-${props.dock}`}
+      />
+    </If>
+  );
+}
+
+/**
+ * A column of side panels (left or right of the preview): what is open there side by side, pinned ones first. The
+ * slots stay (hidden when empty), since adding and removing slots moves the group's handles off their edges.
+ */
+const SLOTS = [0, 1];
+const H_HANDLE = 'w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary';
+const V_HANDLE = 'h-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary';
+function Column(props: { dock: 'left' | 'right' }) {
+  return (
+    <>
+      {SLOTS.map((i) => (
+        <ResizablePanel size={400} minSize={300} maxSize={640} fixed visible={!!inDock(props.dock)[i]} class="flex">
+          {inDock(props.dock)[i] ? <Framed p={inDock(props.dock)[i]} /> : null}
+        </ResizablePanel>
+      ))}
+    </>
   );
 }
 
@@ -66,44 +102,50 @@ function App() {
       return loadProject();
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]));
-  const shown = computed(() => panels().find((p) => p.place === 'side' && p.id === side() && p.id !== pinned()));
-  const kept = computed(() => panels().find((p) => p.place === 'side' && p.id === pinned()));
-  const below = computed(() => panels().filter((p) => p.place === 'sub' && subs()[p.id]));
   return (
-    <View class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)">
+    <View
+      class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
+      onLayout={(e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
+      onMouseMove={(e) => draggingPanel() && dropDock.set(dockAt(e.pagePosition))}
+    >
       <Rail />
-      <ResizablePanelGroup
-        axis="horizontal"
-        class="flex-1 gap-(--panel-gap)"
-        handleClass="w-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
-        handleAccessibilityLabel="调整侧边栏宽度"
-      >
-        {/* the pinned side panel, then the one the rail switches; each always there and hidden when empty, since swapping
-            the panel itself moves the group's handle off its edge */}
-        <ResizablePanel size={380} minSize={300} maxSize={600} fixed visible={!!kept()} class="flex">
-          {kept() ? <Framed p={kept()!} onClose={() => togglePin(kept()!.id)} /> : null}
-        </ResizablePanel>
-        <ResizablePanel size={420} minSize={320} maxSize={640} fixed visible={!!shown()} class="flex">
-          {shown() ? <Framed p={shown()!} onClose={() => toggleSide(shown()!.id)} /> : null}
-        </ResizablePanel>
+      <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
+        <Column dock="left" />
         <ResizablePanel>
-          <ResizablePanelGroup
-            axis="vertical"
-            class="flex-1 gap-(--panel-gap)"
-            handleClass="h-(--panel-gap) rounded-(--radius-full) hover:bg-primary/40 active:bg-primary"
-            handleAccessibilityLabel="调整子面板高度"
-          >
+          <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整子面板高度">
             <ResizablePanel minSize={300} class="flex">
               <PreviewPane />
             </ResizablePanel>
-            {below().map((p) => (
+            {/* the panels under the preview, in a group of their own: an empty group takes no space at all */}
+            {inDock('bottom').length ? (
               <ResizablePanel size={360} minSize={160} maxSize={640} class="flex">
-                <Framed p={p} onClose={() => toggleSub(p.id)} />
+                <View class="flex-1 flex-row gap-(--panel-gap)">
+                  {inDock('bottom').map((p) => (
+                    <View class="flex-1">
+                      <Framed p={p} />
+                    </View>
+                  ))}
+                </View>
               </ResizablePanel>
-            ))}
+            ) : null}
           </ResizablePanelGroup>
         </ResizablePanel>
+        {/* the right column, likewise a group of its own so that, empty, it leaves no gap */}
+        {inDock('right').length ? (
+          <ResizablePanel size={400 * inDock('right').length} minSize={300} fixed class="flex">
+            <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
+              <Column dock="right" />
+            </ResizablePanelGroup>
+          </ResizablePanel>
+        ) : null}
       </ResizablePanelGroup>
+      <If when={draggingPanel()}>
+        <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
+          <DropZone dock="left" />
+          <DropZone dock="right" />
+          <DropZone dock="bottom" />
+        </View>
+      </If>
       <FormatDialog />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       {notice() ? (

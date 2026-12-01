@@ -80,7 +80,7 @@ const focused = signal<string | null>(null);
 function Bar() {
   return (
     <View>
-      <PanelHeader icon="panel-bottom" title="时间线">
+      <PanelHeader icon="panel-bottom" title="时间线" handle="timeline">
         <View class="flex-1" />
         {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
         <If when={composition() && !selection() && !writing()}>

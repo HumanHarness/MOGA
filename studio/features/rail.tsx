@@ -3,10 +3,10 @@
 import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
-import { panels, pinned, side, toggleSide, type PanelDef } from '../panels';
+import { isOpen, panels, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
-  const on = () => side() === props.p.id || pinned() === props.p.id;
+  const on = () => isOpen(props.p.id);
   return (
     <Press
       onPress={() => toggleSide(props.p.id)}

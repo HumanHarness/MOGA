@@ -14,10 +14,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:composer');
     await app.waitFor('id:row-asset-botCard');
     expect(app.shows('id:panel-library') && app.shows('id:panel-chat')).toBe(true);
-    const from = app.layout('id:row-asset-botCard')!,
+    const from = app.layout('id:item-asset-botCard')!,
       to = app.layout('id:composer')!;
     const by = { x: to.x + to.width / 2 - (from.x + from.width / 2), y: to.y + to.height / 2 - (from.y + from.height / 2) };
-    await app.drag('id:row-asset-botCard', by);
+    await app.drag('id:item-asset-botCard', by);
     await app.waitFor('id:draft-chips >> text:botCard', { timeout: 5000 });
     await app.screenshot(out(`drag-chat-${colorScheme}`));
     // let the library go again: the rail's column is the conversation's alone
