@@ -184,7 +184,6 @@ function show(i: number) {
   batch(() => {
     active.set(i);
     playing.set(false);
-    circling.set(false);
     timeline.set(null);
     lint.set(null);
     composition.set(t.kind === 'composition' ? t.name : '');
@@ -245,11 +244,12 @@ export type Selection = {
   to?: number;
   region?: Region;
   layers?: string[];
-  /** Where a picked component is drawn, in composition pixels: the outline on the preview. */
+  /** Where a picked component is drawn, in composition pixels: the outline on the preview (several: around them all). */
   box?: Region;
+  /** Several components picked together (shift-click): where each is drawn. */
+  boxes?: Record<string, Region>;
 };
 export const selection = signal<Selection | null>(null);
-export const circling = signal(false);
 
 /** The library's dimensions, and its reusable feedback, most used first. */
 export const dimensions = signal<Dimension[]>([]);

@@ -8,8 +8,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`score a mark and reuse a phrase (${colorScheme})`, async () => {
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage', { timeout: 15000 });
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 260, y: 140 });
+    await app.drag('id:inspector', { x: 260, y: 140 });
     await app.wait(600);
     await app.press('id:card-bad');
     await app.type('id:feedback-draft', '简陋');
@@ -34,8 +33,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:feedback-submit');
     await app.wait(1500);
     // the phrase is offered again on the next mark (linked, not copied)
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 200, y: 100 });
+    await app.drag('id:inspector', { x: 200, y: 100 });
     await app.wait(400);
     await app.press('id:card-bad');
     await app.waitFor('id:phrase-画面太简陋', { timeout: 5000 });

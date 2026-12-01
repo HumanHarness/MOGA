@@ -43,6 +43,32 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     label: `组件 ${layer}`,
   });
 }
+/** Shift-click: adds a component to what is picked, or takes it out. Several components share one stretch, from the
+ * first of them to start to the last to end, so feedback says which components and over which seconds. */
+export function toggleLayer(scene: string, layer: string, box?: Region) {
+  const s = selection();
+  const before = s && (s.scope === 'layer' || s.scope === 'frame') ? (s.layers ?? (s.layer ? [s.layer] : [])) : [];
+  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
+  const layers = before.includes(layer) ? before.filter((l) => l !== layer) : [...before, layer];
+  if (box) boxes[layer] = box;
+  for (const k of Object.keys(boxes)) if (!layers.includes(k)) delete boxes[k];
+  if (!layers.length) return selection.set(null);
+  if (layers.length === 1) return pickLayer(s?.scene ?? scene, layers[0]!, boxes[layers[0]!]);
+  const tl = timeline();
+  const parts = tl ? layers.map((l) => partOf(tl, s?.scene ?? scene, l) ?? partOf(tl, scene, l)).filter((p) => !!p) : [];
+  const all = Object.values(boxes);
+  const x = Math.min(...all.map((b) => b.x)),
+    y = Math.min(...all.map((b) => b.y));
+  selection.set({
+    scope: 'layer',
+    scene: s?.scene ?? scene,
+    layer: layers[0],
+    layers,
+    ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
+    ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes } : {}),
+    label: `组件 ${layers.join('、')}`,
+  });
+}
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
   selection.set({ scope: 'scene', scene, ...(s ? { from: s.start, to: s.end } : {}), label: `场景 ${scene}` });
@@ -73,7 +99,10 @@ export const levels = computed(() => {
   if (s.scope === 'frame' && !s.region)
     out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: '画面', active: true, go: () => pickFrame(s.t) });
   if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: '一段', active: true, go: () => {} });
-  const layer = s.scope === 'layer' ? s.layer : undefined;
+  // several components picked together: one level naming them all
+  if (s.scope === 'layer' && s.layers && s.layers.length > 1)
+    out.push({ key: 'layers', label: s.layers.join('、'), detail: `${s.layers.length} 个组件`, active: true, go: () => {} });
+  const layer = s.scope === 'layer' && !(s.layers && s.layers.length > 1) ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: '素材', active: s.scope === 'track', go: () => pickTrack(track) });

@@ -22,7 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:scene-action');
     await app.wait(800);
     await app.screenshot(out(`timeline-${colorScheme}`));
-    await app.press('id:inspector');
+    await app.drag('id:inspector', { x: 0 });
     await app.wait(1500);
     await app.screenshot(out(`pick-${colorScheme}`));
     await app.drag('id:range-to', { x: -60 });
@@ -42,8 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
 
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 220, y: 120 });
+    await app.drag('id:inspector', { x: 220, y: 120 });
     await app.wait(600);
     await app.screenshot(out(`circle-${colorScheme}`));
 
@@ -55,7 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:play');
     await app.wait(1200);
     await app.press('id:play');
-    await app.press('id:inspector');
+    await app.drag('id:inspector', { x: 0 });
     await app.wait(1200);
     await app.screenshot(out(`tabs-${colorScheme}`));
     await app.press('label:合成 Tobs teaser');
@@ -90,8 +89,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('label:参考 reference', { timeout: 10000 });
     await app.type('id:clock', '12');
     await app.wait(1500);
-    await app.press('id:circle');
-    await app.drag('id:circle-area', { x: 300, y: 160 });
+    await app.drag('id:inspector', { x: 300, y: 160 });
     await app.wait(800);
     await app.screenshot(out(`reference-${colorScheme}`));
     await app.press('label:取消选中');

@@ -12,7 +12,6 @@ import { base, op } from '../api';
 import {
   active,
   asset,
-  circling,
   closeTab,
   composition,
   dimensions,
@@ -53,6 +52,7 @@ import {
   pick,
   picked,
   pickLayer,
+  toggleLayer,
   quoteSelection,
   scores,
   seek,
@@ -152,55 +152,6 @@ function hit(t: number, region: Region) {
   });
 }
 
-/** The frame and the layer a person draws a region on. Coordinates are composition pixels. */
-function Circling(props: { width: number; height: number }) {
-  const from = signal<{ x: number; y: number } | null>(null);
-  const to = signal<{ x: number; y: number } | null>(null);
-  const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const box = computed(() => {
-    const a = from(),
-      b = to();
-    if (!a || !b) return null;
-    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
-  });
-  const finish = async () => {
-    const b = box();
-    from.set(null);
-    to.set(null);
-    if (!b || b.w < 6 || b.h < 6) return;
-    const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
-    const t = +playhead().toFixed(3);
-    const r = await hit(t, region);
-    selection.set({
-      scope: 'frame',
-      t,
-      region,
-      layers: r.layers,
-      scene: r.scene || undefined,
-      label: `圈选 ${regionText(region)}${r.layers.length ? ' · ' + r.layers.join('、') : ''}`,
-    });
-    circling.set(false);
-  };
-  return (
-    <View
-      class="absolute inset-0"
-      testID="circle-area"
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        playing.set(false);
-        from.set({ x: e.locationX, y: e.locationY });
-        to.set({ x: e.locationX, y: e.locationY });
-      }}
-      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
-      onResponderRelease={finish}
-    >
-      <If when={box()}>
-        <View class="absolute rounded-(--radius-sm) bg-primary/25" style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }} />
-      </If>
-    </View>
-  );
-}
-
 /** The region already picked, drawn over the frame while it is selected. */
 function PickedRegion(props: { width: number }) {
   const s = computed(() => selection());
@@ -223,31 +174,87 @@ function pickAt(x: number, y: number) {
   });
 }
 
-/** Hover to see which component is under the pointer; click to pick it, click again to pick the one beneath. */
-function Inspector(props: { width: number }) {
+/**
+ * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
+ * beneath); a drag draws a marquee and picks every component it touches, with the region. Shift (or Command) adds to
+ * what is picked instead, by click or by marquee, so feedback can be about several components and how they relate.
+ */
+function Canvas(props: { width: number; height: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
+  const from = signal<{ x: number; y: number } | null>(null);
+  const to = signal<{ x: number; y: number } | null>(null);
+  let adding = false;
   let last = 0;
+  const box = computed(() => {
+    const a = from(),
+      b = to();
+    if (!a || !b) return null;
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  });
+  const click = async (x: number, y: number) => {
+    const r = await pickAt(x / k(), y / k());
+    if (!r.layers.length) return adding ? undefined : selection.set(null);
+    const s = selection();
+    if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+    const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
+    const next = r.layers[(at + 1) % r.layers.length]!;
+    pickLayer(r.scene, next.layer, next.box);
+  };
+  const marquee = async (b: Region) => {
+    const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
+    const t = +playhead().toFixed(3);
+    const r = await hit(t, region);
+    const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
+    const layers = [...new Set([...before, ...r.layers])];
+    selection.set({
+      scope: 'frame',
+      t,
+      region,
+      layers,
+      scene: r.scene || undefined,
+      label: `圈选 ${regionText(region)}${layers.length ? ' · ' + layers.join('、') : ''}`,
+    });
+  };
   return (
     <View
       class="absolute inset-0"
       onMouseMove={(e) => {
-        if (playing() || Date.now() - last < 50) return;
+        if (playing() || from() || Date.now() - last < 50) return;
         last = Date.now();
         post({ type: 'pick', x: e.position.x / k(), y: e.position.y / k(), hover: true });
       }}
       onMouseLeave={() => hovered.set(null)}
-      onPress={async (e) => {
+      onStartShouldSetResponder={() => true}
+      onResponderGrant={(e) => {
         playing.set(false);
-        const r = await pickAt(e.position.x / k(), e.position.y / k());
-        if (!r.layers.length) return selection.set(null);
-        const s = selection();
-        const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
-        const next = r.layers[(at + 1) % r.layers.length]!;
-        pickLayer(r.scene, next.layer, next.box);
+        adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+        from.set({ x: e.locationX, y: e.locationY });
+        to.set({ x: e.locationX, y: e.locationY });
       }}
-      accessibilityLabel="在画面上选组件"
+      onResponderMove={(e) => to.set({ x: e.locationX, y: e.locationY })}
+      onResponderRelease={() => {
+        const b = box(),
+          a = from();
+        from.set(null);
+        to.set(null);
+        if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
+        else if (a) void click(a.x, a.y);
+      }}
+      onResponderTerminate={() => {
+        from.set(null);
+        to.set(null);
+      }}
+      accessibilityLabel="在画面上选组件：点选，拖动框选，按住 Shift 加选"
       testID="inspector"
-    />
+    >
+      <If when={box() && (box()!.w >= 6 || box()!.h >= 6)}>
+        <View
+          class="absolute rounded-(--radius-sm) border border-primary bg-primary/15"
+          style={{ left: box()!.x, top: box()!.y, width: box()!.w, height: box()!.h }}
+          testID="marquee"
+        />
+      </If>
+    </View>
   );
 }
 
@@ -273,9 +280,12 @@ function Outlines(props: { width: number }) {
       <If when={hovered() && hovered()!.layer !== selection()?.layer}>
         <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
       </If>
-      <If when={picked()}>
+      <If when={picked() && !selection()!.boxes}>
         <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
       </If>
+      {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
+        <Box box={b} name={name} strong k={k()} />
+      ))}
     </>
   );
 }
@@ -808,11 +818,9 @@ export function PreviewPane() {
               </If>
               <PickedRegion width={size().width} />
             </View>
-            <If when={circling()} else={<Inspector width={size().width} />}>
-              <Circling width={size().width} height={size().height} />
-            </If>
+            <Canvas width={size().width} height={size().height} />
             <Outlines width={size().width} />
-            <If when={(selection() || writing()) && !circling()}>
+            <If when={selection() || writing()}>
               <FeedbackCard width={size().width} height={size().height} room={room()} />
             </If>
           </View>
@@ -846,14 +854,6 @@ export function PreviewPane() {
               />
             </View>
             <Clock jump={jump()} onJump={jump.set} />
-            <Button
-              label={circling() ? '取消圈选' : '圈选'}
-              icon="scan"
-              variant={circling() ? 'filled' : 'tonal'}
-              size="sm"
-              onPress={() => circling.set(!circling())}
-              testID="circle"
-            />
           </View>
         </View>
       </If>

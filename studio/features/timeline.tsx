@@ -32,7 +32,7 @@ import {
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
-import { pickComposition, pickFrame, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, writing } from './feedback';
+import { pickComposition, pickFrame, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, toggleLayer, writing } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
 const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
@@ -374,7 +374,7 @@ export function frameAll() {
 const GAP = 4; // mb-(--space-1) under every lane
 const rows: { y: number; h: number }[] = [];
 type Part = Timeline['tracks'][number]['parts'][number] & { track: string };
-let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean } | null = null;
+let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean; adding: boolean } | null = null;
 const fps = () => timeline()?.fps ?? 30;
 /** Frame-exact: a mark names the frame a person saw. */
 const snap = (t: number) => {
@@ -386,8 +386,14 @@ const rowAt = (y: number) => {
   const i = rows.findIndex((r) => y < r.y + r.h);
   return i < 0 ? rows.length - 1 : Math.max(0, i);
 };
-function brushStart(e: { pageX: number; pageY: number; locationY: number }, t: number, track?: number, part?: Part) {
-  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false };
+function brushStart(
+  e: { pageX: number; pageY: number; locationY: number; modifiers?: { shift: boolean; platform: boolean } },
+  t: number,
+  track?: number,
+  part?: Part,
+) {
+  const adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false, adding };
 }
 function brushMove(e: { pageX: number; pageY: number }) {
   const b = brush;
@@ -421,9 +427,11 @@ function brushEnd() {
   const b = brush;
   brush = null;
   if (!b || b.moved) return;
-  // a tap: on an element, pick it; anywhere else, let the selection go; either way, see that frame
-  if (b.part) pickLayer(b.part.scene, b.part.layer);
-  else selection.set(null);
+  // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
+  // go; either way, see that frame
+  if (b.part && b.adding) toggleLayer(b.part.scene, b.part.layer);
+  else if (b.part) pickLayer(b.part.scene, b.part.layer);
+  else if (!b.adding) selection.set(null);
   seek(b.t0);
 }
 
@@ -766,11 +774,21 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 /** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
+  if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
-  if (p.start === undefined || p.end === undefined || !s || s.scope !== 'layer' || s.scene !== p.scene || s.layer !== p.layer || s.from === undefined)
+  if (
+    p.start === undefined ||
+    p.end === undefined ||
+    !s ||
+    s.scope !== 'layer' ||
+    s.layers ||
+    s.scene !== p.scene ||
+    s.layer !== p.layer ||
+    s.from === undefined
+  )
     return false;
   return s.from > p.start + 1e-3 || (s.to ?? s.from) < p.end - 1e-3;
 };
