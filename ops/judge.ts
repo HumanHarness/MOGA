@@ -4,6 +4,7 @@
 // It cannot see motion: the motion rules audit that from the document's numbers. Notes are saved as feedback (feedback.ts) with author "judge", where agents and people already read them.
 // The judge never edits the document beyond its own notes.
 import fs from 'node:fs';
+import { fromCompletion, recordUsage } from './usage.ts';
 import path from 'node:path';
 import type { Doc, Note } from '../core/types.ts';
 import { asNote, notesOf, statusOf } from './feedback.ts';
@@ -158,7 +159,14 @@ The two images are contact sheets of the key frames, light theme then dark theme
       temperature: 0.2,
     }),
   });
-  const body = (await res.json().catch(() => ({}))) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } };
+  const body = (await res.json().catch(() => ({}))) as {
+    choices?: { message?: { content?: string } }[];
+    error?: { message?: string };
+    usage?: unknown;
+    model?: string;
+  };
+  const used = fromCompletion(/opencode\.ai/.test(JUDGE.url) ? 'opencode-go' : new URL(JUDGE.url).hostname, body.model || JUDGE.model, body.usage);
+  if (used) recordUsage({ ...used, engine: 'judge', purpose: 'judge', billing: used.billing ?? 'key', project: ctx.project.name });
   if (!res.ok) throw new Error(`judge: ${JUDGE.model} answered ${res.status}: ${body.error?.message || JSON.stringify(body).slice(0, 300)}`);
   const v = parse(body.choices?.[0]?.message?.content || '', duration);
 

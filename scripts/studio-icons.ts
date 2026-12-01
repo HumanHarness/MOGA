@@ -78,6 +78,8 @@ export const ICONS = [
   'mouse-pointer-click',
   'palette',
   'keyboard',
+  'chart-column-stacked',
+  'refresh-cw',
   'star',
   'server',
   'sliders-horizontal',

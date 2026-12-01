@@ -2,10 +2,12 @@
 // brought a key for) and DeepSeek on OpenCode Go both run it. MOGA's operations reach the model as functions from a
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
+import { fromCompletion } from '../ops/usage.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
 export type Tools = { list(): Promise<Tool[]>; call(name: string, input: unknown): Promise<{ ok: boolean; text: string }>; close(): void };
-export type Api = { url: string; key: string; model: string; headers?: Record<string, string> };
+/** `provider` names the service in the usage ledger (a ProviderId). */
+export type Api = { url: string; key: string; model: string; provider: string; headers?: Record<string, string> };
 
 type Msg = {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -42,6 +44,8 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       });
       const body = rec(await res.json().catch(() => ({})));
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
+      const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
+      if (used) on({ kind: 'usage', usage: used, billing: used.billing ?? 'key' });
       const msg = rec(rec(body.choices?.[0]).message);
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({

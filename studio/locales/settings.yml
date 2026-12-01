@@ -154,6 +154,9 @@ settings.section.projects:
 settings.section.rating:
   en: 'Rating dimensions'
   zh: '评价维度'
+settings.section.usage:
+  en: 'Usage'
+  zh: '用量'
 settings.seed:
   en: 'Theme colour'
   zh: '主题色'
