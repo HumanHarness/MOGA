@@ -97,11 +97,18 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const composition = u.searchParams.get('composition') || '';
     // an older version (a commit), to show a change before and after
     const version = u.searchParams.get('version');
-    const doc = version
-      ? stageDocAt(project, version, asset ? { asset, lang } : { composition, lang })
-      : asset
-        ? project.assetDoc(asset, lang)
-        : project.stageDoc(composition, lang);
+    let doc;
+    try {
+      doc = version
+        ? stageDocAt(project, version, asset ? { asset, lang } : { composition, lang })
+        : asset
+          ? project.assetDoc(asset, lang)
+          : project.stageDoc(composition, lang);
+    } catch (e) {
+      // not in that version (or not at all): an answer the compare can tell apart from a failure
+      json(res, 404, { error: (e as Error).message });
+      return true;
+    }
     json(res, 200, { doc, tokens: project.tokens() });
     return true;
   }

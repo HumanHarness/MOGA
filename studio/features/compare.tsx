@@ -93,13 +93,20 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
   const t = () => Math.max(0, playhead() + (props.delta ?? 0));
   let web: WebViewRef | null = null;
   const ready = signal(false);
-  const missing = signal(false);
+  /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
+  const why = signal<'loading' | 'missing' | 'failed'>('loading');
+  /** The version's length: past its end (a scene deleted, the video shorter) it holds its last frame, not a blank. */
+  const length = signal(Infinity);
+  const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
+  let tries = 0;
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const load = () => {
     const t = target();
     if (!t) return;
     const alone = (scope() === 'alone' && t.asset) || !t.composition;
     const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
+    const n = ++tries;
+    why.set('loading');
     const msg = {
       type: 'load',
       ...what,
@@ -114,11 +121,15 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
       void fetch(
         `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
       )
-        .then((r) => r.json())
-        .then((s: { doc?: unknown; tokens?: unknown }) => post(s.doc ? { ...msg, ...s } : msg))
-        .catch(() => post(msg));
-    // a version without it (an element, a composition that is new) never says loaded
-    setTimeout(() => missing.set(!ready()), 2500);
+        .then(async (r) => {
+          const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
+          // the server answers 404 when the version has no such composition or asset
+          if (s.doc) post({ ...msg, ...s });
+          else if (n === tries) why.set(r.status === 404 ? 'missing' : 'failed');
+        })
+        .catch(() => n === tries && why.set('failed'));
+    // slow or stuck: say so, rather than claim the version lacks it
+    setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
   };
   effect(() => {
     target();
@@ -130,13 +141,13 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
   });
   effect(() => post({ type: 'theme', theme: mode() }));
   effect(() => {
-    if (ready()) post({ type: 'frame', t: t() });
+    if (ready()) post({ type: 'frame', t: at() });
   });
   effect(() => {
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
   });
   const message = (data: string) => {
-    let m: { type: string };
+    let m: { type: string; duration?: number; message?: string };
     try {
       m = JSON.parse(data);
     } catch {
@@ -144,11 +155,11 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
     }
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
+      length.set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
-      missing.set(false);
-      post({ type: 'frame', t: t() });
+      post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    }
+    } else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
@@ -166,7 +177,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {missing() ? tr('compare.missing') : tr('common.loading')}
+            {why() === 'missing' ? tr('compare.missing') : why() === 'failed' ? tr('compare.failed') : tr('common.loading')}
           </Text>
         </View>
       </If>

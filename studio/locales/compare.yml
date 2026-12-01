@@ -25,6 +25,9 @@ compare.drag:
 compare.enter:
   en: 'enters'
   zh: '入场'
+compare.failed:
+  en: 'This version did not load'
+  zh: '这个版本没能加载出来'
 compare.items:
   en: '%{n} items'
   zh: '%{n} 项'
