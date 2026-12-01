@@ -237,9 +237,10 @@ export function Palette() {
     <Dialog
       open={paletteOpen()}
       onOpenChange={({ open }) => !open && close()}
+      // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
       accessibilityLabel={tr('palette.label')}
       style={{ width: PALETTE_WIDTH, marginTop: PALETTE_TOP, maxHeight: windowSize().height - 2 * PALETTE_TOP }}
-      class="mx-auto gap-(--space-2) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-3) shadow-lg"
+      class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="palette"
     >
@@ -248,6 +249,7 @@ export function Palette() {
         onChange={query.set}
         onSubmit={() => paletteOpen() && choose(false)}
         autoFocus
+        large
         icon="search"
         label={tr('palette.label')}
         placeholder={tr('palette.placeholder')}
@@ -265,7 +267,7 @@ export function Palette() {
         {items().map((it, i) => (
           <>
             {it.group !== items()[i - 1]?.group ? (
-              <Text class="px-(--space-4) pb-(--space-1) pt-(--space-2) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+              <Text class="px-(--space-4) pb-(--space-1) pt-(--space-3) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
                 {tr(`palette.g.${it.group}`)}
               </Text>
             ) : null}
@@ -273,7 +275,7 @@ export function Palette() {
               ref={(r: ViewRef) => (rows[i] = r)}
               onPress={() => choose(false, i)}
               selected={i === hi()}
-              class="h-12 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
+              class="h-12 flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) hover:bg-accent selected:bg-secondary-container"
               accessibilityLabel={`${it.title} · ${it.detail}`}
               testID={`palette-row-${it.key}`}
             >
@@ -293,7 +295,7 @@ export function Palette() {
         ))}
       </Scroll>
       {/* what the keys do on the highlighted row */}
-      <View class="flex-row items-center gap-(--space-4) px-(--space-3) pt-(--space-1)" testID="palette-keys">
+      <View class="flex-row items-center gap-(--space-4) px-(--space-4) pt-(--space-1)" testID="palette-keys">
         <Keys keys={['up', 'down']} label={tr('palette.move')} />
         <Keys keys={['enter']} label={cur()?.cite ? tr('palette.preview') : tr('palette.open')} />
         {cur()?.cite ? <Keys keys={['shift+enter']} label={tr('palette.cite')} /> : null}
