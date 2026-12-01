@@ -117,7 +117,8 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     style: {
       description: '',
       colors: [{ color: 'rgb(246, 231, 193)', share: 1, as: 'background' }],
-      vars: { '--accent': '#3b5bdb' },
+      vars: { '--accent': '#3b5bdb', '--px': '4px' },
+      darkVars: { '--accent': '#8c9eff', '--px': '4px' },
       fonts: [{ family: 'Fusion Pixel', share: 0.8 }],
       radii: [{ radius: '0px 0px', count: 3 }],
       headings: ['托布 Tobs'],
@@ -140,7 +141,12 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
   assert.match(words, /<mention kind="site" name="tobs-dev" url="https:\/\/tobs.dev\/" title="Tobs">/);
   assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png"\/>/);
   assert.match(words, /background rgb\(246, 231, 193\) 100%/);
-  assert.match(words, /--accent: #3b5bdb/);
+  assert.match(words, /\{site\.tobs-dev\.accent\} #3b5bdb \/ dark #8c9eff/);
+  // its colours are tokens of the project, light and dark; a { light, dark } object is caught, not dropped silently
+  const tok = await run('list_tokens', { type: 'color' });
+  const accent = tok.find((t: { ref: string }) => t.ref === '{site.tobs-dev.accent}');
+  assert.deepEqual([accent.value, accent.dark], ['#3b5bdb', '#8c9eff']);
+  assert.ok(!tok.some((t: { ref: string }) => t.ref === '{site.tobs-dev.px}'));
   assert.match(words, /Fusion Pixel 80%/);
   await run('delete_site', { name: 'tobs-dev' });
   assert.ok(!fs.existsSync(dir));

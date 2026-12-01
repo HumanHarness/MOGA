@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
+import { sitesTokens } from './sites.ts';
 import { readTaste, type Taste } from './taste.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
@@ -85,9 +86,16 @@ export class Project {
     return readTaste(this.dir);
   }
   tokens(): TokenTree {
-    // m3e-kit's tokens, MOGA's video additions, the project's own (moga.json "tokens"), then the style's and TASTE.md's
+    // m3e-kit's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
+    // (moga.json "tokens"), then the style's and TASTE.md's
     const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
-    return MG.mergeTokens(readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')), readJSON(path.join(REPO, 'tokens/tokens.json')), own, this.taste().tokens);
+    return MG.mergeTokens(
+      readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')),
+      readJSON(path.join(REPO, 'tokens/tokens.json')),
+      sitesTokens(this.dir),
+      own,
+      this.taste().tokens,
+    );
   }
   // What the stage needs from the taste, folded into a doc: the colour scheme (the doc's own meta wins) and the
   // motion presets (a doc's own presets win).

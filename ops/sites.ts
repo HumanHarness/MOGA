@@ -9,7 +9,9 @@ import path from 'node:path';
 export type SiteStyle = {
   description: string;
   colors: { color: string; share: number; as: 'background' | 'text' | 'border' }[];
+  /** The :root custom properties as the page computes them in light, and (darkVars) in dark. */
   vars: Record<string, string>;
+  darkVars?: Record<string, string>;
   fonts: { family: string; share: number }[];
   radii: { radius: string; count: number }[];
   headings: string[];
@@ -44,6 +46,36 @@ export function siteName(u: string, taken: string[]): string {
   let n = stem;
   for (let k = 2; taken.includes(n); k++) n = `${stem}-${k}`;
   return n;
+}
+
+const COLOR = /^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([^)]*\)|oklch\([^)]*\))$/i;
+/**
+ * A site's colours as tokens, so a composition uses them like any other: every colour custom property becomes
+ * {site.<name>.<property>} with its dark value; a site without colour properties gives its most used background
+ * and text colours as bg-1… and ink-1….
+ */
+export function siteTokens(site: Site): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const add = (key: string, light: string, dark?: string) => {
+    out[key] = { $type: 'color', $value: light, ...(dark && dark !== light ? { $extensions: { dark } } : {}) };
+  };
+  for (const [k, v] of Object.entries(site.style.vars)) {
+    const key = k.replace(/^--/, '').replace(/[^A-Za-z0-9_-]+/g, '-');
+    const dark = site.style.darkVars?.[k];
+    if (key && COLOR.test(v)) add(key, v, dark && COLOR.test(dark) ? dark : undefined);
+  }
+  if (!Object.keys(out).length)
+    for (const as of ['background', 'text'] as const)
+      site.style.colors
+        .filter((c) => c.as === as)
+        .slice(0, 3)
+        .forEach((c, i) => add(`${as === 'background' ? 'bg' : 'ink'}-${i + 1}`, c.color));
+  return out;
+}
+/** Every kept site's colours under "site": merged into the project's tokens. */
+export function sitesTokens(project: string): Record<string, unknown> {
+  const sites = listSites(project);
+  return sites.length ? { site: Object.fromEntries(sites.map((s) => [s.name, siteTokens(s)])) } : {};
 }
 
 export function listSites(project: string): Site[] {
