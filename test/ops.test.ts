@@ -514,3 +514,25 @@ test('a scene held on footage is not a dead hold: the clip keeps playing', async
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('marks in the library count as taste cases next to review notes', async () => {
+  const e = await run('mark_example', {
+    verdict: 'bad',
+    scope: 'layer',
+    composition: 'teaser',
+    scene: 'intro',
+    layer: 'headline',
+    note: 'bounces too much',
+    still: false,
+  });
+  try {
+    // a mark is the same feedback record as a review note, so its case carries the record's own id
+    const c = (await run('cases', {})).find((x: any) => x.id === 'teaser#' + e.id);
+    assert.ok(c, 'the mark is a case');
+    assert.equal(c.verdict, 'bad');
+    assert.ok(c.layerType);
+    assert.match(c.text, /bounces/);
+  } finally {
+    await run('remove_example', { id: e.id }).catch(() => {});
+  }
+});

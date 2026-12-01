@@ -17,8 +17,13 @@ layer when the point is about one element (a card, a headline, a track); a note 
 { "id": "n1x2", "t": 3.2, "scene": "team", "layer": "card1", "text": "card bounces too much", "verdict": "bad", "author": "vain" }
 ```
 
-`add_note { composition, t, text, layer?, verdict?, tags? }` writes one; the Studio and the desktop app write the same
-shape. A bad case is also an open note to fix; a good case is a keeper and never counts as open.
+`add_note { composition, t, text, layer?, verdict?, tags? }` writes one. A bad case is also an open note to fix; a good
+case is a keeper and never counts as open.
+
+Marks in the library (`mark_example`, what the Studio's good and bad buttons write) are cases too: a mark on a
+composition counts with its layer (or its only circled layer), else its scene, and its note and tags are the words
+`distill` reads. Their case ids start with `library:`. Marks on a reference video are not cases of a composition; they
+say what to copy, and `compare { composition, example }` measures a copy against exactly that stretch and region.
 
 ## 2. Features
 
