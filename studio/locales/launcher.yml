@@ -47,8 +47,8 @@ launcher.look:
   en: 'Appearance and layout'
   zh: '外观与布局'
 launcher.look_body:
-  en: 'Pick now; you can change it in Settings later.'
-  zh: '现在选好，以后在设置里也能改。'
+  en: 'Pick once and confirm: the start screen will not ask again, and Settings can change it any time.'
+  zh: '选好后点「好了」，启动页就不再问，以后在设置里随时能改。'
 launcher.missing:
   en: 'Folder is gone: %{dir}'
   zh: '文件夹不见了：%{dir}'
@@ -103,3 +103,9 @@ launcher.wish:
 launcher.wish_placeholder:
   en: 'e.g. a 15-second opening film for my coffee shop, warm colours, ending on its name and address'
   zh: '比如：给我的咖啡店做一支 15 秒的开业短片，暖色调，结尾放店名和地址'
+launcher.change_ai:
+  en: 'Change'
+  zh: '换一个'
+launcher.look_done:
+  en: 'Done'
+  zh: '好了'
