@@ -42,8 +42,8 @@ for (const f of fs
   const all = variety(png, 0, 0, png.width, png.height);
   report(all > 8, `${f}: the window draws (${all} colours)`);
   if (f.startsWith('stage-')) {
-    // the upper middle of the stage alone: below it the selection card sits, and outside it the fps readout and the
-    // app's own chrome, which would add colours to a blank stage
+    // the upper left middle of the stage alone: below it the selection card sits, and in its top right corner the --fps
+    // readout (measured on macOS: x 1170-1332 of 1440), either of which would add colours to a blank stage
     const b = boxes.get(f);
     if (!b) {
       report(false, `${f}: run.log does not say where the stage is (run pnpm studio:native, which writes it)`);
@@ -51,7 +51,7 @@ for (const f of fs
     }
     const s = png.width / 1440;
     const [x, y, w, h] = b.map((n) => n * s);
-    const v = variety(png, Math.round(x + w * 0.15), Math.round(y + h * 0.1), Math.round(w * 0.7), Math.round(h * 0.4));
+    const v = variety(png, Math.round(x + w * 0.1), Math.round(y + h * 0.1), Math.round(w * 0.55), Math.round(h * 0.4));
     report(v > 4, `${f}: the preview shows the composition (${v} colours in the stage's upper middle)`);
   }
 }
