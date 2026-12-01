@@ -3,7 +3,10 @@
 //   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens? }  (doc and tokens inline: no stage server)   ← { type: "loaded", duration, fps, width, height }
 //   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
 //                                                            carries its bytes as a data: URL where the frame cannot fetch
-//   → { type: "frame", t }                                   paints time t
+//   → { type: "frame", t }                                   paints time t (and stops playing)
+//   → { type: "play", t }                                    plays from t on the stage's clock   ← { type: "time", t } each
+//                                                            frame painted, { type: "ended" } at the end
+//   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
 //   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
@@ -147,7 +150,19 @@ async function handle(m: Msg) {
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
+    window.MOGA.pause();
     drawSoon();
+  } else if (m.type === 'play' && typeof m.t === 'number') {
+    t = m.t;
+    window.MOGA.play(t, (at) => {
+      if (at === null) return reply({ type: 'ended' });
+      t = at;
+      applySolo();
+      reply({ type: 'time', t: at });
+    });
+  } else if (m.type === 'pause') {
+    t = window.MOGA.pause();
+    reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
   else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];

@@ -111,8 +111,11 @@ function onMessage(data: string) {
   if (m.type === 'hello') load();
   else if (m.type === 'loaded') {
     ready.set(true);
-    post({ type: 'frame', t: playhead() });
-  } else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
+    if (playing()) post({ type: 'play', t: playhead() });
+    else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'time' && playing()) playhead.set((m as { t: number }).t);
+  else if (m.type === 'ended') playing.set(false);
+  else if (m.type === 'hit') hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [] });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
@@ -156,16 +159,22 @@ effect(() => post({ type: 'theme', theme: mode() }));
 effect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
+// while it plays, the stage keeps the time and the playhead follows it
 effect(() => {
-  if (ready()) post({ type: 'frame', t: playhead() });
+  if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
-// play in real time from the playhead
+// play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
+// rate and frame-exact (the stage reports each one); a reference video is stepped from here
 let timer: ReturnType<typeof setInterval> | undefined;
 effect(() => {
   clearInterval(timer);
   if (!playing()) return;
-  const start = Date.now() - playhead() * 1000;
+  if (!reference()) {
+    if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
+    return;
+  }
+  const start = Date.now() - untracked(playhead) * 1000;
   timer = setInterval(() => {
     const d = timeline()?.duration ?? 0;
     const t = (Date.now() - start) / 1000;
