@@ -1,0 +1,49 @@
+// A reply as it happened: its thought, each tool on its own row by its name in the Studio's language, the text between
+// them, and what the reply took; then the send key from Settings (Enter sends; Ctrl/⌘+Enter, and Enter starts a line).
+// Against `moga serve` with the seeded project (node scripts/studio-seed.ts): nsh test --target web test/chat-steps.test.tsx
+import { expect, open, test } from 'nsh/test';
+
+const ZH = JSON.stringify({ ui: 'zh-CN' });
+const out = (name: string) => `../out/studio-nsh/${name}.png`;
+
+const opened = async (colorScheme: 'light' | 'dark', settings = ZH) => {
+  const app = await open('../App.tsx', {
+    locale: 'zh-CN',
+    width: 1440,
+    height: 900,
+    colorScheme,
+    network: 'live',
+    storage: { 'moga.settings': settings, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+  });
+  await app.waitFor('id:messages', { timeout: 20000 });
+  await app.press('id:sessions');
+  await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
+  await app.waitFor('id:messages', { timeout: 15000 });
+  return app;
+};
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`reply steps ${colorScheme}`, async () => {
+    const app = await opened(colorScheme);
+    await app.waitFor('id:thinking');
+    // each call on its own row, in order, by its Chinese name; nothing counted up as ×N
+    await app.waitFor('text:记录例子');
+    await app.waitFor('text:改文档');
+    await app.waitFor('text:改属性');
+    await app.waitFor('text:检查');
+    expect(app.shows('text:×')).toBe(false);
+    await app.waitFor('id:reply-stats');
+    await app.wait(1500);
+    await app.screenshot(out(`chat-steps-${colorScheme}`));
+  }, 90000);
+
+test('send key: Enter starts a line under Ctrl/⌘+Enter', async () => {
+  const app = await opened('light', JSON.stringify({ ui: 'zh-CN', send: 'mod-enter' }));
+  await app.type('id:composer', '第一行');
+  await app.keyboard.press('Enter');
+  await app.type('id:composer', '第二行');
+  await app.wait(300);
+  // still in the composer, on two lines: nothing was sent
+  expect(app.shows('id:reply-streaming')).toBe(false);
+  await app.screenshot(out('send-key-newline'));
+}, 90000);

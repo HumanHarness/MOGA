@@ -143,7 +143,9 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+/** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
+ * the order they happened. */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -155,6 +157,10 @@ export type Message = {
   engine?: string;
   model?: string;
   tools?: ToolCall[];
+  /** What the model thought, each at the length of the text and the number of tools that came before it. */
+  thinking?: { text: string; at: number; tools: number }[];
+  /** Once done: tokens in and out, and how long the reply took (ms). */
+  usage?: { input?: number; output?: number; ms?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';

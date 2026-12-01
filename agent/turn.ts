@@ -1,9 +1,13 @@
 // What one conversation turn takes and gives (DP8), shared by the engines and the loop they run API models with.
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+/** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
+ * the order they happened. */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
 /** Something the agent wants to do that the person's settings do not allow by themselves: a command, an edit. */
 export type Ask = { id: string; tool: string; input?: unknown; title?: string };
 export type TurnEvent =
   | { kind: 'text'; text: string }
+  /** What the model thought before it answered or called a tool, where the engine shows it. */
+  | { kind: 'thinking'; text: string }
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'ask'; ask: Ask }
   | { kind: 'answered'; id: string; allow: boolean };
@@ -23,4 +27,6 @@ export type TurnInput = {
   /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
   ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
 };
-export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
+/** Tokens a turn read (its input, cached or not, over every model call) and wrote (reasoning included). */
+export type Usage = { input?: number; output?: number };
+export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; usage?: Usage };

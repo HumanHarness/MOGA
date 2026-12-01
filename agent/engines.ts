@@ -15,8 +15,8 @@ import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { active, listModels, readProviders } from './providers.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
-export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
-import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
+export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult, Usage } from './turn.ts';
+import type { ToolCall, TurnEvent, TurnInput, TurnResult, Usage } from './turn.ts';
 /** A model an engine can answer with: Claude Code's (Opus, Sonnet, Haiku…), Codex's, an API's. */
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
@@ -123,6 +123,7 @@ const claude: Engine = {
     let text = '';
     let session: string | undefined;
     let model: string | undefined;
+    let usage: Usage | undefined;
     const tools: ToolCall[] = [];
     for await (const m of q) {
       const msg = rec(m);
@@ -132,6 +133,7 @@ const claude: Engine = {
       }
       if (msg.type === 'assistant')
         for (const b of rec(msg.message).content ?? []) {
+          if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
           if (b.type === 'text' && b.text) {
             text += (text ? '\n\n' : '') + b.text;
             on({ kind: 'text', text: b.text });
@@ -146,9 +148,14 @@ const claude: Engine = {
         session = msg.session_id ?? session;
         if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
         if (!text && msg.result) text = msg.result;
+        const u = rec(msg.usage);
+        usage = {
+          input: (Number(u.input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0),
+          output: Number(u.output_tokens) || 0,
+        };
       }
     }
-    return { text, session, tools, model };
+    return { text, session, tools, model, usage };
   },
 };
 
@@ -217,10 +224,11 @@ const codex: Engine = {
       let text = '';
       let thread = i.session;
       const tools: ToolCall[] = [];
+      const usage = { input: 0, output: 0 };
       const done = (err?: Error) => {
         child.kill('SIGTERM');
         if (err) reject(err);
-        else resolve({ text, session: thread, tools });
+        else resolve({ text, session: thread, tools, ...(usage.input || usage.output ? { usage } : {}) });
       };
       child.on('error', (e) => done(new Error(`Codex: ${e.message}`)));
       child.on('exit', (code) => pending.size && done(new Error(`Codex exited (${code}): ${stderr.trim()}`)));
@@ -249,8 +257,18 @@ const codex: Engine = {
           return;
         }
         const params = rec(m.params);
+        // each model call's tokens (`last`); their sum is the turn's
+        if (m.method === 'thread/tokenUsage/updated') {
+          const last = rec(rec(params.tokenUsage).last);
+          usage.input += Number(last.inputTokens) || 0;
+          usage.output += Number(last.outputTokens) || 0;
+        }
         if (m.method === 'item/completed') {
           const item = rec(params.item);
+          if (item.type === 'reasoning') {
+            const said = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])].join('\n\n');
+            if (said) on({ kind: 'thinking', text: said });
+          }
           if (item.type === 'agentMessage' && item.text) {
             text += (text ? '\n\n' : '') + item.text;
             on({ kind: 'text', text: item.text });

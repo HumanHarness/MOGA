@@ -27,6 +27,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     ];
     const calls: ToolCall[] = [];
     let text = '';
+    const usage = { input: 0, output: 0 };
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
       const res = await fetch(`${api.url}/chat/completions`, {
@@ -43,6 +44,9 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
       const body = rec(await res.json().catch(() => ({})));
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const msg = rec(rec(body.choices?.[0]).message);
+      usage.input += Number(rec(body.usage).prompt_tokens) || 0;
+      usage.output += Number(rec(body.usage).completion_tokens) || 0;
+      if (msg.reasoning_content) on({ kind: 'thinking', text: msg.reasoning_content });
       // DeepSeek's thinking models want their reasoning back with the tool calls it led to
       messages.push({
         role: 'assistant',
@@ -54,7 +58,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         text += (text ? '\n\n' : '') + msg.content;
         on({ kind: 'text', text: msg.content });
       }
-      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model };
+      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model, usage };
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -69,7 +73,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         messages.push({ role: 'tool', tool_call_id: tc.id, content: r.text.slice(0, 20000) || '(no output)' });
       }
     }
-    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model };
+    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, usage };
   } finally {
     tools.close();
   }

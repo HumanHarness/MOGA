@@ -175,6 +175,12 @@ settings.seed_body:
 settings.seed_label:
   en: 'Theme colour %{name}'
   zh: '主题色 %{name}'
+settings.send_key:
+  en: 'Send with'
+  zh: '发送消息'
+settings.send_key_body:
+  en: 'The key that sends a chat message. With Enter, Shift+Enter starts a new line; with Ctrl/⌘+Enter, Enter does.'
+  zh: '发送对话消息的按键。选 Enter 时 Shift+Enter 换行；选 Ctrl/⌘+Enter 时 Enter 换行。'
 settings.server:
   en: 'Server'
   zh: '服务器'
