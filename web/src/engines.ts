@@ -66,6 +66,7 @@ export const DESKTOP_ONLY = new Set([
   'list_engines',
   // keys are the person's to give, in Settings
   'list_providers',
+  'list_models',
   'set_provider',
 ]);
 

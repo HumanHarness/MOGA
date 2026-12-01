@@ -7,12 +7,23 @@ import puppeteer, { type BrowserWorker } from '@cloudflare/puppeteer';
 import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 
 // the ones agent/providers.ts marks browser: false
-const RELAYS: Record<string, string> = {
+export const RELAYS: Record<string, string> = {
   'opencode-go': 'https://opencode.ai/inference/go/v1',
   anthropic: 'https://api.anthropic.com/v1',
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  xai: 'https://api.x.ai/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  mistral: 'https://api.mistral.ai/v1',
+  moonshot: 'https://api.moonshot.cn/v1',
+  zhipu: 'https://open.bigmodel.cn/api/paas/v4',
+  qwen: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  siliconflow: 'https://api.siliconflow.cn/v1',
+  volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+  together: 'https://api.together.xyz/v1',
+  fireworks: 'https://api.fireworks.ai/inference/v1',
 };
-const FORWARD = ['authorization', 'content-type', 'accept', 'x-opencode-session'];
+// Anthropic's model list takes its key as x-api-key, with its version
+const FORWARD = ['authorization', 'content-type', 'accept', 'x-opencode-session', 'x-api-key', 'anthropic-version'];
 
 export async function relay(req: Request): Promise<Response> {
   const u = new URL(req.url);

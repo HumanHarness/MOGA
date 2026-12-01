@@ -50,3 +50,9 @@ test('capture opens only http(s) sites, only for pages on its own origin', async
   assert.equal((await post({ url: 'file:///etc/passwd' })).status, 400);
   assert.equal((await post({ url: 'not a url' })).status, 400);
 });
+
+test('every provider a page cannot call has a relay to its own URL', async () => {
+  const { RELAYS } = await import('../web/worker.ts');
+  const { PROVIDERS } = await import('../agent/providers.ts');
+  for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id], p.url, p.id);
+});

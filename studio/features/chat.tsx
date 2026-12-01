@@ -6,7 +6,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { Picker } from '../ui/select';
-import { engineBrand } from '../ui/brand';
+import { engineBrand, shortModelName } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
@@ -66,8 +66,18 @@ import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
-/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
-const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? engineLabel(e).split(' · ').pop()! : engineLabel(e));
+/** An engine as its list names it: the agent, or the model service and its model. */
+const fullName = (e: Engine) => ENGINE_NAME[e.id] ?? engineLabel(e);
+/** An engine as the composer's button names it: the model alone, without its maker's name (its mark shows that), as
+ * Tobs does: "deepseek-v4.1-flash" on OpenCode Go is "v4.1 flash". */
+const shortName = (e: Engine) => {
+  if (ENGINE_NAME[e.id]) return ENGINE_NAME[e.id]!;
+  const label = engineLabel(e);
+  return e.id === 'api' && label.includes(' · ') ? shortModelName(label.split(' · ').pop()!) : label;
+};
+/** Below these composer widths the approval choice, then the model, show their icon alone (Tobs' ICON_ONLY). */
+const APPROVAL_ICON_BELOW = 400;
+const MODEL_ICON_BELOW = 320;
 const TOOLS = new Set([
   'mark_example',
   'guard_example',
@@ -814,6 +824,8 @@ function Composer() {
     }
   };
   const over = signal(false);
+  // how wide the composer is, which says how much its buttons may say
+  const boxWidth = signal(Infinity);
   return (
     <View
       class="gap-(--space-3) p-(--space-4)"
@@ -914,6 +926,7 @@ function Composer() {
       <View
         ref={spot('composer-box')}
         class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
+        onLayout={(e) => boxWidth.set(e.bounds.size.width)}
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
@@ -974,11 +987,12 @@ function Composer() {
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
-          <ApprovalPicker />
-          {/* a long model name gives way (truncated) before the send button does */}
+          <ApprovalPicker compact={boxWidth() < APPROVAL_ICON_BELOW} />
+          {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
             <Picker
-              items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              items={engines().map((e) => ({ value: e.id, title: fullName(e), short: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              compact={boxWidth() < MODEL_ICON_BELOW}
               value={sendingTo()}
               placeholder={tr('chat.pick_model')}
               onChange={(v) => nextEngine.set(v as Engine['id'])}

@@ -154,13 +154,15 @@ export function setAutoApprove(on: boolean) {
   void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
 }
 /** Beside the model picker: whether each reply's changes wait for 同意, or stand by themselves. */
-export function ApprovalPicker() {
+/** Approve each change or all of them; with no room in the composer, its icon alone. */
+export function ApprovalPicker(props: { compact?: boolean }) {
   return (
     <Picker
       items={[
-        { value: 'review', title: tr('review.mode_review') },
-        { value: 'auto', title: tr('review.mode_auto') },
+        { value: 'review', title: tr('review.mode_review'), icon: 'shield-check' },
+        { value: 'auto', title: tr('review.mode_auto'), icon: 'check-check' },
       ]}
+      compact={props.compact}
       value={autoApprove() ? 'auto' : 'review'}
       onChange={(v) => setAutoApprove(v === 'auto')}
       label={tr('review.mode_label')}

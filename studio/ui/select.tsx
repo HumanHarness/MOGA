@@ -1,12 +1,16 @@
 // An M3 menu button: the chosen item's title and a chevron (or just an icon); the list opens as a menu under it.
+// Where room is short it shows the chosen item's short title (a model without its maker's name, as Tobs does), and
+// `compact` shrinks it to the item's mark alone, its title in a tooltip.
 import { Text, View } from 'nsh';
 import { Select } from 'nsh/base';
 import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
+import { Hint } from './button';
 
-/** A choice; a model or a provider carries its maker's mark (`brand`), shown before its title in the list and on the button. */
-export type PickerItem = { value: string; title: string; disabled?: boolean; brand?: Brand };
+/** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon, shown before
+ * its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
+export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName };
 
 export function Picker(props: {
   items: PickerItem[];
@@ -20,13 +24,17 @@ export function Picker(props: {
   icon?: IconName;
   /** The trailing half of an M3 split button (Button split): filled, its left corners small, a chevron alone. */
   split?: boolean;
+  /** No room for words: the chosen item's mark or icon alone, its title in a tooltip. */
+  compact?: boolean;
   testID?: string;
 }) {
   // the guide opens nothing: it points at the button and picks the item, as the menu would
   const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
   const chosen = () => props.items.find((i) => i.value === props.value);
-  const title = () => chosen()?.title ?? props.placeholder ?? '';
+  const title = () => chosen()?.short ?? chosen()?.title ?? props.placeholder ?? '';
   const branded = () => props.items.some((i) => i.brand);
+  const marked = () => branded() || props.items.some((i) => i.icon);
+  const mark = (i?: PickerItem) => (i?.icon && !i.brand ? <Icon name={i.icon} size={18} tone="muted-foreground" /> : <BrandIcon brand={i?.brand} size={18} />);
   return (
     <Select
       items={props.items}
@@ -37,10 +45,10 @@ export function Picker(props: {
       testID={props.testID}
       popupClass={`${props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
       renderItem={
-        branded()
+        marked()
           ? (e) => (
               <View class="flex-row items-center gap-(--space-3)">
-                <BrandIcon brand={props.items[e.index]?.brand} size={18} />
+                {mark(props.items[e.index])}
                 <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
                   {e.title}
                 </Text>
@@ -54,6 +62,14 @@ export function Picker(props: {
           <View ref={at} class="h-8 w-8 items-center justify-center rounded-l-(--radius-xs) rounded-r-(--radius-lg) bg-primary hover:bg-primary/90">
             <Icon name="chevron-down" size={16} tone="primary-foreground" />
           </View>
+        ) : props.compact && marked() ? (
+          <View
+            ref={at}
+            class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+            tooltip={<Hint>{chosen()?.title ?? props.label}</Hint>}
+          >
+            {mark(chosen())}
+          </View>
         ) : props.icon ? (
           <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
             <Icon name={props.icon} size={20} tone="muted-foreground" />
@@ -63,7 +79,7 @@ export function Picker(props: {
             ref={at}
             class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
-            {branded() && chosen() ? <BrandIcon brand={chosen()!.brand} size={18} /> : null}
+            {marked() && chosen() ? mark(chosen()) : null}
             <Text
               class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}
             >

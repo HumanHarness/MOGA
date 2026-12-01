@@ -6,7 +6,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { home } from '../ops/projects.ts';
 
-export type ProviderId = 'deepseek' | 'opencode-go' | 'openrouter' | 'anthropic' | 'openai' | 'gemini' | 'custom';
+export type ProviderId =
+  | 'deepseek'
+  | 'opencode-go'
+  | 'openrouter'
+  | 'anthropic'
+  | 'openai'
+  | 'gemini'
+  | 'xai'
+  | 'groq'
+  | 'mistral'
+  | 'moonshot'
+  | 'zhipu'
+  | 'qwen'
+  | 'siliconflow'
+  | 'volcengine'
+  | 'together'
+  | 'fireworks'
+  | 'ollama'
+  | 'lmstudio'
+  | 'custom';
 export type Provider = {
   id: ProviderId;
   label: string;
@@ -14,12 +33,18 @@ export type Provider = {
   url: string;
   /** Where a person makes a key. */
   keyUrl?: string;
-  /** Models offered before the provider's own list is read; the first is the default. */
+  /** Models offered before the provider's own list is read (no key yet, or it has no list); the first is the default. */
   models: string[];
   /** A web page may call it directly (CORS); otherwise the web version goes through its relay (web/worker.ts). */
   browser: boolean;
   /** Extra headers it wants. */
   headers?: Record<string, string>;
+  /** The environment variable a key is read from when none is saved. */
+  env?: string;
+  /** It runs on the person's own computer and takes no key. */
+  local?: boolean;
+  /** Its model list answers without a key. */
+  openList?: boolean;
 };
 
 export const PROVIDERS: Provider[] = [
@@ -30,14 +55,16 @@ export const PROVIDERS: Provider[] = [
     keyUrl: 'https://platform.deepseek.com/api_keys',
     models: ['deepseek-chat', 'deepseek-reasoner'],
     browser: true,
+    env: 'DEEPSEEK_API_KEY',
   },
   {
     id: 'opencode-go',
     label: 'OpenCode Go',
     url: 'https://opencode.ai/inference/go/v1',
     keyUrl: 'https://opencode.ai/auth',
-    models: ['deepseek-v4.1-flash', 'deepseek-v4.1-pro', 'kimi-k3', 'glm-5.1'],
+    models: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'kimi-k3.1-pro', 'glm-5.3'],
     browser: false,
+    env: 'OPENCODE_GO_API_KEY',
   },
   {
     id: 'openrouter',
@@ -47,6 +74,8 @@ export const PROVIDERS: Provider[] = [
     models: ['deepseek/deepseek-v4.1-flash', 'anthropic/claude-sonnet-5.5', 'openai/gpt-5.5', 'google/gemini-3-pro'],
     browser: true,
     headers: { 'x-title': 'MOGA' },
+    env: 'OPENROUTER_API_KEY',
+    openList: true,
   },
   {
     id: 'anthropic',
@@ -55,6 +84,7 @@ export const PROVIDERS: Provider[] = [
     keyUrl: 'https://console.anthropic.com/settings/keys',
     models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'],
     browser: false,
+    env: 'ANTHROPIC_API_KEY',
   },
   {
     id: 'openai',
@@ -63,6 +93,7 @@ export const PROVIDERS: Provider[] = [
     keyUrl: 'https://platform.openai.com/api-keys',
     models: ['gpt-5.5', 'gpt-5.5-mini'],
     browser: true,
+    env: 'OPENAI_API_KEY',
   },
   {
     id: 'gemini',
@@ -71,7 +102,100 @@ export const PROVIDERS: Provider[] = [
     keyUrl: 'https://aistudio.google.com/apikey',
     models: ['gemini-3-pro', 'gemini-3-flash'],
     browser: false,
+    env: 'GEMINI_API_KEY',
   },
+  {
+    id: 'xai',
+    label: 'xAI (Grok)',
+    url: 'https://api.x.ai/v1',
+    keyUrl: 'https://console.x.ai',
+    models: ['grok-4'],
+    browser: false,
+    env: 'XAI_API_KEY',
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    url: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys',
+    models: ['moonshotai/kimi-k2-instruct', 'openai/gpt-oss-120b'],
+    browser: false,
+    env: 'GROQ_API_KEY',
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral',
+    url: 'https://api.mistral.ai/v1',
+    keyUrl: 'https://console.mistral.ai/api-keys',
+    models: ['mistral-large-latest', 'mistral-medium-latest'],
+    browser: false,
+    env: 'MISTRAL_API_KEY',
+  },
+  {
+    id: 'moonshot',
+    label: 'Kimi (Moonshot)',
+    url: 'https://api.moonshot.cn/v1',
+    keyUrl: 'https://platform.moonshot.cn/console/api-keys',
+    models: ['kimi-k3', 'kimi-latest'],
+    browser: false,
+    env: 'MOONSHOT_API_KEY',
+  },
+  {
+    id: 'zhipu',
+    label: '智谱 GLM',
+    url: 'https://open.bigmodel.cn/api/paas/v4',
+    keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
+    models: ['glm-5.3', 'glm-5.3-flash'],
+    browser: false,
+    env: 'ZHIPU_API_KEY',
+  },
+  {
+    id: 'qwen',
+    label: '通义千问（阿里云百炼）',
+    url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1',
+    models: ['qwen4-max', 'qwen3.8-flash'],
+    browser: false,
+    env: 'DASHSCOPE_API_KEY',
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动 SiliconFlow',
+    url: 'https://api.siliconflow.cn/v1',
+    keyUrl: 'https://cloud.siliconflow.cn/account/ak',
+    models: ['deepseek-ai/DeepSeek-V4.1-Flash'],
+    browser: false,
+    env: 'SILICONFLOW_API_KEY',
+  },
+  {
+    id: 'volcengine',
+    label: '火山方舟（豆包）',
+    url: 'https://ark.cn-beijing.volces.com/api/v3',
+    keyUrl: 'https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey',
+    models: [],
+    browser: false,
+    env: 'ARK_API_KEY',
+  },
+  {
+    id: 'together',
+    label: 'Together AI',
+    url: 'https://api.together.xyz/v1',
+    keyUrl: 'https://api.together.ai/settings/api-keys',
+    models: ['deepseek-ai/DeepSeek-V4.1-Flash'],
+    browser: false,
+    env: 'TOGETHER_API_KEY',
+  },
+  {
+    id: 'fireworks',
+    label: 'Fireworks AI',
+    url: 'https://api.fireworks.ai/inference/v1',
+    keyUrl: 'https://app.fireworks.ai/settings/users/api-keys',
+    models: [],
+    browser: false,
+    env: 'FIREWORKS_API_KEY',
+  },
+  { id: 'ollama', label: 'Ollama（本机）', url: 'http://localhost:11434/v1', models: [], browser: true, local: true, openList: true },
+  { id: 'lmstudio', label: 'LM Studio（本机）', url: 'http://localhost:1234/v1', models: [], browser: true, local: true, openList: true },
   { id: 'custom', label: '自定义（OpenAI 兼容）', url: '', models: [], browser: true },
 ];
 export const providerOf = (id: string): Provider | undefined => PROVIDERS.find((p) => p.id === id);
@@ -105,12 +229,20 @@ export function endpoint(p: Provider, s: ProviderSettings): string {
   return (route.via?.(p) ?? own).replace(/\/$/, '');
 }
 
+/** The key a provider runs on: the one saved in Settings, else its environment variable; a local one needs none. */
+export function keyOf(p: Provider, s: ProviderSettings): string | undefined {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  return s.keys[p.id] || (p.env ? env?.[p.env] : undefined) || undefined;
+}
+/** Whether a provider can be called as things stand: a key, or none needed. */
+export const hasKey = (p: Provider, s: ProviderSettings) => !!(p.local || keyOf(p, s));
+
 export type Active = { provider: Provider; key: string; model: string; url: string; headers: Record<string, string> };
 /** The provider the `api` engine would use now, with its key and model, or why there is none. */
 export function active(s = readProviders()): Active | { missing: string } {
   const p = s.active && providerOf(s.active);
   if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key' };
-  const key = s.keys[p.id] ?? (p.id === 'opencode-go' ? process.env.OPENCODE_GO_API_KEY : undefined);
+  const key = keyOf(p, s) ?? (p.local ? p.id : undefined);
   if (!key) return { missing: `${p.label} 还没有 key` };
   const url = endpoint(p, s);
   if (!url) return { missing: '自定义服务还没有地址' };
@@ -119,12 +251,78 @@ export function active(s = readProviders()): Active | { missing: string } {
   return { provider: p, key, model, url, headers: { ...p.headers } };
 }
 
-/** The models a key can use, from the provider's own list; a key the provider refuses is an error. */
+/** A model a provider offers: its id (what a request names) and, where the provider gives one, its name. */
+export type ModelInfo = { id: string; name?: string };
+
+// what a model list holds besides models to chat with
+const NOT_CHAT = /embed|whisper|tts|moderation|dall-e|rerank|transcri|realtime|sora|imagen|veo|^babbage|^davinci|-image|image-|audio/i;
+const CHAT_TYPES = new Set(['chat', 'language', 'llm', 'text']);
+
+/** A provider's own answer to "which models", in the shapes they give it (OpenAI's `data`, a bare list, Anthropic's
+ * `display_name`, Gemini's `models/` ids), without the ones that do not chat. */
+export function modelsOf(body: unknown): ModelInfo[] {
+  const b = body as { data?: unknown; models?: unknown };
+  const rows = (Array.isArray(body) ? body : Array.isArray(b?.data) ? b.data : Array.isArray(b?.models) ? b.models : []) as Record<string, unknown>[];
+  const seen = new Set<string>();
+  const out: ModelInfo[] = [];
+  for (const r of rows) {
+    const raw = typeof r?.id === 'string' ? r.id : typeof r?.name === 'string' && !r.id ? r.name : '';
+    const id = raw.replace(/^models\//, '');
+    if (!id || seen.has(id) || NOT_CHAT.test(id)) continue;
+    if (typeof r.type === 'string' && !CHAT_TYPES.has(r.type)) continue;
+    seen.add(id);
+    const name = [r.display_name, r.name].find((n): n is string => typeof n === 'string' && n !== raw && n !== id);
+    out.push(name ? { id, name } : { id });
+  }
+  return out;
+}
+
+const cache = new Map<string, { at: number; models: ModelInfo[] }>();
+const FRESH = 10 * 60_000;
+
+/** Every model a key can use, from the provider's own list (fetched again after ten minutes); a key the provider
+ * refuses is an error. A provider with no list, or one that cannot be reached, answers its suggested models. */
+export async function listModelInfo(
+  p: Provider,
+  key: string | undefined,
+  s: ProviderSettings,
+  signal?: AbortSignal,
+): Promise<{ models: ModelInfo[]; live: boolean }> {
+  const suggested = { models: p.models.map((id) => ({ id })), live: false };
+  const base = endpoint(p, s);
+  if (!base || (!key && !p.local && !p.openList)) return suggested;
+  const k = `${base}\n${key ?? ''}`;
+  const hit = cache.get(k);
+  if (hit && Date.now() - hit.at < FRESH) return { models: hit.models, live: true };
+  // Anthropic's list is its own API, with its own headers; the rest take the key as a bearer token
+  const headers: Record<string, string> =
+    p.id === 'anthropic'
+      ? { 'x-api-key': key ?? '', 'anthropic-version': '2023-06-01' }
+      : { ...(key && !p.local ? { authorization: `Bearer ${key}` } : {}), ...p.headers };
+  const all: ModelInfo[] = [];
+  let after = '';
+  for (let page = 0; page < 20; page++) {
+    const q = p.id === 'anthropic' ? `?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}` : '';
+    let res: Response;
+    try {
+      res = await fetch(`${base}/models${q}`, { headers, signal });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      return suggested; // a local server that is not running, or no network
+    }
+    if (res.status === 401 || res.status === 403) throw new Error(`${p.label} 不认这个 key（${res.status}）`);
+    if (!res.ok) return suggested; // the key may still work; some providers have no model list
+    const body = (await res.json().catch(() => ({}))) as { has_more?: boolean; last_id?: string };
+    all.push(...modelsOf(body));
+    if (!body.has_more || !body.last_id) break;
+    after = body.last_id;
+  }
+  if (!all.length) return suggested;
+  cache.set(k, { at: Date.now(), models: all });
+  return { models: all, live: true };
+}
+
+/** The ids of the models a key can use (listModelInfo). */
 export async function listModels(p: Provider, key: string, s: ProviderSettings, signal?: AbortSignal): Promise<string[]> {
-  const res = await fetch(`${endpoint(p, s)}/models`, { headers: { authorization: `Bearer ${key}`, ...p.headers }, signal });
-  if (res.status === 401 || res.status === 403) throw new Error(`${p.label} 不认这个 key（${res.status}）`);
-  if (!res.ok) return p.models; // the key may still work; some providers have no model list
-  const body = (await res.json().catch(() => ({}))) as { data?: { id: string }[] };
-  const ids = (body.data ?? []).map((m) => m.id).filter(Boolean);
-  return ids.length ? ids : p.models;
+  return (await listModelInfo(p, key, s, signal)).models.map((m) => m.id);
 }
