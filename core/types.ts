@@ -118,6 +118,8 @@ export type Note = {
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set, each with the value the person rejected: an agent may not set it back. */
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
+  anchor?: { offset: number; version: string };
 };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**

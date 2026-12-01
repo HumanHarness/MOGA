@@ -120,6 +120,7 @@ function Bar() {
  */
 const LANE = 28 + 4; // h-7 and the gap under it
 const areaH = signal(10000);
+const showResolved = signal(false);
 const cardH = signal(0);
 const STATE: Record<string, string> = { waiting: ' · 等你确认', accepted: ' · 你认可了', rejected: ' · 还没改好' };
 function NoteCard() {
@@ -153,6 +154,9 @@ function NoteCard() {
           <IconButton icon="x" label="关闭" size="sm" onPress={() => focused.set(null)} />
         </View>
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
+        <If when={note()!.changed}>
+          <Text class={small} testID="note-changed">{`说完之后这里又改过 ${note()!.changed} 处，这条可能已经过时`}</Text>
+        </If>
         <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
           <Text class={small}>{`处理：${note()!.resolution}`}</Text>
         </If>
@@ -193,7 +197,7 @@ function NoteCard() {
         </If>
         <If when={note()!.review === 'accepted'}>
           <Text class={small} testID="review-accepted">
-            {`你认可了这次修改${note()!.keep?.length ? `，保住 ${note()!.keep!.length} 项：之后不会被改回去` : ''}`}
+            {`你认可了这次修改${note()!.keep?.length ? `，记下了这 ${note()!.keep!.length} 处改动，Agent 之后改的时候会参考` : ''}`}
           </Text>
         </If>
         <If when={!judge() && (following() || note()!.status === 'open')}>
@@ -560,7 +564,7 @@ function Comments(props: { notes: Note[]; pps: number; testID: string }) {
             accessibilityLabel={`批注：${n.text}`}
             testID={`note-${n.id}`}
           >
-            <Icon name={n.author === 'judge' ? 'sparkles' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+            <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
             {w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
           </Press>
         );
@@ -695,7 +699,11 @@ export function TimelinePanel() {
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
   // people's comments and the model's findings each get a lane
-  const people = computed(() => (tl()?.notes ?? []).filter((n) => n.author !== 'judge'));
+  // like a document's comments: settled ones leave the track unless asked for; waiting ones stay until reviewed
+  const everyone = computed(() => (tl()?.notes ?? []).filter((n) => n.author !== 'judge' && !n.lost));
+  const live = (n: Note) => n.status === 'open' || n.review === 'waiting';
+  const people = computed(() => everyone().filter((n) => showResolved() || live(n)));
+  const settled = computed(() => everyone().filter((n) => !live(n)).length);
   const findings = computed(() => (tl()?.notes ?? []).filter((n) => n.author === 'judge'));
   return (
     <Panel testID="timeline">
@@ -719,7 +727,14 @@ export function TimelinePanel() {
                 <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-              <HeaderCell title={`批注 ${people().filter((n) => n.status === 'open').length || ''}`} icon="message-square" row={ROW.lane} />
+              <HeaderCell
+                title={`批注 ${everyone().filter(live).length || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
+                icon="message-square"
+                row={ROW.lane}
+                onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}
+                selected={showResolved()}
+                testID="show-resolved"
+              />
               <HeaderCell title={`AI 评审 ${findings().filter((n) => !n.answer && n.status === 'open').length || ''}`} icon="sparkles" row={ROW.lane} />
               <HeaderCell title="评价" icon="thumbs-up" row={ROW.lane} />
             </View>

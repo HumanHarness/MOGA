@@ -1,5 +1,5 @@
 // The revision trail: a note is a thread (what was said, what the agent changed for it, the person's verdict), and a
-// fix the person accepted is kept: an agent cannot quietly set a value back to the one the person rejected.
+// fix the person accepted is remembered: an agent that sets a value back is reminded of that decision, not stopped.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
@@ -45,15 +45,17 @@ test('accepted: what the fixes changed is kept, from the first value to the last
   assert.deepEqual([k.rejected, k.accepted], [160, 240]);
 });
 
-test('an agent cannot set a kept value back to the rejected one: the change is undone and it is told why', async () => {
-  await assert.rejects(run('set_props', { ...logo, props: { fontSize: 160 } }, agent), /结尾 logo 太小/);
-  assert.equal(await size(), 240);
-  // other values stay free to change
-  await run('set_props', { ...logo, props: { fontSize: 220 } }, agent);
-  assert.equal(await size(), 220);
+test('setting an accepted value back is not blocked: the agent gets a reminder of the decision', async () => {
+  const r = await run('set_props', { ...logo, props: { fontSize: 160 } }, agent);
+  assert.equal(await size(), 160);
+  assert.match(r.reminder, /结尾 logo 太小/);
+  // only what the change itself did: the next change elsewhere is not reminded again
+  const r2 = await run('set_props', { composition: 'teaser', scene: 'intro', layer: 'headline', props: { y: 480 } }, agent);
+  assert.equal(r2.reminder, undefined);
+  await run('set_props', { ...logo, props: { fontSize: 240 } }, agent);
 });
 
-test('going back on purpose: the person, or an explicit restore, still can', async () => {
+test('the person can set it back too, with no reminder', async () => {
   await run('set_props', { ...logo, props: { fontSize: 160 } });
   assert.equal(await size(), 160);
 });

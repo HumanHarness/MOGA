@@ -68,6 +68,10 @@ test('an accepted fix says what it keeps (dark)', async () => {
   const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme: 'dark', network: 'live' });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
+  // settled comments leave the track, like resolved comments in a document, until asked for
+  await app.wait(300);
+  await app.screenshot(out('comments-hidden-dark'));
+  await app.press('id:show-resolved');
   await app.press('label:批注：按钮按下的时候形状来回变形');
   await app.waitFor('id:review-accepted', { timeout: 5000 });
   await app.wait(400);

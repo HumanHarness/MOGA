@@ -51,17 +51,15 @@ export function regressions(doc: Doc): { note: Note; path: string; value: unknow
   );
 }
 
-/** Throws when a change sets a kept value back: the caller undoes the change. */
-export function guard(p: Project, changed: string[]) {
-  for (const f of changed) {
-    const m = /^compositions\/(.+)\.json$/.exec(f);
-    if (!m || !p.list('compositions').includes(m[1])) continue;
-    const bad = regressions(p.get('compositions', m[1]));
-    if (bad.length)
-      throw new Error(
-        `refused, nothing was changed: this sets ${bad.map((b) => `${b.path} back to ${JSON.stringify(b.value)}`).join(', ')}, which the person rejected in note ${bad.map((b) => `${b.note.id} "${b.note.text}"`).join(', ')} and accepted a fix for. Read trail for what they want. Only if the person asks to go back, use restore.`,
-      );
-  }
+/**
+ * What a change set back to a value the person once rejected, as a reminder for the agent (never a block: the person
+ * may well have asked for the old value). Only what this change did, not what was already so before it.
+ */
+export function reminder(before: Doc | null, after: Doc): string | undefined {
+  const was = new Set((before ? regressions(before) : []).map((b) => `${b.note.id}${b.path}`));
+  const now = regressions(after).filter((b) => !was.has(`${b.note.id}${b.path}`));
+  if (!now.length) return undefined;
+  return `Heads-up: this set ${now.map((b) => `${b.path} back to ${JSON.stringify(b.value)}`).join(', ')}, the value the person moved away from in note ${now.map((b) => `${b.note.id} "${b.note.text}"`).join(', ')} (they accepted the fix). Fine if they asked for it; otherwise read trail and keep moving forward.`;
 }
 
 /** The story of a composition for an agent: each note's thread with what each change did, its review and what is kept. */

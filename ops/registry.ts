@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, type Target } from './project.ts';
+import { MG, applyPatch, type Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -20,7 +20,7 @@ import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
-import { guard, keepOf, trail } from './trail.ts';
+import { keepOf, reminder, trail } from './trail.ts';
 import { ENGINES } from '../agent/engines.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -236,6 +236,41 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
   const next = fn(draft) || draft;
   MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
   return ctx.project.put('compositions', name, next);
+}
+/**
+ * Where each note sits now: an anchored note follows its scene (its offset into it), is lost when its element is gone,
+ * and is stale when what it is about changed after it was said (changed: how many fields).
+ */
+function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
+  const file = `compositions/${composition}.json`;
+  const since = new Map<string, string[]>();
+  const changedSince = (v: string) => {
+    if (!since.has(v))
+      try {
+        since.set(
+          v,
+          history.diff(ctx.project, v, undefined, file).files.flatMap((f) => f.changes.map((x) => x.path).filter((p) => !p.startsWith('/notes'))),
+        );
+      } catch {
+        since.set(v, []);
+      }
+    return since.get(v)!;
+  };
+  return notes.map((n) => {
+    if (!n.anchor || !n.scene) return n;
+    const s = c.scenes.find((x) => x.id === n.scene);
+    const lost = !s || (n.layer !== undefined && !s.layers.some((l) => l.id === n.layer));
+    if (lost) return { ...n, lost: true };
+    const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
+    const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
+    const under = `/scenes/${n.scene}${n.layer ? `/layers/${n.layer}` : ''}`;
+    // moving the scene in the cut is not a change to what the note is about
+    const moved = new Set([`/scenes/${n.scene}/start`, `/scenes/${n.scene}/end`]);
+    // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
+    const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
+    const changed = changedSince(from).filter((p) => (p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
+    return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
+  });
 }
 function onNote(ctx: Context, composition: string, id: string, fn: (n: Note) => void): Note {
   let note: Note | undefined;
@@ -617,6 +652,11 @@ export const OPERATIONS: Operation[] = [
           ...(i.tags?.length ? { tags: i.tags } : {}),
           ...(i.refines ? { refines: i.refines } : {}),
         };
+        // where it sits is the element's, not the film's: it follows the scene when the cut moves, and knows the
+        // version it was said about, so a later change shows it may be out of date
+        const sc = c.scenes.find((s) => s.id === scene)!;
+        const at = history.checkpoint(ctx.project);
+        note!.anchor = { offset: +(i.t - sc.start).toFixed(3), version: at };
         d.notes = [...(d.notes || []), note!];
       });
       return note;
@@ -734,7 +774,7 @@ export const OPERATIONS: Operation[] = [
     name: 'trail',
     fr: 'FR7',
     description:
-      'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values kept from accepted fixes, which must not go back to what was rejected. Move forward from it: do not undo an earlier fix unless the person asks.',
+      'Read this before changing a composition: every note as a thread (what the person said, what each fix changed field by field, their verdict, follow-ups) and the values accepted fixes set. Move forward from it: do not undo an earlier fix on your own; when the person asks for an older value, do it.',
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
     run: (ctx, i) => trail(ctx.project, i.composition),
@@ -851,7 +891,7 @@ export const OPERATIONS: Operation[] = [
         scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
         tracks: [...tracks.values()],
         examples: examples.map(({ snapshot: _s, ...e }) => e),
-        notes: raw.notes || [],
+        notes: i.composition ? placeNotes(ctx, i.composition, c, (raw.notes || []) as Note[]) : [],
       };
     },
   },
@@ -2223,9 +2263,14 @@ export const registry = {
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
     const who = commitOf(ctx, name, i);
-    // an agent may not set back what the person accepted a fix for; going back on purpose is a restore
-    const check = who.author.kind === 'agent' && name !== 'restore' ? (changed: string[]) => guard(ctx.project, changed) : undefined;
-    const result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i), check) : await op.run(ctx, i);
+    // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
+    const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
+    const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
+    let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
+    if (comp && ctx.project.list('compositions').includes(comp)) {
+      const r = reminder(before, ctx.project.get('compositions', comp));
+      if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;
   },
