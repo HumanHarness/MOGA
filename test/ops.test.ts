@@ -477,6 +477,26 @@ test('a project adds Studio panels as plugins, and a refining note names what it
   assert.equal(precise.refines, n.id);
 });
 
+test('fast-forwarding footage (its in keyed linearly) is not linear motion', async () => {
+  const doc = await run('get_composition', { name: 'teaser' });
+  const keep = structuredClone(doc);
+  const s = doc.scenes[0];
+  s.layers.unshift({
+    id: 'clip',
+    type: 'video',
+    props: { src: '/media/clip.mp4', in: 0, x: 960, y: 540, w: 1920, h: 1080 },
+    anim: [{ prop: 'in', to: 14, at: 0.5, ease: 'linear', dur: 2 }],
+    bleed: true,
+  });
+  await run('put_composition', { name: 'teaser', composition: doc });
+  try {
+    const issues = (await run('lint', { composition: 'teaser', render: false })).issues;
+    assert.ok(!issues.some((x: any) => x.rule === 'motion/linear' && String(x.layer ?? x.where ?? x.message).includes('clip')));
+  } finally {
+    await run('put_composition', { name: 'teaser', composition: keep });
+  }
+});
+
 test('a scene held on footage is not a dead hold: the clip keeps playing', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);

@@ -33,7 +33,7 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
-/** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). */
+/** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
