@@ -10,7 +10,9 @@ import {
   type Info,
   type Lint,
   type Message,
+  type Dimension,
   type Note,
+  type Phrase,
   type Quote,
   type Ref,
   type Region,
@@ -79,17 +81,21 @@ export async function loadProject() {
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   if (!target) return;
-  const [tl, ex, tp, rf] = await Promise.all([
+  const [tl, ex, tp, rf, dm, ph] = await Promise.all([
     op<Timeline>('timeline', target),
     op<Example[]>('list_examples', {}),
     op<Template[]>('list_templates'),
     op<Reference[]>('list_references').catch(() => [] as Reference[]),
+    op<Dimension[]>('list_dimensions').catch(() => [] as Dimension[]),
+    op<Phrase[]>('list_phrases', { limit: 200 }).catch(() => [] as Phrase[]),
   ]);
   batch(() => {
     timeline.set(tl);
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
+    dimensions.set(dm);
+    phrases.set(ph);
   });
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
@@ -176,8 +182,20 @@ export type Selection = {
 export const selection = signal<Selection | null>(null);
 export const circling = signal(false);
 
-export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string) {
+/** The library's dimensions, and its reusable feedback, most used first. */
+export const dimensions = signal<Dimension[]>([]);
+export const phrases = signal<Phrase[]>([]);
+
+/** Scores on the dimensions and reusable phrases that go with a mark. */
+export type Rating = { scores?: Record<string, number>; phrases?: string[] };
+
+export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const { label: _l, box: _b, ...where } = s;
+  const said = {
+    ...(note ? { note } : {}),
+    ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
+    ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
+  };
   // on a reference: which seconds and which part of its frame
   if (reference()) {
     const from = where.from ?? where.t ?? playhead();
@@ -188,7 +206,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
       ...(to !== undefined ? { from: +from.toFixed(3), to: +to.toFixed(3) } : { t: +from.toFixed(3) }),
       ...(where.region ? { region: where.region } : {}),
       verdict,
-      note,
+      ...said,
     });
     await refresh();
     return e;
@@ -196,7 +214,7 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
   // in an asset's tab, the whole thing is the asset itself
   const target = composition() ? { composition: composition() } : { asset: asset() };
   const scope = !composition() && (where.scope === 'composition' || where.scope === 'frame') ? 'asset' : where.scope;
-  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, note });
+  const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
   await refresh();
   return e;
 }

@@ -169,3 +169,70 @@ test('every judgement has an address, and search finds things by words, path and
   );
   assert.ok((await run('search', { q: 'button', kind: 'asset' })).some((h: any) => h.id === 'ctaButton'));
 });
+
+test('marks are scored on the library dimensions, and feedback phrases are linked, counted and carry their tags', async () => {
+  await run('set_dimension', { id: '可读性', description: '文字能不能一眼读完', scale: { '1': '读不完', '5': '一眼读完' } });
+  await run('set_dimension', { id: 'rhythm' });
+  await assert.rejects(
+    run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', note: 'x', scores: { 品牌感: 2 }, still: false }),
+    /not defined/,
+  );
+  await assert.rejects(
+    run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', note: 'x', scores: { rhythm: 7 } }),
+    /1 to 5|<= 5/,
+  );
+  await assert.rejects(run('mark_example', { verdict: 'bad', scope: 'scene', composition: 'teaser', scene: 'team', still: false }), /note, or phrases/);
+
+  // said once in words, then picked by its id: one phrase, used twice, its tags travel with it
+  const a = await run('mark_example', {
+    verdict: 'bad',
+    scope: 'scene',
+    composition: 'teaser',
+    scene: 'team',
+    phrases: ['画面太简陋'],
+    tags: ['density'],
+    scores: { 可读性: 2 },
+    still: false,
+  });
+  assert.equal(a.note, '画面太简陋');
+  assert.deepEqual(a.scores, { 可读性: 2 });
+  const [ph] = await run('list_phrases', { q: '简陋' });
+  assert.equal(ph.text, '画面太简陋');
+  assert.deepEqual(ph.tags, ['density']);
+  const b = await run('mark_example', {
+    verdict: 'bad',
+    scope: 'scene',
+    composition: 'teaser',
+    scene: 'action',
+    phrases: [ph.id],
+    note: '卡片太空',
+    still: false,
+  });
+  assert.deepEqual(b.phrases, [ph.id]);
+  assert.ok(b.tags.includes('density'), 'the phrase brings its tag');
+  assert.equal((await run('list_phrases', { tag: 'density' }))[0].uses, 2);
+  // the same text again links rather than copies
+  await run('rate_example', { id: b.id, phrases: ['画面太简陋'], scores: { rhythm: 4, 可读性: 3 } });
+  assert.equal((await run('list_phrases', {})).filter((x: any) => x.text === '画面太简陋').length, 1);
+
+  // the library filters by score, by phrase, and search reads both
+  assert.deepEqual(
+    (await run('list_examples', { dimension: '可读性', max: 2 })).map((e: any) => e.id),
+    [a.id],
+  );
+  assert.equal((await run('list_examples', { phrase: ph.id })).length, 2);
+  const low = await run('search', { q: '可读性<=2', kind: 'example' });
+  assert.deepEqual(
+    low.map((h: any) => h.id),
+    [a.id],
+  );
+  assert.ok((await run('search', { q: '简陋' })).some((h: any) => h.kind === 'phrase'));
+  const dims = await run('list_dimensions', {});
+  assert.deepEqual(
+    dims.map((d: any) => [d.id, d.scored, d.mean]),
+    [
+      ['可读性', 2, 2.5],
+      ['rhythm', 1, 4],
+    ],
+  );
+});

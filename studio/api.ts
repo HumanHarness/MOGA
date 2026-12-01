@@ -36,6 +36,8 @@ export type Example = {
   /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
   address?: string;
   tags: string[];
+  scores?: Record<string, number>;
+  phrases?: string[];
   still?: string;
   guard?: { rule: string; how?: string };
   promoted?: { asset?: string; template?: string };
@@ -69,6 +71,10 @@ export type Timeline = {
 };
 export type Info = { name: string; compositions: { name: string; title: string; duration: number }[]; assets: string[]; langs: string[] };
 export type Reference = { path: string; name: string; duration: number; fps: number; width: number; height: number; good: string[]; bad: string[] };
+/** A dimension the library scores marks on, 1 to 5 (list_dimensions). */
+export type Dimension = { id: string; name: string; description?: string; scale?: Record<string, string>; scored?: number; mean?: number | null };
+/** Reusable feedback, linked by id rather than retyped (list_phrases). */
+export type Phrase = { id: string; text: string; verdict?: 'good' | 'bad'; dimension?: string; tags: string[]; uses: number };
 export type Template = { name: string; kind: 'clip' | 'track' | 'composition'; duration: number; description: string; from?: string };
 export type Lint = {
   errors: number;

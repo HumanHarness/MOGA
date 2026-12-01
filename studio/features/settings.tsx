@@ -7,8 +7,9 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { server, DEFAULT_SERVER } from '../api';
-import { defaultEngine, engines, info, lang, loadProject, mode, saveSettings, setMode } from '../store';
+import { IconButton } from '../ui/button';
+import { op, server, DEFAULT_SERVER } from '../api';
+import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, setMode } from '../store';
 import { panels, subs, toggleSub } from '../panels';
 
 function Row(props: { title: string; body?: string; children?: JSX.Element }) {
@@ -25,6 +26,7 @@ function Row(props: { title: string; body?: string; children?: JSX.Element }) {
 
 export function SettingsPane() {
   const address = signal(server());
+  const dimension = signal('');
   return (
     <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pb-(--space-4)" testID="settings">
       <Row title="外观">
@@ -57,6 +59,41 @@ export function SettingsPane() {
           outlined
           testID="settings-engine"
         />
+      </Row>
+      <Row title="评价维度" body="整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。">
+        <View class="gap-(--space-2)">
+          {dimensions().map((d) => (
+            <View class="h-10 flex-row items-center gap-(--space-3)" testID={`dimension-${d.id}`}>
+              <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{d.name}</Text>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {d.scored ? `${d.scored} 条 · 平均 ${d.mean}` : '还没打过分'}
+              </Text>
+              <IconButton
+                icon="x"
+                label={`删除维度 ${d.name}`}
+                size="sm"
+                onPress={async () => {
+                  await op('remove_dimension', { id: d.id });
+                  await refresh();
+                }}
+              />
+            </View>
+          ))}
+          <TextField
+            value={dimension()}
+            onChange={dimension.set}
+            onSubmit={async () => {
+              const id = dimension().trim();
+              if (!id) return;
+              await op('set_dimension', { id, name: id });
+              dimension.set('');
+              await refresh();
+            }}
+            label="新维度"
+            placeholder="例如 可读性、节奏、品牌感，回车添加"
+            testID="settings-dimension"
+          />
+        </View>
       </Row>
       <Row title="服务器" body={`Studio 通过它读写工程（moga serve）。默认 ${DEFAULT_SERVER}`}>
         <TextField

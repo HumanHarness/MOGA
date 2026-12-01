@@ -2,6 +2,7 @@
 //   library/examples/<id>.json   a judged example: good (an exemplar to reuse) or bad (a failure to never repeat)
 //   library/examples/<id>.png    the frame it was judged on, when one was rendered
 //   library/templates/<name>.json  a reusable clip, track or whole composition, promoted from a good example
+// Scores on the library's dimensions and reusable feedback phrases live in ratings.ts.
 // An example keeps a snapshot of exactly what was judged, so it still means something after the work is changed.
 // Bad examples are the visual equivalent of failing test cases: verification checks new work against them.
 import crypto from 'node:crypto';
@@ -41,6 +42,10 @@ export type Example = {
   /** The vaguer note or example this one makes precise (an agent naming the asset a person meant). */
   refines?: string;
   tags: string[];
+  /** Scores from 1 to 5 on the library's dimensions (library/dimensions.json), e.g. { 可读性: 2 }. */
+  scores?: Record<string, number>;
+  /** Reusable feedback it says (library/phrases.json ids), e.g. 画面太简陋, linked rather than retyped. */
+  phrases?: string[];
   author: string;
   createdAt: string;
   /** The judged frame, relative to the project. */
@@ -160,7 +165,20 @@ export class Library {
     return path.join(this.dir('templates'), name + '.json');
   }
 
-  examples(f: { verdict?: Verdict; composition?: string; asset?: string; reference?: string; open?: boolean } = {}): Example[] {
+  examples(
+    f: {
+      verdict?: Verdict;
+      composition?: string;
+      asset?: string;
+      reference?: string;
+      open?: boolean;
+      /** Only marks scored on this dimension, within min..max. */
+      dimension?: string;
+      min?: number;
+      max?: number;
+      phrase?: string;
+    } = {},
+  ): Example[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
     return fs
@@ -173,7 +191,9 @@ export class Library {
           (!f.composition || e.composition === f.composition) &&
           (!f.asset || e.asset === f.asset) &&
           (!f.reference || e.reference === f.reference) &&
-          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)),
+          (!f.open || (e.verdict === 'bad' ? !e.guard : !e.promoted)) &&
+          (!f.phrase || !!e.phrases?.includes(f.phrase)) &&
+          (!f.dimension || (e.scores?.[f.dimension] !== undefined && e.scores[f.dimension] >= (f.min ?? 1) && e.scores[f.dimension] <= (f.max ?? 5))),
       )
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((e) => ({ ...e, address: addressOf(e) }));

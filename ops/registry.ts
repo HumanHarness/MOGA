@@ -10,6 +10,7 @@ import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { listReferences, probeReference, referenceFrame } from './references.ts';
+import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { listStyles, checkRule, writeRule } from './taste.ts';
 import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
@@ -45,6 +46,17 @@ const S = {
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
   reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (list_references)' },
+  scores: {
+    type: 'object',
+    additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
+    description: 'Scores from 1 to 5 on the dimensions the library defines (list_dimensions), e.g. { "可读性": 2, "节奏": 4 }',
+  },
+  phrases: {
+    type: 'array',
+    items: { type: 'string' },
+    description:
+      'Reusable feedback: phrase ids or texts (list_phrases). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
+  },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
   time: {
@@ -614,7 +626,7 @@ export const OPERATIONS: Operation[] = [
     mutates: true,
     input: {
       type: 'object',
-      required: ['verdict', 'scope', 'note'],
+      required: ['verdict', 'scope'],
       properties: {
         verdict: { enum: ['good', 'bad'] },
         scope: { enum: ['composition', 'range', 'frame', 'scene', 'track', 'layer', 'asset', 'reference'] },
@@ -634,8 +646,10 @@ export const OPERATIONS: Operation[] = [
           description: 'The circled part of the frame, in composition pixels (a reference: in its own pixels)',
         },
         layers: { type: 'array', items: { type: 'string' }, description: 'Layers inside the region' },
-        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence' },
+        note: { type: 'string', minLength: 1, description: 'What is good or bad about it, in a sentence (may be left out when phrases say it)' },
         tags: { type: 'array', items: { type: 'string' }, description: 'e.g. typing, cursor-click, transition' },
+        scores: S.scores,
+        phrases: S.phrases,
         mentions: { type: 'array', items: { type: 'string' }, description: 'Who it is addressed to; @names in the note are added' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
 
@@ -645,8 +659,17 @@ export const OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
-      const { still, ...rest } = i;
+      const { still, phrases: said, ...rest } = i;
       if (rest.region && rest.scope !== 'frame' && rest.scope !== 'reference') throw new Error('a region belongs to a frame: use scope frame with t');
+      rest.scores = checkScores(ctx.project, rest.scores);
+      if (!rest.scores) delete rest.scores;
+      if (!rest.note && !said?.length) throw new Error('say what is good or bad: a note, or phrases');
+      if (said?.length) {
+        const used = usePhrases(ctx.project, said, { verdict: rest.verdict, tags: rest.tags });
+        rest.phrases = used.ids;
+        rest.tags = [...new Set([...(rest.tags ?? []), ...used.tags])];
+        rest.note ??= used.texts.join('；');
+      }
       const e: Example = lib.make(rest as Parameters<Library['make']>[0]);
       if (still !== false && e.scope === 'reference') {
         const t = e.t ?? (e.from !== undefined ? (e.from + (e.to ?? e.from)) / 2 : 0);
@@ -675,21 +698,143 @@ export const OPERATIONS: Operation[] = [
       'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet.',
     input: {
       type: 'object',
-      properties: { verdict: { enum: ['good', 'bad'] }, composition: S.composition, asset: S.asset, reference: S.reference, open: { type: 'boolean' } },
+      properties: {
+        verdict: { enum: ['good', 'bad'] },
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        open: { type: 'boolean' },
+        dimension: { type: 'string', description: 'Only marks scored on this dimension (list_dimensions), between min and max' },
+        min: { type: 'integer', minimum: 1, maximum: 5 },
+        max: { type: 'integer', minimum: 1, maximum: 5 },
+        phrase: { type: 'string', description: 'Only marks that say this phrase (its id, list_phrases)' },
+      },
     },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
+  },
+  {
+    name: 'rate_example',
+    fr: 'FR1',
+    description:
+      'Add scores, reusable phrases, tags or a note to a judged example after the fact, e.g. scoring it on a dimension defined later. Scores merge (a dimension set again is replaced); phrases and tags are added.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        scores: S.scores,
+        phrases: S.phrases,
+        tags: { type: 'array', items: { type: 'string' } },
+        note: { type: 'string', minLength: 1 },
+      },
+    },
+    positional: ['id'],
+    run: (ctx, i) => {
+      const lib = new Library(ctx.project);
+      const e = lib.example(i.id);
+      const scores = checkScores(ctx.project, i.scores);
+      if (scores) e.scores = { ...e.scores, ...scores };
+      if (i.tags?.length) e.tags = [...new Set([...e.tags, ...i.tags])];
+      if (i.phrases?.length) {
+        const used = usePhrases(ctx.project, i.phrases, { verdict: e.verdict, tags: e.tags });
+        e.phrases = [...new Set([...(e.phrases ?? []), ...used.ids])];
+        e.tags = [...new Set([...e.tags, ...used.tags])];
+      }
+      if (i.note) e.note = i.note;
+      lib.save(e);
+      const { snapshot: _s, ...shown } = e;
+      return shown;
+    },
+  },
+  {
+    name: 'list_dimensions',
+    fr: 'FR1',
+    description:
+      'The dimensions this library judges along (e.g. 可读性, 节奏, 品牌感), each scored 1 to 5 on marks, with how many marks are scored on it and their mean.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const all = new Library(ctx.project).examples();
+      return dimensions(ctx.project).map((d) => {
+        const v = all.map((e) => e.scores?.[d.id]).filter((x): x is number => x !== undefined);
+        return { ...d, scored: v.length, mean: v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2) : null };
+      });
+    },
+  },
+  {
+    name: 'set_dimension',
+    fr: 'FR1',
+    description:
+      'Define or change a dimension to score marks on, for the whole library, e.g. { id: "可读性", description: "文字能不能一眼读完", scale: { "1": "读不完", "5": "一眼读完" } }.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'Short and stable: letters, digits, _ and -' },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        scale: { type: 'object', additionalProperties: { type: 'string' }, description: 'What 1 and 5 (and steps between) mean' },
+      },
+    },
+    positional: ['id'],
+    run: (ctx, i) => setDimension(ctx.project, { id: i.id, name: i.name ?? i.id, description: i.description, scale: i.scale }),
+  },
+  {
+    name: 'remove_dimension',
+    fr: 'FR1',
+    description: 'Stop scoring on a dimension. Scores already given stay on the marks.',
+    mutates: true,
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => (removeDimension(ctx.project, i.id), { removed: i.id }),
+  },
+  {
+    name: 'list_phrases',
+    fr: 'FR1',
+    description:
+      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example or rate_example.',
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string' },
+        tag: { type: 'string' },
+        verdict: { enum: ['good', 'bad'] },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+      },
+    },
+    positional: ['q'],
+    run: (ctx, i) => findPhrases(ctx.project, i),
+  },
+  {
+    name: 'set_phrase',
+    fr: 'FR1',
+    description: 'Edit a reusable phrase: its text, the verdict and dimension it speaks to, and the tags it goes with. Marks keep linking to it by id.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string' },
+        text: { type: 'string', minLength: 1 },
+        verdict: { enum: ['good', 'bad'] },
+        dimension: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    run: (ctx, i) => setPhrase(ctx.project, i as Parameters<typeof setPhrase>[1]),
   },
   {
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, judged examples (good and bad, by address, note, tags and @mentions) and templates. Every word must match somewhere (name, path, description, note, tag); "good" / "bad" (or 好 / 不好) narrow examples by verdict. Best matches first.',
+      'Find anything in the project by words: compositions, assets, reference videos, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag); "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. Best matches first.',
     input: {
       type: 'object',
       required: ['q'],
       properties: {
         q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
-        kind: { enum: ['composition', 'asset', 'reference', 'example', 'template'] },
+        kind: { enum: ['composition', 'asset', 'reference', 'example', 'template', 'phrase'] },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
@@ -699,8 +844,26 @@ export const OPERATIONS: Operation[] = [
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
-      const terms = words.filter((w) => !verdictWords[w]);
-      type Hit = { kind: string; id: string; title: string; address: string; detail?: string; verdict?: string; tags?: string[] };
+      // 可读性<=2, 节奏>=4, readability=3: marks scored that way on a dimension
+      const cmp = words.map((w) => /^(.+?)(<=|>=|=|<|>)([1-5])$/u.exec(w)).filter((m): m is RegExpExecArray => !!m);
+      const terms = words.filter((w) => !verdictWords[w] && !cmp.some((m) => m[0] === w));
+      const okScore = (sc?: Record<string, number>) =>
+        cmp.every(([, d, op, n]) => {
+          const v = Object.entries(sc ?? {}).find(([k]) => k.toLowerCase() === d)?.[1];
+          if (v === undefined) return false;
+          return op === '<=' ? v <= +n : op === '>=' ? v >= +n : op === '<' ? v < +n : op === '>' ? v > +n : v === +n;
+        });
+      const said = new Map(phrases(ctx.project).map((f) => [f.id, f.text]));
+      type Hit = {
+        kind: string;
+        id: string;
+        title: string;
+        address: string;
+        detail?: string;
+        verdict?: string;
+        tags?: string[];
+        scores?: Record<string, number>;
+      };
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
           const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
@@ -726,8 +889,18 @@ export const OPERATIONS: Operation[] = [
           title: e.note,
           address: e.address!,
           verdict: e.verdict,
-          tags: [...e.tags, ...(e.mentions ?? []).map((m) => '@' + m)],
+          tags: [...e.tags, ...(e.mentions ?? []).map((m) => '@' + m), ...(e.phrases ?? []).map((f) => said.get(f) ?? f)],
           detail: [e.layer, e.track, e.asset, ...(e.layers ?? [])].filter(Boolean).join(' '),
+          ...(e.scores ? { scores: e.scores } : {}),
+        })),
+        ...phrases(ctx.project).map((f) => ({
+          kind: 'phrase',
+          id: f.id,
+          title: f.text,
+          address: `phrase:${f.id}`,
+          detail: `用过 ${f.uses} 次${f.dimension ? ` · ${f.dimension}` : ''}`,
+          tags: f.tags,
+          ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
       ];
@@ -742,7 +915,7 @@ export const OPERATIONS: Operation[] = [
         return s || 1;
       };
       return all
-        .filter((h) => (!i.kind || h.kind === i.kind) && (!verdict || h.verdict === verdict))
+        .filter((h) => (!i.kind || h.kind === i.kind) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
         .map((h) => ({ ...h, score: score(h) }))
         .filter((h) => h.score > 0)
         .sort((a, b) => b.score - a.score)

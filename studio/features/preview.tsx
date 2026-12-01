@@ -15,6 +15,7 @@ import {
   circling,
   closeTab,
   composition,
+  dimensions,
   fmt,
   info,
   lang,
@@ -23,6 +24,7 @@ import {
   lint,
   mode,
   openTab,
+  phrases,
   playhead,
   playing,
   quote,
@@ -37,7 +39,24 @@ import { Icon, type IconName } from '../ui/icon';
 import { TextField } from '../ui/field';
 import { Panel, PanelHeader } from '../ui/panel';
 import { panels, subs, toggleSub } from '../panels';
-import { draft, levels, pickLayer, quoteSelection, seek, setEnd, solo, span, spanText, submit, writing } from './feedback';
+import {
+  canSubmit,
+  draft,
+  levels,
+  offered,
+  pick,
+  picked,
+  pickLayer,
+  quoteSelection,
+  scores,
+  seek,
+  setEnd,
+  solo,
+  span,
+  spanText,
+  submit,
+  writing,
+} from './feedback';
 import { frameAll, frameStretch } from './timeline';
 
 let web: WebViewRef | null = null;
@@ -389,8 +408,45 @@ function FeedbackCard(props: { width: number; height: number; room: { width: num
               testID="feedback-draft"
             />
           </View>
-          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!draft().trim()} testID="feedback-submit" />
+          <Button label={writing() === 'note' ? '发表' : '存档'} icon="check" size="sm" onPress={submit} disabled={!canSubmit()} testID="feedback-submit" />
         </View>
+        {/* reusable feedback: what was picked, and what was said before that fits what is being typed */}
+        <If when={writing() !== 'note' && (picked().length || offered().length)}>
+          <View class="flex-row flex-wrap gap-(--space-2)" testID="phrases">
+            {picked().map((id) => (
+              <Chip
+                label={phrases().find((p) => p.id === id)?.text ?? id}
+                icon="quote"
+                tone={writing() === 'good' ? 'good' : 'bad'}
+                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+              />
+            ))}
+            {offered().map((p) => (
+              <Chip label={`${p.text} · ${p.uses}`} icon="plus" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+            ))}
+          </View>
+        </If>
+        {/* a score from 1 to 5 on each dimension the library judges along; press again to clear */}
+        <If when={writing() !== 'note' && dimensions().length}>
+          <View class="gap-(--space-1)" testID="scores">
+            {dimensions().map((d) => (
+              <View class="flex-row items-center gap-(--space-2)">
+                <Text class="w-20 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{d.name}</Text>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <Chip
+                    label={String(n)}
+                    selected={scores()[d.id] === n}
+                    onPress={() => {
+                      const { [d.id]: cur, ...rest } = scores();
+                      scores.set(cur === n ? rest : { ...rest, [d.id]: n });
+                    }}
+                    testID={`score-${d.id}-${n}`}
+                  />
+                ))}
+              </View>
+            ))}
+          </View>
+        </If>
       </If>
     </View>
   );

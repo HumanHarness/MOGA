@@ -16,8 +16,28 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const ctx = createContext(dir);
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
-const good = await run('mark_example', { composition: 'teaser', scope: 'scene', scene: 'team', verdict: 'good', note: '三张卡片依次弹出，节奏刚好' });
-await run('mark_example', { composition: 'teaser', scope: 'frame', t: 2.2, verdict: 'bad', note: '标题停太久，最后半秒画面是死的' });
+// the library's dimensions, and feedback said before (reused by typing a few letters)
+for (const id of ['可读性', '节奏', '品牌感']) await run('set_dimension', { id });
+const good = await run('mark_example', {
+  composition: 'teaser',
+  scope: 'scene',
+  scene: 'team',
+  verdict: 'good',
+  note: '三张卡片依次弹出，节奏刚好',
+  phrases: ['节奏刚好'],
+  scores: { 节奏: 5 },
+  tags: ['cards'],
+});
+await run('mark_example', {
+  composition: 'teaser',
+  scope: 'frame',
+  t: 2.2,
+  verdict: 'bad',
+  note: '标题停太久，最后半秒画面是死的',
+  phrases: ['画面太简陋', '停太久'],
+  scores: { 节奏: 2, 可读性: 4 },
+  tags: ['title'],
+});
 await run('mark_example', { composition: 'teaser', scope: 'layer', scene: 'endcard', layer: 'logo', verdict: 'good', note: '收尾 logo 放大落定很干净' });
 const bad = await run('mark_example', {
   composition: 'teaser',

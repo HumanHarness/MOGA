@@ -3,7 +3,7 @@
 // follows), and what the person says about it: a comment, or good or bad.
 import { computed, effect, signal } from 'nsh';
 import type { Region, Timeline } from '../api';
-import { active, addNote, asset, composition, markExample, playhead, playing, quote, selection, timeline, type Selection } from '../store';
+import { active, addNote, asset, composition, markExample, phrases, playhead, playing, quote, selection, timeline, type Selection } from '../store';
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -90,22 +90,45 @@ export const spanText = computed(() => {
 // ---- saying something about it
 export const writing = signal<'note' | 'good' | 'bad' | null>(null);
 export const draft = signal('');
+/** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
+export const picked = signal<string[]>([]);
+export const scores = signal<Record<string, number>>({});
+const reset = () => {
+  writing.set(null);
+  draft.set('');
+  picked.set([]);
+  scores.set({});
+};
 // a half-written comment belongs to the tab it was started in
 effect(() => {
   active();
-  writing.set(null);
-  draft.set('');
+  reset();
 });
+
+/** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
+export const offered = computed(() => {
+  const w = writing();
+  if (w !== 'good' && w !== 'bad') return [];
+  const words = draft().toLowerCase().split(/\s+/).filter(Boolean);
+  return phrases()
+    .filter((p) => !picked().includes(p.id) && (!p.verdict || p.verdict === w))
+    .filter((p) => words.every((x) => `${p.text} ${p.tags.join(' ')}`.toLowerCase().includes(x)))
+    .slice(0, 4);
+});
+export const pick = (id: string) => {
+  picked.set([...picked(), id]);
+  draft.set('');
+};
+export const canSubmit = computed(() => !!draft().trim() || (writing() !== 'note' && picked().length > 0));
 
 export async function submit() {
   const text = draft().trim();
   const w = writing();
-  if (!text || !w) return;
+  if (!w || !canSubmit()) return;
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
   if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text);
-  else await markExample(s, w, text);
-  writing.set(null);
-  draft.set('');
+  else await markExample(s, w, text, { scores: scores(), phrases: picked() });
+  reset();
 }
 
 /** Puts what is selected into the composer, as a moment of the video with the component and the stretch named. */
