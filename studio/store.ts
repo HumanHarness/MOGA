@@ -484,7 +484,12 @@ export function unmention(r: Ref) {
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
 export const nextEngine = signal<Engine['id'] | null>(null);
 /** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
-export const sendingTo = computed<Engine['id'] | null>(() => nextEngine() ?? chat()?.engine ?? defaultEngine() ?? engines().find((e) => e.ok)?.id ?? null);
+// one that can answer: a conversation begun before any agent was set up (a model service added on the web's first
+// screen) goes to the one that now can
+export const sendingTo = computed<Engine['id'] | null>(() => {
+  const ok = (id?: Engine['id'] | null) => !!id && engines().some((e) => e.id === id && e.ok);
+  return [nextEngine(), chat()?.engine, defaultEngine()].find(ok) ?? engines().find((e) => e.ok)?.id ?? null;
+});
 
 export async function send(text: string, skill?: string) {
   let c = chat();

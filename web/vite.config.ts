@@ -50,6 +50,24 @@ function tabModules(): Plugin {
 // The page is the Studio itself: studio/ packaged for the web by NSH (`pnpm web:studio` writes it to web/.studio/),
 // with boot.ts started first so MOGA answers before the Studio asks.
 const STUDIO = path.join(web, '.studio');
+/**
+ * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
+ * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
+ */
+function bootTile(): string {
+  const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
+  const pts = (JSON.parse(fs.readFileSync(path.join(repo, 'studio/art/m3e-shapes.json'), 'utf8')) as Record<string, number[]>)['soft-burst']!;
+  // the splash's tile (112 px, corners a quarter of it) and its mark (63.9 % of the tile)
+  const T = 112,
+    M = T * 0.639,
+    o = (T - M) / 2;
+  let d = '';
+  for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
+  const vars = (t: 'light' | 'dark') =>
+    `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div>`;
+}
+
 function studioPage(): Plugin {
   let boot = '';
   let out = '';
@@ -76,6 +94,7 @@ function studioPage(): Plugin {
         html
           .replace('<html lang="en">', '<html lang="zh-CN">')
           .replace(/<title>[^<]*<\/title>/, '<title>MOGA · 在浏览器里试用</title>')
+          .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile()}`)
           .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
       );
     },

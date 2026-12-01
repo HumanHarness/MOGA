@@ -38,6 +38,8 @@ async function run() {
   // the Studio's own start script, named by the packaged page
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
+  // the launch animation has taken over from the tile shown while the Studio loaded (vite.config.ts bootTile)
+  setTimeout(() => document.getElementById('moga-boot')?.remove(), 4000);
 }
 
 run().catch((e: Error) => {
