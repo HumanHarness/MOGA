@@ -70,7 +70,7 @@ export function Splash() {
               style={{ width: TILE, height: TILE, borderRadius: TILE * 0.25 }}
               testID="splash-logo"
             >
-              <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} />
+              <LogoMark size={TILE * MARK} playing={() => phase() === 'loading'} clock />
             </View>
           </View>
           <View class="absolute inset-x-0 items-center" style={{ top: '50%', marginTop: TILE / 2 + 24, ...word.style }}>

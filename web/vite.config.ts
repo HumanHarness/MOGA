@@ -54,6 +54,9 @@ const STUDIO = path.join(web, '.studio');
  * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
  * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
  */
+/** One turn of the loading mark (studio/ui/logo.tsx SPIN, 140° a second), on the wall clock as the splash's mark is. */
+const SPIN_MS = (360 / 140) * 1000;
+
 function bootTile(): string {
   const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
   const pts = (JSON.parse(fs.readFileSync(path.join(repo, 'studio/art/m3e-shapes.json'), 'utf8')) as Record<string, number[]>)['soft-burst']!;
@@ -65,7 +68,7 @@ function bootTile(): string {
   for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
   const vars = (t: 'light' | 'dark') =>
     `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
-  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div>`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot path{transform-origin:${T / 2}px ${T / 2}px;animation:moga-spin ${SPIN_MS}ms linear infinite}@keyframes moga-spin{to{transform:rotate(360deg)}}#status .spinner{display:none}@media (prefers-reduced-motion:reduce){#moga-boot path{animation:none}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div><script>document.querySelector('#moga-boot path').style.animationDelay=-(Date.now()%${SPIN_MS})+'ms'</script>`;
 }
 
 function studioPage(): Plugin {
