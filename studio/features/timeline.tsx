@@ -9,7 +9,7 @@
 import { computed, effect, Scroll, signal, Text, View, type JSX } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
 import type { Example, Note, Timeline } from '../api';
@@ -120,7 +120,15 @@ function NoteCard() {
   const W = 380;
   // under the row of the feedback lane it sits in (the ruler and scenes are above), beside its start, kept inside the
   // panel: a long thread lifts the card over the lanes above rather than running off the bottom
-  const top = computed(() => Math.max(4, Math.min(LANE * 2 + FEED * ((note() && feedRow().get(`note-${note()!.id}`)) ?? 0) + FEED + 4, areaH() - cardH() - 8)));
+  const top = computed(() => {
+    const n = note();
+    const lanes = LANE * 2;
+    // on an element's block: under that track's row; on the feedback lane: under its row there
+    const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
+    const r = home ? rows[home.track] : undefined;
+    const y = r ? lanes + laneH() + 4 + r.y + r.h : lanes + FEED * ((n && feedRow().get(`note-${n.id}`)) ?? 0) + FEED + 4;
+    return Math.max(4, Math.min(y, areaH() - cardH() - 8));
+  });
   const x = computed(() => {
     const n = note();
     return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
@@ -517,7 +525,10 @@ function Handle(props: { end: 'from' | 'to' }) {
   );
 }
 
+/** A scene's block, and the good / bad marks on the whole scene as counts on it. */
 function Scenes(props: { tl: Timeline; pps: number }) {
+  const said = (id: string): FeedItem[] =>
+    props.tl.examples.filter((e) => e.scope === 'scene' && e.scene === id).map((e) => ({ key: `example-${e.id}`, t: 0, example: e }));
   return (
     <Lane row={ROW.lane} testID="scenes-lane">
       {props.tl.scenes.map((s) => (
@@ -527,14 +538,22 @@ function Scenes(props: { tl: Timeline; pps: number }) {
             pickScene(s.id);
           }}
           selected={same(selection(), { scope: 'scene', scene: s.id })}
-          class="absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
+          class="absolute top-(--space-1) bottom-(--space-1) flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
           style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
           accessibilityLabel={`场景 ${s.id}`}
           testID={`scene-${s.id}`}
         >
-          <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
+          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
             {s.id}
           </Text>
+          {counts(said(s.id)).map((c) => (
+            <View class="flex-row items-center gap-(--space-1)" testID={`scene-${c.kind}-${s.id}`}>
+              <Icon name={KIND_ICON[c.kind]} size={16} tone={c.kind === 'good' ? 'good-strong' : c.kind === 'bad' ? 'destructive' : 'muted-foreground'} />
+              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground group-selected:text-primary-foreground">
+                {c.n}
+              </Text>
+            </View>
+          ))}
         </Press>
       ))}
     </Lane>
@@ -554,93 +573,184 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
 };
 
 /**
- * Feedback, one lane: people's comments, the model's findings and good / bad marks are all things said about a moment
- * or a stretch, by a person or a model. The icon says what it is (a comment, a finding, a thumb) and who said it
- * (sparkles: the model); the colour says which way it leans. Chips that would overlap stack into rows.
+ * Feedback on the timeline is what was said about a stretch of time: a moment or a stretch of the film. What was said
+ * about one element sits on that element's block on its track, and about a scene on the scene, as a document's comments
+ * sit beside their words. The icon says what it is (a comment, a finding, a thumb) and who said it (sparkles: the
+ * model); the colour says which way it leans. Level of detail, as on a map: the lane is one row of chips, each at its
+ * start; chips that would touch gather into one chip with their counts, and pressing it zooms in until they part.
+ * Things said at the very same moment never part: pressing them opens them as a stack under the row. A stretch shows
+ * how far it reaches as a thin bar under the chips, in as many bars as stretches overlap, so it never covers a chip.
  */
 type FeedItem = { key: string; t: number; to?: number; note?: Note; example?: Example };
 const FEED = 28 + 4; // one row of the lane: h-7 and the gap under it
-const CHIP = 22; // a moment's chip, in pixels
-/** Which row each item sits in: the first row whose last chip ends before it starts. */
+const CHIP = 22; // a chip, in pixels
+const BAR = 6; // a stretch's bar under the chips, and the gap under it
+/** Which row an opened stack put an item in, and how tall the lane is. */
 const feedRow = signal(new Map<string, number>());
-function pack(items: FeedItem[], pps: number) {
+const laneH = signal(FEED - 4);
+/** The stack opened at one moment, by its first item's key. */
+const opened = signal<string | null>(null);
+/** Groups of items whose chips would touch, in time order: a group of one is drawn as itself, a larger one gathered. */
+function cluster(items: FeedItem[], pps: number) {
+  const groups: { items: FeedItem[]; t: number; end: number }[] = [];
+  for (const it of [...items].sort((a, b) => a.t - b.t)) {
+    const g = groups[groups.length - 1];
+    if (g && it.t < g.end + 2 / pps) {
+      g.items.push(it);
+      g.end = it.t + CHIP / pps;
+    } else groups.push({ items: [it], t: it.t, end: it.t + CHIP / pps });
+  }
+  return groups;
+}
+/** Bars for stretches: each in the first bar row free from where it starts. */
+function bars(items: FeedItem[]) {
   const ends: number[] = [];
   const row = new Map<string, number>();
-  for (const it of [...items].sort((a, b) => a.t - b.t)) {
-    const end = it.t + Math.max(CHIP, ((it.to ?? it.t) - it.t) * pps) / pps;
+  for (const it of items.filter((x) => x.to !== undefined && x.to > x.t).sort((a, b) => a.t - b.t)) {
     let r = ends.findIndex((e) => e <= it.t + 1e-6);
     if (r < 0) r = ends.push(0) - 1;
-    ends[r] = end + 2 / pps;
+    ends[r] = it.to!;
     row.set(it.key, r);
   }
-  return { row, rows: Math.max(1, ends.length) };
+  return { row, rows: ends.length };
+}
+type Kind = 'judge' | 'comment' | 'good' | 'bad';
+const KIND_ICON: Record<Kind, IconName> = { judge: 'sparkles', comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
+const kindOf = (it: FeedItem): Kind => (it.note ? (it.note.author === 'judge' ? 'judge' : 'comment') : it.example!.verdict === 'good' ? 'good' : 'bad');
+const counts = (items: FeedItem[]) => {
+  const c = new Map<Kind, number>();
+  for (const it of items) c.set(kindOf(it), (c.get(kindOf(it)) ?? 0) + 1);
+  return (['bad', 'judge', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
+};
+/** Several things said at once, as one chip: what kinds and how many. Pressing it frames them. */
+function Cluster(props: {
+  items: FeedItem[];
+  from: number;
+  to: number;
+  class: string;
+  style: Record<string, number>;
+  testID: string;
+  onPress?: () => void;
+}) {
+  return (
+    <Press
+      onPress={props.onPress ?? (() => frameStretch(props.from, Math.max(props.to, props.from + 0.4)))}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) bg-secondary-container px-(--space-2) hover:opacity-90 ${props.class}`}
+      style={props.style}
+      accessibilityLabel={`${props.items.length} 条反馈，放大看`}
+      tooltip={<Hint>{`${props.items.length} 条反馈，点一下放大`}</Hint>}
+      testID={props.testID}
+    >
+      {counts(props.items).map((c) => (
+        <View class="flex-row items-center gap-(--space-1)">
+          <Icon name={KIND_ICON[c.kind]} size={16} tone="on-secondary-container" />
+          <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-on-secondary-container">{c.n}</Text>
+        </View>
+      ))}
+    </Press>
+  );
+}
+/** One thing said: a comment or finding opens its card; a good / bad mark seeks to where it is. */
+function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record<string, number> }) {
+  const n = props.it.note;
+  if (n) {
+    const open = n.status === 'open';
+    return (
+      <Press
+        onPress={() => {
+          focused.set(n.id);
+          seek(n.t);
+        }}
+        selected={focused() === n.id}
+        class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${tint(n)} selected:opacity-100 ${props.class}`}
+        style={props.style}
+        accessibilityLabel={`${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}`}
+        testID={`note-${n.id}`}
+      >
+        <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+        {props.w > 60 ? (
+          <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text>
+        ) : null}
+      </Press>
+    );
+  }
+  const e = props.it.example!;
+  const good = e.verdict === 'good';
+  return (
+    <Press
+      onPress={() => seek(props.it.t)}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
+      style={props.style}
+      accessibilityLabel={`${good ? '正例' : '反例'}：${e.note}`}
+      testID={`verdict-${e.id}`}
+    >
+      <Icon name={good ? 'thumbs-up' : 'thumbs-down'} size={16} tone={good ? 'good-foreground' : 'bad-foreground'} />
+      {props.w > 60 ? (
+        <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${good ? 'text-good-foreground' : 'text-bad-foreground'}`}>
+          {e.note}
+        </Text>
+      ) : null}
+    </Press>
+  );
 }
 function Feedback(props: { items: FeedItem[]; pps: number }) {
-  const packed = computed(() => pack(props.items, props.pps));
-  effect(() => feedRow.set(packed().row));
+  const groups = computed(() => cluster(props.items, props.pps));
+  const bar = computed(() => bars(props.items));
+  // a stack opened at a moment the items still share; it closes by itself once they part (or are gone)
+  const stack = computed(() => groups().find((g) => g.items.length > 1 && g.items[0].key === opened()) ?? null);
+  const rows = computed(() => (stack() ? stack()!.items.length : 1));
+  const height = computed(() => rows() * FEED - 4 + (bar().rows ? bar().rows * BAR + 2 : 0));
+  effect(() => {
+    feedRow.set(new Map((stack()?.items ?? []).map((it, i) => [it.key, i])));
+    laneH.set(height());
+  });
+  // a chip reaches as far as its stretch, or the next chip, whichever is nearer
+  const next = (g: number) => (groups()[g + 1]?.t ?? Infinity) * props.pps - 4;
+  const chip = (it: FeedItem, top: number, g: number) => {
+    const reach = it.to !== undefined ? Math.min(it.to * props.pps, next(g)) : 0;
+    const w = Math.max(CHIP, reach - it.t * props.pps);
+    return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top, height: FEED - 12 }} />;
+  };
   return (
     <View>
-      <Lane row="" height={packed().rows * FEED - 4} testID="comments-lane" label="反馈">
-        {props.items.map((it) => {
-          const w = it.to !== undefined ? Math.max(CHIP, (it.to - it.t) * props.pps) : CHIP;
-          const top = (packed().row.get(it.key) ?? 0) * FEED + 4;
-          const style = { left: it.t * props.pps, width: w, top, height: FEED - 12 };
-          const n = it.note;
-          if (n) {
-            const open = n.status === 'open';
-            return (
-              <Press
-                onPress={() => {
-                  focused.set(n.id);
-                  seek(n.t);
-                }}
-                selected={focused() === n.id}
-                class={`absolute flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(n)} selected:opacity-100`}
-                style={style}
-                accessibilityLabel={`${n.author === 'judge' ? 'AI 评审' : '批注'}：${n.text}`}
-                testID={`note-${n.id}`}
-              >
-                <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
-                {w > 60 ? (
-                  <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text>
-                ) : null}
-              </Press>
-            );
-          }
-          const e = it.example!;
-          const good = e.verdict === 'good';
+      <Lane row="" height={height()} testID="comments-lane" label="反馈">
+        {groups().map((g, i) => {
+          if (g.items.length === 1) return chip(g.items[0], 4, i);
+          if (stack() === g) return <View>{g.items.map((it, r) => chip(it, r * FEED + 4, i))}</View>;
+          // gathered: zoom in on them, or, said at the same moment, open them as a stack
+          const from = g.t;
+          const to = Math.max(...g.items.map((it) => it.t));
+          const together = (to - from) * 24 * (props.pps / zoom()) < CHIP;
           return (
-            <Press
-              onPress={() => seek(it.t)}
-              class={`absolute flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${good ? 'bg-good' : 'bg-bad'}`}
-              style={style}
-              accessibilityLabel={`${good ? '正例' : '反例'}：${e.note}`}
-              testID={`verdict-${e.id}`}
-            >
-              <Icon name={good ? 'thumbs-up' : 'thumbs-down'} size={16} tone={good ? 'good-foreground' : 'bad-foreground'} />
-              {w > 60 ? (
-                <Text
-                  class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${good ? 'text-good-foreground' : 'text-bad-foreground'}`}
-                >
-                  {e.note}
-                </Text>
-              ) : null}
-            </Press>
+            <Cluster
+              items={g.items}
+              from={from}
+              to={to}
+              onPress={together || zoom() >= 24 ? () => opened.set(g.items[0].key) : undefined}
+              class="absolute"
+              style={{ left: g.t * props.pps, width: Math.max(CHIP, 24 + 32 * counts(g.items).length), top: 4, height: FEED - 12 }}
+              testID={`feed-cluster-${g.t.toFixed(2)}`}
+            />
           );
         })}
+        {props.items.map((it) =>
+          bar().row.has(it.key) ? (
+            <View
+              class={`absolute rounded-(--radius-full) ${kindOf(it) === 'good' ? 'bg-good-strong' : kindOf(it) === 'bad' || kindOf(it) === 'judge' ? 'bg-destructive' : 'bg-primary'} opacity-60`}
+              style={{ left: it.t * props.pps, width: Math.max(4, (it.to! - it.t) * props.pps), top: rows() * FEED + bar().row.get(it.key)! * BAR, height: BAR - 2 }}
+              testID={`feed-bar-${it.key}`}
+            />
+          ) : null,
+        )}
       </Lane>
     </View>
   );
 }
-/** Where a good / bad mark sits on the timeline: its moment, stretch or scene (a layer's or track's mark sits on its block). */
+/** Where a good / bad mark sits on the feedback lane: its moment or stretch (a scene's sits on the scene, an element's on its block). */
 function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | null {
   if (e.scope === 'frame') return { t: e.t ?? 0 };
   if (e.scope === 'range') return { t: e.from ?? 0, to: e.to };
   if (e.scope === 'reference') return e.from !== undefined ? { t: e.from, to: e.to } : { t: e.t ?? 0 };
-  if (e.scope === 'scene') {
-    const s = tl.scenes.find((x) => x.id === e.scene);
-    return s ? { t: s.start, to: s.end } : null;
-  }
   return null;
 }
 
@@ -656,14 +766,58 @@ const partial = (p: { scene: string; layer: string; start?: number; end?: number
   return s.from > p.start + 1e-3 || (s.to ?? s.from) < p.end - 1e-3;
 };
 
-function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number }) {
+type Block = Timeline['tracks'][number]['parts'][number];
+/** The block a note about one element sits on: that element's block in its scene, the one under its moment if several. */
+function homeOf(tl: Timeline, scene: string | undefined, layer: string | undefined, t?: number): { track: number; part: Block } | null {
+  if (!layer) return null;
+  let found: { track: number; part: Block } | null = null;
+  tl.tracks.forEach((tr, i) =>
+    tr.parts.forEach((p) => {
+      if (p.layer !== layer || (scene && p.scene !== scene)) return;
+      const under = t !== undefined && p.start <= t + 1e-6 && t < p.end;
+      if (!found || under) found = { track: i, part: p };
+    }),
+  );
+  return found;
+}
+/** What was said about one element, on its block: chips while they fit, else one chip of counts that frames it. */
+function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
+  const w = () => (props.p.end - props.p.start) * props.pps;
+  // the block keeps room for its icon and the start of its name
+  const fits = () => props.items.length * (CHIP + 2) + 64 <= w();
+  return (
+    <If when={props.items.length}>
+      {fits() ? (
+        <View class="flex-row gap-(--space-1)">
+          {props.items.map((it) => (
+            <FeedChip it={it} w={CHIP} class="" style={{ width: CHIP, height: CHIP }} />
+          ))}
+        </View>
+      ) : (
+        <Cluster
+          items={props.items}
+          from={props.p.start}
+          to={props.p.end}
+          class=""
+          style={{ height: CHIP }}
+          testID={`clip-feedback-${props.p.scene}-${props.p.layer}`}
+        />
+      )}
+    </If>
+  );
+}
+
+function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
-  const judged = (scene: string, layer: string) =>
-    props.tl.examples.filter((e) => e.track === t.track || (e.scope === 'layer' && e.scene === scene && e.layer === layer));
+  // a block drawn over another (the same element in the same stretch, say) carries what was said about the one under it
+  const covers = (a: Block, b: Block) => a.start <= b.start + 1e-6 && a.end >= b.end - 1e-6;
+  const shown = (p: Block) => {
+    const i = t.parts.indexOf(p);
+    return t.parts.some((q, j) => j > i && covers(q, p)) ? [] : t.parts.filter((q, j) => j <= i && (q === p || covers(p, q))).flatMap(props.said);
+  };
   return (
     <Lane row={ROW.track} testID={`track-${t.track}`} track={props.index}>
       {t.parts.map((p) => {
-        const marks = judged(p.scene, p.layer);
         return (
           <View
             onStartShouldSetResponder={() => true}
@@ -690,9 +844,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               >
                 {p.layer}
               </Text>
-              {marks.map((e) => (
-                <View class={`h-2 w-2 rounded-(--radius-full) ${e.verdict === 'good' ? 'bg-good-strong' : 'bg-destructive'}`} />
-              ))}
+              <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
           </View>
         );
@@ -738,7 +890,7 @@ export function TimelinePanel() {
     const t = tl();
     if (!t) return [];
     const out: FeedItem[] = notes()
-      .filter((n) => showResolved() || live(n))
+      .filter((n) => (showResolved() || live(n)) && !homeOf(t, n.scene, n.layer, n.t))
       .map((n) => ({ key: `note-${n.id}`, t: n.t, to: n.to, note: n }));
     for (const e of t.examples) {
       const s = exampleSpan(t, e);
@@ -746,7 +898,25 @@ export function TimelinePanel() {
     }
     return out;
   });
-  const feedRows = computed(() => pack(feed(), pps()).rows);
+  // what was said about one element, by its block
+  const said = computed(() => {
+    const t = tl();
+    const by = new Map<Block, FeedItem[]>();
+    if (!t) return by;
+    const put = (p: Block, it: FeedItem) => by.set(p, [...(by.get(p) ?? []), it]);
+    for (const n of notes()) {
+      const h = (showResolved() || live(n)) && homeOf(t, n.scene, n.layer, n.t);
+      if (h) put(h.part, { key: `note-${n.id}`, t: n.t, to: n.to, note: n });
+    }
+    for (const e of t.examples) {
+      const it = { key: `example-${e.id}`, t: e.from ?? e.t ?? 0, to: e.to, example: e };
+      if (e.scope === 'layer') {
+        const h = homeOf(t, e.scene, e.layer, e.t ?? e.from);
+        if (h) put(h.part, { ...it, t: it.t || h.part.start });
+      } else if (e.scope === 'track') for (const p of t.tracks.find((x) => x.track === e.track)?.parts ?? []) put(p, { ...it, t: p.start });
+    }
+    return by;
+  });
   return (
     <Panel testID="timeline">
       <Bar />
@@ -769,7 +939,7 @@ export function TimelinePanel() {
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`整段 · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell title="场景" icon="clapperboard" row={ROW.lane} />
-              <View style={{ height: feedRows() * FEED - 4 }} class="mb-(--space-1)">
+              <View style={{ height: laneH() }} class="mb-(--space-1)">
                 <HeaderCell
                   title={`反馈 ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? '收起' : '显示'}已解决 ${settled()}` : ''}`}
                   icon="message-square"
@@ -802,7 +972,7 @@ export function TimelinePanel() {
               </View>
               <View class="flex-1">
                 {tl()!.tracks.map((t, i) => (
-                  <Track tl={tl()!} t={t} pps={pps()} index={i} />
+                  <Track tl={tl()!} t={t} pps={pps()} index={i} said={(p) => said().get(p) ?? []} />
                 ))}
               </View>
             </View>

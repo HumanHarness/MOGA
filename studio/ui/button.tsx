@@ -61,7 +61,7 @@ export function Button(props: {
 
 type IconVariant = 'standard' | 'tonal' | 'filled';
 /** The bubble an icon button names itself in. */
-function Hint(props: { children: string }) {
+export function Hint(props: { children: string }) {
   return (
     <Tooltip class="max-w-72 rounded-(--radius-sm) bg-inverse-surface px-(--space-3) py-(--space-2)" delay={400}>
       <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-inverse-on-surface">{props.children}</Text>
