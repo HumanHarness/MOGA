@@ -405,4 +405,8 @@ test('show_in_studio points the Studio at a moment without changing the project'
   assert.equal(file.layer, 'cta');
   await assert.rejects(run('show_in_studio', { composition: 'nope' }), /no composition/);
   await assert.rejects(run('show_in_studio', {}), /say what to show/);
+  // or a walk-through of the Studio, played by itself for a recording
+  const g = await run('show_in_studio', { guide: 'studio', auto: true });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).guide, g.guide);
+  await assert.rejects(run('show_in_studio', { guide: 'nope' }));
 });

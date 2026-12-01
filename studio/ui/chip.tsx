@@ -2,6 +2,7 @@
 import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
+import { spot } from './spot';
 
 /** raised: neutral on a surface that is itself container-high, such as a floating card. */
 type ChipTone = 'neutral' | 'raised' | 'primary' | 'good' | 'bad';
@@ -55,10 +56,18 @@ export function Chip(props: {
     </View>
   );
   return props.onPress ? (
-    <Button onPress={props.onPress} selected={props.selected} testID={props.testID} class="rounded-(--radius-sm) active:opacity-80">
+    <Button
+      ref={spot(props.testID, () => props.onPress)}
+      onPress={props.onPress}
+      selected={props.selected}
+      testID={props.testID}
+      class="rounded-(--radius-sm) active:opacity-80"
+    >
       {body}
     </Button>
   ) : (
-    <View testID={props.testID}>{body}</View>
+    <View ref={spot(props.testID)} testID={props.testID}>
+      {body}
+    </View>
   );
 }

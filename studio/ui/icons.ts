@@ -66,6 +66,7 @@ import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
+import mousePointerClick from '../icons/mouse-pointer-click.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -135,5 +136,6 @@ export const ICONS = {
   'panel-bottom': panelBottom,
   video: video,
   'chevron-right': chevronRight,
+  'mouse-pointer-click': mousePointerClick,
 };
 export type IconName = keyof typeof ICONS;

@@ -7,7 +7,8 @@ import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { IconButton } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
+import { startGuide } from './guide';
 import { op, server, DEFAULT_SERVER } from '../api';
 import { defaultEngine, dimensions, engines, info, lang, loadProject, mode, refresh, saveSettings, setMode } from '../store';
 import { panels, subs, toggleSub } from '../panels';
@@ -140,6 +141,9 @@ export function SettingsPane() {
             { value: 'dark', label: '深色' },
           ]}
         />
+      </Row>
+      <Row title="导览" body="一个指针带你走一遍 Studio：每个地方是做什么的，并且真的点给你看。">
+        <Button label="看一遍" icon="mouse-pointer-click" variant="tonal" size="sm" onPress={() => startGuide('studio')} testID="settings-guide" />
       </Row>
       <Row title="预览语言" body="画面里的文字用哪种语言显示。翻译在工程的 locales/ 里。">
         <Picker

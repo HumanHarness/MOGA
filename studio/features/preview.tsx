@@ -6,6 +6,7 @@ import { computed, effect, Scroll, signal, Text, untracked, View, WebView, type 
 import { Button as Press, Input, Slider } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
+import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op } from '../api';
@@ -802,7 +803,7 @@ export function PreviewPane() {
       >
         <If when={showing()} else={<Empty icon="clapperboard" title="这个工程还没有合成" body="在对话里让 Agent 做一个，或者把别的工程里的合成导进来。" />}>
           <View style={{ width: size().width, height: size().height }}>
-            <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
+            <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
               <If when={stageHtml()}>
                 <WebView
                   ref={(r) => (web = r)}

@@ -5,7 +5,8 @@ import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
 import { DragSource } from '../ui/panel';
-import { isOpen, panels, PREVIEW, toggleSide, type PanelDef } from '../panels';
+import { spot } from '../ui/spot';
+import { isOpen, open, panels, PREVIEW, toggleSide, type PanelDef } from '../panels';
 
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id);
@@ -13,6 +14,8 @@ function Switch(props: { p: PanelDef }) {
   return (
     <DragSource id={props.p.id} movable={props.p.id !== PREVIEW}>
       <Press
+        // the guide's click on a switch shows the panel (a second click of a person's would hide it)
+        ref={spot(`rail-${props.p.id}`, () => () => open(props.p.id))}
         onPress={() => toggleSide(props.p.id)}
         selected={on()}
         accessibilityLabel={props.p.title}

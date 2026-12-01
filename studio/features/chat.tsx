@@ -3,6 +3,7 @@
 import { computed, effect, Image, keymap, Scroll, signal, Text, untracked, View } from 'nsh';
 import { Button as Press, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
+import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { Picker } from '../ui/select';
 import { TextField } from '../ui/field';
@@ -662,7 +663,11 @@ function Composer() {
         </Scroll>
       </If>
       {/* one rounded box is the field: what goes along, the words, then a row of @, /, the model and send */}
-      <View class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() ? 'bg-primary-container' : 'bg-muted'}`} testID="composer-box">
+      <View
+        ref={spot('composer-box')}
+        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() ? 'bg-primary-container' : 'bg-muted'}`}
+        testID="composer-box"
+      >
         <View class={`flex-row flex-wrap gap-(--space-2) ${hasChips() ? 'px-(--space-2) pt-(--space-2)' : ''}`} testID="draft-chips">
           <If when={focusRef()}>
             <Chip

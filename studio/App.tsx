@@ -42,6 +42,7 @@ import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { followProject } from './features/live';
+import { Guide } from './features/guide';
 
 registerPanel({ id: 'projects', title: '工程', icon: 'folder-open', place: 'side', order: 5, render: () => <ProjectsPane /> });
 registerPanel({ id: 'chat', title: '对话', icon: 'message-square', place: 'side', order: 10, render: () => <ChatPane /> });
@@ -277,6 +278,7 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       {notice() ? (
         <View class="absolute inset-x-0 bottom-(--space-6) items-center" style={{ pointerEvents: 'none' }}>
