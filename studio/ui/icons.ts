@@ -70,6 +70,7 @@ import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
+import chevronUp from '../icons/chevron-up.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
@@ -150,6 +151,7 @@ export const ICONS = {
   'panel-bottom': panelBottom,
   video: video,
   'chevron-right': chevronRight,
+  'chevron-up': chevronUp,
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,

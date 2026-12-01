@@ -81,7 +81,7 @@ export function Inbox() {
             <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-foreground">
               {opened() ? '收起' : `还有 ${shown().length - 1} 批待看`}
             </Text>
-            <Icon name={opened() ? 'chevron-right' : 'chevron-down'} size={16} tone="muted-foreground" />
+            <Icon name={opened() ? 'chevron-up' : 'chevron-down'} size={16} tone="muted-foreground" />
           </Press>
         </If>
         <If when={opened() && shown().length > SHOWN}>

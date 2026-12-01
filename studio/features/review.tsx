@@ -12,7 +12,23 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Batch, type Changes, type Message, type Unit } from '../api';
-import { composition as current, error, loadVersions, mention, openTab, playhead, playing, refresh, revision, send, tell, versions } from '../store';
+import {
+  active,
+  closeTab,
+  composition as current,
+  error,
+  loadVersions,
+  mention,
+  openTab,
+  tabs,
+  playhead,
+  playing,
+  refresh,
+  revision,
+  send,
+  tell,
+  versions,
+} from '../store';
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = signal<Record<string, Changes>>({});
@@ -55,7 +71,16 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
 const pending = (u: Unit) => !u.decision && u.now === 'after';
 
 // ---- the compare tab: a change before and after, on the composition (or asset) an element is in
-export type CompareTarget = { from: string; to: string; title: string; unit?: Unit; composition?: string; asset?: string };
+export type CompareTarget = {
+  from: string;
+  to: string;
+  title: string;
+  unit?: Unit;
+  composition?: string;
+  asset?: string;
+  /** Going through what waits: the compare tab in front gives way to this one, so tabs do not pile up. */
+  instead?: boolean;
+};
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
 /** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
@@ -77,7 +102,10 @@ export function openCompare(c: CompareTarget) {
   const composition = c.composition ?? u?.composition ?? (current() || undefined);
   const asset = c.asset ?? u?.asset;
   const on = composition ?? asset ?? '';
+  const was = active();
+  const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== `${c.from}..${c.to}:${on}`;
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
+  if (replace) closeTab(was);
   focused.set(u?.id ?? null);
   rejecting.set(false);
   if (u?.at !== undefined) {
@@ -153,7 +181,7 @@ export async function advance(from: string, to: string) {
   }
   const next = queue()[0];
   if (!next) return tell('改动都看完了');
-  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
 }
 /** Leaves the element looked at undecided and goes to the next one waiting (round to the first after the last). */
 export function skip(from: string, to: string, id: string | null) {
@@ -162,7 +190,7 @@ export function skip(from: string, to: string, id: string | null) {
   const k = q.findIndex((x) => x.b === mine && x.u.id === id);
   const next = q[(k + 1) % q.length];
   if (!next || (next.b.from === from && next.b.to === to && next.u.id === id)) return;
-  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u });
+  openCompare({ from: next.b.from, to: next.b.to, title: sourceOf(next.b), unit: next.u, instead: true });
 }
 async function after(from: string, to: string) {
   revision.update((n) => n + 1);
