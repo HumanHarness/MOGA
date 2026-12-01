@@ -56,7 +56,9 @@ void Storage.getItem('moga.layout').then((v) => {
 const save = () => void Storage.setItem('moga.layout', JSON.stringify({ shown: shown(), pins: pins(), moved: moved() }));
 
 export const dockOf = (p: PanelDef): Dock => moved()[p.id] ?? (p.place === 'side' ? 'left' : 'bottom');
-export const isOpen = (id: string) => !!shown()[id];
+/** The preview is a panel too, shown unless hidden; the others are hidden until opened. */
+export const PREVIEW = 'preview';
+export const isOpen = (id: string) => (id === PREVIEW ? shown()[id] !== false : !!shown()[id]);
 export const isPinned = (id: string) => pins().includes(id);
 /** The open panels of a dock, pinned ones first, in rail order. */
 export const inDock = (d: Dock) =>
@@ -66,7 +68,7 @@ export const inDock = (d: Dock) =>
 
 /** Shows a panel (hiding the other unpinned one in its dock), or hides it when it is showing. */
 export function toggle(id: string) {
-  if (shown()[id]) return hide(id);
+  if (isOpen(id)) return hide(id);
   open(id);
 }
 export function open(id: string) {

@@ -18,7 +18,7 @@ import { TimelinePanel } from './features/timeline';
 import { SettingsPane } from './features/settings';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
-import { draggingPanel, dropDock, inDock, isPinned, registerPanel, togglePin, type Dock, type PanelDef } from './panels';
+import { draggingPanel, dropDock, inDock, isOpen, isPinned, PREVIEW, registerPanel, togglePin, type Dock, type PanelDef } from './panels';
 import { error, loadChats, loadProject, mode, notice } from './store';
 import { projectId } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -91,6 +91,19 @@ function Column(props: { dock: 'left' | 'right' }) {
   );
 }
 
+/** The panels docked under the preview, side by side. */
+function Bottom() {
+  return (
+    <View class="flex-1 flex-row gap-(--panel-gap)">
+      {inDock('bottom').map((p) => (
+        <View class="flex-1">
+          <Framed p={p} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function App() {
   bindShortcuts();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
@@ -114,23 +127,22 @@ function App() {
       <ResizablePanelGroup axis="horizontal" class="flex-1 gap-(--panel-gap)" handleClass={H_HANDLE} handleAccessibilityLabel="调整面板宽度">
         <Column dock="left" />
         <ResizablePanel>
-          <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整子面板高度">
-            <ResizablePanel minSize={300} class="flex">
-              <PreviewPane />
-            </ResizablePanel>
-            {/* the panels under the preview, in a group of their own: an empty group takes no space at all */}
-            {inDock('bottom').length ? (
-              <ResizablePanel size={360} minSize={160} maxSize={640} class="flex">
-                <View class="flex-1 flex-row gap-(--panel-gap)">
-                  {inDock('bottom').map((p) => (
-                    <View class="flex-1">
-                      <Framed p={p} />
-                    </View>
-                  ))}
-                </View>
+          {isOpen(PREVIEW) ? (
+            <ResizablePanelGroup axis="vertical" class="flex-1 gap-(--panel-gap)" handleClass={V_HANDLE} handleAccessibilityLabel="调整子面板高度">
+              <ResizablePanel minSize={300} class="flex">
+                <PreviewPane />
               </ResizablePanel>
-            ) : null}
-          </ResizablePanelGroup>
+              {/* the panels under the preview, in a group of their own: an empty group takes no space at all */}
+              {inDock('bottom').length ? (
+                <ResizablePanel size={360} minSize={160} maxSize={640} class="flex">
+                  <Bottom />
+                </ResizablePanel>
+              ) : null}
+            </ResizablePanelGroup>
+          ) : (
+            // the preview put away: the panels under it have the whole height
+            <Bottom />
+          )}
         </ResizablePanel>
         {/* the right column, likewise a group of its own so that, empty, it leaves no gap */}
         {inDock('right').length ? (

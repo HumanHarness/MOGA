@@ -29,4 +29,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:handle-library', { x: -1100, y: 0 });
     await app.wait(500);
     expect(app.layout('id:panel-library')!.x).toBeLessThan(600);
+    // the preview is a panel too: put away, the timeline has the whole height; back, it is above again
+    const before = app.layout('id:timeline')!.height;
+    await app.press('id:rail-preview');
+    await app.wait(500);
+    expect(app.shows('id:stage')).toBe(false);
+    expect(app.layout('id:timeline')!.height).toBeGreaterThan(before + 200);
+    await app.screenshot(out(`layout-no-preview-${colorScheme}`));
+    await app.press('id:rail-preview');
+    await app.waitFor('id:stage');
   }, 90000);
