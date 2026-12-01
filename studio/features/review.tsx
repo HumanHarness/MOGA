@@ -57,9 +57,16 @@ const pending = (u: Unit) => !u.decision && u.now === 'after';
 export type CompareTarget = { from: string; to: string; title: string; unit?: Unit; composition?: string; asset?: string };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
-/** Where to stop on an element: moved in time, in the middle of its entrance (landed, both sides look alike); else landed. */
+/** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
+ * landing and the other's entrance when they don't overlap, else halfway between the two entrances. */
 export function momentOf(u: Unit) {
-  if ((u.change === 'retimed' || u.change === 'both') && u.after) return u.after.enter + Math.max(0, u.after.at - u.after.enter) * 0.4;
+  const b = u.before,
+    a = u.after;
+  if ((u.change === 'retimed' || u.change === 'both') && a && b) {
+    if (a.enter > b.at) return (b.at + a.enter) / 2;
+    if (b.enter > a.at) return (a.at + b.enter) / 2;
+    return (a.enter + b.enter) / 2;
+  }
   return u.at ?? 0;
 }
 /** Opens a change before and after in the preview, on one element when given: at the moment it has come in. */
