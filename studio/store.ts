@@ -176,7 +176,17 @@ export async function switchProject(id: string) {
 
 export async function refresh() {
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
-  if (!target) return;
+  // a project with nothing open yet (a new one) still has its media for @ and the library
+  if (!target) {
+    const [rf, md] = await Promise.all([
+      op<Reference[]>('list_references').catch(() => [] as Reference[]),
+      op<Media[]>('list_media').catch(() => [] as Media[]),
+    ]);
+    return batch(() => {
+      references.set(rf);
+      media.set(md);
+    });
+  }
   const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
     op<Timeline>('timeline', target),
     op<Example[]>('list_examples', {}),

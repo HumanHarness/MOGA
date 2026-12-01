@@ -545,7 +545,7 @@ function mentionOptions(query: string): Option[] {
       detail: { image: '图片', audio: '音频', subtitle: '字幕' }[m.kind],
       search: m.path,
       group: '素材',
-      icon: 'image',
+      icon: ({ image: 'image', audio: 'mic', subtitle: 'type' } as const)[m.kind] ?? 'image',
       ref: { kind: 'media', id: m.path, label: m.name },
     });
   for (const a of info()?.assets ?? [])

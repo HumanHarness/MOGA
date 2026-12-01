@@ -8,7 +8,8 @@ import { Button as Press } from 'nsh/base';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
-import { asking, engines, info, prefill } from '../store';
+import { asking, engines, info, playing, prefill } from '../store';
+import { Button } from '../ui/button';
 import { WEB } from '../api';
 import { ProviderSettings } from './providers';
 import { openSample, SAMPLE_NAME, startGuide } from './guide';
@@ -123,6 +124,19 @@ function WebStart() {
             选一家模型服务，粘贴你的 API key。key 只存在这个浏览器里，请求从你的浏览器直接发给那家服务。
           </Text>
           <ProviderSettings />
+          <View class="flex-row items-center gap-(--space-2) rounded-(--radius) bg-surface-container-high p-(--space-3)" testID="web-start-sample">
+            <Text class="flex-1 text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {info()?.name === SAMPLE_NAME ? '没有 key？先看看右边的样例工程，素材和时间线都能打开。' : '没有 key？先打开样例工程看看。'}
+            </Text>
+            <Button
+              label={info()?.name === SAMPLE_NAME ? '播放样例' : '打开样例'}
+              icon={info()?.name === SAMPLE_NAME ? 'play' : 'clapperboard'}
+              variant="tonal"
+              size="sm"
+              onPress={() => (info()?.name === SAMPLE_NAME ? playing.set(true) : void openSample())}
+              testID="web-start-sample-play"
+            />
+          </View>
         </View>
       </If>
       <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container p-(--space-4)" testID="web-start-site">

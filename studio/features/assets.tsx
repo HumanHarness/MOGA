@@ -147,6 +147,8 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   { id: 'web', label: '网站', icon: 'globe' },
 ];
 const media = signal<Media[]>([]);
+/** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
+const iconOf = (r: Row): IconName => (r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind]);
 const KIND_NAME: Record<Kind, string> = {
   composition: '合成',
   asset: '素材',
@@ -491,7 +493,7 @@ function ItemRow(props: { r: Row }) {
         accessibilityLabel={`${r.title}，${KIND_NAME[r.kind]}`}
         testID={`item-${r.kind}-${r.name}`}
       >
-        <Icon name={KIND_ICON[r.kind]} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+        <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
         <View class="flex-1 gap-(--space-1)">
           <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
           <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
@@ -605,7 +607,12 @@ export function AssetsPane() {
         <View class="flex-1">
           <TextField value={query()} onChange={query.set} label="搜索" placeholder="名字、标签、说过的话，搜所有文件夹" testID="browse-search" />
         </View>
-        <IconButton icon="plus" label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）" onPress={() => void importPicked()} testID="import" />
+        <IconButton
+          icon="plus"
+          label="导入：视频、图片、音频、字幕、动效（.json）、技能（.md）"
+          onPress={() => void importPicked().catch((e: Error) => tell(`导入没有成功：${e.message}`))}
+          testID="import"
+        />
         <IconButton
           icon="folder-code"
           label="添加代码库或网站：源码文件夹、Git 仓库，或照着做风格的官网网址"
