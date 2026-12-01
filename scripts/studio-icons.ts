@@ -73,6 +73,12 @@ export const ICONS = [
   'video',
   'chevron-right',
   'mouse-pointer-click',
+  'palette',
+  'keyboard',
+  'star',
+  'server',
+  'sliders-horizontal',
+  'panels-top-left',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

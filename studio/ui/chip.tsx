@@ -35,13 +35,21 @@ export function Chip(props: {
   selected?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
+  /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. */
+  size?: 'sm';
   testID?: string;
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
   const body = (
-    <View class={`h-7 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) ${BOX[tone()]}`}>
+    <View
+      class={`flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'h-6 gap-(--space-1) px-(--space-3)' : 'h-7 gap-(--space-2) px-(--space-3)'} ${BOX[tone()]}`}
+    >
       {props.icon ? <Icon name={props.icon} size={16} tone={ICON[tone()]} /> : null}
-      <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${TEXT[tone()]}`}>{props.label}</Text>
+      <Text
+        class={`${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
+      >
+        {props.label}
+      </Text>
       {props.onRemove ? (
         <Button
           onPress={props.onRemove}

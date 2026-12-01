@@ -1,5 +1,7 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, computed, setColorScheme, signal, Storage } from 'nsh';
+import { batch, computed, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import base from './theme.json';
+import themes from './themes.json';
 import {
   op,
   projectId,
@@ -87,16 +89,31 @@ export const mode = signal<'light' | 'dark'>('light');
 // conversations start with
 export const lang = signal<string | null>(null);
 export const defaultEngine = signal<Engine['id'] | null>(null);
+/** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
+export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
+export const scheme = signal<string>(DEFAULT_SCHEME);
+const applyScheme = (id: string) => {
+  const s = (themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>)[id];
+  setTheme(id === DEFAULT_SCHEME || !s ? null : { cssVars: { theme: base.cssVars.theme, light: s.light, dark: s.dark } });
+};
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
-  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null };
+  const s = JSON.parse(v) as { lang?: string | null; engine?: Engine['id'] | null; scheme?: string };
   lang.set(s.lang ?? null);
   defaultEngine.set(s.engine ?? null);
+  if (s.scheme) {
+    scheme.set(s.scheme);
+    applyScheme(s.scheme);
+  }
 });
-export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null }) {
+export function saveSettings(s: { lang?: string | null; engine?: Engine['id'] | null; scheme?: string }) {
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.engine !== undefined) defaultEngine.set(s.engine);
-  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine() }));
+  if (s.scheme !== undefined) {
+    scheme.set(s.scheme);
+    applyScheme(s.scheme);
+  }
+  void Storage.setItem('moga.settings', JSON.stringify({ lang: lang(), engine: defaultEngine(), scheme: scheme() }));
 }
 
 export function setMode(m: 'light' | 'dark') {

@@ -14,6 +14,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live' });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-settings');
+    await app.press('id:settings-nav-general');
     await app.press('id:settings-guide');
     // step 1: the conversation, lit, with its card beside it
     await app.waitFor('id:guide-card >> text:对话', { timeout: 5000 });
