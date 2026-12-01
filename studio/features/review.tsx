@@ -69,7 +69,19 @@ export function openCompare(c: CompareTarget) {
     playing.set(false);
     playhead.set(u.at);
   }
-  if (!changes()[keyOf(c.from, c.to)]) void loadChanges(c.from, c.to);
+  const ready = changes()[keyOf(c.from, c.to)];
+  const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
+  // opened on a whole step (from the history): look at the first element it changed, where it is
+  if (!u)
+    void load.then((all) => {
+      const first = all?.units.find((x) => x.at !== undefined && (!composition || x.composition === composition)) ?? all?.units[0];
+      if (!first || focused()) return;
+      focused.set(first.id);
+      if (first.at !== undefined) {
+        playing.set(false);
+        playhead.set(first.at);
+      }
+    });
 }
 
 async function after(from: string, to: string) {

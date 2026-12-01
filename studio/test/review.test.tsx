@@ -12,7 +12,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // the conversation is open at launch; pressing its switch would close it
     await app.waitFor('id:messages', { timeout: 15000 }).catch(() => app.press('label:对话'));
     await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
-    await app.wait(600);
+    // past the launch zoom
+    await app.wait(3000);
     await app.screenshot(out(`review-card-${colorScheme}`));
     // the logo the agent made bigger, before and after, side by side, then as a wipe and as onion skin
     await app.press('id:compare-c:teaser/endcard/logo');
