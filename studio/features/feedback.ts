@@ -25,6 +25,8 @@ export const seek = (t: number) => {
   playhead.set(Math.max(0, t));
 };
 
+const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
+
 // ---- choosing: every way of pointing ends in a Selection with the stretch it covers
 const partOf = (tl: Timeline, scene: string, layer: string) =>
   tl.tracks.flatMap((x) => x.parts.map((p) => ({ ...p, track: x.track }))).find((p) => p.scene === scene && p.layer === layer);
@@ -56,12 +58,21 @@ export function pickComposition() {
   selection.set({ scope: 'composition', from: 0, to: d, label: composition() ? `整段 ${composition()}` : `素材 ${asset()}` });
 }
 
+/** The whole frame at the playhead, of whatever the open tab shows: what a comment from the timeline's header is about. */
+export function pickFrame(t = playhead()) {
+  selection.set({ scope: 'frame', t: +t.toFixed(3), label: '画面' });
+}
+
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
 export const levels = computed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
   const out: { key: string; label: string; detail: string; active: boolean; go: () => void }[] = [];
+  // a frame (not a circled part of one) or a stretch picked on the ruler is its own innermost level
+  if (s.scope === 'frame' && !s.region)
+    out.push({ key: 'frame', label: `${(s.t ?? playhead()).toFixed(2)} s`, detail: '画面', active: true, go: () => pickFrame(s.t) });
+  if (s.scope === 'range') out.push({ key: 'range', label: secs(s.from ?? 0, s.to ?? 0), detail: '一段', active: true, go: () => {} });
   const layer = s.scope === 'layer' ? s.layer : undefined;
   const track = s.track ?? (layer && s.scene ? partOf(tl, s.scene, layer)?.track : undefined);
   if (layer && s.scene) out.push({ key: 'layer', label: layer, detail: '组件', active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
@@ -97,7 +108,6 @@ export function setEnd(end: 'from' | 'to', t: number) {
   else selection.set({ scope: 'frame', t: next.from, label: '画面' });
   seek(v);
 }
-const secs = (a: number, b: number) => (b > a ? `${a.toFixed(2)} – ${b.toFixed(2)} s` : `${a.toFixed(2)} s`);
 /** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
 export const spanText = computed(() => {
   const { from, to } = span();

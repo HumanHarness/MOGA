@@ -32,7 +32,7 @@ import {
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { Chip } from '../ui/chip';
-import { pickComposition, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, spanText, writing } from './feedback';
+import { pickComposition, pickFrame, pickLayer, pickScene, pickTrack, quoteSelection, seek, setEnd, span, writing } from './feedback';
 
 // row heights, shared by the header column and the lanes so they stay in line
 const ROW = { ruler: 'h-7', lane: 'h-7', track: 'h-10' } as const;
@@ -75,36 +75,28 @@ const TYPE_INK: Record<string, string> = {
   video: 'text-on-secondary-container',
 };
 
-// ---- the bar above the lanes: what is selected, the stretch it is about, and what to say about it
+// ---- the bar above the lanes: its title, a word about the current frame, and zoom
 const focused = signal<string | null>(null);
 
 function Bar() {
-  const tl = timeline;
-  const start = (w: 'note' | 'good' | 'bad') => writing.set(writing() === w ? null : w);
   return (
     <View>
       <PanelHeader icon="panel-bottom" title="时间线">
-        <Text
-          class="ml-(--space-3) flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
-          testID="timeline-selection"
-        >
-          {selection() ? `${selection()!.label} · ${spanText()}` : `画面 ${fmt(playhead(), tl()?.fps ?? 30)} · 在画面上点组件，或在这里点场景、素材、片段`}
-        </Text>
-        {/* with something selected the card beside it carries these; here they speak about the current frame */}
-        <If when={!selection() && !writing()}>
-          <If when={composition()}>
-            <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(selection())} testID="quote-selection" />
-            <Button
-              label="批注"
-              icon="message-square-plus"
-              variant={writing() === 'note' ? 'filled' : 'text'}
-              size="sm"
-              onPress={() => start('note')}
-              testID="comment"
-            />
-          </If>
-          <Button label="好" icon="thumbs-up" variant={writing() === 'good' ? 'filled' : 'tonal'} size="sm" onPress={() => start('good')} testID="mark-good" />
-          <Button label="不好" icon="thumbs-down" variant={writing() === 'bad' ? 'danger' : 'tonal'} size="sm" onPress={() => start('bad')} testID="mark-bad" />
+        <View class="flex-1" />
+        {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
+        <If when={composition() && !selection() && !writing()}>
+          <Button label="引用" icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
+          <Button
+            label="批注"
+            icon="message-square-plus"
+            variant="text"
+            size="sm"
+            onPress={() => {
+              pickFrame();
+              writing.set('note');
+            }}
+            testID="comment"
+          />
         </If>
         <View class="w-2" />
         <IconButton icon="zoom-out" label="缩小" size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
@@ -473,7 +465,10 @@ function Ruler(props: { pps: number; d: number }) {
     <Lane row={ROW.ruler} scrub={at} label="时间尺" testID="ruler">
       {r().out.map((k) => (
         <>
-          <View class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`} style={{ left: k.x, pointerEvents: 'none' }} />
+          <View
+            class={`absolute bottom-0 w-px ${k.major ? 'h-3 bg-muted-foreground/60' : 'h-1.5 bg-muted-foreground/25'}`}
+            style={{ left: k.x, pointerEvents: 'none' }}
+          />
           {k.major ? (
             <Text
               class="absolute top-(--space-2) text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground"
@@ -484,7 +479,11 @@ function Ruler(props: { pps: number; d: number }) {
           ) : null}
         </>
       ))}
-      <View class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive" style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }} testID="playhead" />
+      <View
+        class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive"
+        style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }}
+        testID="playhead"
+      />
       <If when={selection()}>
         <Handle end="from" />
         <Handle end="to" />
