@@ -761,7 +761,7 @@ test('pin freezes a composition: edits after it do not reach the pin, and releas
   assert.match(pin, /^teaser@\d+$/);
   const text = (d: any) => d.scenes[0].layers.find((l: any) => l.props?.text !== undefined)?.props.text;
   const before = text(ctx.project.stageDoc(pin));
-  const path = `/scenes/0/layers/${ctx.project.stageDoc('teaser').scenes[0].layers.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
+  const path = `/scenes/0/layers/${(ctx.project.stageDoc('teaser') as any).scenes[0].layers.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path, value: 'edited after the pin' }] });
   assert.equal(text(ctx.project.stageDoc('teaser')), 'edited after the pin');
   assert.equal(text(ctx.project.stageDoc(pin)), before);
