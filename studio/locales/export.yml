@@ -4,9 +4,6 @@ _version: 2
 export.add:
   en: 'Add to queue'
   zh: '加入队列'
-export.both:
-  en: 'Both'
-  zh: '都要'
 export.button:
   en: 'Export'
   zh: '导出'
@@ -25,9 +22,6 @@ export.codec_final:
 export.codec_web:
   en: 'Encoded in this browser (WebCodecs): MP4 · H.264 with sound, the same frames as the desktop app, only slower (WebM where the browser cannot encode H.264)'
   zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，带声音，画面和桌面版逐帧一致，只是慢一些（浏览器不支持 H.264 时为 WebM）'
-export.dark:
-  en: 'Dark'
-  zh: '深色'
 export.done:
   en: 'Exported %{file}'
   zh: '已导出 %{file}'
@@ -52,9 +46,6 @@ export.final:
 export.langs:
   en: 'Languages'
   zh: '语言'
-export.light:
-  en: 'Light'
-  zh: '浅色'
 export.quality:
   en: 'Quality'
   zh: '画质'
@@ -118,9 +109,6 @@ export.status_failed:
 export.summary:
   en: '%{n} video(s) · %{secs} s · %{size} · %{fps} fps'
   zh: '%{n} 个视频 · %{secs} 秒 · %{size} · %{fps} fps'
-export.theme:
-  en: 'Light or dark'
-  zh: '明暗'
 export.title:
   en: 'Export'
   zh: '导出'

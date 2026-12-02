@@ -1,5 +1,5 @@
 // Export, light and dark: the button in the preview header, the settings dialog, and the Exports panel while two
-// videos are in the queue (one exporting, one waiting), then when they are done.
+// videos are in the queue (one exporting, one waiting), then when they are done; two languages make the two videos.
 // nsh test --target web test/export.test.tsx, against a running `moga serve` (the example project).
 import { open, test } from 'nsh/test';
 
@@ -23,12 +23,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
     await app.press('id:export-video');
     await app.waitFor('id:export-dialog', { timeout: 5000 });
-    await app.press('id:segment-both');
+    await app.press('id:export-lang-en');
     await app.wait(600);
     await app.screenshot(out(`export-dialog-${colorScheme}`));
     await app.press('id:export-start');
 
-    // two videos: light exporting, dark waiting; the Exports panel opens beside the conversation
+    // two videos: the source language exporting, English waiting; the Exports panel opens beside the conversation
     await app.waitFor('id:export-progress', { timeout: 10000 });
     await app.wait(2500);
     await app.screenshot(out(`export-queue-${colorScheme}`));
