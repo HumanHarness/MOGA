@@ -1,5 +1,5 @@
 // One sound at a time, wherever it is started: a row in the library or a sound's own tab. Starting another stops the
-// one before; the tab and the row show the same play state and position because they read the same player.
+// one before, in any window; the tab and the row show the same play state and position because they read the same player.
 import { AudioPlayer, signal } from 'nsh';
 import { base } from '../api';
 

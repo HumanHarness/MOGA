@@ -1,0 +1,155 @@
+// A scope is one project window's state. Every project window works on its own project, with its own tabs, playhead,
+// conversation, layout and dialogs, while the app runs one engine: so the state a window owns is not one module-level
+// signal but one per scope. `scoped(init)` reads and writes as a signal does (`tabs()`, `tabs.set(…)`), on the scope
+// it is called in:
+//
+//   1. `s.run(fn)`: whatever `fn` does synchronously is in `s`;
+//   2. inside a window's components (their render, effects and computeds): that window's, through ScopeContext;
+//   3. otherwise (an event handler, a timer, after an await): the project window last focused.
+//
+// The third is right for what a person just pressed, and wrong for work that resumes later while another window may
+// have the focus. So an async function takes its scope on its first line (`const s = here()`) and touches scoped state
+// after an await only in `s.run(…)`. With one window open, all three are the same scope.
+//
+// State every window shares (settings, the theme, the server, updates) stays a plain signal.
+import { computed, context, effect, signal, untracked, type Accessor, type Signal, type SignalOptions } from 'nsh';
+
+export type Win = {
+  /** Unique for the life of the app (s1, s2, …). */
+  readonly key: string;
+  /** The id of its window: `main` for the first. */
+  readonly win: string;
+  /** Its window closed: its effects stop doing anything. */
+  closed: boolean;
+  /** Runs `fn` with this scope as the one scoped state reads and writes, for what `fn` does synchronously. */
+  run<T>(fn: () => T): T;
+};
+type Slots = { scope: Win; values: unknown[] };
+
+/** The scope a window's components work in: given by its window (App.tsx). */
+export const ScopeContext = context<Win | null>(null);
+/** The open scopes, in the order they opened. */
+export const scopes = signal<Win[]>([]);
+
+const slots = new Map<string, Slots>();
+const defs: ((s: Win) => unknown)[] = [];
+const setups: ((s: Win) => void)[] = [];
+let acting: Win | null = null;
+let last: Win | null = null;
+let seq = 0;
+
+/** The scope this code runs in (see the top of this file). */
+export function here(): Win {
+  if (acting) return acting;
+  const c = ScopeContext();
+  if (c) return c;
+  if (last && !last.closed) return last;
+  return untracked(scopes)[0] ?? boot();
+}
+// before the first window opens (a module's own start): the first scope, made then
+const boot = () => newScope('main');
+
+/** This scope's window took the focus: work begun outside any window's components is its from now on. */
+export function focusScope(s: Win) {
+  if (!s.closed) last = s;
+}
+
+/** A new scope for a window: every piece of scoped state made fresh in it, and every per-scope setup run in it. Call it
+ * from an event handler or a module's top level, never while a component renders (what it makes would go with that
+ * component). */
+export function newScope(win: string): Win {
+  const s: Win = {
+    key: `s${++seq}`,
+    win,
+    closed: false,
+    run(fn) {
+      const was = acting;
+      acting = s;
+      try {
+        return fn();
+      } finally {
+        acting = was;
+      }
+    },
+  };
+  const own: Slots = { scope: s, values: [] };
+  slots.set(s.key, own);
+  s.run(() => {
+    fill(own);
+    for (const f of setups) f(s);
+  });
+  // listed (and so drawn) only once its state and setups are made: its window renders as this sets
+  scopes.set([...untracked(scopes), s]);
+  return s;
+}
+function fill(own: Slots) {
+  for (let i = 0; i < defs.length; i++) if (!(i in own.values)) own.values[i] = defs[i]!(own.scope);
+}
+/** Makes every piece of scoped state the modules declared in the scopes open now: the app calls it once its modules
+ * are loaded and before anything renders, so no computed is first made inside a component. */
+export function settle() {
+  for (const own of slots.values()) own.scope.run(() => fill(own));
+}
+
+/** The scope's window closed: its state goes, and its effects stop. */
+export function closeScope(s: Win) {
+  s.closed = true;
+  slots.delete(s.key);
+  scopes.set(untracked(scopes).filter((x) => x !== s));
+  if (last === s) last = null;
+}
+
+/** A value of each scope, made on first use in it (a Map of refs, a timer). */
+export function perScope<T>(make: (s: Win) => T): (s?: Win) => T {
+  const i = defs.push(make) - 1;
+  return (s = here()) => {
+    const own = slots.get(s.key);
+    if (!own) return make(s); // a closed scope's late work: a throwaway value, kept nowhere
+    if (!(i in own.values)) own.values[i] = s.run(() => make(s));
+    return own.values[i] as T;
+  };
+}
+
+export type Scoped<T> = Signal<T> & {
+  /** The signal of scope `s`. */
+  of(s: Win): Signal<T>;
+};
+/** A signal per scope: reads and writes go to the scope they are made in. `set` and `update` are taken in the scope
+ * they are read in, so `op(…).then(x.set)` writes where it was asked from. */
+export function scoped<T>(init: T, options?: SignalOptions<T>): Scoped<T> {
+  const of = perScope(() => signal<T>(init, options));
+  const f = (() => of()()) as Scoped<T>;
+  Object.defineProperties(f, {
+    set: { get: () => of().set },
+    update: { get: () => of().update },
+  });
+  f.of = of;
+  return f;
+}
+
+export type ScopedAccessor<T> = Accessor<T> & { of(s: Win): Accessor<T> };
+/** A computed per scope, worked out in its scope. Made with the scope (never while a component renders, where it would
+ * go with that component). */
+export function scopedComputed<T>(fn: (previous: T | undefined) => T, options?: SignalOptions<T>): ScopedAccessor<T> {
+  const of = perScope((s) => computed<T>((p) => s.run(() => fn(p)), options));
+  const f = (() => of()()) as ScopedAccessor<T>;
+  f.of = of;
+  return f;
+}
+
+/** Runs `setup` in every scope: the ones open now and every one opened later. */
+export function onScope(setup: (s: Win) => void) {
+  setups.push(setup);
+  for (const s of untracked(scopes)) s.run(() => setup(s));
+}
+/** An effect per scope, each run in its scope; a closed scope's does nothing. */
+export function scopeEffect(fn: () => void | (() => void)) {
+  onScope((s) => effect(() => (s.closed ? undefined : s.run(fn))));
+}
+
+/** `fn` bound to the scope it is made in, as a component renders: for a callback that is not a person's press in the
+ * focused window (a layout, a page's message, a ref, a measure, the wheel over a window in the back). */
+export function bind<A extends unknown[], R>(fn: (...a: A) => R): (...a: A) => R {
+  const s = here();
+  return (...a) => s.run(() => fn(...a));
+}

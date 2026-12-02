@@ -8,6 +8,7 @@ import { asset, composition, mode, openTab, playhead, playing, quote } from '../
 import { panels, registerPanel, unregisterPanel, type PanelDef } from '../panels';
 import type { IconName } from '../ui/icon';
 import { ICONS } from '../ui/icons';
+import { bind, here, perScope } from '../scope';
 
 type Plugin = { id: string; title: string; icon: string; place: 'side' | 'sub'; order: number; url: string };
 
@@ -19,8 +20,8 @@ function PluginView(props: { p: Plugin }) {
     <WebView
       ref={(r) => (web = r)}
       src={`${base()}${props.p.url}`}
-      onLoad={tell}
-      onMessage={(e) => {
+      onLoad={bind(tell)}
+      onMessage={bind((e) => {
         const m = JSON.parse(e.data) as { type: string; t?: number; to?: number; kind?: 'composition' | 'asset'; name?: string };
         if (m.type === 'seek' && m.t !== undefined) {
           playing.set(false);
@@ -28,7 +29,7 @@ function PluginView(props: { p: Plugin }) {
         } else if (m.type === 'open' && m.kind && m.name) openTab({ kind: m.kind, name: m.name });
         else if (m.type === 'quote' && m.t !== undefined && composition())
           quote({ kind: 'moment', composition: composition()!, t: m.t, ...(m.to !== undefined ? { to: m.to } : {}) });
-      }}
+      })}
       class="flex-1"
       testID={`plugin-${props.p.id}`}
     />
@@ -37,18 +38,22 @@ function PluginView(props: { p: Plugin }) {
 
 /** Registers the project's plugins as panels (replacing a built-in with the same id). */
 // the built-in panels a plugin replaced, put back when the window moves to a project without that plugin
-const replaced = new Map<string, PanelDef>();
+const replaced = perScope(() => new Map<string, PanelDef>());
 export async function loadPlugins() {
+  const w = here();
   const list = await op<Plugin[]>('list_plugins').catch(() => [] as Plugin[]);
+  w.run(() => register(list));
+}
+function register(list: Plugin[]) {
   for (const p of panels().filter((x) => x.source === 'plugin')) {
     unregisterPanel(p.id);
-    const b = replaced.get(p.id);
+    const b = replaced().get(p.id);
     if (b) registerPanel(b);
   }
-  replaced.clear();
+  replaced().clear();
   for (const p of list) {
     const b = panels().find((x) => x.id === p.id && x.source !== 'plugin');
-    if (b) replaced.set(p.id, b);
+    if (b) replaced().set(p.id, b);
     registerPanel({
       id: p.id,
       title: p.title,

@@ -4,7 +4,7 @@
 // server, Chinese names found by pinyin too); panels and Settings' pages are matched here the same way. The arrows move
 // the highlight; Enter opens it (an asset or a composition in a preview tab, a panel where it is, a Settings page);
 // Shift+Enter puts an asset or a composition into the message being written, as @ does.
-import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type ViewRef } from 'nsh';
+import { effect, keymap, Scroll, Text, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
@@ -16,6 +16,7 @@ import { open as showPanel, panels, PREVIEW } from '../panels';
 import { section, SECTIONS, settingsOpen } from './settings';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopedComputed } from '../scope';
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
@@ -106,11 +107,11 @@ function citeHit(h: Hit) {
   tell(tr('palette.cited', { title: h.title }));
 }
 
-const query = signal('');
-const hits = signal<Hit[]>([]);
-const hi = signal(0);
+const query = scoped('');
+const hits = scoped<Hit[]>([]);
+const hi = scoped(0);
 
-const items = computed<Item[]>(() => {
+const items = scopedComputed<Item[]>(() => {
   const q = query();
   const found: Item[] = hits().map((h) => ({
     key: `${h.kind}:${h.id}`,
@@ -196,12 +197,14 @@ export function Palette() {
   effect(() => {
     if (!paletteOpen()) return;
     const q = query().trim();
+    const w = here();
+    const set = hits.set;
     const wait = setTimeout(
       () => {
         asked = q;
-        op<Hit[]>('search', { q, kind: KINDS, limit: 40 }).then(
-          (r) => asked === q && hits.set(r),
-          () => asked === q && hits.set([]),
+        op<Hit[]>('search', { q, kind: KINDS, limit: 40 }, w).then(
+          (r) => asked === q && set(r),
+          () => asked === q && set([]),
         );
       },
       q ? 80 : 0,

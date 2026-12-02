@@ -2,6 +2,7 @@
 // typing, the same drag a person's hand makes, so what follows on screen is the real thing. Buttons, fields and menus
 // register themselves; a view that is not one of those (the stage, a timeline lane) takes `ref={spot('…', …)}`.
 import { cleanup, type ViewRef } from 'nsh';
+import { perScope } from '../scope';
 
 /** A pointer event as the guide makes it: where it is in the view that took it and in the window. */
 export type Point = { locationX: number; locationY: number; pageX: number; pageY: number; modifiers: { shift: boolean; platform: boolean } };
@@ -22,7 +23,8 @@ export type Spot = {
   /** A place files can be let go over: brings this file in as a dropped one would. */
   drop?: (name: string, bytes: Uint8Array) => void;
 };
-export const spots = new Map<string, Spot>();
+/** A window's controls by testID. */
+export const spots = perScope(() => new Map<string, Spot>());
 
 type Acts = Omit<Spot, 'ref' | 'press'>;
 
@@ -30,11 +32,12 @@ type Acts = Omit<Spot, 'ref' | 'press'>;
 export function spot(id: string | undefined, press?: () => (() => void) | undefined, acts: Acts = {}) {
   if (!id) return undefined;
   let mine: Spot | undefined;
+  const all = spots();
   cleanup(() => {
-    if (mine && spots.get(id) === mine) spots.delete(id);
+    if (mine && all.get(id) === mine) all.delete(id);
   });
   return (ref: ViewRef) => {
     mine = { ref, press: press && (() => press()?.()), ...acts };
-    spots.set(id, mine);
+    all.set(id, mine);
   };
 }

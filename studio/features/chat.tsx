@@ -54,7 +54,7 @@ import {
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
-const undo = signal<Record<string, string>>({});
+const undo = scoped<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
@@ -63,6 +63,7 @@ import { importBytes, importFiles, importPaths, importPicked, refOfImport, type 
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
+import { bind, here, perScope, scoped } from '../scope';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -322,7 +323,8 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
   const answer = async (allow: boolean) => {
     const c = chat();
     if (!c) return;
-    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => tell(e.message));
+    const w = here();
+    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
   };
   const open = a.allow === undefined && props.running;
   return (
@@ -417,15 +419,18 @@ function Bubble(props: { m: Message }) {
         <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
           <Press
             onPress={async () => {
+              const w = here();
               const back = undo()[m.id];
               if (back) {
                 await restoreTo(back, false, tr('chat.undo_revert'));
-                const { [m.id]: _, ...rest } = undo();
-                undo.set(rest);
+                w.run(() => {
+                  const { [m.id]: _, ...rest } = undo();
+                  undo.set(rest);
+                });
               } else {
                 const now = versions()[0]?.id;
                 await restoreTo(m.checkpoint!, false, tr('chat.revert_message', { text: `${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}` }));
-                if (now) undo.set({ ...undo(), [m.id]: now });
+                if (now) w.run(() => undo.set({ ...undo(), [m.id]: now }));
               }
             }}
             accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
@@ -467,12 +472,12 @@ type Option = {
 };
 // the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
 // which searches every file; the look comes first: tokens, components, styles)
-const codebases = signal<Codebase[]>([]);
+const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
-const sites = signal<{ name: string; url: string; title: string }[]>([]);
+const sites = scoped<{ name: string; url: string; title: string }[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
-const codeHits = signal<CodeRow[]>([]);
+const codeHits = scoped<CodeRow[]>([]);
 function codeOptions(query: string): Option[] {
   const words = query
     .toLowerCase()
@@ -794,16 +799,19 @@ function Composer() {
     const a = query();
     const at = !!a && a.sign === '@';
     if (at && !open) {
-      void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
-      void op<{ name: string; url: string; title: string }[]>('list_sites').then(sites.set, () => sites.set([]));
+      const setCodebases = codebases.set;
+      const setSites = sites.set;
+      void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
+      void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
     }
     open = at;
     latest = at ? a!.query.trim() : '';
     if (!latest) return codeHits.set([]);
     const q = latest;
+    const setHits = codeHits.set;
     void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
-      (r) => latest === q && codeHits.set(r.items.slice(0, 8)),
-      () => codeHits.set([]),
+      (r) => latest === q && setHits(r.items.slice(0, 8)),
+      () => setHits([]),
     );
   });
   const dismissed = signal('');
@@ -945,12 +953,15 @@ function Composer() {
   };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
+    const w = here();
     const all = await got;
-    if (all.length) asking.set(null);
-    for (const x of all) {
-      if (x.kind === 'skill') skill.set(x.name);
-      else mention(refOfImport(x));
-    }
+    w.run(() => {
+      if (all.length) asking.set(null);
+      for (const x of all) {
+        if (x.kind === 'skill') skill.set(x.name);
+        else mention(refOfImport(x));
+      }
+    });
   };
   const over = signal(false);
   // how wide the composer is, which says how much its buttons may say
@@ -1055,7 +1066,7 @@ function Composer() {
       <View
         ref={spot('composer-box')}
         class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
-        onLayout={(e) => boxWidth.set(e.bounds.size.width)}
+        onLayout={bind((e) => boxWidth.set(e.bounds.size.width))}
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
@@ -1132,14 +1143,15 @@ function Composer() {
 }
 
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
-const stills = signal<Record<string, string>>({});
-const asked = new Set<string>();
+const stills = scoped<Record<string, string>>({});
+const asked = perScope(() => new Set<string>());
 function stillOf(composition: string, t: number): string | undefined {
   const k = `${composition}@${t.toFixed(2)}`;
-  if (!asked.has(k)) {
-    asked.add(k);
+  if (!asked().has(k)) {
+    asked().add(k);
+    const update = stills.update;
     void op<{ file: string }[]>('still', { composition, t: [t] })
-      .then(([f]) => f && stills.update((all) => ({ ...all, [k]: f.file })))
+      .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);
   }
   return stills()[k];
@@ -1234,13 +1246,13 @@ function Messages() {
         testID="messages"
         ref={(r) => (box = r)}
         scrollEventThrottle={50}
-        onScroll={(e) => {
+        onScroll={bind((e) => {
           y.set(e.offset.y);
           follow.set(end() - e.offset.y < AT_END);
-        }}
-        onLayout={(e) => view.set(e.bounds.size.height)}
+        })}
+        onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-5) p-(--space-5)" onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View class="gap-(--space-5) p-(--space-5)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
           {(chat()?.messages ?? []).map((m) => (
             <Bubble m={m} />
           ))}

@@ -103,35 +103,48 @@ import { CompareStage, comparing } from './compare';
 import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
+import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
-let web: WebViewRef | null = null;
+type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
+type Picked = { scene: string; layers: { layer: string; box: Region }[] };
+/** A window's stage: its page, the loads sent to it and the answers awaited from it. */
+const st = perScope(() => ({
+  web: null as WebViewRef | null,
+  /** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
+  loadAt: 0,
+  /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
+  loadSeq: 0,
+  hitWaiter: null as ((r: Hit) => void) | null,
+  pickWaiter: null as ((r: Picked) => void) | null,
+  timer: undefined as ReturnType<typeof setInterval> | undefined,
+  /** The hit questions in order: the stage answers in order, and each waits for the one before. */
+  hits: Promise.resolve() as Promise<unknown>,
+  unionKey: '',
+  unionWait: undefined as ReturnType<typeof setTimeout> | undefined,
+  nowAt: -1,
+  hoverAt: 0,
+}));
+
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
 const post = (m: object) => {
-  if (!comparing()) web?.postMessage(JSON.stringify(m));
+  if (!comparing()) st().web?.postMessage(JSON.stringify(m));
 };
-const ready = signal(false);
+const ready = scoped(false);
 /** The stage answered the last load with an error: the preview says it cannot open instead of loading forever. */
-const failed = signal(false);
+const failed = scoped(false);
 /** The failed load's reference in the log, shown beside the message so a person can quote it. */
-const failedRef = signal('');
-/** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
-let loadAt = 0;
-/** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
-let loadSeq = 0;
-const stageHtml = signal('');
-type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
-let hitWaiter: ((r: Hit) => void) | null = null;
-type Picked = { scene: string; layers: { layer: string; box: Region }[] };
-let pickWaiter: ((r: Picked) => void) | null = null;
-const hovered = signal<{ layer: string; box: Region } | null>(null);
+const failedRef = scoped('');
+const stageHtml = scoped('');
+const hovered = scoped<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
-effect(() => {
+scopeEffect(() => {
   const at = base();
+  const set = stageHtml.set;
   fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
-    .then(stageHtml.set)
-    .catch(() => stageHtml.set(''));
+    .then(set)
+    .catch(() => set(''));
 });
 
 function onMessage(data: string) {
@@ -144,31 +157,32 @@ function onMessage(data: string) {
   if (m.type === 'hello') load();
   else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
-    if (m.seq !== undefined && m.seq !== loadSeq) return;
-    note('info', 'stage.loaded', { ok: true, ms: Date.now() - loadAt, data: { seq: m.seq ?? null } });
+    if (m.seq !== undefined && m.seq !== st().loadSeq) return;
+    note('info', 'stage.loaded', { ok: true, ms: Date.now() - st().loadAt, data: { seq: m.seq ?? null } });
     failed.set(false);
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === loadSeq) {
+    if (m.seq === st().loadSeq) {
       // why the stage could not load, kept for the person's report (Settings › Diagnostics)
-      failedRef.set(noteError('stage.load', new Error(m.message || 'the stage could not load'), { seq: m.seq, ms: Date.now() - loadAt }));
+      failedRef.set(noteError('stage.load', new Error(m.message || 'the stage could not load'), { seq: m.seq, ms: Date.now() - st().loadAt }));
       failed.set(true);
     }
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
-    hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
+    st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
   else if (m.type === 'pick') {
     const r = m as unknown as Picked & { hover: boolean };
     if (r.hover) hovered.set(r.layers[0] ?? null);
-    else pickWaiter?.(r);
+    else st().pickWaiter?.(r);
   }
 }
 function load() {
-  const seq = ++loadSeq;
-  loadAt = Date.now();
+  const w = here();
+  const seq = ++st().loadSeq;
+  st().loadAt = Date.now();
   note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
   if (reference()) {
@@ -177,8 +191,8 @@ function load() {
     // the stage's frame cannot fetch on the web: the app reads the video and hands it over
     return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
       .then((r) => r.json())
-      .then((r: { src?: string }) => seq === loadSeq && post({ type: 'load', reference: ref, src: r.src, seq }))
-      .catch(() => seq === loadSeq && post({ type: 'load', reference: ref, seq }));
+      .then((r: { src?: string }) => w.run(() => seq === st().loadSeq && post({ type: 'load', reference: ref, src: r.src, seq })))
+      .catch(() => w.run(() => seq === st().loadSeq && post({ type: 'load', reference: ref, seq })));
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
@@ -190,11 +204,11 @@ function load() {
   fetch(`${base()}/api/stage?${q}`)
     .then((r) => r.json())
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then((s: { doc: unknown; tokens: unknown }) => seq === loadSeq && post({ ...msg, ...s }))
-    .catch(() => seq === loadSeq && post(msg));
+    .then((s: { doc: unknown; tokens: unknown }) => w.run(() => seq === st().loadSeq && post({ ...msg, ...s })))
+    .catch(() => w.run(() => seq === st().loadSeq && post(msg)));
 }
 // keep the stage on the composition or asset, theme and time the app shows
-effect(() => {
+scopeEffect(() => {
   composition();
   asset();
   reference();
@@ -204,20 +218,19 @@ effect(() => {
   failed.set(false);
   load();
 });
-effect(() => post({ type: 'theme', theme: mode() }));
-effect(() => {
+scopeEffect(() => post({ type: 'theme', theme: mode() }));
+scopeEffect(() => {
   if (ready()) post({ type: 'solo', ...looking() });
 });
 // while it plays, the stage keeps the time and the playhead follows it
-effect(() => {
+scopeEffect(() => {
   if (ready() && !playing()) post({ type: 'frame', t: playhead() });
 });
 
 // play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
 // rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
-let timer: ReturnType<typeof setInterval> | undefined;
-effect(() => {
-  clearInterval(timer);
+scopeEffect(() => {
+  clearInterval(st().timer);
   if (!playing()) return;
   // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
   if (!reference() && !comparing()) {
@@ -225,70 +238,79 @@ effect(() => {
     return;
   }
   const start = Date.now() - untracked(playhead) * 1000;
-  timer = setInterval(() => {
+  const w = here();
+  st().timer = setInterval(() => w.run(step), 1000 / 30);
+  function step() {
     const d = duration();
     const t = (Date.now() - start) / 1000;
     if (t >= d) {
       playhead.set(Math.max(0, d - 1 / 30));
       playing.set(false);
     } else playhead.set(t);
-  }, 1000 / 30);
+  }
 });
 
 /** What is in the region at t (each layer with its box), or with \`to\`, on any frame from t to it. One question at a
  * time: the stage answers in order, and each waits for the one before. */
-let hits: Promise<unknown> = Promise.resolve();
 function hit(t: number, region: Region, to?: number) {
+  const w = here();
   const ask = () =>
-    new Promise<Hit>((resolve) => {
-      hitWaiter = resolve;
-      post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
-      setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
-    });
-  const r = hits.then(ask, ask);
-  hits = r;
+    new Promise<Hit>((resolve) =>
+      w.run(() => {
+        st().hitWaiter = resolve;
+        post({ type: 'hit', t, region, ...(to !== undefined && to > t ? { to } : {}) });
+        setTimeout(() => resolve({ scene: '', layers: [], boxes: {} }), 3000);
+      }),
+    );
+  const r = st().hits.then(ask, ask);
+  st().hits = r;
   return r;
 }
 
 /** A region circled on the frame and stretched over time: what is in it on any frame of the stretch goes with it
  * (computed again as an end moves), and on the frame shown, what is in it now is outlined. */
-const regionNow = signal<Record<string, Region>>({});
-let unionKey = '';
-let unionWait: ReturnType<typeof setTimeout> | undefined;
-effect(() => {
+const regionNow = scoped<Record<string, Region>>({});
+scopeEffect(() => {
   const s = selection();
   if (!s?.region || s.scope !== 'frame') return;
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
   const key = `${JSON.stringify(s.region)}|${from}|${to}`;
-  if (key === unionKey || to <= from) return;
-  clearTimeout(unionWait);
+  if (key === st().unionKey || to <= from) return;
+  clearTimeout(st().unionWait);
+  const w = here();
   // a pause in the dragging, then every frame of the stretch is asked once
-  unionWait = setTimeout(() => {
-    unionKey = key;
-    void hit(from, s.region!, to).then((r) => {
-      const now = selection();
-      if (!now?.region || `${JSON.stringify(now.region)}|${now.from ?? now.t ?? 0}|${now.to ?? now.from ?? now.t ?? 0}` !== key) return;
-      selection.set({
-        ...now,
-        layers: r.layers,
-        scene: now.scene ?? (r.scene || undefined),
-        label: `${tr('pick.circle')} ${regionText(now.region)}${r.layers.length ? ' · ' + r.layers.join(tr('common.list_sep')) : ''}`,
-      });
-    });
-  }, 150);
+  st().unionWait = setTimeout(
+    () =>
+      w.run(() => {
+        st().unionKey = key;
+        void hit(from, s.region!, to).then((r) =>
+          w.run(() => {
+            const now = selection();
+            if (!now?.region || `${JSON.stringify(now.region)}|${now.from ?? now.t ?? 0}|${now.to ?? now.from ?? now.t ?? 0}` !== key) return;
+            selection.set({
+              ...now,
+              layers: r.layers,
+              scene: now.scene ?? (r.scene || undefined),
+              label: `${tr('pick.circle')} ${regionText(now.region)}${r.layers.length ? ' · ' + r.layers.join(tr('common.list_sep')) : ''}`,
+            });
+          }),
+        );
+      }),
+    150,
+  );
 });
-let nowAt = -1;
-effect(() => {
+scopeEffect(() => {
   const s = selection();
   const t = +playhead().toFixed(3);
   if (!s?.region || s.scope !== 'frame' || playing()) return regionNow.set({});
   const from = s.from ?? s.t ?? 0,
     to = s.to ?? from;
   if (t < from - 1e-3 || t > to + 1e-3) return regionNow.set({});
-  if (t === nowAt && Object.keys(untracked(regionNow)).length) return;
-  nowAt = t;
-  void hit(t, s.region).then((r) => +playhead().toFixed(3) === t && regionNow.set(r.boxes));
+  if (t === st().nowAt && Object.keys(untracked(regionNow)).length) return;
+  st().nowAt = t;
+  const w = here();
+  void hit(t, s.region).then((r) => w.run(() => +playhead().toFixed(3) === t && regionNow.set(r.boxes)));
 });
 
 /** The region already picked, drawn over the frame while it is selected. */
@@ -314,17 +336,16 @@ function PickedRegion(props: { width: number }) {
 
 function pickAt(x: number, y: number) {
   return new Promise<Picked>((resolve) => {
-    pickWaiter = resolve;
+    st().pickWaiter = resolve;
     post({ type: 'pick', x, y });
     setTimeout(() => resolve({ scene: '', layers: [] }), 1500);
   });
 }
 
 /** Which component is under the pointer, asked at most every 50 ms. */
-let hoverAt = 0;
 function hover(at: { x: number; y: number }, k: number) {
-  if (playing() || Date.now() - hoverAt < 50) return;
-  hoverAt = Date.now();
+  if (playing() || Date.now() - st().hoverAt < 50) return;
+  st().hoverAt = Date.now();
   post({ type: 'pick', x: at.x / k, y: at.y / k, hover: true });
 }
 
@@ -334,6 +355,7 @@ function hover(at: { x: number; y: number }, k: number) {
  * what is picked instead, by click or by marquee, so feedback can be about several components and how they relate.
  */
 function Canvas(props: { width: number; height: number }) {
+  const w = here();
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
   const from = signal<{ x: number; y: number } | null>(null);
   const to = signal<{ x: number; y: number } | null>(null);
@@ -346,26 +368,30 @@ function Canvas(props: { width: number; height: number }) {
   });
   const click = async (x: number, y: number) => {
     const r = await pickAt(x / k(), y / k());
-    if (!r.layers.length) return adding ? undefined : selection.set(null);
-    const s = selection();
-    if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
-    const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
-    const next = r.layers[(at + 1) % r.layers.length]!;
-    pickLayer(r.scene, next.layer, next.box);
+    w.run(() => {
+      if (!r.layers.length) return adding ? undefined : selection.set(null);
+      const s = selection();
+      if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
+      const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
+      const next = r.layers[(at + 1) % r.layers.length]!;
+      pickLayer(r.scene, next.layer, next.box);
+    });
   };
   const marquee = async (b: Region) => {
     const region = { x: b.x / k(), y: b.y / k(), w: b.w / k(), h: b.h / k() };
     const t = +playhead().toFixed(3);
     const r = await hit(t, region);
-    const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
-    const layers = [...new Set([...before, ...r.layers])];
-    selection.set({
-      scope: 'frame',
-      t,
-      region,
-      layers,
-      scene: r.scene || undefined,
-      label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
+    w.run(() => {
+      const before = adding ? (selection()?.layers ?? (selection()?.layer ? [selection()!.layer!] : [])) : [];
+      const layers = [...new Set([...before, ...r.layers])];
+      selection.set({
+        scope: 'frame',
+        t,
+        region,
+        layers,
+        scene: r.scene || undefined,
+        label: `${tr('pick.circle')} ${regionText(region)}${layers.length ? ' · ' + layers.join(tr('common.list_sep')) : ''}`,
+      });
     });
   };
   const grant = (e: Point) => {
@@ -386,16 +412,16 @@ function Canvas(props: { width: number; height: number }) {
   return (
     <View
       class="absolute inset-0"
-      onMouseMove={(e) => !from() && hover(e.position, k())}
+      onMouseMove={bind((e) => !from() && hover(e.position, k()))}
       onMouseLeave={() => hovered.set(null)}
       // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
       // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
-      onWheel={(e) => {
+      onWheel={bind((e) => {
         const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
         if (t === null) return;
         playing.set(false);
         playhead.set(t);
-      }}
+      })}
       // the guide's pointer drags a box (or clicks) here through these same handlers
       ref={spot('inspector', undefined, { drag: { grant, move, release } })}
       onStartShouldSetResponder={() => true}
@@ -559,7 +585,7 @@ function RangeBar() {
       </View>
       <View
         class="h-11 justify-center"
-        onLayout={(e) => width.set(e.bounds.size.width)}
+        onLayout={bind((e) => width.set(e.bounds.size.width))}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
           const t = snap(tOf(e.locationX));
@@ -734,14 +760,17 @@ export function FeedbackCard() {
  * The + at the head of the tags and dimensions: pressed, it becomes a chip one types into, ending in a split button
  * that makes what is typed a tag (on this mark) or a dimension (for the library); Enter makes it, Escape or x leaves.
  */
-const creating = signal(false);
-const createKind = signal<'tag' | 'dimension'>('tag');
-const createText = signal('');
+const creating = scoped(false);
+const createKind = scoped<'tag' | 'dimension'>('tag');
+const createText = scoped('');
 function CreateChip() {
   const done = async () => {
+    const w = here();
     await create(createKind(), createText());
-    createText.set('');
-    creating.set(false);
+    w.run(() => {
+      createText.set('');
+      creating.set(false);
+    });
   };
   const kinds = () => [
     { value: 'tag', title: tr('preview.create_tag'), icon: 'hash' as IconName },
@@ -882,7 +911,7 @@ const tabMenu = (i: number): TabMenuItem[] => [
 ];
 
 // a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
-const tabMenuOpen = signal(false);
+const tabMenuOpen = scoped(false);
 // the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
 const popTabMenu = (i: number, at: { x: number; y: number }) => {
   tabMenuOpen.set(true);
@@ -980,17 +1009,17 @@ function Tabs() {
         testID="tab-strip"
         ref={(r) => (strip = r)}
         scrollEventThrottle={50}
-        onScroll={(e) => x.set(e.offset.x)}
-        onWheel={() => byHand()}
-        onLayout={(e) => view.set(e.bounds.size.width)}
+        onScroll={bind((e) => x.set(e.offset.x))}
+        onWheel={bind(() => byHand())}
+        onLayout={bind((e) => view.set(e.bounds.size.width))}
       >
-        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={(e) => content.set(e.bounds.size.width)}>
+        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.width))}>
           {tabs().map((t, i) => (
             <View
               // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
               class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
               testID={`tab-${t.kind}-${t.name}`}
-              onLayout={(e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width })}
+              onLayout={bind((e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width }))}
             >
               <TabMenu items={() => tabMenu(i)}>
                 <Press
@@ -1040,15 +1069,15 @@ function Tabs() {
 }
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
-const showing = computed(() => !!(composition() || asset() || reference() || mediaFile()));
+const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile()));
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
  * 也改原件 writes it back over the original there, after one confirmation, as a version the original project keeps.
  */
-const confirming = signal(false);
-const wrote = signal('');
-effect(() => {
+const confirming = scoped(false);
+const wrote = scoped('');
+scopeEffect(() => {
   composition();
   asset();
   confirming.set(false);
@@ -1058,11 +1087,14 @@ function CopyNote() {
   const from = computed(() => timeline()?.from ?? null);
   const where = () => from()?.projectName ?? tr('common.another_project');
   const write = async () => {
+    const w = here();
     const kind = composition() ? 'composition' : 'asset';
     await op('update_original', { kind, name: composition() || asset() });
-    confirming.set(false);
-    wrote.set(tr('preview.wrote_back', { where: where() }));
-    await refresh();
+    await w.run(() => {
+      confirming.set(false);
+      wrote.set(tr('preview.wrote_back', { where: where() }));
+      return refresh();
+    });
   };
   return (
     <If when={from()}>
@@ -1257,7 +1289,7 @@ function PlayBar(props: { d: number }) {
   return (
     <View
       class="h-11 flex-1 justify-center"
-      onLayout={(e) => width.set(e.bounds.size.width)}
+      onLayout={bind((e) => width.set(e.bounds.size.width))}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
         x0 = e.pageX;
@@ -1311,7 +1343,7 @@ export function PreviewPane() {
           <View class="flex-1">
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
-              onLayout={(e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height })}
+              onLayout={bind((e) => room.set({ width: e.bounds.size.width - 48, height: e.bounds.size.height }))}
             >
               <If when={showing()} else={<Empty icon="clapperboard" title={tr('preview.empty_title')} body={tr('preview.empty_body')} />}>
                 <If when={!comparing()} else={<CompareStage room={room()} />}>
@@ -1319,11 +1351,11 @@ export function PreviewPane() {
                     <View ref={spot('stage-frame')} class="absolute inset-0 overflow-hidden bg-surface-container-lowest" testID="stage-frame">
                       <If when={stageHtml()}>
                         <WebView
-                          ref={(r) => (web = r)}
+                          ref={bind((r) => (st().web = r))}
                           html={stageHtml()}
                           baseUrl={`${base()}/runtime/stage.html`}
                           scrollable={false}
-                          onMessage={(e) => onMessage(e.data)}
+                          onMessage={bind((e) => onMessage(e.data))}
                           class="absolute inset-0"
                           testID="stage"
                         />

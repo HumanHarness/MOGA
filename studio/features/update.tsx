@@ -12,6 +12,7 @@ import { Menu } from 'nsh/desktop';
 import { promptForUpdate, shellInfo } from 'nsh/updater';
 import { Button } from '../ui/button';
 import { t as tr } from 'nsh/i18n';
+import { newWindow } from '../windows';
 
 const EVERY = 6 * 60 * 60 * 1000;
 
@@ -34,7 +35,8 @@ export async function checkNow() {
   }
 }
 
-/** The app menu with 检查更新… under About, and the standard Edit and Window menus the default one had. */
+/** The app menu with 检查更新… under About, the standard Edit menu, and the Window menu with New Window (a start screen
+ * in a window of its own) above the standard items. */
 function setMenu() {
   Menu.setApplicationMenu([
     {
@@ -56,7 +58,15 @@ function setMenu() {
     },
     {
       label: tr('update.menu_window'),
-      submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'toggleFullScreen' }, { type: 'separator' }, { role: 'close' }],
+      submenu: [
+        { label: tr('update.menu_new_window'), onSelect: () => void newWindow() },
+        { type: 'separator' },
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { role: 'toggleFullScreen' },
+        { type: 'separator' },
+        { role: 'close' },
+      ],
     },
   ]);
 }

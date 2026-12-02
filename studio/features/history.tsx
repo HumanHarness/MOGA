@@ -3,7 +3,7 @@
 // by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
 // kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
 // it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -17,6 +17,7 @@ import { badgeOf, batches, changes, focused, KIND_ICON, loadChanges, openCompare
 import { cornersOf, ListCard } from '../ui/list';
 import { chipText } from './compare';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopedComputed } from '../scope';
 
 const OPS = new Set([
   'start',
@@ -80,24 +81,24 @@ export function fieldName(path: string) {
   return i < 0 ? parts.join(' › ') : [...parts.slice(0, i), parts.slice(i).join('.')].join(' › ');
 }
 
-const onlyHere = signal(true);
-const open = signal<string | null>(null);
+const onlyHere = scoped(true);
+const open = scoped<string | null>(null);
 /** Opens the history on one change (from a note's thread). */
 export function showVersion(id: string) {
   onlyHere.set(false);
   open.set(id);
   openSide('history');
 }
-const naming = signal(false);
-const snapName = signal('');
-const here = computed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
-const shown = computed(() => {
-  const h = here();
+const naming = scoped(false);
+const snapName = scoped('');
+const openFile = scopedComputed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
+const shown = scopedComputed(() => {
+  const h = openFile();
   return onlyHere() && h ? versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === h)) : versions();
 });
 
 /** The row the pointer is over: it shows its quiet action (take back this step, or this element), as the timeline's blocks do. */
-const hovered = signal<string | null>(null);
+const hovered = scoped<string | null>(null);
 const leave = (key: string) => hovered() === key && hovered.set(null);
 /** Takes back what a step did, all of it or some elements, keeping everything after it. */
 const takeBack = (c: Commit, units = changes()[`${c.parent}..${c.id}`]?.units ?? []) => (units.length ? rollback(c.parent!, c.id, units) : Promise.resolve());
@@ -217,8 +218,9 @@ function Row(props: { c: Commit; latest: boolean; index: number; count: number }
               label={tr('history.undo_step')}
               size="sm"
               onPress={async () => {
+                const w = here();
                 if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
-                await takeBack(c);
+                await w.run(() => takeBack(c));
               }}
               testID={`undo-step-${c.id}`}
             />
@@ -251,10 +253,13 @@ export function HistoryPane() {
   const snap = async () => {
     const n = snapName().trim();
     if (!n) return;
+    const w = here();
     await op('snapshot', { name: n });
-    naming.set(false);
-    snapName.set('');
-    await loadVersions();
+    await w.run(() => {
+      naming.set(false);
+      snapName.set('');
+      return loadVersions();
+    });
   };
   return (
     <View class="flex-1 gap-(--space-2)">

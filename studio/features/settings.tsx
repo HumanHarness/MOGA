@@ -43,6 +43,7 @@ import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped } from '../scope';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -197,7 +198,7 @@ function Folders() {
 }
 
 /** Whether Settings is showing, over the panels. */
-export const settingsOpen = signal(false);
+export const settingsOpen = scoped(false);
 export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'diagnostics' | 'about';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
@@ -218,7 +219,7 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
     return tr(`settings.section.${id}`);
   },
 }));
-export const section = signal<Section>('appearance');
+export const section = scoped<Section>('appearance');
 
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
@@ -390,8 +391,9 @@ function Page(props: { id: Section }) {
                   label={tr('settings.remove_dimension', { name: d.name })}
                   size="sm"
                   onPress={async () => {
+                    const w = here();
                     await op('remove_dimension', { id: d.id });
-                    await refresh();
+                    await w.run(refresh);
                   }}
                 />
               </View>
@@ -402,9 +404,10 @@ function Page(props: { id: Section }) {
               onSubmit={async () => {
                 const id = dimension().trim();
                 if (!id) return;
+                const w = here();
                 await op('set_dimension', { id, name: id });
                 dimension.set('');
-                await refresh();
+                await w.run(refresh);
               }}
               label={tr('settings.new_dimension')}
               placeholder={tr('settings.new_dimension_hint')}

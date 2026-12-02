@@ -5,6 +5,8 @@
 import { effect, keymap, signal, Storage } from 'nsh';
 import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
 import { op } from './api';
+import { here } from './scope';
+import { newWindow } from './windows';
 import { opName } from './features/history';
 import { pickFrame, seek, setEnd, writing } from './features/feedback';
 import { zoom, zoomTo } from './features/timeline';
@@ -23,14 +25,15 @@ const cuts = () => [...new Set([...(timeline()?.scenes ?? []).map((s) => s.start
 
 /** Undo or redo the last change to the project, a person's or an agent's, and say which. */
 async function step(name: 'undo' | 'redo') {
+  const w = here();
   try {
     const r = await op<{ message: string }>(name, {});
-    await loadProject();
+    await w.run(loadProject);
     // the server says "撤回：set_format teaser"; in words, in the app's language: Undid: change format teaser
     const m = /^(撤回|重做)：([a-z_]+)(.*)$/s.exec(r.message);
-    tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message);
+    w.run(() => tell(m ? tr(m[1] === '撤回' ? 'shortcut.undid' : 'shortcut.redid', { what: opName(m[2]!) + m[3] }) : r.message));
   } catch (e) {
-    tell(/nothing to/.test(String(e)) ? (name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : String(e));
+    w.run(() => tell(/nothing to/.test(String(e)) ? (name === 'undo' ? tr('shortcut.nothing_to_undo') : tr('shortcut.nothing_to_redo')) : String(e)));
   }
 }
 
@@ -199,6 +202,16 @@ export const ACTIONS: Action[] = [
     },
     keys: 'mod+minus',
     run: () => zoomTo(zoom() / 1.5),
+  },
+  {
+    // a start screen in a window of its own: a project to open there, or a new one (not on the web: one window)
+    id: 'new-window',
+    always: true,
+    get label() {
+      return tr('shortcut.new_window');
+    },
+    keys: 'mod+shift+n',
+    run: () => void newWindow(),
   },
 ];
 
