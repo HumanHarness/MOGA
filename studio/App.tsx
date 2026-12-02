@@ -9,6 +9,7 @@ import { Window } from 'nsh/desktop';
 import { Head } from 'nsh/web';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
+import { IconButton } from './ui/button';
 import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
@@ -23,9 +24,11 @@ import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
 import {
+  dockBack,
   dragAt,
   draggingPanel,
   dropAt,
+  floating,
   frontOf,
   layout,
   panels,
@@ -34,6 +37,7 @@ import {
   setSizes,
   sizes,
   tabsOf,
+  windowId,
   type Node,
   type Stack,
   type Target,
@@ -410,10 +414,53 @@ const windowTitle = () => {
   return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
 };
 
+/** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
+ * the panel filling it as it would a place. Closing the window puts the panel back where it was; the project's window
+ * closing keeps it popped out for the next launch. */
+function FloatingPanel(props: { id: string }) {
+  const p = untracked(() => panels().find((x) => x.id === props.id));
+  const title = () => {
+    const name = panels().find((x) => x.id === props.id)?.title ?? '';
+    const project = launching() ? '' : info()?.name;
+    return project ? tr('layout.window_title', { panel: name, project }) : name;
+  };
+  return (
+    <Window
+      id={windowId(props.id)}
+      parent="main"
+      title={title()}
+      defaultSize={{ width: 480, height: 640 }}
+      defaultPosition="parentCenter"
+      restoreBounds
+      onOpenChange={(e) => {
+        if (!e.open && e.reason !== 'parentClose') dockBack(props.id);
+      }}
+    >
+      <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
+        {!p ? null : p.chrome === false ? (
+          p.render()
+        ) : (
+          <Panel testID={`panel-${p.id}`}>
+            <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+              <View class="flex-1" />
+              <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
+            </PanelHeader>
+            <PanelBody>{p.render()}</PanelBody>
+          </Panel>
+        )}
+      </View>
+    </Window>
+  );
+}
+
 mount(() => (
-  <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
-    {/* on the web the window is the browser tab: its title */}
-    <Head title={windowTitle()} lang={uiLangTag()} />
-    <App />
-  </Window>
+  <>
+    <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
+      {/* on the web the window is the browser tab: its title */}
+      <Head title={windowTitle()} lang={uiLangTag()} />
+      <App />
+    </Window>
+    {/* panels popped out into windows of their own (the desktop only) */}
+    <Each of={WEB ? [] : floating()}>{(id) => <FloatingPanel id={id()} />}</Each>
+  </>
 ));
