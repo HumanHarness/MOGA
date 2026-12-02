@@ -21,6 +21,7 @@ import {
   selection,
   timeline,
   type AfterSaying,
+  type ElementPick,
   type Selection,
 } from '../store';
 import { t as tr } from 'nsh/i18n';
@@ -50,34 +51,50 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     layer,
     ...(p ? { from: p.start, to: p.end, track: p.track } : {}),
     ...(box ? { box } : {}),
+    picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
   });
 }
-/** Shift-click: adds a component to what is picked, or takes it out. Several components share one stretch, from the
- * first of them to start to the last to end, so feedback says which components and over which seconds. */
-export function toggleLayer(scene: string, layer: string, box?: Region) {
-  const s = selection();
-  const before = s && (s.scope === 'layer' || s.scope === 'frame') ? (s.layers ?? (s.layer ? [s.layer] : [])) : [];
-  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
-  const layers = before.includes(layer) ? before.filter((l) => l !== layer) : [...before, layer];
-  if (box) boxes[layer] = box;
-  for (const k of Object.keys(boxes)) if (!layers.includes(k)) delete boxes[k];
-  if (!layers.length) return selection.set(null);
-  if (layers.length === 1) return pickLayer(s?.scene ?? scene, layers[0]!, boxes[layers[0]!]);
+const samePick = (a: ElementPick, b: ElementPick) => a.scene === b.scene && a.layer === b.layer;
+/** The elements a selection picks: its own list, or its layers in its scene. */
+export function picksOf(s: Selection | null | undefined): ElementPick[] {
+  if (!s) return [];
+  if (s.picks) return s.picks;
+  if (!s.scene || (s.scope !== 'layer' && s.scope !== 'frame')) return [];
+  return (s.layers ?? (s.layer ? [s.layer] : [])).map((layer) => ({ scene: s.scene!, layer }));
+}
+/** Several elements picked together, from any tracks and scenes. They share one stretch, from the first of them to
+ * start to the last to end, so feedback says which components and over which seconds. */
+export function pickMany(picks: ElementPick[], boxes: Record<string, Region> = {}) {
+  if (!picks.length) return selection.set(null);
+  if (picks.length === 1) return pickLayer(picks[0]!.scene, picks[0]!.layer, boxes[picks[0]!.layer]);
   const tl = timeline();
-  const parts = tl ? layers.map((l) => partOf(tl, s?.scene ?? scene, l) ?? partOf(tl, scene, l)).filter((p) => !!p) : [];
-  const all = Object.values(boxes);
+  const parts = tl ? picks.map((k) => partOf(tl, k.scene, k.layer)).filter((p) => !!p) : [];
+  const layers = [...new Set(picks.map((k) => k.layer))];
+  const kept = Object.fromEntries(Object.entries(boxes).filter(([l]) => layers.includes(l)));
+  const all = Object.values(kept);
   const x = Math.min(...all.map((b) => b.x)),
     y = Math.min(...all.map((b) => b.y));
   selection.set({
     scope: 'layer',
-    scene: s?.scene ?? scene,
+    scene: picks[0]!.scene,
     layer: layers[0],
     layers,
+    picks,
     ...(parts.length ? { from: Math.min(...parts.map((p) => p.start)), to: Math.max(...parts.map((p) => p.end)) } : {}),
-    ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes } : {}),
+    ...(all.length ? { box: { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y }, boxes: kept } : {}),
     label: tr('pick.layer', { name: layers.join(tr('common.list_sep')) }),
   });
+}
+/** Shift-click: adds an element to what is picked, or takes it out, on any track and in any scene. */
+export function toggleLayer(scene: string, layer: string, box?: Region) {
+  const s = selection();
+  const before = picksOf(s);
+  const boxes: Record<string, Region> = { ...(s?.boxes ?? (s?.layer && s.box ? { [s.layer]: s.box } : {})) };
+  const one = { scene, layer };
+  const picks = before.some((k) => samePick(k, one)) ? before.filter((k) => !samePick(k, one)) : [...before, one];
+  if (box) boxes[layer] = box;
+  pickMany(picks, boxes);
 }
 export function pickScene(scene: string) {
   const s = timeline()?.scenes.find((x) => x.id === scene);
@@ -128,7 +145,9 @@ export const levels = scopedComputed(() => {
   if (layer && s.scene)
     out.push({ key: 'layer', label: layer, detail: tr('pick.component'), active: s.scope === 'layer', go: () => pickLayer(s.scene!, layer, s.box) });
   if (track && track !== layer) out.push({ key: 'track', label: track, detail: tr('scope.asset'), active: s.scope === 'track', go: () => pickTrack(track) });
-  if (s.scene) out.push({ key: 'scene', label: s.scene, detail: tr('scope.scene'), active: s.scope === 'scene', go: () => pickScene(s.scene!) });
+  const scenes = new Set(picksOf(s).map((k) => k.scene));
+  if (s.scene && scenes.size <= 1)
+    out.push({ key: 'scene', label: s.scene, detail: tr('scope.scene'), active: s.scope === 'scene', go: () => pickScene(s.scene!) });
   out.push({
     key: 'composition',
     label: tl.composition ?? tl.asset ?? tl.reference?.split('/').pop() ?? '',
@@ -166,8 +185,9 @@ export const life = scopedComputed<{ start: number; end: number } | null>(() => 
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return null;
-  const names = s.layers?.length ? s.layers : s.layer ? [s.layer] : [];
-  const parts = names.map((l) => (s.scene ? partOf(tl, s.scene, l) : undefined)).filter((p) => !!p);
+  const parts = picksOf(s)
+    .map((k) => partOf(tl, k.scene, k.layer))
+    .filter((p) => !!p);
   if (parts.length) return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)) };
   const sc = s.scene ? tl.scenes.find((x) => x.id === s.scene) : undefined;
   return sc ? { start: sc.start, end: sc.end } : null;

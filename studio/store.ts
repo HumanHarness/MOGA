@@ -412,7 +412,12 @@ export type Selection = {
   box?: Region;
   /** Several components picked together (shift-click): where each is drawn. */
   boxes?: Record<string, Region>;
+  /** The elements picked, each in its own scene: a shift-click or a brush on the timeline can take them from several
+   * tracks and scenes. The preview outlines each where it is drawn on the frame shown. */
+  picks?: ElementPick[];
 };
+/** One element on the timeline: a layer in a scene (the same layer name can be in several scenes). */
+export type ElementPick = { scene: string; layer: string };
 export const selection = scoped<Selection | null>(null);
 
 /** The library's dimensions, and its reusable feedback, most used first. */
@@ -424,7 +429,7 @@ export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags
 
 export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
   const w = here();
-  const { label: _l, box: _b, ...where } = sel;
+  const { label: _l, box: _b, picks: _p, ...where } = sel;
   const said = {
     ...(note ? { note } : {}),
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),

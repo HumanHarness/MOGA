@@ -17,6 +17,10 @@
 //                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
+//   → { type: "follow", picks: [{ scene, layer }] }        ← { type: "boxes", t, boxes: [{ scene, layer, box }] } now and
+//                                                            after every frame drawn; while playing, each "time" carries
+//                                                            the boxes too: where each followed layer is drawn (composition
+//                                                            pixels), a layer not on screen left out; [] stops following
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
 //                                                            again); hidden layers stay hidden either way
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
@@ -47,6 +51,7 @@ type Msg = {
   layer?: string | null;
   layers?: string[];
   hidden?: string[];
+  picks?: { scene: string; layer: string }[];
   /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
   doc?: any;
   /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
@@ -124,6 +129,24 @@ function draw() {
   drawing = false;
   window.MOGA.scrub(t);
   applySolo();
+  if (follow.length) reply({ type: 'boxes', t, boxes: followed() });
+}
+
+// the layers picked in the app: where each is drawn on the frame shown, so its outline follows it through time
+let follow: { scene: string; layer: string }[] = [];
+function followed() {
+  if (video) return [];
+  const k = scale();
+  const out: { scene: string; layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+  for (const p of follow) {
+    const sc = document.querySelector<HTMLElement>(`[data-scene="${CSS.escape(p.scene)}"]`);
+    if (!sc || sc.style.display === 'none') continue;
+    const l = sc.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
+    if (!l || !visible(l)) continue;
+    const b = l.getBoundingClientRect();
+    out.push({ ...p, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
+  }
+  return out;
 }
 function drawSoon() {
   if (drawing) return;
@@ -187,13 +210,16 @@ async function handle(m: Msg) {
       if (at === null) return reply({ type: 'ended' });
       t = at;
       applySolo();
-      diag.span('host.time', () => reply({ type: 'time', t: at }));
+      diag.span('host.time', () => reply(follow.length ? { type: 'time', t: at, boxes: followed() } : { type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {
     t = window.MOGA.pause();
     reply({ type: 'paused', t });
   } else if (m.type === 'theme' && m.theme) window.MOGA.setTheme(m.theme);
-  else if (m.type === 'solo') {
+  else if (m.type === 'follow') {
+    follow = Array.isArray(m.picks) ? m.picks.filter((p) => typeof p?.scene === 'string' && typeof p?.layer === 'string') : [];
+    reply({ type: 'boxes', t, boxes: followed() });
+  } else if (m.type === 'solo') {
     solo = Array.isArray(m.layers) ? (m.layers as string[]) : m.layer ? [m.layer] : [];
     hidden = Array.isArray(m.hidden) ? (m.hidden as string[]) : [];
     applySolo();
