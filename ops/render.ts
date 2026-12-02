@@ -211,6 +211,8 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
 /** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
 const WARM_PAGES = 2;
 const WARM_MS = 60_000;
+/** Whether a composition (or one it nests) has a code layer. */
+const hasCode = (c: Compiled): boolean => [c, ...Object.values(c.nested ?? {})].some((x) => x.scenes.some((s) => s.layers.some((l) => l.type === 'code')));
 /** The media folder as it is now (names, sizes, times): a picture or clip changed there is reloaded. */
 function mediaStamp(dir: string): string {
   const out: string[] = [];
@@ -316,8 +318,9 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
     await p.evaluate(() => window.ready);
-    // a pin (an export's frozen version) is never asked for again: its page closes after use
-    if (!this.project.isPinned(target.composition)) this.shown.set(p, { key, compiled: c, media });
+    // a pin (an export's frozen version) is never asked for again, and a code layer's page keeps a clock of its own
+    // that a later call must not find run on: their pages close after use
+    if (!this.project.isPinned(target.composition) && !hasCode(c)) this.shown.set(p, { key, compiled: c, media });
     return p;
   }
   // Loads the target as it is now into a stage page that showed an earlier version of it; false when it could not.
@@ -338,6 +341,15 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       return !p.errors.length;
     } catch {
       return false;
+    }
+  }
+  /** Closes the pages kept for the next call. */
+  async dropKept(): Promise<void> {
+    const kept = [...this.warm.values()];
+    this.warm.clear();
+    for (const w of kept) {
+      clearTimeout(w.timer);
+      await w.page.close().catch(() => {});
     }
   }
   /** How many stage pages are open, kept for the next call. */
@@ -527,6 +539,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
 
   videoE(target: Target, o: VideoOptions): Effect.Effect<VideoResult, RenderError> {
     return Effect.gen({ self: this }, function* () {
+      // a render wants the memory: the pages kept for the next still go first
+      yield* Effect.promise(() => this.dropKept());
       const c = this.project.compiled(target);
       const range = o.range ?? MG.frameRange(c);
       const fast = !!o.fast;
