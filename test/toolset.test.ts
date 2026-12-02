@@ -4,24 +4,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, gist, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, gist, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
 const names = (s: ReturnType<typeof toolset>) => s.functions().map((f) => f.function.name);
 
-test('a turn starts with the core operations, the file tools and load_tools; the app-only ones are left out', () => {
+test('a turn starts with the core operations, read and load_tools; the app-only ones are left out', () => {
   const s = toolset(all);
   const sent = names(s);
   for (const n of CORE) assert.ok(sent.includes(n), n);
-  for (const t of FILE_TOOLS) assert.ok(sent.includes(t.name), t.name);
+  assert.ok(sent.includes('read') && !sent.includes('write') && !sent.includes('grep'));
+  // a message about code brings every file tool from the start
+  const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
+  for (const t of FILE_TOOLS) assert.ok(code.includes(t.name), t.name);
   assert.equal(sent.at(-1), LOAD);
   for (const n of APP_ONLY) assert.ok(!sent.includes(n), n);
   // a fraction of every schema
   assert.ok(JSON.stringify(s.functions()).length < JSON.stringify(all).length / 4);
   // every operation that is not sent is listed in load_tools, with what it does
   const loader = s.functions().at(-1)!.function.description!;
-  for (const o of registry.operations) if (!sent.includes(o.name) && !APP_ONLY.has(o.name)) assert.match(loader, new RegExp(`\\b${o.name} \\(`));
+  for (const o of registry.operations)
+    if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name} \\(`));
   for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
 
@@ -60,4 +64,18 @@ test("an edit's answer leaves out the document it saved and keeps what lint foun
   // reading a composition keeps it whole
   const doc = { version: 1, scenes: [{ id: 'a' }] };
   assert.deepEqual(JSON.parse(compactResult('get_composition', JSON.stringify(doc))), doc);
+});
+
+test('operations another covers are not listed, and still run when named', () => {
+  const s = toolset(all);
+  const loader = s.functions().at(-1)!.function.description!;
+  for (const [old, by] of Object.entries(REPLACED)) {
+    assert.doesNotMatch(loader, new RegExp(`\\b${old} \\(`), old);
+    assert.ok(
+      registry.operations.some((o) => o.name === by),
+      by,
+    );
+    assert.ok(s.has(old), old);
+  }
+  assert.match(loader, /\bremove \(/);
 });
