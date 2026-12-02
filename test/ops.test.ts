@@ -798,3 +798,17 @@ test('get_composition reads one scene or one layer with its patch path', async (
   assert.equal((await run('get_composition', { name: 'teaser', scene: 'team' })).path, '/scenes/1');
   await assert.rejects(run('get_composition', { name: 'teaser', layer: 'nope' }), /no layer "nope" in teaser \(scenes: intro/);
 });
+
+test('set_motion sets several layers in one change, finding a layer by its id alone', async () => {
+  const r = await run('set_motion', {
+    composition: 'teaser',
+    layers: [
+      { layer: 'card1', motion: [{ use: 'grow', at: 0.2 }] },
+      { scene: 'team', layer: 'card2', motion: null },
+    ],
+  });
+  const team = r.scenes.find((s: any) => s.id === 'team');
+  assert.deepEqual(team.layers.find((l: any) => l.id === 'card1').motion, [{ use: 'grow', at: 0.2 }]);
+  assert.equal(team.layers.find((l: any) => l.id === 'card2').motion, undefined);
+  await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes layer and motion, or layers/);
+});

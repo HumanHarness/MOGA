@@ -457,6 +457,16 @@ function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) 
   ctx.project.get('compositions', composition); // a composition that is not there says so
   return onFeedback(ctx.project, composition, id, fn);
 }
+/** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
+const MOTION_LIST = {
+  type: ['array', 'null'],
+  items: {
+    type: 'object',
+    required: ['use'],
+    properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
+    additionalProperties: false,
+  },
+};
 /** A layer by its id alone, when only one scene has it. */
 const layerAnywhere = (doc: Doc, layer: string): Layer => {
   const found = (doc.scenes || []).flatMap((s) => (s.layers || []).filter((l) => l.id === layer).map((l) => ({ s: s.id, l })));
@@ -1167,32 +1177,35 @@ export const OPERATIONS: Operation[] = [
     name: 'set_motion',
     fr: 'FR1',
     description:
-      "Set a layer's motion presets: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the scene start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the layer's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
+      "Set a layer's motion presets, or several layers' at once with layers: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the scene start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the layer's list, and the asset's; [] means no preset motion, null goes back to the asset's. scene may be left out when the layer id is used once in the composition.",
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'scene', 'layer', 'motion'],
+      required: ['composition'],
       properties: {
         composition: S.composition,
         scene: { type: 'string' },
         layer: { type: 'string' },
-        motion: {
-          type: ['array', 'null'],
-          items: {
-            type: 'object',
-            required: ['use'],
-            properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
-            additionalProperties: false,
-          },
+        motion: MOTION_LIST,
+        layers: {
+          type: 'array',
+          description: 'Several layers in one change, instead of scene, layer and motion',
+          items: { type: 'object', required: ['layer', 'motion'], properties: { scene: { type: 'string' }, layer: { type: 'string' }, motion: MOTION_LIST } },
         },
       },
     },
-    run: (ctx, i) =>
-      mutateComposition(ctx, i.composition, (d) => {
-        const l = layerIn(d, i.scene, i.layer);
-        if (i.motion === null) delete l.motion;
-        else l.motion = i.motion;
-      }),
+    run: (ctx, i) => {
+      const each: { scene?: string; layer: string; motion: Layer['motion'] | null }[] =
+        i.layers ?? (i.layer && i.motion !== undefined ? [{ scene: i.scene, layer: i.layer, motion: i.motion }] : []);
+      if (!each.length) throw new Error('set_motion takes layer and motion, or layers: [{ layer, motion, scene? }]');
+      return mutateComposition(ctx, i.composition, (d) => {
+        for (const x of each) {
+          const l = x.scene ? layerIn(d, x.scene, x.layer) : layerAnywhere(d, x.layer);
+          if (x.motion === null) delete l.motion;
+          else l.motion = x.motion;
+        }
+      });
+    },
   },
   {
     name: 'stagger_layers',
