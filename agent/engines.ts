@@ -41,9 +41,17 @@ export type Engine = {
 };
 
 // --by: the commits the agent makes say which conversation turn made them
-const mcpCommand = (i: TurnInput) => ({
+// --lint end: the api loop lints a turn once at its end (api-chat.ts), so edits answer without it
+const mcpCommand = (i: TurnInput, lintAtEnd = false) => ({
   command: process.execPath,
-  args: [path.join(i.repo, CLI), 'mcp', '--project', i.projectDir, ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : [])],
+  args: [
+    path.join(i.repo, CLI),
+    'mcp',
+    '--project',
+    i.projectDir,
+    ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : []),
+    ...(lintAtEnd ? ['--lint', 'end'] : []),
+  ],
 });
 const onPath = (bin: string) => {
   try {
@@ -425,7 +433,7 @@ export const DEEPSEEK = {
 export const desktopTools = (i: TurnInput): Tools => joinTools(mcpTools(i), fileTools(i, { shell: true }));
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {
-  const mcp = new McpClient(mcpCommand(i));
+  const mcp = new McpClient(mcpCommand(i, true));
   return {
     list: () => mcp.start(),
     async call(name, input) {

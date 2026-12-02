@@ -6,10 +6,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ValidateFunction } from 'ajv';
+import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
-import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import {
@@ -41,7 +41,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
-import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -70,6 +70,7 @@ import {
 } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Compiled, Doc, Layer, Note } from '../core/types.ts';
+import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
@@ -876,7 +877,7 @@ export const OPERATIONS: Operation[] = [
     name: 'taste',
     fr: 'FR1',
     description:
-      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
+      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, the transitions (what each type does on the frame), and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
     input: { type: 'object', properties: {} },
     run: (ctx) => {
       const t = ctx.project.taste();
@@ -884,6 +885,8 @@ export const OPERATIONS: Operation[] = [
         ...t,
         file: t.file && rel(ctx, t.file),
         motion: Object.fromEntries(Object.entries(t.motion).map(([k, p]) => [k, { role: p.role, description: p.description }])),
+        // a transition: { type, dur } on the nested composition it leads into
+        transitions: TRANSITIONS,
       };
     },
   },
@@ -1136,7 +1139,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'patch_composition',
     fr: 'FR1',
-    description: 'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything.',
+    description:
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and layers_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -1603,7 +1607,7 @@ export const OPERATIONS: Operation[] = [
     name: 'check_lint_rule',
     fr: 'FR3',
     description:
-      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`, for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
     input: {
       type: 'object',
       properties: {
@@ -1744,9 +1748,14 @@ export const OPERATIONS: Operation[] = [
         return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
       }
       const taste = ctx.project.taste();
-      const r = taste.rules.find((x) => x.id === i.name);
+      const r = taste.rules.find((x) => x.id === i.name.replace(/^(rule:)?(taste|project)\//, ''));
       if (!r) {
-        const file = ruleFile(ctx.project, i.name);
+        // a built-in lint rule (layout/collision) is not a library item: lookup opens its doc
+        if (i.name.includes('/') && !/^(rule:)?(taste|project)\//.test(i.name))
+          throw new Error(
+            `"${i.name}" is one of MOGA's built-in lint rules, not the project's: open it with lookup { ref: "rule:${i.name.replace(/^rule:/, '')}" }`,
+          );
+        const file = ruleFile(ctx.project, i.name.replace(/^(rule:)?(taste|project)\//, ''));
         if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
         return {
           kind: 'rule',
@@ -2227,7 +2236,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
         kind: {
-          anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
+          anyOf: [{ enum: [...SEARCH_KINDS, 'feedback'] }, { type: 'array', items: { enum: [...SEARCH_KINDS, 'feedback'] } }],
           description: 'One kind, or a list of kinds',
         },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
@@ -2265,7 +2274,8 @@ export const OPERATIONS: Operation[] = [
         scores?: Record<string, number>;
         ref?: string;
       };
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      // feedback is what refs call an example (feedback:<id>)
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
@@ -3203,14 +3213,29 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['id', 'rule'],
-      properties: { id: { type: 'string' }, rule: { type: 'string', description: 'Rule id, e.g. layout/collision' }, how: { type: 'string' } },
+      properties: {
+        id: { type: 'string' },
+        rule: { type: 'string', description: 'Rule id: built-in (layout/collision), taste/<id> or project/<id> (a code rule)' },
+        how: { type: 'string' },
+      },
     },
     positional: ['id', 'rule'],
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const e = lib.example(i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
-      if (!RULES[i.rule]) throw new Error(`unknown rule "${i.rule}". A lesson needs a rule first: add it, then guard the example with it.`);
+      // a built-in rule, the project's taste rule (taste/<id>) or code rule (project/<id>); a bare id names the project's
+      const bare = String(i.rule).replace(/^(taste|project)\//, '');
+      const tasteRule = ctx.project.taste().rules.some((r) => r.id === bare);
+      const codeRule = CODE_RULE_ID.test(bare) && fs.existsSync(ruleFile(ctx.project, bare));
+      if (!RULES[i.rule]) {
+        if (!i.rule.startsWith('project/') && tasteRule) i.rule = `taste/${bare}`;
+        else if (!i.rule.startsWith('taste/') && codeRule) i.rule = `project/${bare}`;
+        else
+          throw new Error(
+            `unknown rule "${i.rule}". A lesson needs a rule first: add it (accept_rule for a taste rule, lint/<id>.ts and check_lint_rule for a code rule), then guard the example with it.`,
+          );
+      }
       const proof = await proveGuard(ctx, e, i.rule);
       if (proof.caught) lib.save({ ...e, guard: { rule: i.rule, ...(i.how ? { how: i.how } : {}) } });
       return proof;
@@ -4021,14 +4046,15 @@ export const OPERATIONS: Operation[] = [
     name: 'layers_at',
     fr: 'FR4',
     description:
-      'What is on screen at one time (headless): every visible element with its box in composition pixels and the nested composition it is in, each with the asset it shows and the good/bad examples judged on it. With region, only the layers overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in, the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
       properties: {
         composition: S.composition,
         asset: S.asset,
-        t: S.time,
+        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }] },
+        to: { ...S.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
         region: {
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
@@ -4041,24 +4067,49 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const c = ctx.project.compiled(target(i));
-      const f = toFrame(ctx, i, i.t);
-      const t = f / c.meta.fps;
-      const r = await layersAt(ctx.renderer, target(i), t, i.region);
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      return {
-        t: +t.toFixed(3),
-        frame: f,
-        layers: r.layers.map((l) => {
-          const asset = MG.layerOf(c, l.layer)?.use ?? null;
-          const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
-          return {
-            ...l,
-            asset,
-            good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
-            bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
-          };
-        }),
+      const judged = <L extends { layer: string }>(l: L) => {
+        const asset = MG.layerOf(c, l.layer)?.use ?? null;
+        const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
+        return { ...l, asset, good: on.filter((e) => e.verdict === 'good').map((e) => e.id), bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id) };
       };
+      const last = Math.max(0, c.frames - 1);
+      const clamp = (f: number) => Math.min(last, Math.max(0, f));
+      if (i.to !== undefined) {
+        if (Array.isArray(i.t)) throw new Error('with to, t is one time: the start of the stretch');
+        const [a, b] = [clamp(toFrame(ctx, i, i.t)), clamp(toFrame(ctx, i, i.to))].sort((x, y) => x - y);
+        // every frame of a short stretch, at most 48 through a long one
+        const step = Math.max(1, Math.ceil((b - a) / 48));
+        const frames: number[] = [];
+        for (let f = a; f <= b; f += step) frames.push(f);
+        if (frames.at(-1) !== b) frames.push(b);
+        const seen = await layersAt(
+          ctx.renderer,
+          target(i),
+          frames.map((f) => f / c.meta.fps),
+          i.region,
+        );
+        return {
+          from: +(a / c.meta.fps).toFixed(3),
+          to: +(b / c.meta.fps).toFixed(3),
+          compositions: [...new Set(seen.flatMap((s) => s.groups))],
+          layers: overStretch(frames, c.meta.fps, seen).map(judged),
+        };
+      }
+      const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
+      const seen = await layersAt(
+        ctx.renderer,
+        target(i),
+        frames.map((f) => f / c.meta.fps),
+        i.region,
+      );
+      const one = (f: number, r: (typeof seen)[number]) => ({
+        t: +(f / c.meta.fps).toFixed(3),
+        frame: f,
+        compositions: r.groups,
+        layers: r.layers.map(judged),
+      });
+      return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },
   },
   {
@@ -4579,7 +4630,7 @@ export const OPERATIONS: Operation[] = [
     name: 'diff',
     fr: 'FR1',
     description:
-      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (scenes, layers and other items with ids are matched by id, so a path reads /scenes/intro/layers/headline/props/y).',
+      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (elements and other items with ids are matched by id, so a path reads /elements/intro/elements/headline/props/y).',
     input: { type: 'object', required: ['from'], properties: { from: { type: 'string' }, to: { type: 'string' }, path: { type: 'string' } } },
     positional: ['from', 'to'],
     run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
@@ -4620,7 +4671,11 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['ref'],
-    run: (ctx, i) => (Array.isArray(i.ref) ? i.ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, i.ref)),
+    run: (ctx, i) => {
+      // a list sent as its JSON text is the list
+      const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
+      return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
+    },
   },
   {
     name: 'pending_changes',
@@ -4850,6 +4905,47 @@ function commitOf(ctx: Context, op: string, i: In) {
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
+/** Ajv's errors in words a model fixes from: one line per field, an enum with its allowed values, and an anyOf
+ * (one value or a list) said once rather than as each branch's failure. */
+export function inputErrors(errors: ErrorObject[] | null | undefined): string {
+  const by = new Map<string, string[]>();
+  for (const e of errors ?? []) {
+    const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, '.') : 'input';
+    const said =
+      e.keyword === 'enum'
+        ? `must be one of ${(e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v)).join(', ')}`
+        : e.keyword === 'anyOf'
+          ? ''
+          : (e.message ?? e.keyword);
+    if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
+  }
+  return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
+}
+/** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
+ * schema wants a list made a list of one, or null when there is none. */
+export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown }> }): In | null {
+  let changed = false;
+  const out: In = { ...i };
+  for (const [k, v] of Object.entries(i)) {
+    // one item where a list is wanted (kind: "rule" for kind: ["rule"])
+    if (typeof v === 'string' && schema?.properties?.[k]?.type === 'array' && !/^\s*\[/.test(v)) {
+      out[k] = [v];
+      changed = true;
+      continue;
+    }
+    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
+    try {
+      const parsed = JSON.parse(v);
+      if (parsed && typeof parsed === 'object') {
+        out[k] = parsed;
+        changed = true;
+      }
+    } catch {
+      // a string that only starts like JSON
+    }
+  }
+  return changed ? out : null;
+}
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
@@ -4898,8 +4994,14 @@ export const registry = {
   async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
-    const i = structuredClone((input || {}) as In);
-    if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
+    let i = structuredClone((input || {}) as In);
+    if (!op.validate!(i)) {
+      const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
+      // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
+      const fixed = unquoteJson(i, op.input as { properties?: Record<string, { type?: unknown }> });
+      if (!fixed || !op.validate!(fixed)) throw new Error(why);
+      i = fixed;
+    }
     const who = commitOf(ctx, name, i);
     // the feedback a change says it answers must be there: an id made up would link the change to nothing
     if (who.feedback) {
@@ -4917,7 +5019,19 @@ export const registry = {
     // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
     if (who.basis) {
       const missing = refs.missing(ctx, who.basis);
-      if (missing.length) throw new Error(`nothing at ref "${missing.join('", "')}" (search finds refs; lookup opens one)`);
+      if (missing.length) {
+        const why = missing.map((r) => {
+          try {
+            refs.describe(ctx, r);
+            return `"${r}"`;
+          } catch (e) {
+            return `"${r}" (${(e as Error).message})`;
+          }
+        });
+        throw new Error(
+          `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:layout/collision, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
+        );
+      }
       // the feedback it answers already shows beside it: the basis is what else it followed
       const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
       who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
@@ -4933,7 +5047,7 @@ export const registry = {
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
     // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
-    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+    if (LINT_AFTER.has(name) && !ctx.lintAtEnd && result && typeof result === 'object' && !Array.isArray(result)) {
       const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
       const there =
         'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);

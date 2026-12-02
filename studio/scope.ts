@@ -102,6 +102,9 @@ export function closeScope(s: Win) {
 /** A value of each scope, made on first use in it (a Map of refs, a timer). */
 export function perScope<T>(make: (s: Win) => T): (s?: Win) => T {
   const i = defs.push(make) - 1;
+  // made now in the scopes already open, as the module declaring it loads: a value first made later, on first read,
+  // would belong to whatever read it (an effect, a component) and a computed would stop with it
+  for (const own of slots.values()) if (!(i in own.values)) own.values[i] = own.scope.run(() => make(own.scope));
   return (s = here()) => {
     const own = slots.get(s.key);
     if (!own) return make(s); // a closed scope's late work: a throwaway value, kept nowhere

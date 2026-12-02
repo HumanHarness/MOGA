@@ -39,39 +39,62 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
   }
 }
 
-/** What is on screen at time t: every visible element with its box in composition pixels (topmost last) and the
- * group it is in, optionally only those overlapping a region. The agent's way to find "which element is that, there". */
-export async function layersAt(
-  renderer: Renderer,
-  tg: Target,
-  t: number,
-  region?: { x: number; y: number; w: number; h: number },
-): Promise<{ layers: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] }> {
+type Box = { x: number; y: number; w: number; h: number };
+/** An element on screen, with the nested composition it is in (none: the composition itself). */
+type Seen = { layer: string; group?: string; box: Box };
+/** groups: the nested compositions showing (in a transition, both), outermost first. */
+export type OnScreen = { groups: string[]; layers: Seen[] };
+/** What is on screen at each time: the nested compositions showing, and every visible element with its box in composition pixels (topmost last) and the
+ * nested composition it is in, optionally only those overlapping a region. One page for every time. The agent's way
+ * to find "which element is that, there". */
+export async function layersAt(renderer: Renderer, tg: Target, times: number[], region?: Box): Promise<OnScreen[]> {
   const p = await renderer.page(tg, 'light');
   try {
     return await p.evaluate(
-      ({ t, r }) => {
-        window.renderFrame(t);
-        const stage = document.getElementById('stage')!.getBoundingClientRect();
-        const out: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] = [];
-        for (const s of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
-          if (s.style.display === 'none') continue;
-          for (const l of [...s.querySelectorAll<HTMLElement>('.layer')].filter((x) => x.closest('.scene') === s)) {
-            const b = l.getBoundingClientRect();
-            const cs = getComputedStyle(l);
-            if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
-            const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
-            if (r && !(box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
-            out.push({ layer: l.dataset.layer, ...(s.dataset.group ? { group: s.dataset.group } : {}), box });
+      ({ times, r }) =>
+        times.map((t) => {
+          window.renderFrame(t);
+          const stage = document.getElementById('stage')!.getBoundingClientRect();
+          const out: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+          const groups: string[] = [];
+          for (const s of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
+            if (s.style.display === 'none') continue;
+            if (s.dataset.group) groups.push(s.dataset.group);
+            for (const l of [...s.querySelectorAll<HTMLElement>('.layer')].filter((x) => x.closest('.scene') === s)) {
+              const b = l.getBoundingClientRect();
+              const cs = getComputedStyle(l);
+              if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
+              const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
+              // pushed out of the frame (a camera move, a push transition): not on screen
+              if (box.x >= stage.width || box.y >= stage.height || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
+              if (r && !(box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
+              out.push({ layer: l.dataset.layer, ...(s.dataset.group ? { group: s.dataset.group } : {}), box });
+            }
           }
-        }
-        return { layers: out };
-      },
-      { t, r: region ?? null },
+          return { groups, layers: out };
+        }),
+      { times, r: region ?? null },
     );
   } finally {
     await p.close();
   }
+}
+
+/** Every element on screen in a stretch of frames, once each: when it is first and last seen, and its box at both (an
+ * element that moves shows where it went). Frames are sampled at most `max` times through the stretch. */
+export function overStretch(frames: number[], fps: number, seen: OnScreen[]) {
+  const by = new Map<string, Omit<Seen, 'box'> & { from: number; to: number; boxFrom: Box; boxTo: Box }>();
+  seen.forEach((s, k) => {
+    const t = +(frames[k] / fps).toFixed(3);
+    for (const { box, ...l } of s.layers) {
+      const was = by.get(l.layer);
+      if (!was) by.set(l.layer, { ...l, from: t, to: t, boxFrom: box, boxTo: box });
+      else Object.assign(was, { to: t, boxTo: box });
+    }
+  });
+  return [...by.values()].map(({ boxFrom, boxTo, ...l }) =>
+    boxFrom.x === boxTo.x && boxFrom.y === boxTo.y && boxFrom.w === boxTo.w && boxFrom.h === boxTo.h ? { ...l, box: boxFrom } : { ...l, box: boxFrom, boxTo },
+  );
 }
 
 // frames worth looking at: `per` points through each shot (each group, and the composition when it has elements of its

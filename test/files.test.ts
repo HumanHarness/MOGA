@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { allowedAlone, fileTools, globRegex, joinTools } from '../agent/files.ts';
+import { allowedAlone, fileTools, globRegex, grepRegex, joinTools } from '../agent/files.ts';
 import type { Tools } from '../agent/api-chat.ts';
 import type { TurnInput } from '../agent/turn.ts';
 
@@ -97,4 +97,28 @@ test('joined tools send each call to its owner, MOGA first on a name clash', asy
   );
   assert.equal((await both.call('read', {})).text, 'moga:read');
   assert.equal((await both.call('bash', {})).text, 'pi:bash');
+});
+
+test('~ in a path is the home folder', async () => {
+  const dir = project();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  fs.writeFileSync(path.join(home, 'note.txt'), 'hi\n');
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    assert.equal(allowedAlone('read', { path: '~/note.txt' }, dir, [home]), true);
+    const tools = fileTools(input(dir, { dirs: [home] }));
+    const r = await tools.call('read', { path: '~/note.txt' });
+    assert.equal(r.ok, true);
+    assert.match(r.text, /hi/);
+  } finally {
+    process.env.HOME = prev;
+  }
+});
+
+test('grep takes the PCRE spellings models write', () => {
+  assert.ok(grepRegex('[\\x{4e00}-\\x{9fff}]', false, false).test('闪白'));
+  assert.ok(grepRegex('(?i)TODO', false, false).test('a todo'));
+  assert.ok(grepRegex('a.b', true, false).test('xa.b') && !grepRegex('a.b', true, false).test('axb'));
+  assert.throws(() => grepRegex('(', false, false));
 });

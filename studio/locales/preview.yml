@@ -152,15 +152,15 @@ preview.in_seconds:
   fr: 'En temps ; passer aux images'
   pt: 'Em tempo; mudar para quadros'
 preview.inspector:
-  en: 'Pick components on the frame: click, drag a box, hold Shift to add'
-  zh: '在画面上选组件：点选，拖动框选，按住 Shift 加选'
-  zh-Hant: '在畫面上選元件：點選，拖動框選，按住 Shift 加選'
-  ja: '画面上で要素を選ぶ：クリック、ドラッグで範囲選択、Shift で追加'
-  ko: '화면에서 요소 선택: 클릭, 끌어서 상자 선택, Shift로 추가'
-  es: 'Elige elementos en el fotograma: clic, arrastra un recuadro, Mayús para añadir'
-  de: 'Elemente im Bild wählen: klicken, Rahmen ziehen, Umschalt zum Hinzufügen'
-  fr: "Choisir des éléments dans l'image : clic, glisser un cadre, Maj pour ajouter"
-  pt: 'Escolha elementos no quadro: clique, arraste uma caixa, Shift para adicionar'
+  en: 'Pick components on the frame: each click adds, drag a box, click empty space to clear'
+  zh: '在画面上选组件：点一下就加选，拖动框选，点空白清空'
+  zh-Hant: '在畫面上選元件：點一下就加選，拖動框選，點空白清空'
+  ja: '画面上で要素を選ぶ：クリックで追加、ドラッグで範囲選択、空白クリックで解除'
+  ko: '화면에서 요소 선택: 클릭으로 추가, 끌어서 상자 선택, 빈 곳 클릭으로 해제'
+  es: 'Elige elementos en el fotograma: cada clic añade, arrastra un recuadro, clic en vacío para limpiar'
+  de: 'Elemente im Bild wählen: jeder Klick fügt hinzu, Rahmen ziehen, Klick ins Leere hebt auf'
+  fr: "Choisir des éléments dans l'image : chaque clic ajoute, glisser un cadre, clic dans le vide pour effacer"
+  pt: 'Escolha elementos no quadro: cada clique adiciona, arraste uma caixa, clique no vazio para limpar'
 preview.keep:
   en: 'Keep'
   zh: '存档'

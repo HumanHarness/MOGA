@@ -68,14 +68,15 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 }) as typeof fetch;
 
 let requests: { input: number; cached: number }[] = [];
-let answers: { tool: string; chars: number; ok: boolean }[] = [];
+let answers: { tool: string; chars: number; ok: boolean; ms: number }[] = [];
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
   const measured: Tools = {
     ...tools,
     async call(name, input) {
+      const t0 = performance.now();
       const r = await tools.call(name, input);
-      answers.push({ tool: name, chars: r.text.length, ok: r.ok });
+      answers.push({ tool: name, chars: r.text.length, ok: r.ok, ms: Math.round(performance.now() - t0) });
       return r;
     },
   };
@@ -109,7 +110,7 @@ for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   });
   console.log(
     `${m.text.slice(0, 24).padEnd(26)} ${String(requests.length).padStart(2)} requests  ${String(input).padStart(7)} input  ` +
-      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => a.tool).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
+      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => `${a.tool} ${a.ms}ms`).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
   );
 }
 const out = path.join(REPO, 'out/bench/agent-tokens.json');
