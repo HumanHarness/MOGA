@@ -1,0 +1,142 @@
+// Settings › Diagnostics: what a person needs when something went wrong. The latest errors, each with the reference
+// shown beside its message, and one button that packs the log (MOGA's steps and the Studio's own) into a file to attach
+// to a report. It calls only operations: `logs` and `export_logs`.
+import { signal, Text, View, type JSX } from 'nsh';
+import { Button, IconButton } from '../ui/button';
+import { Icon } from '../ui/icon';
+import { op, WEB } from '../api';
+import { clientLog, withRef, type ClientEntry } from '../log';
+import { installed } from './update';
+import { download, reveal } from './export';
+import { t as tr } from 'nsh/i18n';
+
+const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
+type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
+type Exported = { path: string; url?: string; counts: { entries: number; errors: number } };
+
+const errors = signal<Entry[]>([]);
+const problem = signal('');
+const busy = signal<string | null>(null);
+const saved = signal('');
+
+/** MOGA's errors of the last week and the Studio's own, newest first, one per reference. */
+async function load() {
+  try {
+    const r = await op<{ entries: Entry[] }>('logs', { level: 'error', hours: 168, limit: 50 });
+    const mine = clientLog().filter((e) => e.lvl === 'error');
+    const byRef = new Map<string, Entry>();
+    for (const e of [...r.entries, ...mine]) if (e.ref && !byRef.has(e.ref)) byRef.set(e.ref, e);
+    errors.set([...byRef.values()].sort((a, b) => (a.t < b.t ? 1 : -1)).slice(0, 20));
+    problem.set('');
+  } catch (e) {
+    problem.set(withRef(e));
+  }
+}
+
+/** Packs the log (all of it, or one error's call or turn) and hands the file over: shown in its folder on the desktop,
+ * downloaded on the web. */
+async function exportLog(ref?: string) {
+  busy.set(ref ?? 'all');
+  try {
+    const r = await op<Exported>('export_logs', { ...(ref ? { ref } : {}), entries: clientLog(), ...(installed() ? { version: installed()!.version } : {}) });
+    const name = r.path.split(/[\\/]/).pop()!;
+    if (WEB) await download(r.path, name);
+    else await reveal(r.path);
+    saved.set(tr('diagnostics.saved', { name, n: r.counts.entries }));
+  } catch (e) {
+    problem.set(withRef(e));
+  } finally {
+    busy.set(null);
+  }
+}
+
+const time = (t: string) => {
+  const d = new Date(t);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+function Card(props: { title: string; body: string; action?: JSX.Element; children?: JSX.Element; testID?: string }) {
+  return (
+    <View class="gap-(--space-3) rounded-(--radius-lg) bg-card p-(--space-5)" testID={props.testID}>
+      <View class="flex-row items-start gap-(--space-3)">
+        <View class="flex-1 gap-(--space-1)">
+          <Text class="text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">{props.title}</Text>
+          <Text class={`${SMALL} text-muted-foreground`}>{props.body}</Text>
+        </View>
+        {props.action}
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+export function DiagnosticsPage() {
+  void load();
+  return (
+    <>
+      <Card
+        title={tr('diagnostics.export')}
+        body={tr('diagnostics.export_body')}
+        action={
+          <Button
+            label={busy() === 'all' ? tr('diagnostics.exporting') : tr('diagnostics.export_button')}
+            icon="download"
+            variant="tonal"
+            size="sm"
+            disabled={!!busy()}
+            onPress={() => void exportLog()}
+            testID="diagnostics-export"
+          />
+        }
+        testID="diagnostics-export-card"
+      >
+        <If when={saved()}>
+          <Text class={`${SMALL} text-muted-foreground`} testID="diagnostics-saved">
+            {saved()}
+          </Text>
+        </If>
+      </Card>
+      <Card
+        title={tr('diagnostics.errors')}
+        body={tr('diagnostics.errors_body')}
+        action={<IconButton icon="refresh-cw" label={tr('diagnostics.refresh')} size="sm" onPress={() => void load()} testID="diagnostics-refresh" />}
+        testID="diagnostics-errors"
+      >
+        <If when={problem()}>
+          <Text class={`${SMALL} text-destructive`}>{problem()}</Text>
+        </If>
+        <If
+          when={errors().length > 0}
+          else={
+            <View class="flex-row items-center gap-(--space-2)">
+              <Icon name="check" size={16} tone="good-strong" />
+              <Text class={`${SMALL} text-muted-foreground`}>{tr('diagnostics.no_errors')}</Text>
+            </View>
+          }
+        >
+          <View class="gap-(--space-1)">
+            {errors().map((e) => (
+              <View class="min-h-12 flex-row items-center gap-(--space-3)" testID={`diagnostics-error-${e.ref}`}>
+                <Text class={`w-24 ${SMALL} tabular-nums text-muted-foreground`}>{time(e.t)}</Text>
+                <Text class={`w-16 ${SMALL} tabular-nums font-medium text-destructive`}>{e.ref}</Text>
+                <View class="flex-1">
+                  <Text class={`${SMALL} truncate text-foreground`}>{e.msg ?? ''}</Text>
+                  <Text class={`${SMALL} truncate text-muted-foreground`}>{[e.ev, e.src].filter(Boolean).join(' · ')}</Text>
+                </View>
+                <IconButton
+                  icon="download"
+                  label={tr('diagnostics.export_one', { ref: e.ref ?? '' })}
+                  size="sm"
+                  disabled={!!busy()}
+                  onPress={() => void exportLog(e.ref)}
+                  testID={`diagnostics-export-${e.ref}`}
+                />
+              </View>
+            ))}
+          </View>
+        </If>
+      </Card>
+    </>
+  );
+}

@@ -27,6 +27,7 @@ import {
   type Timeline,
 } from './api';
 import { streamTurn } from './chat-stream';
+import { withRef } from './log';
 import { openSide } from './panels';
 import { setLocale, t as tr } from 'nsh/i18n';
 
@@ -200,7 +201,7 @@ export async function loadProject() {
     if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
     else await refresh();
   } catch (e) {
-    error.set((e as Error).message);
+    error.set(withRef(e));
   }
 }
 /** Moves this window to another project: its tabs, conversation and library are that project's from now on. */

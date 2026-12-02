@@ -1,5 +1,6 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { computed, signal, Storage } from 'nsh';
+import { note, noteError } from './log';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin.
@@ -17,10 +18,20 @@ export const projectId = signal('');
 export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {
-  const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-  const body = (await r.json()) as { ok: boolean; result: T; error?: string };
-  if (!body.ok) throw new Error(body.error);
-  return body.result;
+  const t0 = Date.now();
+  try {
+    const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
+    if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+    // the export carries the Studio's own log: it would only repeat itself
+    if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    return body.result;
+  } catch (e) {
+    // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
+    // never reached MOGA (the server is down, the network failed) gets a reference here
+    noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
+    throw e;
+  }
 }
 
 // ---- what the operations return (see ops/registry.ts)
@@ -169,6 +180,8 @@ export type Message = {
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
+  ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
 };

@@ -122,8 +122,8 @@ settings.providers:
   en: 'Model services'
   zh: '模型服务'
 settings.providers_body:
-  en: "Connect a model service with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini or any OpenAI-compatible address) and the agent can edit the film. The key stays in MOGA's settings on this computer."
-  zh: '用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini 或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。'
+  en: "Connect a model service with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, Grok, Kimi, GLM, Qwen, Ollama and more, or any OpenAI-compatible address) and the agent can edit the film. The key stays in MOGA's settings on this computer."
+  zh: '用你自己的 key 接一家模型服务（DeepSeek、OpenCode Go、OpenRouter、Claude、OpenAI、Gemini、Grok、Kimi、GLM、通义千问、Ollama 等，或任何 OpenAI 兼容的地址），Agent 就能动手改片子。key 只存在这台电脑的 MOGA 设置里。'
 settings.rating_body:
   en: 'Scoring dimensions shared by the whole library. Every good or bad mark can be scored 1 to 5 on them, and the library can filter by score.'
   zh: '整个素材库共用的打分维度，每条好或不好的标记都可以在这些维度上打 1 到 5 分，素材库可以按分数筛选。'
@@ -139,6 +139,9 @@ settings.section.agent:
 settings.section.appearance:
   en: 'Appearance'
   zh: '外观'
+settings.section.diagnostics:
+  en: 'Diagnostics'
+  zh: '诊断'
 settings.section.general:
   en: 'General'
   zh: '通用'

@@ -6,7 +6,7 @@ import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import { Picker } from '../ui/select';
-import { engineBrand } from '../ui/brand';
+import { engineBrand, shortModelName } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
@@ -69,8 +69,17 @@ import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
-/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
-const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? engineLabel(e).split(' · ').pop()! : engineLabel(e));
+/** An engine as its list names it: the agent, or the model service and its model. */
+const fullName = (e: Engine) => ENGINE_NAME[e.id] ?? engineLabel(e);
+/** An engine as the composer's button names it: the model alone, without its maker's name (its mark shows that), as
+ * Tobs does: "deepseek-v4.1-flash" on OpenCode Go is "v4.1 flash". */
+const shortName = (e: Engine) => {
+  if (ENGINE_NAME[e.id]) return ENGINE_NAME[e.id]!;
+  const label = engineLabel(e);
+  return e.id === 'api' && label.includes(' · ') ? shortModelName(label.split(' · ').pop()!) : label;
+};
+/** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
+const MODEL_ICON_BELOW = 300;
 /** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
  * shell tools; one with no name there (another MCP server's) shows as it is called. */
 const toolName = (name: string) => {
@@ -389,7 +398,7 @@ function Bubble(props: { m: Message }) {
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
         </If>
         <If when={m.error}>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
         </If>
         {(m.asks ?? []).map((a) => (
           <Asked a={a} running={m.status === 'running'} />
@@ -974,6 +983,8 @@ function Composer() {
     }
   };
   const over = signal(false);
+  // how wide the composer is, which says how much its buttons may say
+  const boxWidth = signal(Infinity);
   return (
     <View
       class="gap-(--space-3) p-(--space-4)"
@@ -1074,6 +1085,7 @@ function Composer() {
       <View
         ref={spot('composer-box')}
         class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
+        onLayout={(e) => boxWidth.set(e.bounds.size.width)}
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
@@ -1136,10 +1148,14 @@ function Composer() {
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <ApprovalPicker />
-          {/* a long model name gives way (truncated) before the send button does */}
+          {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
             <Picker
-              items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              items={engines().map((e) => ({ value: e.id, title: fullName(e), short: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
+              compact={boxWidth() < MODEL_ICON_BELOW}
+              chevron={false}
+              align="end"
+              wide
               value={sendingTo()}
               placeholder={tr('chat.pick_model')}
               onChange={(v) => nextEngine.set(v as Engine['id'])}
