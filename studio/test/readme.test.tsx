@@ -16,7 +16,7 @@ const LANGS = {
     ui: 'en',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI review: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comment: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Asset · ctaButton',
     composition: 'Composition Tobs teaser',
     format: 'Size and frame rate',
@@ -31,7 +31,7 @@ const LANGS = {
     ui: 'zh-CN',
     preview: null,
     chat: '这里按钮按下的时候形状来回变形，看着很晃',
-    judge: 'AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作',
+    note: '批注：标题停太久，最后半秒画面是死的，提前接下一个动作',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
     format: '画幅和帧率',
@@ -47,7 +47,7 @@ const LANGS = {
     ui: 'ja',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI レビュー：The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'コメント：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: 'コンポジション Tobs teaser',
     format: '画面サイズとフレームレート',
@@ -62,7 +62,7 @@ const LANGS = {
     ui: 'zh-Hant',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI 評審：The title holds too long and the last half second is dead; start the next move earlier',
+    note: '批註：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
     format: '畫幅和幀率',
@@ -77,7 +77,7 @@ const LANGS = {
     ui: 'ko',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI 리뷰: The title holds too long and the last half second is dead; start the next move earlier',
+    note: '코멘트: The title holds too long and the last half second is dead; start the next move earlier',
     asset: '소재 · ctaButton',
     composition: '컴포지션 Tobs teaser',
     format: '화면 크기와 프레임 레이트',
@@ -92,7 +92,7 @@ const LANGS = {
     ui: 'es',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revisión de IA: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comentario: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Recurso · ctaButton',
     composition: 'Composición Tobs teaser',
     format: 'Tamaño y fotogramas por segundo',
@@ -107,7 +107,7 @@ const LANGS = {
     ui: 'de',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'KI-Prüfung: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Kommentar: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Medium · ctaButton',
     composition: 'Komposition Tobs teaser',
     format: 'Größe und Bildrate',
@@ -122,7 +122,7 @@ const LANGS = {
     ui: 'fr',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revue IA : The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Commentaire : The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Média · ctaButton',
     composition: 'Composition Tobs teaser',
     format: "Taille et fréquence d'images",
@@ -137,7 +137,7 @@ const LANGS = {
     ui: 'pt-BR',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revisão de IA: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comentário: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Mídia · ctaButton',
     composition: 'Composição Tobs teaser',
     format: 'Tamanho e taxa de quadros',
@@ -289,7 +289,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the comments on a stretch gather on their lane; one opens on the frame
         await app.press(`label:${L.deselect}`);
         await app.press('id:feed-cluster-2.20');
-        await app.press(`label:${L.judge}`);
+        await app.press(`label:${L.note}`);
         await shot(app, 'comments-timeline', lang, scheme, 1500);
 
         // a region circled on the frame

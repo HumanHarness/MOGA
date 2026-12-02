@@ -170,16 +170,6 @@ export type Note = {
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */
   about?: string;
-  /**
-   * A person's answer to a model's finding (author "judge", verdict good or bad): agreed, it becomes an example with
-   * the model's verdict (example) and, if bad, stays open to fix; disagreed, the model's view was wrong, the note is
-   * resolved and the judge is told next time.
-   */
-  answer?: 'agreed' | 'disagreed';
-  /** Why the person agreed or disagreed. */
-  why?: string;
-  /** The example an agreed finding became. */
-  example?: string;
   /** The conversation on the note: the agent's fixes (with the change each made) and the person's follow-ups. */
   thread?: NoteReply[];
   /** The person's verdict on the last fix: waiting for it, accepted, or rejected (the note is open again). */

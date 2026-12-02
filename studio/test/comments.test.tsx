@@ -1,4 +1,4 @@
-// 反馈与历史: every comment, finding and good / bad mark, each heading the changes made for it, and the changes made for
+// 反馈与历史: every comment and good / bad mark, each heading the changes made for it, and the changes made for
 // no feedback, in one list; chips narrow it to feedback, changes, or what waits for a look. A row opens its comment on
 // the timeline.
 import { expect, open, test } from 'nsh/test';
@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-history');
     await app.waitFor('id:history');
-    await app.waitFor('id:history >> label:AI 评审：结尾 logo 太小，看不清');
+    await app.waitFor('id:history >> label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.screenshot(out(`feedback-history-${colorScheme}`));
     // only feedback: the threads, each with the changes made for it
     await app.press('id:history-filter-feedback');

@@ -46,8 +46,6 @@ const OPS = new Set([
   'delete_asset',
   'add_note',
   'resolve_note',
-  'answer_finding',
-  'judge',
   'use_template',
   'promote_example',
   'put_strings',
