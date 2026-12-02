@@ -1941,7 +1941,7 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id; composition names the composition a nested layer shows) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
+      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id; composition names the composition a nested layer shows, component the project component a component layer draws) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1967,14 +1967,24 @@ export const OPERATIONS: Operation[] = [
       const raw: { scenes?: { id: string; layers?: Layer[] }[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
       const tracks = new Map<
         string,
-        { track: string; asset: string | null; composition: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
+        {
+          track: string;
+          asset: string | null;
+          composition: string | null;
+          type: string;
+          component?: string;
+          parts: { scene: string; layer: string; start: number; end: number }[];
+        }
       >();
+      // a component layer drawing one of the project's own components says which: it can be packed (pack_component)
+      const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
       for (const s of c.scenes)
         for (const l of s.layers) {
           const rawLayer = (raw.scenes || []).find((x) => x.id === s.id)?.layers?.find((x) => x.id === l.id);
           const key = rawLayer ? trackOf(rawLayer) : l.id;
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, parts: [] };
+          const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
+          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
           const first = l.anim.length ? Math.min(...l.anim.map((a) => a.at)) : 0;
           t.parts.push({ scene: s.id, layer: l.id, start: +(s.start + Math.min(first, 0)).toFixed(3), end: +s.end.toFixed(3) });
           tracks.set(key, t);
@@ -4562,14 +4572,14 @@ export const OPERATIONS: Operation[] = [
     name: 'export_item',
     fr: 'FR1',
     description:
-      "Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
+      "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
     input: {
       type: 'object',
       required: ['kind'],
       properties: {
         kind: { enum: ['composition', 'asset', 'taste'] },
         name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
-        to: { type: 'string', description: 'The folder to write the bundle in (required)' },
+        to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
       },
     },
     positional: ['kind', 'name', 'to'],
@@ -4582,9 +4592,11 @@ export const OPERATIONS: Operation[] = [
               if (!i.name) throw new Error('give to: the folder to write the bundle in');
               return exchange.exportTaste(ctx.project, i.name);
             })();
-      if (!i.to) throw new Error('give to: the folder to write the bundle in');
       if (!i.name) throw new Error('give name: the composition or asset to export');
-      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to);
+      // out/exports is MOGA's own: exporting again replaces the bundle there (a folder given is never overwritten)
+      const to = i.to ?? path.join(ctx.outDir, 'exports');
+      if (!i.to) fs.rmSync(path.join(to, `${i.name}.moga`), { recursive: true, force: true });
+      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, to);
     },
   },
   {

@@ -95,6 +95,16 @@ test('a bundle carries a composition with what it needs to another project', asy
   await assert.rejects(registry.run('export_item', { kind: 'composition', name: 'teaser-slash', to: out }, source), /exists already/);
 });
 
+test('a bundle with no folder given goes to out/exports, and exporting again replaces it', async () => {
+  const a = await src('export_item', { kind: 'composition', name: 'teaser-slash' });
+  assert.equal(a.bundle, path.join(source.outDir, 'exports', 'teaser-slash.moga'));
+  fs.writeFileSync(path.join(a.bundle, 'stale.txt'), 'from before');
+  const b = await src('export_item', { kind: 'composition', name: 'teaser-slash' });
+  assert.equal(b.bundle, a.bundle);
+  assert.ok(fs.existsSync(path.join(b.bundle, 'compositions/teaser-slash.json')));
+  assert.ok(!fs.existsSync(path.join(b.bundle, 'stale.txt')));
+});
+
 test('a bundle carries the media, translations, project tokens and motion presets a composition needs, and nothing more', async () => {
   // a composition that shows a picture, colours a layer with the project's own token, says something translated and
   // moves with a preset only this project's taste defines

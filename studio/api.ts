@@ -130,6 +130,8 @@ export type Timeline = {
     asset: string | null;
     composition?: string | null;
     type: string;
+    /** A component layer drawing one of the project's own components: its tag (what pack_component packs). */
+    component?: string;
     parts: { scene: string; layer: string; start: number; end: number }[];
   }[];
   examples: Example[];

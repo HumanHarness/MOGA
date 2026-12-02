@@ -130,3 +130,27 @@ test('import_package takes a web address', async () => {
     server.close();
   }
 });
+
+test('the timeline names the project component a component layer draws, and not a kit one', async () => {
+  writeSource(from.project.dir, 'Score');
+  const doc = {
+    version: 1,
+    meta: { width: 1920, height: 1080, fps: 30 },
+    scenes: [
+      {
+        id: 'a',
+        start: 0,
+        end: 2,
+        layers: [
+          { id: 'tile', type: 'component', props: { tag: 'score-tile', x: 0, y: 0, w: 400, h: 200 } },
+          { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 0, y: 300, w: 200, h: 60, attrs: { label: 'x' } } },
+        ],
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(from.project.dir, 'compositions', 'tiles.json'), JSON.stringify(doc));
+  const t = await run(from, 'timeline', { composition: 'tiles' });
+  const by = Object.fromEntries(t.tracks.map((x: any) => [x.track, x]));
+  assert.equal(by.tile.component, 'score-tile');
+  assert.equal(by.chip.component, undefined);
+});
