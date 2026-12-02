@@ -26,6 +26,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:export-lang-en');
     await app.wait(600);
     await app.screenshot(out(`export-dialog-${colorScheme}`));
+    // advanced: the settings behind the quality, here H.265 at CRF 22
+    await app.press('id:export-advanced');
+    await app.waitFor('id:export-advanced-body', { timeout: 3000 });
+    await app.press('id:export-codec-h265');
+    await app.wait(600);
+    await app.screenshot(out(`export-advanced-${colorScheme}`));
     await app.press('id:export-start');
 
     // two videos: the source language exporting, English waiting; the Exports panel opens beside the conversation

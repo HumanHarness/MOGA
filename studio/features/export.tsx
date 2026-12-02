@@ -11,6 +11,7 @@ import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
+import { Picker } from '../ui/select';
 import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
@@ -39,6 +40,8 @@ export type Entry = {
   seconds: number;
   frames: number;
   quality: 'final' | 'draft';
+  /** The encoding in a line (codec, CRF or bitrate, speed, keyframes, sound). */
+  encoding: string;
   width: number;
   height: number;
   fps: number;
@@ -81,6 +84,52 @@ const theme = signal<Theme>('light');
 /** The languages to export, '' for the source language; at least one. */
 const langs = signal<string[]>(['']);
 const quality = signal<'final' | 'draft'>('final');
+
+// ---- encoding: what final and draft are (ops/render.ts ENCODE_DEFAULTS), and the advanced settings that start from them
+type Codec = 'h264' | 'h265';
+type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: string; keyframe: number; audio: number };
+const DEFAULTS: Record<'final' | 'draft', Enc> = {
+  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'medium', keyframe: 2, audio: 192 },
+  draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
+};
+const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
+const enc = signal<Enc>({ ...DEFAULTS.final });
+const advanced = signal(false);
+/** Text fields of the advanced settings, as typed (a number is read from them when it is one). */
+const typed = signal({ crf: '18', mbps: '8', keyframe: '2' });
+const setEnc = (p: Partial<Enc>) => enc.update((e) => ({ ...e, ...p }));
+const pickQuality = (q: 'final' | 'draft') => {
+  quality.set(q);
+  enc.set({ ...DEFAULTS[q] });
+  typed.set({ crf: String(DEFAULTS[q].crf), mbps: String(DEFAULTS[q].mbps), keyframe: String(DEFAULTS[q].keyframe) });
+};
+const numberIn = (t: string, lo: number, hi: number) => {
+  const n = Number(t.trim());
+  return t.trim() && Number.isFinite(n) && n >= lo && n <= hi ? n : null;
+};
+const typedOk = () =>
+  (enc().rate === 'crf' ? numberIn(typed().crf, 0, 51) !== null : numberIn(typed().mbps, 0.1, 200) !== null) && numberIn(typed().keyframe, 0.1, 60) !== null;
+/** The encoding as render's `encode` takes it. */
+const encodeInput = () => {
+  const e = enc();
+  return {
+    codec: e.codec,
+    ...(e.rate === 'crf' ? { crf: e.crf } : { bitrate: Math.round(e.mbps * 1000) }),
+    preset: e.preset,
+    keyframe: e.keyframe,
+    audio: e.audio,
+  };
+};
+const codecName = (c: Codec) => (c === 'h265' ? 'H.265' : 'H.264');
+/** The encoding in a line: H.264 · CRF 18 · medium · 关键帧 2 秒 · 声音 192 kbps. */
+const encLine = (e: Enc) =>
+  [
+    codecName(e.codec),
+    e.rate === 'crf' ? `CRF ${e.crf}` : `${e.mbps} Mbps`,
+    ...(WEB ? [] : [e.preset]),
+    tr('export.keyframe_every', { secs: e.keyframe }),
+    tr('export.audio_kbps', { kbps: e.audio }),
+  ].join(' · ');
 const size = signal<'full' | 'half'>('full');
 const problem = signal('');
 
@@ -122,6 +171,7 @@ export function openExport(names?: string[]) {
   file.set(list[0]);
   range.set(single() && stretch() ? 'selection' : 'whole');
   theme.set(mode());
+  advanced.set(false);
   langs.set(['']);
   problem.set('');
   exportDialog.set(true);
@@ -193,11 +243,12 @@ async function addToQueue() {
           seconds: secs,
           frames: Math.round(secs * d.fps),
           quality: quality(),
+          encoding: encLine(enc()),
           width: even(d.width * k),
           height: even(d.height * k),
           fps: d.fps,
           at: clock(),
-          input: { composition: pin, theme: theme(), ...where, quality: quality(), scale: k, out, background: true },
+          input: { composition: pin, theme: theme(), ...where, quality: quality(), encode: encodeInput(), scale: k, out, background: true },
           status: 'waiting',
           done: 0,
           total: 0,
@@ -333,6 +384,93 @@ export function ExportButton() {
   );
 }
 
+/** The advanced encoding settings, under the quality row: each starts from final's or draft's value. */
+function Advanced(props: { label: string; note: string }) {
+  const field = (k: 'crf' | 'mbps' | 'keyframe', lo: number, hi: number, key: 'crf' | 'mbps' | 'keyframe') => (t: string) => {
+    typed.update((x) => ({ ...x, [k]: t }));
+    const n = numberIn(t, lo, hi);
+    if (n !== null) setEnc({ [key]: n });
+  };
+  return (
+    <View class="gap-(--space-4) rounded-(--radius) bg-surface-container p-(--space-4)" testID="export-advanced-body">
+      <View class="flex-row flex-wrap gap-(--space-6)">
+        <View class="gap-(--space-2)">
+          <Text class={props.label}>{tr('export.codec')}</Text>
+          <Segmented
+            value={enc().codec}
+            onChange={(c) => setEnc({ codec: c })}
+            items={[
+              { value: 'h264' as const, label: 'H.264' },
+              { value: 'h265' as const, label: 'H.265' },
+            ]}
+            testID="export-codec"
+          />
+        </View>
+        <View class="gap-(--space-2)">
+          <Text class={props.label}>{tr('export.rate')}</Text>
+          <Segmented
+            value={enc().rate}
+            onChange={(r) => setEnc({ rate: r })}
+            items={[
+              { value: 'crf' as const, label: tr('export.rate_crf') },
+              { value: 'bitrate' as const, label: tr('export.rate_bitrate') },
+            ]}
+            testID="export-rate"
+          />
+        </View>
+      </View>
+      <Text class={props.note}>{enc().codec === 'h265' ? tr('export.codec_h265_note') : tr('export.codec_h264_note')}</Text>
+      <View class="flex-row gap-(--space-4)">
+        <View class="flex-1 gap-(--space-2)">
+          <Text class={props.label}>{enc().rate === 'crf' ? tr('export.crf') : tr('export.mbps')}</Text>
+          {enc().rate === 'crf' ? (
+            <TextField value={typed().crf} onChange={field('crf', 0, 51, 'crf')} label={tr('export.crf')} placeholder="18" testID="export-crf" />
+          ) : (
+            <TextField value={typed().mbps} onChange={field('mbps', 0.1, 200, 'mbps')} label={tr('export.mbps')} placeholder="8" testID="export-mbps" />
+          )}
+        </View>
+        <View class="flex-1 gap-(--space-2)">
+          <Text class={props.label}>{tr('export.keyframe')}</Text>
+          <TextField
+            value={typed().keyframe}
+            onChange={field('keyframe', 0.1, 60, 'keyframe')}
+            label={tr('export.keyframe')}
+            placeholder="2"
+            testID="export-keyframe"
+          />
+        </View>
+      </View>
+      <Text class={props.note}>{enc().rate === 'crf' ? tr('export.crf_note') : tr('export.mbps_note')}</Text>
+      <If when={!WEB}>
+        <View class="gap-(--space-2)">
+          <Text class={props.label}>{tr('export.preset')}</Text>
+          <Picker
+            label={tr('export.preset')}
+            value={enc().preset}
+            items={PRESETS.map((p) => ({ value: p, title: p === 'medium' ? `${p} · ${tr('export.preset_default')}` : p }))}
+            onChange={(p) => setEnc({ preset: p })}
+            outlined
+            testID="export-preset"
+          />
+          <Text class={props.note}>{tr('export.preset_note')}</Text>
+        </View>
+      </If>
+      <View class="gap-(--space-2)">
+        <Text class={props.label}>{tr('export.audio')}</Text>
+        <Segmented
+          value={String(enc().audio)}
+          onChange={(a) => setEnc({ audio: Number(a) })}
+          items={['96', '128', '192', '320'].map((a) => ({ value: a, label: `${a} kbps` }))}
+          testID="export-audio"
+        />
+      </View>
+      <If when={WEB}>
+        <Text class={props.note}>{tr('export.web_rate_note')}</Text>
+      </If>
+    </View>
+  );
+}
+
 export function ExportDialog() {
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';
   const note = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
@@ -340,7 +478,7 @@ export function ExportDialog() {
   // several at once, one video each; the last one picked stays
   const toggleLang = (l: string) => langs.update((a) => (a.includes(l) ? (a.length > 1 ? a.filter((x) => x !== l) : a) : [...a, l]));
   const many = () => targets().length > 1;
-  const valid = () => many() || FILE.test(file().trim());
+  const valid = () => (many() || FILE.test(file().trim())) && typedOk();
   const pickScope = (v: 'this' | 'tabs') => {
     scope.set(v);
     setTargets(v === 'tabs' ? openComps() : [composition()]);
@@ -411,12 +549,26 @@ export function ExportDialog() {
           <Text class={label}>{tr('export.quality')}</Text>
           <Segmented
             value={quality()}
-            onChange={quality.set}
+            onChange={pickQuality}
             items={[
               { value: 'final' as const, label: tr('export.final') },
               { value: 'draft' as const, label: tr('export.draft') },
             ]}
           />
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text class={`flex-1 tabular-nums ${note}`}>{encLine(enc())}</Text>
+            <Button
+              label={tr('export.advanced')}
+              icon={advanced() ? 'chevron-up' : 'chevron-down'}
+              variant="text"
+              size="sm"
+              onPress={() => advanced.set(!advanced())}
+              testID="export-advanced"
+            />
+          </View>
+          <If when={advanced()}>
+            <Advanced label={label} note={note} />
+          </If>
         </View>
         <If when={others().length}>
           <View class="gap-(--space-2)">
@@ -449,7 +601,7 @@ export function ExportDialog() {
           <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
             {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: fpsLabel() })}
           </Text>
-          <Text class={note}>{WEB ? tr('export.codec_web') : quality() === 'draft' ? tr('export.codec_draft') : tr('export.codec_final')}</Text>
+          <Text class={note}>{WEB ? tr('export.codec_web') : tr('export.codec_desktop')}</Text>
           <Text class={note}>{tr('export.snapshot_note')}</Text>
         </View>
         {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
@@ -512,7 +664,7 @@ function Row(props: { e: Entry }) {
   const settings = () =>
     [
       e().lang ?? tr('export.source_lang'),
-      e().quality === 'draft' ? tr('export.draft') : tr('export.final'),
+      e().encoding,
       `${e().width}×${e().height}`,
       `${e().fps} fps`,
       tr('export.frames', { n: e().frames }),
