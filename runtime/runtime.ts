@@ -8,7 +8,10 @@
 import {
   compile,
   layerProps,
-  scenesAt,
+  groupsAt,
+  groupOf,
+  layerLive,
+  layersOf,
   duration,
   clamp,
   resolve,
@@ -21,7 +24,7 @@ import {
   TYPE_FADE_FRAMES,
   nestedTime,
 } from '../core/core.ts';
-import type { CompiledScene } from '../core/types.ts';
+import type { CompiledGroup } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
@@ -42,7 +45,7 @@ type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _cod
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
- * which draws its own scenes, camera and transitions at its own size and frame rate (AE's precomp).
+ * which draws its own groups, camera and transitions at its own size and frame rate (AE's precomp).
  */
 type View = { C: Compiled; paint(t: number): void; style(): void; clips(): string[] };
 type Theme = 'light' | 'dark';
@@ -153,7 +156,9 @@ type Theme = 'light' | 'dark';
     own.clear();
     const used = new Set(
       [C, ...Object.values(C.nested || {})].flatMap((c) =>
-        c.scenes.flatMap((s) => s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag))),
+        layersOf(c)
+          .filter((l) => l.type === 'component')
+          .map((l) => String(l.props.tag)),
       ),
     );
     await Promise.all(
@@ -249,71 +254,81 @@ type Theme = 'light' | 'dark';
       root.style.width = width + 'px';
       root.style.height = height + 'px';
       cssVars();
-      for (const s of C.scenes) {
-        const se = document.createElement('div');
-        se.className = 'scene';
-        // only the page's own composition names its scenes and layers: hosts and checks find those, never a nested one's
-        if (!depth) se.dataset.scene = s.id;
-        se.style.display = 'none';
-        root.appendChild(se);
-        sceneEls.set(s.id, se);
-        // layers live in the scene's world, which the scene camera moves; "fixed" layers stay on the frame
-        const world = document.createElement('div');
-        world.className = 'world';
-        se.appendChild(world);
-        worldEls.set(s.id, world);
-        for (const l of s.layers) {
-          const e: LayerEl = document.createElement('div');
-          if (l.type === 'component') {
-            const mine = own.get(String(l.props.tag));
-            e._c = document.createElement(mine?.name ?? String(l.props.tag || 'div'));
-            // the project's own element fills the layer's box (w × h) when it has one
-            if (mine) {
-              e._c.style.cssText = 'width:100%;height:100%';
-              e.classList.add('own');
-            }
-            e.appendChild(e._c);
-          }
-          e.classList.add('layer', l.type);
-          if (!depth) e.dataset.layer = l.id;
-          if (l.type === 'composition') {
-            // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
-            const child = C.nested?.[String(l.props.composition)];
-            if (child && depth < 8) {
-              const inner = document.createElement('div');
-              inner.className = 'precomp';
-              e.appendChild(inner);
-              e._v = makeView(inner, child, depth + 1);
-              subs.push(e._v);
-            }
-          }
-          // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
-          if (l.type === 'code') e._code = new CodeFrame(e);
-          // an html layer: a frozen piece of a website, filled once the stage loads (fillHtml)
-          if (l.type === 'html') {
-            const f = document.createElement('div');
-            f.className = 'frozen';
-            e.appendChild(f);
-            if (l.props.src) e.dataset.src = String(l.props.src);
-          }
-          if (l.type === 'shape') {
-            const svg = document.createElementNS(SVG, 'svg');
-            const path = document.createElementNS(SVG, 'path');
-            path.setAttribute('pathLength', '1');
-            svg.appendChild(path);
-            e.appendChild(svg);
-          }
-          if (l.type === 'image' || l.type === 'video') {
-            const img = document.createElement('img');
-            if (l.type === 'image') img.src = local(String(l.props.src));
-            e.appendChild(img);
-          }
-          // a fixed layer listed before the world's layers sits behind them, one listed after sits in front
-          if (!l.fixed) world.appendChild(e);
-          else if (world.childElementCount) se.appendChild(e);
-          else se.insertBefore(e, world);
-          nodes.set(s.id + '/' + l.id, e);
+      buildGroup(C.groups[0], root);
+    }
+
+    // The composition, and each group inside it, is a frame of its own: its ground, and a world its camera moves, which
+    // holds its elements and groups in order (the last on top). A group sits in its parent's world, so the parent's
+    // camera moves it too. "fixed" elements stay on the frame: one listed before the world's elements sits behind them,
+    // one listed after in front.
+    function buildGroup(g: CompiledGroup, parent: HTMLElement) {
+      const se = document.createElement('div');
+      se.className = 'scene';
+      // only the page's own composition names its groups and elements: hosts and checks find those, never a nested one's
+      if (!depth && g.id) se.dataset.group = g.id;
+      if (g.parent !== null) se.style.display = 'none';
+      parent.appendChild(se);
+      sceneEls.set(g.id, se);
+      const world = document.createElement('div');
+      world.className = 'world';
+      se.appendChild(world);
+      worldEls.set(g.id, world);
+      const byId = new Map(g.layers.map((l) => [l.id, l]));
+      for (const ch of g.children) {
+        if (ch.group !== undefined) {
+          buildGroup(groupOf(C, ch.group)!, world);
+          continue;
         }
+        const l = byId.get(ch.layer!)!;
+        const e: LayerEl = document.createElement('div');
+        if (l.type === 'component') {
+          const mine = own.get(String(l.props.tag));
+          e._c = document.createElement(mine?.name ?? String(l.props.tag || 'div'));
+          // the project's own element fills the layer's box (w × h) when it has one
+          if (mine) {
+            e._c.style.cssText = 'width:100%;height:100%';
+            e.classList.add('own');
+          }
+          e.appendChild(e._c);
+        }
+        e.classList.add('layer', l.type);
+        if (!depth) e.dataset.layer = l.id;
+        if (l.type === 'composition') {
+          // a nested composition draws into its own root; one that nests too deep (a cycle the server let through) is empty
+          const child = C.nested?.[String(l.props.composition)];
+          if (child && depth < 8) {
+            const inner = document.createElement('div');
+            inner.className = 'precomp';
+            e.appendChild(inner);
+            e._v = makeView(inner, child, depth + 1);
+            subs.push(e._v);
+          }
+        }
+        // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
+        if (l.type === 'code') e._code = new CodeFrame(e);
+        // an html layer: a frozen piece of a website, filled once the stage loads (fillHtml)
+        if (l.type === 'html') {
+          const f = document.createElement('div');
+          f.className = 'frozen';
+          e.appendChild(f);
+          if (l.props.src) e.dataset.src = String(l.props.src);
+        }
+        if (l.type === 'shape') {
+          const svg = document.createElementNS(SVG, 'svg');
+          const path = document.createElementNS(SVG, 'path');
+          path.setAttribute('pathLength', '1');
+          svg.appendChild(path);
+          e.appendChild(svg);
+        }
+        if (l.type === 'image' || l.type === 'video') {
+          const img = document.createElement('img');
+          if (l.type === 'image') img.src = local(String(l.props.src));
+          e.appendChild(img);
+        }
+        if (!l.fixed) world.appendChild(e);
+        else if (world.childElementCount) se.appendChild(e);
+        else se.insertBefore(e, world);
+        nodes.set(l.id, e);
       }
     }
 
@@ -348,7 +363,7 @@ type Theme = 'light' | 'dark';
       }
     }
 
-    function cameraAt(scene: CompiledScene, lt: number): Cam | null {
+    function cameraAt(scene: CompiledGroup, lt: number): Cam | null {
       if (!scene.camera) return null;
       const p = layerProps(scene.camera, lt, C, theme);
       return { x: +p.x, y: +p.y, zoom: +p.zoom || 1, focus: +p.focus || 0, aperture: +p.aperture || 0 };
@@ -695,23 +710,22 @@ type Theme = 'light' | 'dark';
 
     const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
-    // a scene with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
+    // a group with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
     // that is taken out (display: none) and shows it blank for a while when it comes back
-    const coded = new Set(C.scenes.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
+    const coded = new Set(C.groups.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
     function hideScene(id: string, se: HTMLDivElement) {
       if (coded.has(id)) se.style.visibility = 'hidden';
       else se.style.display = 'none';
     }
 
     function paint(t: number) {
-      const live = scenesAt(C, t);
-      const ids = new Set(live.map((x) => x.scene.id));
+      const live = groupsAt(C, t);
+      const ids = new Set(live.map((x) => x.group.id));
       for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
-      live.forEach(({ scene, lt, pin, inType, pout, outType }) => {
+      live.forEach(({ group: scene, lt, pin, inType, pout, outType }) => {
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
         se.style.visibility = '';
-        se.style.zIndex = String(scene.index);
         const W = C.meta.width;
         let tr = '',
           op = 1;
@@ -768,19 +782,29 @@ type Theme = 'light' | 'dark';
         se.style.clipPath = inType === 'iris' && ki < 1 ? `circle(${(ki * Math.hypot(W, C.meta.height)) / 2}px at 50% 50%)` : '';
         se.style.transform = tr;
         se.style.opacity = String(op);
+        // the composition paints its ground; a group only the one it names
         se.style.background = scene.background
           ? resolve(scene.background, C.tokens, theme)
-          : resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
+          : scene.parent === null
+            ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
+            : '';
         const cam = cameraAt(scene, lt);
         // the camera puts world point (x, y) at the frame centre, zoomed
         worldEls.get(scene.id)!.style.transform =
           (drift ? `translateX(${drift}px) ` : '') +
           (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
         for (const l of scene.layers) {
-          const p = layerProps(l, lt, C, theme);
-          const e = nodes.get(scene.id + '/' + l.id)!;
-          paintLayer(e, l, p, lt, cam || NO_CAM);
-          if (l.motionBlur) motionBlur(e, l, p, lt, cam || NO_CAM);
+          const e = nodes.get(l.id)!;
+          // outside its own window it is gone (a code layer stays in layout, see hideScene)
+          if (!layerLive(l, scene, t)) {
+            if (l.type === 'code') e.style.visibility = 'hidden';
+            else e.style.display = 'none';
+            continue;
+          }
+          const own = t - l.start;
+          const p = layerProps(l, own, C, theme);
+          paintLayer(e, l, p, own, cam || NO_CAM);
+          if (l.motionBlur) motionBlur(e, l, p, own, cam || NO_CAM);
         }
       });
     }
@@ -794,9 +818,9 @@ type Theme = 'light' | 'dark';
         for (const s of subs) s.style();
       },
       clips: () => [
-        ...C.scenes.flatMap((s) =>
-          s.layers.filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src))).map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
-        ),
+        ...layersOf(C)
+          .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
+          .map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
         ...subs.flatMap((s) => s.clips()),
       ],
     };
@@ -1104,10 +1128,16 @@ type Theme = 'light' | 'dark';
       await done;
     }
     await Promise.all([...stage.querySelectorAll<HTMLElement>('.layer.html[data-src]')].map((e) => fillHtml(e, e.dataset.src!)));
-    const families = new Set(docs.flatMap((c) => c.scenes.flatMap((s) => s.layers.map((l) => String(l.props.font || 'sans')).filter((f) => !(f in FONTS)))));
+    const families = new Set(
+      docs.flatMap((c) =>
+        layersOf(c)
+          .map((l) => String(l.props.font || 'sans'))
+          .filter((f) => !(f in FONTS)),
+      ),
+    );
     // fonts are bundled (fontsource) so frames match on every machine; preload every glyph the doc uses,
     // otherwise unicode-range chunks load lazily mid-render and frames differ run to run
-    const text = docs.flatMap((c) => c.scenes.flatMap((s) => s.layers.map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || '')))).join('');
+    const text = docs.flatMap((c) => layersOf(c).map((l) => String(l.props.text || '') + JSON.stringify(l.props.attrs || ''))).join('');
     await Promise.all(
       ['400', '500', '600', '700', '800'].flatMap((w) => [
         document.fonts.load(`${w} 40px Roboto`, text),

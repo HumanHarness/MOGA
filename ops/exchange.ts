@@ -48,7 +48,7 @@ const strip = <T extends { from?: Origin }>(x: T) => {
 /** The assets a composition's layers use. */
 export function assetsUsed(doc: Doc): string[] {
   const out = new Set<string>();
-  for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.use) out.add(l.use);
+  for (const { layer: l } of MG.docLayers(doc)) if (l.use) out.add(l.use);
   return [...out];
 }
 /** Paths under media/ that any string in a document points at (`/media/x.webp` as layers write it, or `media/x.webp`). */
@@ -70,7 +70,7 @@ function free(p: Project, kind: Kind, name: string): string {
 
 /** The item with the assets it uses, as one doc: what its strings and token names are read from. */
 function itemDoc(p: Project, kind: Kind, name: string): Doc {
-  if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, scenes: [] } as unknown as Doc;
+  if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, elements: [] } as unknown as Doc;
   const doc = p.get('compositions', name);
   const assets = Object.fromEntries(
     assetsUsed(doc)
@@ -209,7 +209,7 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
   if (kind === 'compositions') {
     const doc = structuredClone(src.get('compositions', name));
     if (result.presets.length) doc.motion = { ...bring, ...doc.motion };
-    for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
+    for (const { layer: l } of MG.docLayers(doc, false)) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
     // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
@@ -442,7 +442,7 @@ export function pushBack(here: Project, origin: Project, kind: Kind, name: strin
       const f = here.get('assets', a).from;
       if (f?.project === from.project && f.name !== a) back.set(a, f.name);
     }
-    for (const s of copy.scenes ?? []) for (const l of s.layers ?? []) if (l.use && back.has(l.use)) l.use = back.get(l.use);
+    for (const { layer: l } of MG.docLayers(copy as Doc, false)) if (l.use && back.has(l.use)) l.use = back.get(l.use);
     // the original keeps its own conversation (its library's notes) and has no origin of its own
     const { from: _f, ...meta } = copy.meta ?? {};
     copy.meta = meta;

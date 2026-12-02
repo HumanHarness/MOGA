@@ -1,14 +1,14 @@
 // MOGA rules, render level (DP3): checks that need real layout (text boxes, safe area, contrast against
 // what is actually behind). Not part of the stage: the checker injects this script into a stage page.
 // Loaded as a module next to runtime.ts (same core.ts instance), so it shares the stage's window contract.
-import { layerProps, scenesAt, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
+import { layerProps, groupsAt, layerLive, contrast, isColor, resolve, easeSpec } from '../core/core.ts';
 import type { CompiledLayer, Compiled, Issue } from '../core/types.ts';
 import { pressAt } from '../core/lint.ts';
 import './protocol.ts';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Run = { text: string; box: Box; size: number; color: string | null; bg: string | null };
-type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { scene: string; layer: string; t: number } };
+type Placed = { l: CompiledLayer; box: Box; runs: Run[]; where: { layer: string; t: number } };
 
 // The smallest readable text at 1080p: an error below SIZE_ERROR, a warning below SIZE_WARN (readable at 720p).
 const SIZE_ERROR = 20,
@@ -148,22 +148,25 @@ function spacing(placed: Placed[], px: number): Issue[] {
     const sr = stage.getBoundingClientRect(),
       k = sr.width / W;
     const toBox = (r: DOMRect): Box => ({ x: (r.left - sr.left) / k, y: (r.top - sr.top) / k, w: r.width / k, h: r.height / k });
-    for (const { scene, lt } of scenesAt(C, t)) {
+    for (const { group: scene, lt } of groupsAt(C, t)) {
+      // what shows through: the group's own ground, else the composition's (a group over another group shows the
+      // one under it, which this does not see)
       const bg = resolve(scene.background || C.meta.background || '{md.sys.color.surface}', C.tokens, theme);
       const rects: { box: Box; fill: string }[] = [],
         texts: { id: string; box: Box }[] = [],
         placed: Placed[] = [],
         boxes = new Map<string, { box: Box; still: boolean; seen: boolean; text: number }>();
       for (const l of scene.layers) {
-        const e = stage.querySelector<HTMLElement>(`[data-scene="${scene.id}"] [data-layer="${l.id}"]`);
+        if (!layerLive(l, scene, t)) continue;
+        const e = stage.querySelector<HTMLElement>(`[data-layer="${CSS.escape(l.id)}"]`);
         if (!e || e.style.display === 'none') continue;
         const box = toBox(e.getBoundingClientRect());
         // with a scene camera, a layer can be elsewhere in the world: off the frame it is not on screen
         if (box.x >= W || box.y >= H || box.x + box.w <= 0 || box.y + box.h <= 0) continue;
-        const p = layerProps(l, lt, C, theme);
+        const p = layerProps(l, t - l.start, C, theme);
         // a split line whose first character has not arrived is not on screen yet, whatever the layer's opacity
         if (l.props.split && Number(p['char:opacity'] ?? 1) < 0.1) continue;
-        const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
+        const where = { layer: l.id, t: +t.toFixed(3) };
         if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))
           out.push({
             rule: 'layout/safe-area',
@@ -204,7 +207,7 @@ function spacing(placed: Placed[], px: number): Issue[] {
         // a filled M3E shape is a surface too (a number on a cookie badge)
         const shapeFill = l.type === 'component' && p.tag === 'm3e-shape' ? resolve(p.attrs?.color, C.tokens, theme) : undefined;
         if (isColor(shapeFill) && p.opacity > 0.9) rects.push({ box, fill: shapeFill });
-        const still = !moving(l, lt, C);
+        const still = !moving(l, t - l.start, C);
 
         const runs = (l.type === 'text' || l.type === 'component') && still && p.opacity > 0.9 ? textRuns(e, toBox, k, H / 1080) : [];
         if (p.opacity > 0.5 && box.w > 1 && box.h > 1 && still) placed.push({ l, box, runs, where });
@@ -266,7 +269,7 @@ function spacing(placed: Placed[], px: number): Issue[] {
           out.push({
             rule: 'layout/frame-fill',
             severity: 'review',
-            scene: scene.id,
+            ...(scene.id ? { layer: scene.id } : {}),
             t: +t.toFixed(3),
             message: `what is on screen covers ${(fill * 100).toFixed(0)} % of the frame and its largest text is ${biggest.toFixed(0)}px`,
             fix: 'Bring the subject closer (scale it up, or push the camera in) so it fills the frame, or give the shot a headline of 72px or more.',
@@ -275,11 +278,11 @@ function spacing(placed: Placed[], px: number): Issue[] {
       for (const l of scene.layers) {
         const me = boxes.get(l.id);
         if (!me) continue;
-        const where = { scene: scene.id, layer: l.id, t: +t.toFixed(3) };
+        const where = { layer: l.id, t: +t.toFixed(3) };
         // the pointer's hotspot on the frame its target is pressed (L-2)
         const target = l.clicks ? scene.layers.find((x) => x.id === l.clicks) : undefined;
         const pressed = target ? pressAt(target) : null;
-        if (target && pressed !== null && Math.abs(lt - pressed) < 0.5 / C.meta.fps) {
+        if (target && pressed !== null && Math.abs(t - target.start - pressed) < 0.5 / C.meta.fps) {
           const [fx, fy] = l.hotspot || [0, 0];
           const hx = me.box.x + fx * me.box.w,
             hy = me.box.y + fy * me.box.h;

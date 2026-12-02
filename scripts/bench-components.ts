@@ -107,7 +107,7 @@ const port = (server.address() as { port: number }).port;
 const browser = await chromium.launch();
 try {
   for (const id of SCENES) {
-    const sc = c.scenes.find((x) => x.id === id)!;
+    const sc = c.groups.find((x) => x.id === id)!;
     const first = Math.round(sc.start * fps) + 1,
       last = Math.round(sc.end * fps) - 1;
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -155,7 +155,7 @@ for (const id of SCENES)
   for (const workers of [1, 3]) {
     await run('clean', {});
     const t0 = Date.now();
-    const r = await run('render', { composition: 'bench', scene: id, workers, out: `out/bench-${id}-${workers}.mp4` });
+    const r = await run('render', { composition: 'bench', element: id, workers, out: `out/bench-${id}-${workers}.mp4` });
     const sec = (Date.now() - t0) / 1000;
     results[`${id}.render.w${workers}.fps`] = +(r.frames / sec).toFixed(1);
   }

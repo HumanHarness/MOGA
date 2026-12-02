@@ -97,7 +97,7 @@ import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { FormatChip } from './format';
 import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
-import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
+import { ReviewChip } from './inbox';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
 import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -887,7 +887,7 @@ export function FeedbackCard() {
         <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
           <CreateChip />
           {tagged().map((t) => (
-            <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+            <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
           ))}
           {dimensions().map((d) => (
             <DimensionChip id={d.id} name={d.name} />
@@ -1130,8 +1130,8 @@ function Toolbar() {
       <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
         <OpenTabs />
       </If>
-      {/* a reference is pixels: nothing to check */}
-      <If when={composition()}>
+      {/* a reference is pixels: nothing to check; a format to show once the composition has loaded */}
+      <If when={composition() && timeline()}>
         <FormatChip />
       </If>
       <ReviewChip />
@@ -1517,11 +1517,6 @@ export function PreviewPane() {
               </View>
             </If>
           </View>
-        </If>
-        {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
-            always in a compare tab, where it holds how the two are looked at and the verdicts */}
-        <If when={showing() && !still() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
-          <ReviewSide />
         </If>
       </View>
     </Panel>

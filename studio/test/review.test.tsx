@@ -48,13 +48,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.type('id:reject-reason', '太大了，压住了下面的标语');
     await app.wait(400);
     await app.screenshot(out(`review-reason-${colorScheme}`));
-    // any step in the history opens before and after too
-    await app.press('label:历史');
-    await app.waitFor('id:history', { timeout: 10000 });
-    await app.press('text:结尾 logo 放大到 200，看得清');
-    await app.press('id:version-compare');
-    await app.waitFor('id:stage-before', { timeout: 10000 });
-    await app.wait(2500);
-    await app.screenshot(out(`review-history-${colorScheme}`));
+    // a step opened from the history: test/feedback-history.test.tsx
   }, 90000);
 }

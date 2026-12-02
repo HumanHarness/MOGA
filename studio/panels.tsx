@@ -148,7 +148,8 @@ onScope((w) => {
 function restore(v: string | null, borrowed = false) {
   if (!v) return;
   try {
-    const l = JSON.parse(v) as {
+    // the feedback panel joined the history (反馈与历史): a layout that had feedback alone shows the two where it was
+    const l = JSON.parse(v.includes('"comments"') && !v.includes('"history"') ? v.replaceAll('"comments"', '"history"') : v) as {
       layout?: Node | null;
       fronts?: Record<string, string>;
       sizes?: Record<string, number[]>;
@@ -334,9 +335,9 @@ function firstPlace(id: string): Target {
   const p = def(id);
   if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
   if (id === PREVIEW) return { edge: 'right' };
-  // the feedback panel is where what is picked on the preview gets said: a column of its own at the right, the
+  // the feedback and history panel is where what is picked on the preview gets said: a column of its own at the right, the
   // window's whole height, so the card and the list under it both have room
-  if (id === 'comments') return { edge: 'right' };
+  if (id === 'history') return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));
   if (side && p?.chrome !== false) return { near: side.tabs[0]!, where: 'tab' };
   return { edge: 'left' };

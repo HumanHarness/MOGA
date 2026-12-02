@@ -77,17 +77,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`composer-wide-${colorScheme}`));
     expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(true);
     // the approval choice: its icon alone, never its words
-    expect(app.shows('text:逐项同意')).toBe(false);
+    expect(app.shows('text:中高置信自动接受')).toBe(false);
     expect(app.shows('id:approval-pick')).toBe(true);
-    // its menu names both ways; 自动同意 shows a double check instead of the shield
+    // its menu names the four thresholds; 全部自动接受 shows a double check instead of the signal bars
     await app.press('id:approval-pick');
     await app.wait(300);
     await app.screenshot(out(`composer-approval-menu-${colorScheme}`));
-    await app.press('text:自动同意');
+    await app.press('text:全部自动接受');
     await app.wait(300);
     await app.screenshot(out(`composer-auto-${colorScheme}`));
     await app.press('id:approval-pick');
-    await app.press('text:逐项同意');
+    await app.press('text:中高置信自动接受');
     await app.wait(300);
     // narrower: the model keeps its short name, then folds to its mark
     await app.drag('label:调整面板宽度', { x: -160 });

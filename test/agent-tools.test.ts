@@ -68,27 +68,30 @@ test('a list or object sent as its JSON text is parsed; other strings stay', () 
 
 test('a patch path names list items by id, and a missing step says what is there', () => {
   const doc = {
-    scenes: [
-      { id: 'intro', layers: [{ id: 'title', props: { x: 1 } }] },
-      { id: 'team', layers: [{ id: 'card1', props: { x: 2 } }] },
+    elements: [
+      { id: 'intro', type: 'composition', elements: [{ id: 'title', props: { x: 1 } }] },
+      { id: 'team', type: 'composition', elements: [{ id: 'card1', props: { x: 2 } }] },
     ],
   };
-  const out = applyPatch(doc, [{ op: 'replace', path: '/scenes/team/layers/card1/props/x', value: 9 }]);
-  assert.equal(out.scenes[1].layers[0].props.x, 9);
-  assert.equal(applyPatch(doc, [{ op: 'remove', path: '/scenes/intro/layers/title' }]).scenes[0].layers.length, 0);
+  const out = applyPatch(doc, [{ op: 'replace', path: '/elements/team/elements/card1/props/x', value: 9 }]);
+  assert.equal(out.elements[1].elements[0].props.x, 9);
+  assert.equal(applyPatch(doc, [{ op: 'remove', path: '/elements/intro/elements/title' }]).elements[0].elements.length, 0);
   assert.throws(
-    () => applyPatch(doc, [{ op: 'replace', path: '/scenes/team/layers/card9/props/x', value: 1 }]),
-    /nothing at "card9" under \/scenes\/team\/layers \(there: card1\)/,
+    () => applyPatch(doc, [{ op: 'replace', path: '/elements/team/elements/card9/props/x', value: 1 }]),
+    /nothing at "card9" under \/elements\/team\/elements \(there: card1\)/,
   );
 });
 
-test('a composition that is not there names the scene it may be, and what there is', () => {
+test('a composition that is not there names the composition holding an element of that id, and what there is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-missing-'));
   fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
   fs.mkdirSync(path.join(dir, 'compositions'));
-  fs.writeFileSync(path.join(dir, 'compositions', 'teaser.json'), JSON.stringify({ meta: {}, scenes: [{ id: 'team', layers: [] }] }));
+  fs.writeFileSync(
+    path.join(dir, 'compositions', 'teaser.json'),
+    JSON.stringify({ version: 2, meta: {}, elements: [{ id: 'team', type: 'composition', elements: [] }] }),
+  );
   const p = new Project(dir);
-  assert.throws(() => p.get('compositions', 'team'), /scene of composition "teaser".*The compositions: teaser/);
+  assert.throws(() => p.get('compositions', 'team'), /element of composition "teaser".*The compositions: teaser/);
 });
 
 test('one item where a list is wanted becomes a list of one', () => {

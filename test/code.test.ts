@@ -37,7 +37,7 @@ test('each page is driven the way it offers: seek, adapter (CSS animations) or c
     };
     assert.equal(await drive(1, 'knot'), 'seek');
     assert.equal(await drive(5, 'burst'), 'clock');
-    assert.equal(await drive(9, 'dots'), 'adapter');
+    assert.equal(await drive(9, 'dots-dots'), 'adapter');
     assert.deepEqual(p.errors, []);
   } finally {
     await p.close();
@@ -65,7 +65,7 @@ test('seek and adapter pages give the same frame in any order', async () => {
 test('add_code adds a page from a file; lint names a network load and a page on its own clock', async () => {
   const f = path.join(ctx.project.dir, 'spin.html');
   fs.writeFileSync(f, '<script type="module">import * as T from "https://cdn.example.com/three.js"; requestAnimationFrame(() => {});</script>');
-  const r = await run('add_code', { composition: 'code', scene: 'dots', id: 'spin', file: 'spin.html', w: 400, h: 300, x: 300, y: 900 });
+  const r = await run('add_code', { composition: 'code', into: 'dots', id: 'spin', file: 'spin.html', w: 400, h: 300, x: 300, y: 900 });
   assert.deepEqual(r.box, { x: 300, y: 900, w: 400, h: 300 });
   const issues = (await run('lint', { composition: 'code', render: false })).issues.filter((x: any) => x.layer === 'spin');
   assert.deepEqual(issues.map((x: any) => x.rule).sort(), ['code/clock', 'code/network']);

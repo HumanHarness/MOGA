@@ -4,8 +4,7 @@ import { expect, open, test } from 'nsh/test';
 import { libraryBesideChat } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const PH = 'after';
-const out = (name: string) => `../out/toolbar/${PH}-${name}.png`;
+const out = (name: string) => `../out/toolbar/after-${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`library toolbar ${colorScheme}`, async () => {
@@ -23,12 +22,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(1200);
     console.log('PANEL', JSON.stringify(app.layout('id:panel-library')));
     await app.screenshot(out(`library-${colorScheme}`));
-    if (PH === 'before') {
-      await app.press('id:kind-asset');
-      await app.wait(600);
-      await app.screenshot(out(`filtered-${colorScheme}`));
-      return;
-    }
     // the menu: kinds, then what kind of 素材 once 素材 is on, then which projects
     await app.press('id:library-filter');
     await app.waitFor('id:library-filters');

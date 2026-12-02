@@ -20,8 +20,7 @@ import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
-import { CommentsPane } from './features/comments';
-import { HistoryPane } from './features/history';
+import { FeedbackHistoryPane } from './features/feedback-history';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -90,24 +89,14 @@ onScope(() => {
     actions: () => <LibraryViewSwitch />,
   });
   registerPanel({
-    id: 'comments',
-    get title() {
-      return tr('panel.comments');
-    },
-    icon: 'sticky-note',
-    place: 'side',
-    order: 25,
-    render: () => <CommentsPane />,
-  });
-  registerPanel({
     id: 'history',
     get title() {
       return tr('panel.history');
     },
     icon: 'rotate-ccw-clock',
     place: 'side',
-    order: 30,
-    render: () => <HistoryPane />,
+    order: 25,
+    render: () => <FeedbackHistoryPane />,
   });
   registerPanel({
     id: EXPORTS,

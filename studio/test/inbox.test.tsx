@@ -24,10 +24,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2000);
     // what waits for a look, counted in the preview's toolbar; the chip opens the side panel, one row per element
     await app.press('id:review-chip');
-    await app.waitFor('id:review-side', { timeout: 5000 });
+    await app.waitFor('id:history', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`inbox-${colorScheme}`));
-    // Claude Code's batch over MCP: its first element, before and after, the panel still beside it
+    // Claude Code's batch over MCP: its step opens before and after, then its first element, the panel still beside it
+    await app.press('id:history >> text:标题往上挪一点，给副标题留气口');
+    await app.press('id:version-compare');
+    await app.waitFor('id:review-current', { timeout: 10000 });
     await app.press('id:review-unit-c:teaser/intro/headline');
     await app.waitFor('id:compare', { timeout: 10000 });
     await app.waitFor('id:stage-before', { timeout: 10000 });
@@ -37,16 +40,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:compare-next');
     await app.wait(2500);
     await app.screenshot(out(`inbox-next-${colorScheme}`));
-    // a step in the history opens before and after at once, and says it waits for a look
-    await app.press('label:历史');
-    await app.waitFor('id:history', { timeout: 10000 });
-    await app.press('text:副标题往下挪');
-    await app.waitFor('id:stage-before', { timeout: 10000 });
-    await app.wait(2500);
-    await app.screenshot(out(`inbox-history-${colorScheme}`));
-    // in the step, each element it changed: pressing one compares that element alone
-    await app.press('id:version-unit-c:teaser/intro/sub');
-    await app.wait(2500);
-    await app.screenshot(out(`inbox-history-element-${colorScheme}`));
+    // a step opened from the history, and its elements: test/feedback-history.test.tsx, test/compare-step.test.tsx
   }, 90000);
 }

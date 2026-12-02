@@ -64,14 +64,14 @@ test('tool answers go in as compact JSON, and a long one is cut with how to ask 
 });
 
 test("an edit's answer leaves out the document it saved and keeps what lint found and the reminder", () => {
-  const answer = { version: 1, meta: { title: 't' }, scenes: [{ id: 'a', layers: [] }], lint: { errors: 0, warnings: 1, issues: [] }, reminder: 'r' };
+  const answer = { version: 2, meta: { title: 't' }, elements: [{ id: 'a', type: 'text' }], lint: { errors: 0, warnings: 1, issues: [] }, reminder: 'r' };
   assert.deepEqual(JSON.parse(compactResult('set_props', JSON.stringify(answer, null, 2))), {
-    saved: '1 scenes (get_composition reads it)',
+    saved: '1 elements (get_composition reads it)',
     lint: { errors: 0, warnings: 1, issues: [] },
     reminder: 'r',
   });
   // reading a composition keeps it whole
-  const doc = { version: 1, scenes: [{ id: 'a' }] };
+  const doc = { version: 2, elements: [{ id: 'a' }] };
   assert.deepEqual(JSON.parse(compactResult('get_composition', JSON.stringify(doc))), doc);
 });
 
@@ -132,13 +132,13 @@ test('a turn that changed a composition is linted once at its end, and errors on
     ],
     call: async (name: string, input: any) => {
       ran.push([name, input]);
-      if (name !== 'lint') return { ok: true, text: '{"saved":"1 scenes"}' };
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 elements"}' };
       // the first lint finds the headline overlapping, and an older error on another layer it leaves alone
       const issues =
         lints++ === 0
           ? [
-              { rule: 'layout/text-overlap', severity: 'error', scene: 'intro', layer: 'headline', message: 'overlaps "sub"', fix: 'Move one' },
-              { rule: 'layout/overflow', severity: 'error', scene: 'end', layer: 'cta', message: 'old' },
+              { rule: 'layout/text-overlap', severity: 'error', layer: 'headline', message: 'overlaps "sub"', fix: 'Move one' },
+              { rule: 'layout/overflow', severity: 'error', layer: 'cta', message: 'old' },
             ]
           : [];
       return { ok: true, text: JSON.stringify({ errors: issues.length, issues }) };
@@ -161,7 +161,7 @@ test('a turn that changed a composition is linted once at its end, and errors on
   );
   const back = asked[2].messages.at(-1);
   assert.equal(back.role, 'user');
-  assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on intro\/headline: overlaps "sub" \(Move one\)/);
+  assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on headline: overlaps "sub" \(Move one\)/);
   assert.doesNotMatch(back.content, /cta/);
   assert.equal(asked.length, 4);
 });
@@ -180,7 +180,7 @@ test('a Claude Code or Codex turn is linted at its end, and errors on what it to
   const lintTools = () => ({
     list: async () => [],
     call: async () => {
-      const issues = lints++ === 0 ? [{ rule: 'layout/collision', severity: 'error', scene: 'intro', layer: 'headline', message: 'overlaps "sub"' }] : [];
+      const issues = lints++ === 0 ? [{ rule: 'layout/collision', severity: 'error', layer: 'headline', message: 'overlaps "sub"' }] : [];
       return { ok: true, text: JSON.stringify({ issues }) };
     },
     close() {},
@@ -188,7 +188,7 @@ test('a Claude Code or Codex turn is linted at its end, and errors on what it to
   const r = await lintedTurn(run, { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' }, () => {}, lintTools);
   assert.equal(lints, 2);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1][0], /<lint composition="teaser" errors="1">\n- layout\/collision on intro\/headline/);
+  assert.match(prompts[1][0], /<lint composition="teaser" errors="1">\n- layout\/collision on headline/);
   assert.equal(prompts[1][1], 's1');
   assert.equal(r.text, '放大了\n\n挪开了');
   assert.equal(r.tools.length, 2);
