@@ -16,8 +16,12 @@ type Index = {
 
 /** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
 const AHEAD = 8;
-/** Bytes of decoded frames ahead of the playhead, per clip (4:2:0, 1.5 bytes a pixel): about 5 frames of 2160p. */
-const BUDGET = 64 << 20;
+/**
+ * Bytes of decoded frames ahead of the playhead, per clip (4:2:0, 1.5 bytes a pixel): 8 frames of 2160p fit, fewer of
+ * larger frames. Fewer than 8 at 2160p60 (5 is 83 ms) let a hiccup of the decoder show as dropped frames (measured on
+ * Windows, RTX 3090: 45 to 58 fps and 1 to 4 % dropped at 2 tracks, against a steady 60 with 8).
+ */
+const BUDGET = 128 << 20;
 /** Bytes fetched at a time: a run of samples from a key frame, so one request feeds about a second of decoding. */
 const RUN = 4 << 20;
 
