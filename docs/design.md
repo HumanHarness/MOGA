@@ -38,9 +38,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
-  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`)
+  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
-    DP3.1 Taste rules: good and bad notes measured as features of their layer or scene, bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
+    DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
   DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-grab.ts`)
   - **FR4.1** Look at any part of a video within seconds.
@@ -48,7 +48,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`, `ops/compare.ts`)
+  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
   - **FR5.1** Have a model review the stills before a person does.
     DP5.1 The judge: contact sheets, storyboard, rules and the project's examples to a vision model, timed notes back.
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.

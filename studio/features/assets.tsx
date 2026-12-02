@@ -121,7 +121,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'example';
+type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -149,10 +149,10 @@ type Listing = {
   counts: Record<Kind, number>;
 };
 
-// what a person sees: 合成, 素材 and 技能 (projects have their own panel). A video brought in to learn from is a video
+// what a person sees: 合成, 素材, 技能 and 规则 (the project's lint rules; projects have their own panel). A video brought in to learn from is a video
 // 素材, and the product's own source folder (a codebase, linked where it is) is a 代码 素材; templates and judged examples stay underneath (the agent reads them), out of the browser
 type Media = 'motion' | 'video' | 'image' | 'audio' | 'subtitle' | 'code' | 'web';
-const SHOWN: Kind[] = ['composition', 'asset', 'skill'];
+const SHOWN: Kind[] = ['composition', 'asset', 'skill', 'rule'];
 const MEDIA: { id: Media; label: string; icon: IconName }[] = [
   {
     id: 'motion',
@@ -220,6 +220,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   site: 'globe',
   template: 'layout-template',
   skill: 'slash',
+  rule: 'ruler',
   example: 'quote',
 };
 
@@ -262,6 +263,9 @@ const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^合成 · ([\d.]+) s · (\d+) 个场景/, (_, d, n) => tr('library.detail.composition', { d, n })],
   [/^技能 · 这个工程的/, () => tr('library.detail.skill_project')],
   [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
+  [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
+  [/^规则 · 风格/, () => tr('library.detail.rule_style')],
+  [/^规则 · 代码/, () => tr('library.detail.rule_code')],
   [/^素材 · 视频/, () => `${tr('chat.asset')} · ${tr('chat.video')}`],
   [/^素材 · 图片/, () => `${tr('chat.asset')} · ${tr('chat.media.image')}`],
   [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],
@@ -456,15 +460,13 @@ function said(text: string, refs: Ref[], skill = false) {
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
 const opens = (r: Row) =>
-  r.kind !== 'template' &&
-  r.kind !== 'skill' &&
-  r.kind !== 'codebase' &&
-  r.kind !== 'site' &&
-  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  r.kind !== 'template' && r.kind !== 'codebase' && r.kind !== 'site' && (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
+  // a rule, a skill or a code file is text: it opens to be read
+  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });

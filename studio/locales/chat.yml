@@ -301,6 +301,16 @@ chat.g.now:
   de: 'Jetzt'
   fr: 'Maintenant'
   pt: 'Agora'
+chat.g.rules:
+  en: 'Rules'
+  zh: '规则'
+  zh-Hant: '規則'
+  ja: 'ルール'
+  ko: '규칙'
+  es: 'Reglas'
+  de: 'Regeln'
+  fr: 'Règles'
+  pt: 'Regras'
 chat.g.skills:
   en: 'Skills'
   zh: '技能'
