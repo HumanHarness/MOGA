@@ -583,7 +583,14 @@ function mentionOptions(query: string): Option[] {
       const [kind, ...rest] = t.name.split(':');
       const id = rest.join(':');
       if (kind === 'rule' || kind === 'code')
-        out.push({ key: `tab:doc:${t.name}`, label: id, detail: tabTitle(t.kind, t.name), group: tr('chat.g.tabs'), icon: kind === 'rule' ? 'ruler' : 'file-code', ref: { kind, id, label: id } });
+        out.push({
+          key: `tab:doc:${t.name}`,
+          label: id,
+          detail: tabTitle(t.kind, t.name),
+          group: tr('chat.g.tabs'),
+          icon: kind === 'rule' ? 'ruler' : 'file-code',
+          ref: { kind, id, label: id },
+        });
       continue;
     }
     out.push({
