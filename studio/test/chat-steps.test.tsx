@@ -36,6 +36,11 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
 for (const colorScheme of ['light', 'dark'] as const)
   test(`reply steps ${colorScheme}`, async () => {
     const app = await opened(colorScheme);
+    // a finished reply folds its work into a card above the answer; pressed, it shows the steps
+    await app.waitFor('id:reply-work');
+    expect(app.shows('id:thinking')).toBe(false);
+    await app.screenshot(out(`chat-card-${colorScheme}`));
+    await app.press('id:reply-work-toggle');
     await app.waitFor('id:thinking');
     // each call on its own row, in order, by its Chinese name; nothing counted up as ×N
     await app.waitFor('text:记录例子');
@@ -46,6 +51,20 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:reply-stats');
     await app.wait(1500);
     await app.screenshot(out(`chat-steps-${colorScheme}`));
+  }, 90000);
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`reply steps as one line ${colorScheme}`, async () => {
+    // Settings' other way: the work folds into one line above the answer, and opens to the thoughts and calls
+    const app = await opened(colorScheme, JSON.stringify({ ui: 'zh-CN', steps: 'line' }));
+    await app.waitFor('id:reply-work-toggle', { timeout: 10000 });
+    expect(app.shows('id:thinking')).toBe(false);
+    await app.screenshot(out(`chat-line-${colorScheme}`));
+    await app.press('id:reply-work-toggle');
+    await app.waitFor('id:thinking');
+    await app.waitFor('text:改属性');
+    await app.wait(500);
+    await app.screenshot(out(`chat-line-open-${colorScheme}`));
   }, 90000);
 
 for (const colorScheme of ['light', 'dark'] as const)

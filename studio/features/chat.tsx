@@ -51,6 +51,8 @@ import {
   versions,
   listedAsNote,
   sendKey,
+  replySteps,
+  type ReplySteps,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
@@ -316,6 +318,142 @@ function Tools(props: { calls: NonNullable<Message['tools']> }) {
   );
 }
 
+/** What a reply did along the way, in order: each thought, each tool call, and what it said between them. */
+function StepList(props: { steps: Step[]; running: boolean }) {
+  return (
+    <View class="gap-(--space-3)" testID="reply-steps">
+      {props.steps.map((step) =>
+        step.kind === 'tools' ? (
+          <Tools calls={step.calls} />
+        ) : step.kind === 'thinking' ? (
+          <Thought text={step.text} />
+        ) : (
+          <TextView
+            markdown={step.text}
+            options={{ streaming: props.running }}
+            class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
+            classes={MD}
+          />
+        ),
+      )}
+    </View>
+  );
+}
+
+/** The step a running reply is on, as one short line: the tool it is calling and on what, or that it is thinking. */
+function nowDoing(steps: Step[]): string {
+  const last = [...steps].reverse().find((s) => s.kind !== 'text');
+  if (!last) return tr('chat.answering');
+  if (last.kind === 'thinking') return tr('chat.thought');
+  const c = last.calls[last.calls.length - 1]!;
+  return [toolName(c.name), aboutOf(c.input)].filter(Boolean).join(' · ');
+}
+
+/** How long a reply took and how many tools it called, for the line its work folds into. */
+function workSummary(m: Message, steps: Step[]): string {
+  const calls = steps.reduce((n, s) => n + (s.kind === 'tools' ? s.calls.length : 0), 0);
+  return [calls ? tr('chat.work_tools', { n: calls }) : '', m.usage?.ms ? tr('chat.took', { n: (m.usage.ms / 1000).toFixed(1) }) : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The work of a reply in a card of its own: open while the reply runs, folded to its header once it is done. */
+function WorkCard(props: { m: Message; steps: Step[] }) {
+  const open = signal(false);
+  const running = () => props.m.status === 'running';
+  return (
+    <View class="rounded-(--radius-lg) bg-surface-container" testID="reply-work">
+      <Press
+        onPress={() => open.set(!open())}
+        accessibilityLabel={running() || open() ? tr('chat.work_less') : tr('chat.work_more')}
+        class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
+        testID="reply-work-toggle"
+      >
+        {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={16} tone="muted-foreground" />}
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
+          {running() ? tr('chat.work_running') : tr('chat.work_done')}
+        </Text>
+        <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+          {running() ? nowDoing(props.steps) : workSummary(props.m, props.steps)}
+        </Text>
+        <Icon name={running() || open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </Press>
+      <If when={running() || open()}>
+        <View class="px-(--space-4) pb-(--space-4)">
+          <StepList steps={props.steps} running={running()} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The work of a reply folded into one line above the answer: the step it is on while it runs, what it took once it
+ * is done; pressed, the thoughts and tool calls in order. */
+function WorkLine(props: { m: Message; steps: Step[] }) {
+  const open = signal(false);
+  const running = () => props.m.status === 'running';
+  return (
+    <View class="gap-(--space-2)" testID="reply-work">
+      <Press
+        onPress={() => open.set(!open())}
+        accessibilityLabel={open() ? tr('chat.work_less') : tr('chat.work_more')}
+        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-2) pr-(--space-3) hover:bg-accent"
+        testID="reply-work-toggle"
+      >
+        {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={16} tone="muted-foreground" />}
+        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+          {running() ? nowDoing(props.steps) : [tr('chat.work_done'), workSummary(props.m, props.steps)].filter(Boolean).join(' · ')}
+        </Text>
+        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </Press>
+      <If when={open()}>
+        <View class="rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)">
+          <StepList steps={props.steps.filter((s) => s.kind !== 'text')} running={running()} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** A reply cut into its work and its answer, as `how` folds it: the card keeps what was said along the way and leaves
+ * out only the answer at the end (none while it runs); the line leaves out everything it said. */
+function partsOf(m: Message, how: ReplySteps) {
+  const steps = stepsOf(m.text, m.tools ?? [], m.thinking);
+  const texts = steps.filter((s) => s.kind === 'text');
+  if (!steps.some((s) => s.kind !== 'text')) return { work: [] as Step[], answer: texts };
+  if (how === 'line') return { work: steps.filter((s) => s.kind !== 'text'), answer: texts };
+  const last = steps[steps.length - 1];
+  const answer = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
+  return { work: steps.filter((s) => !answer.includes(s)), answer };
+}
+
+/** A reply on the page's ground at the panel's full width, its work folded the way Settings says. */
+function Reply(props: { m: Message }) {
+  const m = props.m;
+  return (
+    <View class="gap-(--space-4)">
+      {partsOf(m, replySteps()).work.length ? (
+        replySteps() === 'card' ? (
+          <WorkCard m={m} steps={partsOf(m, 'card').work} />
+        ) : (
+          <WorkLine m={m} steps={partsOf(m, 'line').work} />
+        )
+      ) : null}
+      <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
+      </If>
+      {partsOf(m, replySteps()).answer.map((step, k, all) => (
+        <TextView
+          markdown={step.kind === 'text' ? step.text : ''}
+          options={{ streaming: m.status === 'running' && k === all.length - 1 }}
+          class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+          classes={MD}
+        />
+      ))}
+    </View>
+  );
+}
+
 /** What the agent asked before going on (a command, an edit your settings do not allow by themselves): 允许 or 不行
  * while it waits, then what was answered. */
 function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolean }) {
@@ -349,8 +487,9 @@ function Bubble(props: { m: Message }) {
   const m = props.m;
   const mine = m.role === 'user';
   return (
-    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-start pr-(--space-7)'}`} testID={`message-${m.role}`}>
-      <View class={`max-w-full gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
+    // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
+    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m.role}`}>
+      <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
         {(m.quotes ?? []).map((q) => (
           <QuoteCard q={q} mine={mine} />
         ))}
@@ -368,24 +507,8 @@ function Bubble(props: { m: Message }) {
         <If when={mine && m.text}>
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
         </If>
-        {/* the reply as it streams: what it said and each tool it called, in turn */}
-        {(mine ? [] : stepsOf(m.text, m.tools ?? [], m.thinking)).map((step, k, all) =>
-          step.kind === 'tools' ? (
-            <Tools calls={step.calls} />
-          ) : step.kind === 'thinking' ? (
-            <Thought text={step.text} />
-          ) : (
-            <TextView
-              markdown={step.text}
-              options={{ streaming: m.status === 'running' && k === all.length - 1 }}
-              class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
-              classes={MD}
-            />
-          ),
-        )}
-        <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
-        </If>
+        {/* the reply: its work folded (a card, or a line), then the answer in full */}
+        {mine ? null : <Reply m={m} />}
         <If when={m.error}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
         </If>
