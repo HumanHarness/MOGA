@@ -261,6 +261,7 @@ const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
   [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],
   [/^规则 · 风格/, () => tr('library.detail.rule_style')],
+  [/^规则 · 代码/, () => tr('library.detail.rule_code')],
   [/^素材 · 视频/, () => `${tr('chat.asset')} · ${tr('chat.video')}`],
   [/^素材 · 图片/, () => `${tr('chat.asset')} · ${tr('chat.media.image')}`],
   [/^素材 · 音频/, () => `${tr('chat.asset')} · ${tr('chat.media.audio')}`],

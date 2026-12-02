@@ -102,6 +102,38 @@ lists each with its bound, its reason and how many good and bad cases back it; t
 and @ in a chat (`refs` kind `rule`) hands the agent the rule as data (`<mention kind="rule" bound=… lint="taste/<id>">`
 with its reason and cases). A rule travels to another project with its taste (`export_item taste`).
 
+## Rules as code
+
+Some standards are more than a bound on one feature: a share of the frame in the brand colour, a relation between
+layers or scenes, a measure taken on the painted pixels. The agent writes those as code: `put_lint_rule { id, code }`
+saves `lint/<id>.ts`, a module that does
+
+```ts
+export default {
+  description: '品牌主色在每个画面里至少占 5%',
+  severity: 'warn', // error | warn | review
+  frames: true, // paint each scene's middle frame; themes: ['light', 'dark'] for both
+  check({ doc, scenes, features, box, color, frames }) {
+    // features(scene, layer?) is every feature above; frames[i].at(x, y) is a pixel in composition pixels
+    return [{ scene: 'intro', message: '…', fix: '…' }];
+  },
+};
+```
+
+It must load and run on every composition, or nothing is written (the old version stays); the answer lists what it
+finds on each composition now. Lint reports its findings as `project/<id>` on every composition and asset, so
+`guard_example` can prove one catches a bad example; a rule that reads frames runs only when lint renders.
+`get_lint_rule` shows one (or lists them all), `delete_lint_rule` removes one. Code rules are library items of kind
+`rule` like taste rules (`规则 · 代码`), and @ hands the agent the file. They run with MOGA's permissions, like any
+code in the project; only the project's own `lint/` folder is loaded, and `import_item` never copies their code.
+
+## Every edit is checked
+
+Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `set_motion`,
+`patch_composition`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
+rules that need no painting, measured on the target right after the change. Whoever made the change sees what it broke
+in the same answer; a full `lint` adds the render rules.
+
 ## 6. Enforce and keep honest
 
 Lint applies every rule to every layer (scene.* features once per scene) as `taste/<id>`, with the person's reason in

@@ -40,6 +40,9 @@ library.create:
 library.detail.composition:
   en: 'Composition · %{d} s · %{n} scenes'
   zh: '合成 · %{d} s · %{n} 个场景'
+library.detail.rule_code:
+  en: 'Rule · code'
+  zh: '规则 · 代码'
 library.detail.rule_project:
   en: 'Rule · this project'
   zh: '规则 · 这个工程的'

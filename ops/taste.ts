@@ -386,3 +386,27 @@ export function boundOf(r: TasteRule): string {
     : '';
   return `${r.feature} ${parts.join(' and ')}${scope ? ` (${scope})` : ''}`;
 }
+
+// ---------------------------------------------------------------- code rules: where they live (ops/code-rules.ts runs them)
+export const CODE_RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const codeRuleDir = (p: { dir: string }) => path.join(p.dir, 'lint');
+export const ruleFile = (p: { dir: string }, id: string) => {
+  if (!CODE_RULE_ID.test(id)) throw new Error(`invalid rule id "${id}": lowercase letters, digits and dashes`);
+  return path.join(codeRuleDir(p), id + '.ts');
+};
+
+/** A rule's description without running it (the library lists these; a broken one says why). */
+export function describeRules(p: { dir: string }): { id: string; file: string; description: string }[] {
+  const d = codeRuleDir(p);
+  if (!fs.existsSync(d)) return [];
+  return fs
+    .readdirSync(d)
+    .filter((f) => f.endsWith('.ts') && CODE_RULE_ID.test(f.slice(0, -3)))
+    .sort()
+    .map((n) => {
+      const file = path.join(d, n);
+      // the description as written, read without importing the module
+      const m = /description\s*:\s*(['"`])((?:\\.|(?!\1).)*)\1/.exec(fs.readFileSync(file, 'utf8'));
+      return { id: n.slice(0, -3), file, description: m ? m[2] : '' };
+    });
+}

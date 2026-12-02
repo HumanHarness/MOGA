@@ -10,6 +10,7 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
@@ -1196,6 +1197,83 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'put_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description:
+      "Write a lint rule as code, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure): lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`. check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. The module must load and check must run on every composition, or nothing is written. Returns what it finds on each composition now (with render, also the rules that read frames).",
+    input: {
+      type: 'object',
+      required: ['id', 'code'],
+      properties: {
+        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        code: { type: 'string', minLength: 1, description: 'The TypeScript module (erasable syntax only)' },
+        render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
+      },
+    },
+    run: async (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, i.code);
+      const undo = () => (before === null ? fs.rmSync(file, { force: true }) : fs.writeFileSync(file, before));
+      try {
+        const rule = await loadRule(file);
+        const found: Record<string, unknown[]> = {};
+        for (const n of ctx.project.list('compositions')) {
+          if (n.startsWith('zz-example-')) continue;
+          const tg = { composition: n };
+          const c = ctx.project.compiled(tg);
+          const hits = await runCodeRules(ctx, tg, c, !!i.render, [rule]);
+          const broken = hits.find((h) => / failed: /.test(h.message));
+          if (broken) throw new Error(`${broken.message} (on ${n})`);
+          found[n] = hits;
+        }
+        return { id: rule.id, file: path.relative(ctx.project.dir, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
+      } catch (e) {
+        undo();
+        throw new Error(`lint/${i.id}.ts not written: ${(e as Error).message.split('\n')[0]}`);
+      }
+    },
+  },
+  {
+    name: 'get_lint_rule',
+    fr: 'FR3',
+    description: 'A code rule (lint/<id>.ts): its source, description and severity; or, without id, every code rule and whether it loads.',
+    input: { type: 'object', properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: async (ctx, i) => {
+      if (!i.id)
+        return (await codeRules(ctx.project)).map((r) =>
+          'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
+        );
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}" (lint/${i.id}.ts)`);
+      const code = fs.readFileSync(file, 'utf8');
+      try {
+        const r = await loadRule(file);
+        return { id: r.id, file: path.relative(ctx.project.dir, file), description: r.description, severity: r.severity, frames: r.frames, code };
+      } catch (e) {
+        return { id: i.id, file: path.relative(ctx.project.dir, file), error: (e as Error).message.split('\n')[0], code };
+      }
+    },
+  },
+  {
+    name: 'delete_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description: 'Remove a code rule (lint/<id>.ts). Bad examples it guarded need another guard.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}"`);
+      fs.rmSync(file);
+      forget(ctx.project, { kind: 'rule', name: i.id });
+      return { removed: i.id };
+    },
+  },
+  {
     name: 'resolve_note',
     fr: 'FR7',
     description:
@@ -2072,7 +2150,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the taste rules lint applies, from TASTE.md and its style, with how many good and bad cases back each) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -2232,6 +2310,15 @@ export const OPERATIONS: Operation[] = [
           bad: cs.filter((k) => k.verdict === 'bad').length,
         });
       }
+      for (const r of describeRules(ctx.project))
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: ['code'],
+        });
       for (const e of ex)
         rows.push({
           kind: 'example',
@@ -3756,6 +3843,21 @@ function commitOf(ctx: Context, op: string, i: In) {
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
+// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+const LINT_AFTER = new Set([
+  'put_asset',
+  'put_composition',
+  'new_composition',
+  'set_format',
+  'nest_composition',
+  'patch_composition',
+  'move_track',
+  'set_props',
+  'set_keyframe',
+  'set_motion',
+  'stagger_layers',
+]);
+
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
@@ -3785,6 +3887,21 @@ export const registry = {
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
+    // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
+    // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
+    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+      const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
+      const there =
+        'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);
+      if (there)
+        try {
+          const r = await lint(ctx, { ...tg, render: false });
+          const worst = r.issues.filter((x) => x.severity !== 'review').slice(0, 12);
+          result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
+        } catch {
+          // a check that cannot run says nothing here; lint says why
+        }
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;

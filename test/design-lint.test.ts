@@ -111,3 +111,51 @@ test('picks between colour variants distill into a chroma rule that lint applies
     for (const n of made) await run('delete_composition', { name: n, examples: 'delete' });
   }
 });
+
+test('a rule written as code runs on every lint, refuses to be saved broken, and edits answer with what lint finds', async () => {
+  // at most two hue families in a scene: a relation over layers, more than a bound on one feature says
+  const code = `export default {
+  description: '一个画面最多两种色相',
+  severity: 'warn',
+  check({ scenes, features }) {
+    return scenes
+      .filter((s) => features(s.id)['scene.hues'] > 2)
+      .map((s) => ({ scene: s.id, message: s.id + ' uses ' + features(s.id)['scene.hues'] + ' hue families', fix: 'Recolour the extra ones to the brand colour.' }));
+  },
+};
+`;
+  const put = await run('put_lint_rule', { id: 'two-hues', code });
+  assert.equal(put.description, '一个画面最多两种色相');
+  assert.deepEqual(put.found.teaser, []);
+  // a third hue in the team scene: the edit itself answers with the new issue
+  const edit = await run('set_props', { composition: 'teaser', scene: 'team', layer: 'card3', props: { fill: '#e0a000' } });
+  assert.ok(edit.lint.issues.some((x: any) => x.rule === 'project/two-hues' && x.scene === 'team'));
+  const full = await run('lint', { composition: 'teaser', render: false });
+  assert.ok(full.issues.some((x: any) => x.rule === 'project/two-hues'));
+
+  // a rule that does not load, or throws, is refused and the old one stays
+  await assert.rejects(run('put_lint_rule', { id: 'two-hues', code: 'export default { check() { return []; } };' }), /description/);
+  await assert.rejects(
+    run('put_lint_rule', { id: 'two-hues', code: "export default { description: 'x', check() { throw new Error('boom'); } };" }),
+    /not written: .*boom/,
+  );
+  assert.equal((await run('get_lint_rule', { id: 'two-hues' })).code, code);
+
+  // listed in the library, and handed to the agent as a file it can read
+  const row = (await run('browse', { kind: ['rule'] })).items.find((x: any) => x.name === 'two-hues');
+  assert.equal(row.detail, '规则 · 代码 · lint/two-hues.ts · 一个画面最多两种色相');
+  const said = ctx.chats.compose(
+    { id: 'c', title: '', engine: 'deepseek', createdAt: '', messages: [] } as any,
+    {
+      id: 'm',
+      role: 'user',
+      at: '',
+      text: '这条规则',
+      refs: [{ kind: 'rule', id: 'two-hues' }],
+    } as any,
+  );
+  assert.match(said, /<mention kind="rule" id="two-hues" from="lint\/two-hues.ts" lint="project\/two-hues" path="[^"]+two-hues.ts">一个画面最多两种色相/);
+
+  await run('delete_lint_rule', { id: 'two-hues' });
+  assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/two-hues'));
+});
