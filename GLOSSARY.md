@@ -46,6 +46,10 @@ _Avoid_: rect, rectangle layer
 A piece of code in the project that a code element draws, with props it can animate.
 _Avoid_: kit, widget, custom element
 
+**Package**:
+A component packed into one file at one version, which another project imports as its own copy, pinned by its content hash.
+_Avoid_: plugin, library, dependency (an imported package is a copy, not a reference)
+
 **Asset**:
 A reusable element template that elements in any composition start from.
 _Avoid_: preset (for this), symbol, prefab

@@ -476,6 +476,13 @@ Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要
 
 一个 server 可以在所有工程之间切换：`use_project`、`open_project`、`new_project`，再用 `import_file` 把电脑上的文件导进来。渲染出的帧以图片返回，Agent 看得见自己做了什么。
 
+也可以用 Docker 跑，Chromium 和 ffmpeg 都已装好：
+
+```bash
+docker build -t moga https://github.com/HumanHarness/MOGA.git
+claude mcp add moga -s user -- docker run -i --rm -v moga-projects:/root/.moga moga
+```
+
 ## 项目结构
 
 ```
