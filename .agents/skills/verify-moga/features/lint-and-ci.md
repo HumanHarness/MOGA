@@ -1,0 +1,26 @@
+# Lint and project CI with golden frames
+
+## Sub-features
+
+- `lint <composition>`: data rules (tokens, timeline, beat grid, springs settling, dead holds, reading time) and, unless `--render false`, render rules in light and dark (safe area, overflow, overlap, contrast). Each issue has a fix hint.
+- Taste rules from `TASTE.md` and code rules in `lint/<id>.ts` (`check-lint-rule`).
+- `ci`: lint every composition and asset, render key frames, compare them with `golden/`, write `out/ci/report.json`; `--update` rewrites the goldens.
+- `check-examples`: every bad example still caught by its rule.
+
+## How to get to it (user POV)
+
+Every edit an agent makes answers with lint. A person sees lint issues on the timeline. `pnpm scene-ci` runs `ci` on `examples/tobs` and `examples/components`.
+
+## Driving it with verify-moga
+
+```bash
+node cli/moga.ts lint teaser --project $RUN/project              # ✓ teaser: no lint issues
+node cli/moga.ts ci --project $RUN/project && cat $RUN/project/out/ci/report.json
+```
+
+Proof for a new or changed rule: break the composition so the rule must fire (with `patch-composition`), show the issue, fix it, show it gone.
+
+## Gotchas
+
+- Render rules start a browser: allow a few seconds per composition.
+- Never run `ci --update` on `examples/` to make a failure pass. A golden changes only with a change that means to change how the video looks, and the PR shows the frames.
