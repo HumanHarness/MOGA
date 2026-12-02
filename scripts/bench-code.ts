@@ -95,7 +95,7 @@ for (const s of SCENES)
   for (const workers of [1, 3]) {
     await run('clean', {});
     const t0 = Date.now();
-    const r = await run('render', { composition: 'code', scene: s.id, workers, out: `out/bench-${s.id}-${workers}.mp4` });
+    const r = await run('render', { composition: 'code', element: s.id, workers, out: `out/bench-${s.id}-${workers}.mp4` });
     const sec = (Date.now() - t0) / 1000;
     results[`${s.id}.render.w${workers}.seconds`] = +sec.toFixed(2);
     results[`${s.id}.render.w${workers}.fps`] = +(r.frames / sec).toFixed(1);

@@ -12,8 +12,16 @@ import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-type Doc = { scenes: { id: string; layers: { id: string; props?: Record<string, unknown>; motion?: unknown[] }[] }[] };
-const layer = (d: Doc, id: string) => d.scenes.flatMap((s) => s.layers).find((l) => l.id === id);
+type El = { id: string; props?: Record<string, unknown>; motion?: unknown[]; elements?: El[] };
+type Doc = { elements: El[] };
+/** The element with this id, in the composition or one nested in it. */
+const find = (ls: El[], id: string): El | undefined => {
+  for (const l of ls) {
+    const hit = l.id === id ? l : find(l.elements || [], id);
+    if (hit) return hit;
+  }
+};
+const layer = (d: Doc, id: string) => find(d.elements, id);
 /** Each turn, and (for the default ones) whether the composition afterwards does what was asked. */
 const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = process.argv[2]
   ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))

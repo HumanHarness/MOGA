@@ -51,7 +51,6 @@ await run('set_phrase', { id: late.id, dimension: L('节奏', 'Pacing') });
 const logoGood = await run('mark_example', {
   composition: 'teaser',
   scope: 'layer',
-  scene: 'endcard',
   layer: 'logo',
   verdict: 'good',
   note: L('收尾 logo 放大落定很干净', 'The end logo scales up and settles cleanly'),
@@ -77,7 +76,6 @@ await run('add_note', {
 await run('add_note', {
   composition: 'teaser',
   t: 3.4,
-  scene: 'team',
   layer: 'card2',
   text: L('三张卡片依次出场，节奏清楚', 'The three cards come in one by one with a clear rhythm'),
   verdict: 'good',
@@ -86,7 +84,6 @@ await run('add_note', {
 await run('add_note', {
   composition: 'teaser',
   t: 9,
-  scene: 'endcard',
   layer: 'logo',
   text: L('结尾 logo 太小，看不清', 'The end logo is too small to read'),
   verdict: 'bad',
@@ -129,19 +126,20 @@ if (!process.argv.includes('--plain')) {
     agent,
   );
 }
-const cta = (await run('get_composition', { name: 'teaser' })).scenes[2].layers.findIndex((l: { id: string }) => l.id === 'cta');
+// the button's place in the document: the "action" composition nested in the teaser
+const teaser = await run('get_composition', { name: 'teaser' });
+const action = teaser.elements.findIndex((e: { id: string }) => e.id === 'action');
+const cta = teaser.elements[action].elements.findIndex((l: { id: string }) => l.id === 'cta');
 // two comments the agent worked on: one fix the person accepted (kept from then on), one waiting for their look
 const press = await run('add_note', {
   composition: 'teaser',
   t: 6.2,
-  scene: 'action',
   layer: 'cta',
   text: L('按钮按下的时候形状来回变形', 'When the button is pressed its shape wobbles'),
 });
 const small = await run('add_note', {
   composition: 'teaser',
   t: 9.2,
-  scene: 'endcard',
   layer: 'logo',
   text: L('logo 再大一点，手机上看不清', 'Make the logo a bit bigger; it is hard to read on a phone'),
 });
@@ -150,7 +148,7 @@ await registry.run(
   'patch_composition',
   {
     name: 'teaser',
-    patch: [{ op: 'replace', path: `/scenes/2/layers/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
+    patch: [{ op: 'replace', path: `/elements/${action}/elements/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
     feedback: [press.id],
     // and what it followed: the rule against a morphing shape, the bad mark on this press, the project's taste
@@ -162,7 +160,6 @@ await registry.run(
   'set_props',
   {
     composition: 'teaser',
-    scene: 'endcard',
     layer: 'logo',
     props: { fontSize: 260 },
     message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
@@ -240,7 +237,6 @@ const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', sessi
 const tight = await run('add_note', {
   composition: 'teaser',
   t: 1.2,
-  scene: 'intro',
   layer: 'headline',
   text: L('标题和副标题挤在一起', 'The title and the subtitle are crammed together'),
 });
@@ -248,7 +244,6 @@ await registry.run(
   'set_props',
   {
     composition: 'teaser',
-    scene: 'intro',
     layer: 'headline',
     props: { y: 470 },
     message: L('标题往上挪一点，给副标题留气口', 'Headline up a little to give the subtitle room'),
