@@ -146,7 +146,7 @@ export const uiLangTag = () => langTag(uiLocale());
 effect(() => {
   if (uiLang() === null && uiLocale() === 'zh-Hant') setLocale('zh-Hant');
 });
-/** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
+/** The colour scheme: one of M3 Expressive's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
 const applyScheme = (id: string) => {
@@ -685,8 +685,6 @@ export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
   openSide('chat');
 }
-/** What is being dragged from the library, to be dropped on the composer as a reference (the same as @ makes). */
-export const dragging = scoped<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }
@@ -815,11 +813,11 @@ function follow(id: string) {
 // agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
 // this device; the old on/off setting reads as 'all' or 'none'.
 export type Threshold = 'none' | 'high' | 'medium' | 'all';
-export const autoAccept = signal<Threshold>('medium');
+export const autoAccept = signal<Threshold>('high');
 void Storage.getItem('moga.review').then((v) => {
   if (!v) return;
   const saved = JSON.parse(v) as { auto?: boolean | Threshold };
-  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'medium'));
+  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'high'));
 });
 export function setAutoAccept(t: Threshold) {
   autoAccept.set(t);

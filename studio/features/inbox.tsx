@@ -1,13 +1,14 @@
-// What agents changed and no one has looked at yet. The preview's toolbar counts it with a chip that opens the 反馈与历史
-// panel on what waits; the panel holds the change the compare tab looks at (how the two are looked at, and each element
+// What agents changed and no one has looked at yet. The 反馈与历史 panel's header counts it with a chip that shows what
+// waits; the panel holds the change the compare tab looks at (how the two are looked at, and each element
 // to keep or take back on its own), so the preview has no panel of its own beside the picture and the frames keep all
 // the room.
-import { effect, Text, View } from 'nsh';
+import { Text, View } from 'nsh';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
 import { server, type Unit } from '../api';
+import { composition, lint } from '../store';
 import { openSide } from '../panels';
 import {
   badgeOf,
@@ -50,19 +51,41 @@ scopeEffect(() => {
   seen().keys = new Set(keys);
 });
 
-/** In the preview's toolbar: how many elements wait for a look; it opens the panel on them. */
-export function ReviewChip() {
-  // asked again whenever the server changes: the first ask can go out before the saved server is read, and fail.
-  // Not over the beta lock: the list is the slowest thing the Studio asks for on opening, and the invite code goes first
-  effect(() => {
-    server();
-    if (locked()) return;
-    void loadPending();
-  });
+// what waits is asked again whenever the server changes: the first ask can go out before the saved server is read, and
+// fail. Not over the beta lock: the list is the slowest thing the Studio asks for on opening, and the invite code goes
+// first
+scopeEffect(() => {
+  server();
+  if (locked()) return;
+  void loadPending();
+});
+
+/** At the right of the 反馈与历史 panel's header, an icon and a figure each: how many elements wait for a look (it
+ * shows them), and what the checks found in the composition on screen. Their words are in the tooltip. */
+export function HistoryCounts() {
+  const checks = () => {
+    const l = lint();
+    if (!l) return null;
+    if (l.errors) return { n: l.errors, hint: tr('preview.errors', { n: l.errors }), tone: 'bad' as const, icon: 'circle-exclamation-point' as const };
+    if (l.warnings) return { n: l.warnings, hint: tr('preview.warnings', { n: l.warnings }), tone: 'neutral' as const, icon: 'shield-check' as const };
+    return { n: 0, hint: tr('preview.checks_pass'), tone: 'good' as const, icon: 'shield-check' as const };
+  };
   return (
-    <If when={queue().length}>
-      <Chip label={tr('inbox.waiting', { n: queue().length })} icon="git-compare" tone="primary" onPress={showWaiting} testID="review-chip" />
-    </If>
+    <View class="flex-row items-center gap-(--space-2)">
+      <If when={queue().length}>
+        <Chip
+          label={String(queue().length)}
+          icon="git-compare"
+          tone="primary"
+          onPress={showWaiting}
+          hint={tr('inbox.waiting', { n: queue().length })}
+          testID="review-chip"
+        />
+      </If>
+      <If when={composition() && checks()}>
+        <Chip label={String(checks()!.n)} icon={checks()!.icon} tone={checks()!.tone} hint={checks()!.hint} testID="lint-status" />
+      </If>
+    </View>
   );
 }
 

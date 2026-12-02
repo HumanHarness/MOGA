@@ -19,6 +19,7 @@ const LANGS = {
     judge: 'AI review: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Asset · ctaButton',
     composition: 'Composition Tobs teaser',
+    format: 'Size and frame rate',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
     reason: 'Too big, it covers the tagline under it',
@@ -33,6 +34,7 @@ const LANGS = {
     judge: 'AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
+    format: '画幅和帧率',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
     reason: '太大了，压住了下面的标语',
@@ -48,6 +50,7 @@ const LANGS = {
     judge: 'AI レビュー：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: 'コンポジション Tobs teaser',
+    format: '画面サイズとフレームレート',
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
     reason: '大きすぎて下のキャッチコピーを隠している',
@@ -62,6 +65,7 @@ const LANGS = {
     judge: 'AI 評審：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
+    format: '畫幅和幀率',
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
     reason: '太大了，壓住了下面的標語',
@@ -76,6 +80,7 @@ const LANGS = {
     judge: 'AI 리뷰: The title holds too long and the last half second is dead; start the next move earlier',
     asset: '소재 · ctaButton',
     composition: '컴포지션 Tobs teaser',
+    format: '화면 크기와 프레임 레이트',
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
     reason: '너무 커서 아래 문구를 가린다',
@@ -90,6 +95,7 @@ const LANGS = {
     judge: 'Revisión de IA: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Recurso · ctaButton',
     composition: 'Composición Tobs teaser',
+    format: 'Tamaño y fotogramas por segundo',
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
     reason: 'Demasiado grande, tapa el eslogan de abajo',
@@ -104,6 +110,7 @@ const LANGS = {
     judge: 'KI-Prüfung: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Medium · ctaButton',
     composition: 'Komposition Tobs teaser',
+    format: 'Größe und Bildrate',
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
     reason: 'Zu groß, verdeckt den Slogan darunter',
@@ -118,6 +125,7 @@ const LANGS = {
     judge: 'Revue IA : The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Média · ctaButton',
     composition: 'Composition Tobs teaser',
+    format: "Taille et fréquence d'images",
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
     reason: 'Trop grand, il cache le slogan dessous',
@@ -132,6 +140,7 @@ const LANGS = {
     judge: 'Revisão de IA: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Mídia · ctaButton',
     composition: 'Composição Tobs teaser',
+    format: 'Tamanho e taxa de quadros',
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
     reason: 'Grande demais, cobre o slogan embaixo',
@@ -297,8 +306,9 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await shot(app, 'asset-tab', lang, scheme, 1500);
         await app.press(`label:${L.composition}`);
 
-        // the frame size and rate
-        await app.press('id:format-chip');
+        // the frame size and rate, from the composition tab's menu
+        await app.rightClick('id:tab-composition-teaser');
+        await app.press(`text:${L.format}`);
         await app.waitFor('id:format-dialog');
         await shot(app, 'format', lang, scheme, 500);
       },

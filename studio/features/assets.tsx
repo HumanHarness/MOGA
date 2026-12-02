@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
+import { computed, untracked, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -12,7 +12,7 @@ import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
-import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
+import { draftSkill, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
@@ -71,11 +71,7 @@ export function ExampleCard(props: { e: Example }) {
   const e = props.e;
 
   return (
-    <View
-      class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)"
-      {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
-      testID={`example-${e.verdict}`}
-    >
+    <View class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)" testID={`example-${e.verdict}`}>
       <ExampleMedia e={e} class="w-28" />
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -322,7 +318,9 @@ export function localDetail(detail: string) {
   }
   return detail;
 }
-const making = scoped(false);
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+/** The folder whose name is being typed (its path), as a new folder's is the moment it is made. */
+const renaming = scoped<string | null>(null);
 const newName = scoped('');
 export async function browse() {
   if (scope() === 'online') return;
@@ -545,17 +543,46 @@ async function moveRows(rows: Row[], to: string) {
 }
 /** The picked rows still listed here. */
 const pickedRows = () => items().filter((r) => picked().includes(keyOf(r)));
+/** 新建文件夹 makes the folder at once, named 新建文件夹 (in the Studio's language; 新建文件夹 1, 2… when that name
+ * is taken here), and opens its name to be typed over. */
 async function makeFolder() {
-  const n = newName().trim();
-  if (!n) return;
+  const base = tr('library.new_folder_name');
+  const taken = new Set((listing()?.folders ?? []).map((f) => f.name));
+  let name = base;
+  for (let i = 1; taken.has(name); i++) name = `${base} ${i}`;
+  const path = folder() ? `${folder()}/${name}` : name;
   const w = here();
-  await op('make_folder', { folder: folder() ? `${folder()}/${n}` : n });
-  await w.run(() => {
-    making.set(false);
-    newName.set('');
-    return browse();
+  await op('make_folder', { folder: path });
+  await w.run(async () => {
+    await browse();
+    newName.set(name);
+    renaming.set(path);
   });
 }
+/** The name typed (Enter, or the person going on to something else: another folder, a pick): the folder takes it. Empty or unchanged keeps the old one. */
+async function renameFolder() {
+  const from = renaming();
+  if (!from) return;
+  renaming.set(null);
+  const name = newName().trim().replaceAll('/', ' ');
+  const parent = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '';
+  if (!name || name === from.slice(parent ? parent.length + 1 : 0)) return;
+  const w = here();
+  try {
+    await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
+  } catch (e) {
+    w.run(() => tell(tr('library.rename_error', { why: (e as Error).message })));
+  }
+  await w.run(() => browse());
+}
+
+// going on to something else (another folder, other projects, a pick) settles the name being typed
+scopeEffect(() => {
+  folder();
+  scope();
+  picked();
+  untracked(() => renaming() && void renameFolder());
+});
 
 /** Every folder, for "移动到…". */
 const allFolders = scoped<string[]>([]);
@@ -584,8 +611,10 @@ function Crumbs() {
     <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-4) pb-(--space-2)" testID="crumbs">
       <Press
         onPress={() => enter('')}
-        class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+        {...dropProps('', 'crumb')}
+        class={`rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${dropFill('')}`}
         accessibilityLabel={tr('library.back_to_top')}
+        testID="crumb-top"
       >
         <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${folder() ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>
           {info()?.name ?? tr('library.project')}
@@ -602,7 +631,17 @@ function Crumbs() {
                   .join('/'),
               )
             }
-            class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+            {...dropProps(
+              parts()
+                .slice(0, k + 1)
+                .join('/'),
+              'crumb',
+            )}
+            class={`rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${dropFill(
+              parts()
+                .slice(0, k + 1)
+                .join('/'),
+            )}`}
             accessibilityLabel={tr('library.open_folder', { name: p })}
           >
             <Text
@@ -621,16 +660,53 @@ function Crumbs() {
  * way. */
 const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
 
-/** Dragging a row (or a mark) onto the conversation's composer references it there, as @ does. */
-export const dragProps = (ref: () => Ref | null) => ({
+/** The rows being dragged (the picked ones when the drag starts on one of them), and the folder under the pointer. */
+const carrying = scoped<Row[] | null>(null);
+const dropOn = scoped<string | null>(null);
+const carried = (r: Row) => !!carrying()?.some((x) => keyOf(x) === keyOf(r));
+/** The places a drag can be let go over (a folder, the row to go up, a crumb of the path), by the folder they stand for. */
+const drops = perScope(() => new Map<string, { to: string; ref: ViewRef }>());
+/** The folder whose place holds a point in the window, if any. */
+async function dropAt(p: { x: number; y: number }) {
+  for (const { to, ref } of drops().values()) {
+    const m = await ref.measure().catch(() => null);
+    if (!m) continue;
+    const { x, y } = m.pagePosition;
+    if (p.x >= x && p.y >= y && p.x <= x + m.bounds.size.width && p.y <= y + m.bounds.size.height) return to;
+  }
+  return null;
+}
+/** Dragging a row files it: let go over a folder, the row to go up, or a crumb of the path, and it moves there (the
+ * picked rows with it). Rows of another project stay where they are; let go anywhere else, nothing moves. */
+const dragProps = (r: Row) => ({
   panActivation: DRAG_SIDEWAYS,
-  onPanStart: () => dragging.set(ref()),
-  // the composer hears the release first; whatever was not dropped there is let go
-  onPanEnd: () => {
-    const set = dragging.set;
-    setTimeout(() => set(null), 0);
+  onPanStart: () => {
+    if (r.project) return;
+    const many = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [];
+    carrying.set(many.length > 1 ? many : [r]);
+  },
+  onPanEnd: (e: PanEvent) => {
+    const rows = carrying();
+    carrying.set(null);
+    dropOn.set(null);
+    if (!rows || e.cancelled) return;
+    const w = here();
+    void dropAt({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y }).then((to) => {
+      const moving = to === null ? [] : rows.filter((x) => x.folder !== to);
+      if (to !== null && moving.length) w.run(() => void moveRows(moving, to));
+    });
   },
 });
+/** What a place takes a drag with: it files itself for dropAt, and is lit while a drag is over it. */
+const dropProps = (to: string, place = 'folder') => ({
+  ref: (v: ViewRef) => {
+    drops().set(`${place}:${to}`, { to, ref: v });
+  },
+  onMouseEnter: () => carrying() && dropOn.set(to),
+  onMouseLeave: () => dropOn() === to && dropOn.set(null),
+});
+/** A drop place's fill: quiet while something is dragged, stronger under the pointer, the hover's otherwise. */
+const dropFill = (to: string, idle = 'hover:bg-accent') => (carrying() ? (dropOn() === to ? 'bg-primary/25' : 'bg-primary/10') : idle);
 const refOf = (r: Row): Ref | null =>
   r.project || r.kind === 'skill' || r.kind === 'component'
     ? null
@@ -701,8 +777,8 @@ function ItemRow(props: { r: Row }) {
     <WithMenu r={r}>
       <View
         onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
-        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-        {...dragProps(() => refOf(r))}
+        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        {...dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
       >
         <View
@@ -835,9 +911,9 @@ function ItemCard(props: { r: Row; width: number }) {
     <WithMenu r={r}>
       <View
         onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
-        class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+        class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
         style={{ width: props.width }}
-        {...dragProps(() => refOf(r))}
+        {...dragProps(r)}
         testID={`card-${r.kind}-${r.name}`}
       >
         <View
@@ -1184,7 +1260,7 @@ export function AssetsPane() {
           />
           <View class="flex-1" />
           <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
-          <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
+          <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />
         </View>
         <ActiveFilters toggle={toggle} />
       </View>
@@ -1207,53 +1283,59 @@ export function AssetsPane() {
           <Button label={tr('library.add')} icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
         </View>
       </If>
-      <If when={making()}>
-        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={newName()}
-              onChange={newName.set}
-              onSubmit={makeFolder}
-              autoFocus
-              label={tr('library.folder_name')}
-              placeholder={tr('library.folder_placeholder')}
-              testID="folder-name"
-            />
-          </View>
-          <Button label={tr('library.create')} icon="check" size="sm" onPress={makeFolder} testID="folder-create" />
-        </View>
-      </If>
       <Picked />
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press
-            onPress={() => enter(folder().includes('/') ? folder().slice(0, folder().lastIndexOf('/')) : '')}
-            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
+            onPress={() => enter(parentOf(folder()))}
+            {...dropProps(parentOf(folder()), 'up')}
+            class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(parentOf(folder()))}`}
             accessibilityLabel={tr('library.up')}
+            testID="folder-up"
           >
             <Icon name="arrow-up" size={20} tone="muted-foreground" />
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('library.up')}</Text>
           </Press>
         </If>
-        {(scope() === 'online' ? [] : (listing()?.folders ?? [])).map((f) => (
-          // a folder's right-click menu publishes it as a bundle: its components, skills and rules together
-          <RightMenu items={folderMenu(f)}>
-            <View onContextMenu={popMenu(folderMenu(f))}>
-              <Press
-                onPress={() => enter(f.path)}
-                class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
-                accessibilityLabel={tr('library.open_folder', { name: f.name })}
-                testID={`folder-${f.path}`}
-              >
-                <Icon name="folder" size={20} tone="primary" />
-                <View class="flex-1">
-                  <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
-                </View>
-                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
-              </Press>
+        {/* the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts */}
+        {(scope() === 'online' ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()))).map((f) =>
+          renaming() === f.path ? (
+            <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-1)" testID={`folder-${f.path}`}>
+              <Icon name="folder" size={20} tone="primary" />
+              <View class="flex-1">
+                <TextField
+                  value={newName()}
+                  onChange={newName.set}
+                  onSubmit={() => void renameFolder()}
+                  onEscape={() => renaming.set(null)}
+                  autoFocus
+                  selectTextOnFocus
+                  label={tr('library.folder_name')}
+                  testID="folder-name"
+                />
+              </View>
             </View>
-          </RightMenu>
-        ))}
+          ) : (
+            // a folder's right-click menu publishes it as a bundle: its components, skills and rules together
+            <RightMenu items={folderMenu(f)}>
+              <View onContextMenu={popMenu(folderMenu(f))}>
+                <Press
+                  onPress={() => enter(f.path)}
+                  {...dropProps(f.path)}
+                  class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(f.path)}`}
+                  accessibilityLabel={tr('library.open_folder', { name: f.name })}
+                  testID={`folder-${f.path}`}
+                >
+                  <Icon name="folder" size={20} tone="primary" />
+                  <View class="flex-1">
+                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+                  </View>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
+                </Press>
+              </View>
+            </RightMenu>
+          ),
+        )}
         {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
             they have loaded, not in a cut */}
         <If when={scope() === 'online'}>

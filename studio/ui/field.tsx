@@ -21,6 +21,11 @@ export function TextField(props: {
   bare?: boolean;
   /** A search bar on its own (the palette's): taller, with the larger corners its container's padding leaves. */
   large?: boolean;
+  /** Its text selected as it takes the focus (a name to retype, as a new folder's). */
+  selectTextOnFocus?: boolean;
+  onBlur?: () => void;
+  /** Escape pressed in it. */
+  onEscape?: () => void;
 }) {
   const input = (
     <Input
@@ -32,6 +37,9 @@ export function TextField(props: {
       multiline={props.multiline}
       submitBehavior={props.multiline ? 'newline' : 'submit'}
       autoFocus={props.autoFocus}
+      selectTextOnFocus={props.selectTextOnFocus}
+      onBlur={props.onBlur}
+      onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}
       testID={props.testID}
       accessibilityLabel={props.label}
       class={`${props.large ? 'rounded-(--radius-lg)' : 'rounded-(--radius)'} ${props.bare ? '' : 'bg-muted focus:bg-surface-container-highest'} px-(--space-4) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground ${props.multiline ? 'pt-(--space-4) pb-(--space-2) min-h-11 max-h-40' : props.large ? 'h-12' : 'h-10'} ${props.icon ? 'pl-(--space-9)' : ''}`}

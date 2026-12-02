@@ -5,6 +5,7 @@ import { Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
+import { Hint } from './button';
 import { t as tr } from 'nsh/i18n';
 
 /** raised: neutral on a surface that is itself container-high, such as a floating card. secondary and tertiary: a quiet
@@ -51,6 +52,8 @@ export function Chip(props: {
   onRemove?: () => void;
   /** sm: a tag in a line of them (a verdict, a score), its label close to its edges. */
   size?: 'sm';
+  /** What a chip that shows only an icon and a figure says in words: read out, and shown on hover. */
+  hint?: string;
   testID?: string;
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
@@ -94,12 +97,14 @@ export function Chip(props: {
       onPress={props.onPress}
       selected={props.selected}
       testID={props.testID}
+      accessibilityLabel={props.hint}
+      tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
       class="max-w-full min-w-0 rounded-(--radius-sm) p-(--space-0) active:opacity-80"
     >
       {body}
     </Button>
   ) : (
-    <View ref={spot(props.testID)} testID={props.testID} class="max-w-full min-w-0">
+    <View ref={spot(props.testID)} testID={props.testID} accessibilityLabel={props.hint} class="max-w-full min-w-0">
       {body}
     </View>
   );

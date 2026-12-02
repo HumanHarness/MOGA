@@ -1,14 +1,15 @@
-// A project's own components (FR1.3): custom elements an agent writes for this project, beside the m3e-kit ones.
+// A project's own components (FR1.3): custom elements an agent writes for this project, or imports as a package (M3
+// Expressive's own, m3e-button, m3e-shape…, among them).
 //   components/<tag>/component.tsx | .ts | .jsx | .js
 //                                   the element: an ES module whose default export is a class extending HTMLElement,
 //                                   with renderAt(t, props, ctx): draw time t (layer seconds) from props, deterministically.
 //                                   A plain component.js with no imports goes to the stage as it is; anything else
 //                                   (TypeScript, JSX, imports of its own files or the project's node_modules) is bundled
 //                                   into one module by esbuild, JSX making DOM elements unless the file asks for React.
-//   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema in m3e-kit's form
+//   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema
 //                                   (x-m3e-animatable: may be keyframed as "attr:<prop>"; x-m3e-text: words to translate)
-// A layer uses one as it uses a kit component: "type": "component", props.tag = <tag>. list_components lists both,
-// lint checks props against either schema, and the stage loads the module from the stage doc (doc.components), so a
+// A layer uses one by its tag: "type": "component", props.tag = <tag>. list_components lists them,
+// lint checks props against its schema, and the stage loads the module from the stage doc (doc.components), so a
 // render, a pinned export and the browser trial all draw the same code.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -136,6 +137,32 @@ function folderKey(dir: string): string {
 }
 const bundles = new Map<string, { key: string; code: string }>();
 
+/**
+ * Every file of a component's folder and its text, as one hash: what a build made elsewhere was made from. The web
+ * version cannot bundle (no esbuild), so the components it ships are built with it (web/vite.config.ts) and found by this.
+ */
+export function contentKey(dir: string): string {
+  const h = crypto.createHash('sha256');
+  const walk = (d: string) => {
+    for (const n of (fs.readdirSync(d) as string[]).sort()) {
+      if (n === 'node_modules' || n.startsWith('.')) continue;
+      const f = path.join(d, n);
+      if (fs.statSync(f).isDirectory()) walk(f);
+      else
+        h.update(`${path.relative(dir, f)}\n`)
+          .update(fs.readFileSync(f))
+          .update('\n');
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+}
+const prebuilt = new Map<string, string>();
+/** Builds made elsewhere, by the contentKey of the folder they were made from: used where esbuild is not. */
+export function addPrebuilt(builds: Record<string, string>): void {
+  for (const [k, code] of Object.entries(builds)) prebuilt.set(k, code);
+}
+
 /** The module the stage loads for a component: its plain component.js, or its source bundled into one ES module. */
 export function moduleCode(projectDir: string, tag: string): string {
   const f = componentFiles(projectDir, tag);
@@ -145,9 +172,17 @@ export function moduleCode(projectDir: string, tag: string): string {
   const key = folderKey(f.dir);
   const hit = bundles.get(f.dir);
   if (hit?.key === key) return hit.code;
+  let es: Esbuild;
+  try {
+    es = loadEsbuild();
+  } catch (e) {
+    const made = prebuilt.get(contentKey(f.dir));
+    if (made) return made;
+    throw e;
+  }
   let out;
   try {
-    out = loadEsbuild().buildSync({
+    out = es.buildSync({
       entryPoints: [f.source],
       absWorkingDir: projectDir,
       bundle: true,

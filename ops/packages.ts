@@ -136,7 +136,7 @@ export const records = (p: Project): Record<string, PackageRecord> =>
   ((p.config as { packages?: Record<string, PackageRecord> }).packages ?? {}) as Record<string, PackageRecord>;
 
 /** Writes one record into moga.json (undefined: removes it), keeping everything else there as it was. */
-function setRecord(p: Project, tag: string, rec: PackageRecord | undefined): void {
+export function setRecord(p: Project, tag: string, rec: PackageRecord | undefined): void {
   const file = path.join(p.dir, 'moga.json');
   const json = JSON.parse(fs.readFileSync(file, 'utf8'));
   const all = { ...json.packages };

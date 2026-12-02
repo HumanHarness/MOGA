@@ -87,7 +87,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`composer-auto-${colorScheme}`));
     await app.press('id:approval-pick');
-    await app.press('text:中高置信自动接受');
+    await app.press('text:高置信自动接受');
     await app.wait(300);
     // narrower: the model keeps its short name, then folds to its mark
     await app.drag('label:调整面板宽度', { x: -160 });

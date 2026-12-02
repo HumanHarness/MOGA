@@ -1,13 +1,13 @@
 // <stagger-list>: rows that enter one after another on M3E's expressive spatial spring, and a selection that moves
-// between them (the layer keyframes `selected`, on any spring). Each row's avatar is a kit <m3e-shape>.
+// between them (the layer keyframes `selected`, on any spring). Each row's avatar is a rounded square that turns into a
+// circle, and a quarter, when its row is picked.
 type Props = { items: string[]; start: number; each: number; selected: number };
 type Ctx = {
   ease: (ease: string, s: number) => number;
-  kit: (el: HTMLElement, props: Record<string, unknown>) => void;
+  token: (name: string) => string;
 };
 const SPATIAL = '{md.sys.motion.spring.expressive.spatial.default}';
 const EFFECTS = '{md.sys.motion.spring.expressive.effects.default}';
-const SHAPES = ['cookie-9', 'clover-4', 'soft-burst', 'gem', 'flower', 'pentagon'];
 const ROW = 132;
 
 export default class StaggerList extends HTMLElement {
@@ -23,6 +23,7 @@ export default class StaggerList extends HTMLElement {
           background: var(--md-sys-color-secondary-container); }
         stagger-list .row { position: absolute; left: 0; right: 0; height: ${ROW - 12}px; display: flex; align-items: center; gap: 32px; padding: 0 40px;
           border-radius: var(--md-sys-shape-corner-large); }
+        stagger-list .avatar { width: 84px; height: 84px; flex: none; }
         stagger-list .text { font-size: 48px; font-weight: 500; color: var(--md-sys-color-on-surface); white-space: nowrap; }
       `}</style>,
       <div class="pill" ref={(e: HTMLElement) => (this.pill = e)} />,
@@ -31,7 +32,7 @@ export default class StaggerList extends HTMLElement {
       let shape!: HTMLElement, text!: HTMLElement;
       const row = (
         <div class="row" style={{ top: `${i * ROW}px` }}>
-          <m3e-shape ref={(e: HTMLElement) => (shape = e)} />
+          <div class="avatar" ref={(e: HTMLElement) => (shape = e)} />
           <div class="text" ref={(e: HTMLElement) => (text = e)}>
             {item}
           </div>
@@ -52,15 +53,10 @@ export default class StaggerList extends HTMLElement {
       row.style.transform = `translateY(${(1 - k) * 56}px)`;
       row.style.opacity = String(Math.max(0, Math.min(1, ctx.ease(EFFECTS, s))));
       const on = Math.max(0, 1 - Math.abs(p.selected - i));
-      ctx.kit(shape, {
-        from: SHAPES[i % SHAPES.length],
-        to: 'circle',
-        morph: on,
-        rotation: on * 45,
-        width: 84,
-        height: 84,
-        color: on > 0.5 ? '{md.sys.color.primary}' : '{md.sys.color.tertiary-container}',
-      });
+      // the large corner (16 px) to a full circle (42 px), and its colour, as the selection arrives
+      shape.style.borderRadius = `${16 + on * 26}px`;
+      shape.style.transform = `rotate(${on * 45}deg)`;
+      shape.style.background = ctx.token(on > 0.5 ? 'md.sys.color.primary' : 'md.sys.color.tertiary-container');
     });
     // the selection pill sits under the selected row; it fades in once the rows are in
     const pill = this.pill!;

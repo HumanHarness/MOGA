@@ -103,7 +103,7 @@ const color = (v: unknown, c: Compiled): string | undefined => {
 /** The colour a layer is seen as: a text's colour, a shape's or box's fill (a stroke when it has no fill). */
 export function layerColor(c: Compiled, l: CompiledLayer): string | undefined {
   if (l.type === 'text') return color(l.props.color, c);
-  if (l.type === 'rect' || l.type === 'shape') return color(l.props.fill, c) ?? color(l.props.stroke, c);
+  if (l.type === 'shape') return color(l.props.fill, c) ?? color(l.props.stroke, c);
   return undefined;
 }
 export function sceneBackground(c: Compiled, s: CompiledGroup): string | undefined {
@@ -160,7 +160,7 @@ export function behind(c: Compiled, s: CompiledGroup, l: CompiledLayer, boxes: B
   const z = (x: CompiledLayer) => Number(x.props.z) || 0;
   const under = s.layers
     .map((x, k) => ({ x, k }))
-    .filter(({ x, k }) => x !== l && (z(x) < z(l) || (z(x) === z(l) && k < i)) && (x.type === 'rect' || x.type === 'shape'))
+    .filter(({ x, k }) => x !== l && (z(x) < z(l) || (z(x) === z(l) && k < i)) && x.type === 'shape')
     .sort((a, b) => z(b.x) - z(a.x) || b.k - a.k);
   for (const { x } of under) {
     const b = boxes.find((bx) => bx.layer === x);

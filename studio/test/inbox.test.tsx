@@ -20,6 +20,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
+    // what waits is counted in the 反馈与历史 panel's header
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:review-chip', { timeout: 15000 });
     await app.wait(2000);
     // what waits for a look, counted in the preview's toolbar; the chip opens the side panel, one row per element

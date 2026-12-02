@@ -2,8 +2,8 @@
 // one scene becomes the composition itself (its layers its elements, its background and camera the composition's);
 // several become compositions nested in it, one per scene, with the scene's window, transition, background and camera. Times inside a
 // layer were counted from its scene's start and now count from the element's start, which is the scene's, so no time
-// changes and every frame renders as it did.
-import type { Doc, DocV1, Layer, Note, Scene } from './types.ts';
+// changes and every frame renders as it did. The sound track (meta.sounds) becomes audio elements of the composition, and a rectangle a shape with no path.
+import type { Doc, DocV1, Layer, Note, Props, Scene } from './types.ts';
 
 /** The document version this MOGA writes. */
 export const DOC_VERSION = 2;
@@ -19,7 +19,50 @@ export type Renamed = Record<string, Record<string, string>>;
  * version 2 comes back as it is.
  */
 export function migrateDoc(doc: DocV1): { doc: Doc; renamed: Renamed } {
-  if (!isV1(doc)) return { doc, renamed: {} };
+  const r = isV1(doc) ? fromScenes(doc) : { doc: doc as Doc, renamed: {} };
+  return { doc: rectsToShapes(soundsToElements(r.doc)), renamed: r.renamed };
+}
+
+/** A rectangle is a shape with no path (a box: fill, radius, stroke): every element of type rect becomes one. */
+function rectsToShapes(doc: Doc): Doc {
+  const has = (ls: Layer[]): boolean => ls.some((l) => l.type === 'rect' || has(l.elements || []));
+  if (!has(doc.elements || [])) return doc;
+  const map = (ls: Layer[]): Layer[] =>
+    ls.map((l) => ({ ...l, ...(l.type === 'rect' ? { type: 'shape' as const } : {}), ...(l.elements ? { elements: map(l.elements) } : {}) }));
+  return { ...doc, elements: map(doc.elements || []) };
+}
+
+/**
+ * meta.sounds (the sound track as a list beside the picture) as audio elements of the composition, each starting at its
+ * `at` and ending `dur` later; the input is not changed. A document with no meta.sounds comes back as it is.
+ */
+function soundsToElements(doc: Doc): Doc {
+  const sounds = doc.meta?.sounds;
+  if (!sounds) return doc;
+  const { sounds: _s, ...meta } = doc.meta!;
+  const taken = new Set<string>();
+  const walk = (ls: Layer[]) => ls.forEach((l) => (taken.add(l.id), walk(l.elements || [])));
+  walk(doc.elements || []);
+  const audio = sounds.map((x): Layer => {
+    // named after its file (music.mp3: "music"), unique in the composition
+    const base =
+      (String(x.src).split('/').pop() || '')
+        .replace(/\.[^.]*$/, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'sound';
+    let id = base;
+    for (let k = 2; taken.has(id); k++) id = `${base}-${k}`;
+    taken.add(id);
+    const props: Props = { src: x.src };
+    for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (x[k] !== undefined) props[k] = x[k];
+    const at = x.at ?? 0;
+    return { id, type: 'audio', ...(at ? { start: at } : {}), ...(x.dur !== undefined ? { end: at + x.dur } : {}), props };
+  });
+  return { ...doc, meta, elements: [...(doc.elements || []), ...audio] };
+}
+
+function fromScenes(doc: DocV1 & { scenes: Scene[] }): { doc: Doc; renamed: Renamed } {
   const { scenes: raw, ...rest } = structuredClone(doc);
   const scenes: Scene[] = raw || [];
   const renamed: Renamed = {};

@@ -171,16 +171,6 @@ chat.drop_import:
   de: 'Ablegen zum Importieren und Zitieren'
   fr: 'Déposer pour importer et citer'
   pt: 'Solte para importar e citar'
-chat.drop_ref:
-  en: 'Drop to reference %{name}'
-  zh: '松开就引用 %{name}'
-  zh-Hant: '鬆開就引用 %{name}'
-  ja: 'ドロップして %{name} を引用'
-  ko: '놓으면 %{name} 인용'
-  es: 'Suelta para citar %{name}'
-  de: 'Ablegen, um %{name} zu zitieren'
-  fr: 'Déposer pour citer %{name}'
-  pt: 'Solte para citar %{name}'
 chat.drop_zone:
   en: 'Drop %{what} here'
   zh: '把%{what}拖到这里'

@@ -638,7 +638,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_tokens',
     fr: 'FR1',
     description:
-      'List design tokens (DTCG: the m3e-kit set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+      'List design tokens (DTCG: the M3 Expressive set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
     input: {
       type: 'object',
       properties: {
@@ -665,18 +665,16 @@ export const OPERATIONS: Operation[] = [
     name: 'list_components',
     fr: 'FR1',
     description:
-      'List the components a "component" layer can use (props.tag): the M3 Expressive kit and the project\'s own (components/<tag>/, source "project"), with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
+      'List the components a "component" layer can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
     input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
       const all = ctx.project.components();
-      const { components: mine, problems } = readProjectComponents(ctx.project.dir);
+      const { problems } = readProjectComponents(ctx.project.dir);
       if (i.tag) {
         const broken = problems.find((p) => p.tag === i.tag);
         if (broken) throw new Error(broken.error);
         if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
-        const own = mine.find((c) => c.tag === i.tag);
-        if (!own) return { tag: i.tag, ...all[i.tag], source: 'kit' };
         const f = componentFiles(ctx.project.dir, i.tag);
         const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
         return {
@@ -692,7 +690,7 @@ export const OPERATIONS: Operation[] = [
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
-          source: s['x-moga-source'] ?? 'kit',
+          source: 'project',
           ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
@@ -763,7 +761,7 @@ export const OPERATIONS: Operation[] = [
     name: 'preview_component',
     fr: 'FR4',
     description:
-      'Look at a component (a project one, or a kit one) on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
     input: {
       type: 'object',
       required: ['tag'],
@@ -1260,7 +1258,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole asset: { description, type: text|rect|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the layer leaves the asset alone.',
+      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the layer leaves the asset alone.',
     mutates: true,
     input: {
       type: 'object',
@@ -1278,7 +1276,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -1440,7 +1438,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition (meta.sounds); it is mixed in when a video renders. src is a sound file under media/ (bring one in with import_file first); at = video seconds it starts; in = seconds into the file; dur = how long it plays (default: to the file's end or the video's); volume (1 = as recorded); fadeIn and fadeOut in seconds. A video layer's own sound is not played: add its file here to hear it.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds; id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
     mutates: true,
     input: {
       type: 'object',
@@ -1454,18 +1452,35 @@ export const OPERATIONS: Operation[] = [
         volume: { type: 'number', minimum: 0, maximum: 4 },
         fadeIn: { type: 'number', minimum: 0 },
         fadeOut: { type: 'number', minimum: 0 },
+        id: { type: 'string', minLength: 1 },
       },
     },
     positional: ['composition', 'src'],
     run: (ctx, i) => {
-      const { composition, ...sound } = i;
+      const { composition, id: wanted, at, dur, ...sound } = i;
       const src = String(sound.src).replace(/^\//, '');
       if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
       if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
-      const doc = mutateComposition(ctx, composition, (d) => {
-        d.meta = { ...d.meta, sounds: [...(d.meta?.sounds ?? []), { ...sound, src }] };
+      let element: Layer | undefined;
+      mutateComposition(ctx, composition, (d) => {
+        const ids = new Set(MG.elementIds(d));
+        if (wanted && ids.has(wanted)) throw new Error(`there is already an element "${wanted}"`);
+        const base =
+          wanted ||
+          src
+            .split('/')
+            .pop()!
+            .replace(/\.[^.]*$/, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') ||
+          'sound';
+        let id = base;
+        for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
+        element = { id, type: 'audio', ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}), props: { ...sound, src } };
+        (d.elements ??= []).push(element);
       });
-      return { composition, sounds: doc.meta!.sounds };
+      return { composition, element };
     },
   },
   {
@@ -2113,7 +2128,7 @@ export const OPERATIONS: Operation[] = [
         };
       }
       // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
-      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
         '',
@@ -5368,6 +5383,8 @@ for (const o of OPERATIONS)
       description:
         "How sure you are this change is what the person wants. high: they asked for exactly this, or you measured it against a reference. medium: you inferred it from the taste, a rule or earlier feedback. low: you are guessing, or it changes something they did not ask about. The person's threshold decides which changes stand by themselves and which wait for them to keep; say it honestly on every change.",
     };
+    // asked of every agent; the input check leaves it out (below), so a change without it counts as medium
+    o.input.required = [...(o.input.required ?? []), 'confidence'];
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {
       type: 'array',
@@ -5444,7 +5461,9 @@ export function unquoteJson(i: In, schema?: { properties?: Record<string, { type
   }
   return changed ? out : null;
 }
-for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+// confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
+// leaves it out, counts as medium
+for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([

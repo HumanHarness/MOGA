@@ -54,15 +54,15 @@ export const MAX_BYTES = 8 * 1024 * 1024;
 export const MAX_FILES = 200;
 export const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
-/** A custom element name: lowercase, at least one hyphen; m3e- belongs to the kit. */
+/** A custom element name: lowercase, at least one hyphen; moga- is MOGA's own. */
 export const TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
-const RESERVED = /^(m3e-|moga-|annotation-xml$|color-profile$|font-face|missing-glyph$)/;
+const RESERVED = /^(moga-|annotation-xml$|color-profile$|font-face|missing-glyph$)/;
 /** The element's source, in the order one is looked for (a folder has one). */
 export const SOURCE_NAMES = ['component.tsx', 'component.ts', 'component.jsx', 'component.js'] as const;
 
 export function checkTag(tag: string): void {
   if (!TAG.test(tag || '')) throw new Error(`invalid component name "${tag}": lowercase letters and digits with at least one hyphen, e.g. price-ticker`);
-  if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (m3e- names are the kit's)`);
+  if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (moga- names are MOGA's own)`);
 }
 
 export type BundleManifest = {

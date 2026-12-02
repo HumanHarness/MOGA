@@ -38,7 +38,6 @@ import {
   reference,
   mediaFile,
   docItem,
-  lint,
   mode,
   phrases,
   playhead,
@@ -94,10 +93,8 @@ import {
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
-import { FormatChip } from './format';
 import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
-import { ReviewChip } from './inbox';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
 import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -1118,25 +1115,12 @@ function CopyNote() {
 }
 
 function Toolbar() {
-  const status = computed(() => {
-    const l = lint();
-    if (!l) return { label: tr('preview.checking'), tone: 'neutral' as const };
-    if (l.errors) return { label: tr('preview.errors', { n: l.errors }), tone: 'bad' as const };
-    if (l.warnings) return { label: tr('preview.warnings', { n: l.warnings }), tone: 'neutral' as const };
-    return { label: tr('preview.checks_pass'), tone: 'good' as const };
-  });
+  // the format is changed in Settings, what waits and what the checks found are counted in the 反馈与历史 panel's
+  // header: the preview's own header keeps its room for the tabs, and export as an icon
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
       <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
         <OpenTabs />
-      </If>
-      {/* a reference is pixels: nothing to check; a format to show once the composition has loaded */}
-      <If when={composition() && timeline()}>
-        <FormatChip />
-      </If>
-      <ReviewChip />
-      <If when={showing() && !reference() && !still()}>
-        <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
       <If when={composition() && !reference() && !still()}>
         <ExportButton />

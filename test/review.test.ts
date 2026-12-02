@@ -336,6 +336,13 @@ test('a transition taken out is placed on the cut it changed, not on the whole n
   }
 });
 
+test('every change asks agents for its confidence, and one without it still goes through', async () => {
+  const set = registry.describe().find((o) => o.name === 'set_props')!;
+  assert.ok(set.input.required?.includes('confidence'));
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { opacity: 0.9 } }, agent);
+  assert.equal((await run('history', { limit: 1 }))[0].confidence, undefined);
+});
+
 test('each element carries how sure the agent was: the least sure of the commits that changed it', async () => {
   const first = doc().elements![0]!;
   const a = first.elements![0]!.id;

@@ -1,5 +1,5 @@
 {
-  "description": "M3 Expressive filled button (m3e-kit)",
+  "description": "M3 Expressive filled button (@m3e/button)",
   "type": "component",
   "props": {
     "tag": "m3e-button",

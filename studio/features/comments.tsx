@@ -4,16 +4,16 @@
 // what is picked.
 import { Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { FloatingToolbar, IconButton } from '../ui/button';
+import { Button, FloatingToolbar, IconButton, VerdictSplit } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { cornersOf } from '../ui/list';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
-import { dimensions, fmt, listedAsNote, quote, selection, send, settleNote, tell, timeline } from '../store';
+import { dimensions, fmt, listedAsNote, playhead, quote, selection, send, settleNote, tell, timeline } from '../store';
 import { openSide } from '../panels';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
-import { seek, writing } from './feedback';
+import { pickFrame, quoteSelection, seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
 import { focused, NoteDetail, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
@@ -104,14 +104,34 @@ export function Compose() {
         </View>
       </If>
       <If when={!selection() && !writing() && timeline()?.composition}>
-        <View
-          ref={spot('feedback-hint')}
-          class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-5) py-(--space-4)"
-          testID="feedback-hint"
-        >
-          <Icon name="scan" size={16} tone="muted-foreground" />
-          <Text class="min-w-0 flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
-            {tr('comments.pick_hint')}
+        {/* nothing picked: say something about the frame at the playhead, quote it, or judge it, in one press */}
+        <View ref={spot('feedback-hint')} class="gap-(--space-2)" testID="feedback-hint">
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            <Button
+              label={tr('common.comment')}
+              icon="message-square-plus"
+              variant="tonal"
+              size="sm"
+              onPress={() => {
+                pickFrame();
+                writing.set('note');
+              }}
+              testID="feedback-comment"
+            />
+            <Button label={tr('common.quote')} icon="quote" variant="tonal" size="sm" onPress={() => quoteSelection(null)} testID="feedback-quote" />
+            <View class="flex-1" />
+            <VerdictSplit
+              value={null}
+              onChange={(v) => {
+                pickFrame();
+                writing.set(v ?? 'note');
+              }}
+              labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+              testIDs={{ good: 'feedback-good', bad: 'feedback-bad' }}
+            />
+          </View>
+          <Text class="px-(--space-1) tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {tr('comments.pick_hint', { t: playhead().toFixed(2) })}
           </Text>
         </View>
       </If>

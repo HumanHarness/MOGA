@@ -110,7 +110,7 @@ test('picks between colour variants distill into a chroma rule that lint applies
         refs: [{ kind: 'rule', id: 'not-muddy' }],
       } as any,
     );
-    assert.match(said, /<mention kind="rule" id="not-muddy" from="TASTE.md" lint="taste\/not-muddy" severity="warn" bound="color\.chroma ≥ [\d.]+ \(rect\)">/);
+    assert.match(said, /<mention kind="rule" id="not-muddy" from="TASTE.md" lint="taste\/not-muddy" severity="warn" bound="color\.chroma ≥ [\d.]+ \(shape\)">/);
     assert.match(said, /<because>这个不土/);
     assert.equal((said.match(/<case /g) || []).length, 4);
   } finally {
