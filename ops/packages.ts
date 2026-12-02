@@ -18,6 +18,7 @@ import path from 'node:path';
 import { zipSync } from 'fflate';
 import { checkSchema, componentFiles, componentsDir, moduleCode, SOURCES } from './components.ts';
 import {
+  checkFileType,
   checkTag,
   contentHash,
   MANIFEST,
@@ -41,7 +42,7 @@ export { contentHash, EXT, fileName, readPackage, type Manifest } from './packag
 export type PackageRecord = { name: string; version: string; hash: string; url?: string };
 
 /** A component folder's files (no dot files, no node_modules), by their path inside it. */
-function folderFiles(dir: string): Record<string, Uint8Array> {
+export function folderFiles(dir: string): Record<string, Uint8Array> {
   const out: Record<string, Uint8Array> = {};
   const walk = (d: string) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -55,10 +56,10 @@ function folderFiles(dir: string): Record<string, Uint8Array> {
   return out;
 }
 
-const hashesOf = (files: Record<string, Uint8Array>) => Object.fromEntries(Object.entries(files).map(([p, b]) => [p, sha(b)]));
+export const hashesOf = (files: Record<string, Uint8Array>) => Object.fromEntries(Object.entries(files).map(([p, b]) => [p, sha(b)]));
 
 /** Builds a component's files alone, in an empty project, so an import of the project it came from is caught. */
-function buildsAlone(tag: string, files: Record<string, Uint8Array>): void {
+export function buildsAlone(tag: string, files: Record<string, Uint8Array>): void {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-pkg-'));
   try {
     fs.writeFileSync(path.join(tmp, 'moga.json'), '{}\n');
@@ -101,6 +102,7 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
   if (!NAME.test(name)) throw new Error(`invalid package name "${name}": lowercase letters, digits and -, with an optional @scope/ (e.g. @acme/price-ticker)`);
   if (!VERSION.test(o.version || '')) throw new Error(`invalid version "${o.version}": use major.minor.patch, e.g. 1.0.0`);
   const files = folderFiles(f.dir);
+  for (const rel of Object.keys(files)) checkFileType(`${tag}/${rel}`);
   const count = Object.keys(files).length;
   const size = Object.values(files).reduce((n, b) => n + b.length, 0);
   if (count > MAX_FILES) throw new Error(`${tag}: ${count} files; a package holds at most ${MAX_FILES}`);

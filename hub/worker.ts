@@ -1,4 +1,5 @@
-// MOGA Hub (DP14): the online library of component packages, at hub.trymoga.app. Anyone may search it, look at a
+// MOGA Hub (DP14): the online library of component packages and bundles (a library folder's components, skills and
+// rules together; a card counts what a bundle holds), at hub.trymoga.app. Anyone may search it, look at a
 // package and download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package
 // belongs to whoever first published it. Packages and their pictures are kept in R2 by
 // content hash, so a key never changes what it holds and is served with a year-long cache; what is listed, which
@@ -22,7 +23,7 @@
 //   POST /v1/me  { name?, avatar? }          their name and picture (a PNG/JPEG, base64)    (signed in)
 //   GET  /v1/me/packages                     what they published, with how often it was imported
 //   GET  /v1/avatars/<user id>               a picture someone chose
-import { NAME, readPackage, VERSION } from '../ops/package-format.ts';
+import { NAME, readAny, VERSION } from '../ops/package-format.ts';
 
 type Row = Record<string, unknown>;
 type Stmt = {
@@ -115,9 +116,19 @@ const avatarUrl = (r: Row, base: string) => {
 };
 const OWNER = `u.name AS owner_name, u.avatar AS owner_avatar, u.updated_at AS owner_updated`;
 
+/** A bundle's items counted by kind, and the folder it was packed from. */
+const bundleOf = (r: Row) => {
+  if (r.kind !== 'bundle' || !r.manifest) return {};
+  const m = JSON.parse(String(r.manifest)) as { folder?: string; items?: { kind: string }[] };
+  const contents: Record<string, number> = {};
+  for (const i of m.items ?? []) contents[i.kind] = (contents[i.kind] ?? 0) + 1;
+  return { contents, folder: m.folder };
+};
+
 const card = (r: Row, base: string) => {
   const previews = JSON.parse(String(r.previews ?? '[]')) as string[];
   return {
+    ...bundleOf(r),
     name: r.name,
     tag: r.tag,
     kind: r.kind,
@@ -142,7 +153,7 @@ async function search(env: Env, u: URL): Promise<Response> {
   const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
   const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, ${OWNER} FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
+    `SELECT p.*, v.hash, v.size, v.previews, v.manifest, ${OWNER} FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
      WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
@@ -156,7 +167,9 @@ async function search(env: Env, u: URL): Promise<Response> {
 async function info(env: Env, u: URL, name: string): Promise<Response> {
   const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM packages p LEFT JOIN users u ON u.id = p.owner WHERE p.name = ?`).bind(name).first();
   if (!p) return fail(404, `no package ${name}`);
-  const { results } = await env.DB.prepare(`SELECT version, hash, size, previews, state, reason, created_at FROM versions WHERE name = ?`).bind(name).all();
+  const { results } = await env.DB.prepare(`SELECT version, hash, size, previews, manifest, state, reason, created_at FROM versions WHERE name = ?`)
+    .bind(name)
+    .all();
   const versions = results
     .sort((a, b) => compareVersions(String(b.version), String(a.version)))
     .map((v) => ({
@@ -169,7 +182,7 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
       url: v.state === 'listed' && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
     }));
   const head = results.find((v) => v.version === p.latest);
-  return json({ ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews }, u.origin), versions });
+  return json({ ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews, manifest: head?.manifest }, u.origin), versions });
 }
 
 async function manifest(env: Env, name: string, version: string): Promise<Response> {
@@ -219,13 +232,15 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   if (bytes.length > 16 * 1024 * 1024) return fail(413, 'the package is too large');
   let pkg;
   try {
-    pkg = readPackage(bytes);
+    pkg = readAny(bytes);
   } catch (e) {
     return fail(400, (e as Error).message);
   }
   const m = pkg.manifest;
-  const owner = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(m.name).first<{ owner: string | null }>();
+  const tag = m.kind === 'component' ? m.tag : '';
+  const owner = await env.DB.prepare(`SELECT owner, kind FROM packages WHERE name = ?`).bind(m.name).first<{ owner: string | null; kind: string }>();
   if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  if (owner && owner.kind !== m.kind) return fail(409, `${m.name} is a ${owner.kind}; publish this ${m.kind} under another name`);
   if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
   if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
@@ -245,7 +260,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
   await env.DB.batch([
     owner
       ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, updated_at = ? WHERE name = ?`).bind(
-          m.tag,
+          tag,
           m.title,
           m.description,
           m.license,
@@ -254,7 +269,7 @@ async function publish(env: Env, req: Request, who: Who): Promise<Response> {
         )
       : env.DB.prepare(
           `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(m.name, scope, m.kind, m.tag, m.title, m.description, m.license, who.id, t, t),
+        ).bind(m.name, scope, m.kind, tag, m.title, m.description, m.license, who.id, t, t),
     env.DB.prepare(`INSERT INTO versions (name, version, hash, size, manifest, previews, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
       m.name,
       m.version,
@@ -413,7 +428,7 @@ async function avatar(env: Env, id: string): Promise<Response> {
 
 async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT p.*, v.hash, v.size, v.previews, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
+    `SELECT p.*, v.hash, v.size, v.previews, v.manifest, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
   )
     .bind(who.id)

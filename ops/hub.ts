@@ -10,6 +10,8 @@ import path from 'node:path';
 import type { Project } from './project.ts';
 import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
+import { bundleRecords, bundleStatus, importBundle, type BundleImport } from './bundles.ts';
+import { readAny } from './package-format.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
@@ -51,6 +53,10 @@ export type HubCard = {
   imports: number;
   /** how many projects imported it */
   projects?: number;
+  /** a bundle's library folder, where it was packed from */
+  folder?: string;
+  /** what a bundle holds, by kind (component, skill, rule) */
+  contents?: Record<string, number>;
   /** false once its publisher took it off the Hub (hub_unlist) */
   listed?: boolean;
   publisher?: { name: string; avatar?: string };
@@ -100,7 +106,10 @@ export async function search(query = '', limit = 30): Promise<{ packages: (HubCa
 
 /** Search, marking what this project already imported (and under which tag, at which version). */
 export async function searchFor(p: Project, query = '', limit = 30) {
-  const mine = new Map(Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }]));
+  const mine = new Map([
+    ...Object.entries(records(p)).map(([tag, r]) => [r.name, { tag, version: r.version }] as const),
+    ...Object.values(bundleRecords(p)).map((r) => [r.name, { tag: r.folder, version: r.version }] as const),
+  ]);
   const r = await search(query, limit);
   return { packages: r.packages.map((c) => (mine.has(c.name) ? { ...c, imported: mine.get(c.name) } : c)) };
 }
@@ -114,7 +123,7 @@ export function parseRef(ref: string): { name: string; version?: string } {
 }
 
 /** Downloads a version from the Hub and imports it (importPackage: checked whole, copied in, pinned by hash). */
-export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult> {
+export async function importFromHub(p: Project, ref: string, o: { as?: string; replace?: boolean } = {}): Promise<ImportResult | BundleImport> {
   const { name, version } = parseRef(ref);
   const pkg = await info(name);
   const v = version ? pkg.versions.find((x) => x.version === version) : pkg.versions.find((x) => x.version === pkg.version);
@@ -128,15 +137,29 @@ export async function importFromHub(p: Project, ref: string, o: { as?: string; r
     .digest('base64url')
     .slice(0, 22);
   const bytes = await bytesOf(url, { 'x-moga-project': project });
+  if (readAny(bytes).manifest.kind === 'bundle') return importBundle(p, bytes, { replace: o.replace, url, folder: o.as });
   return importPackage(p, bytes, { ...o, url });
 }
 
-export type Outdated = { tag: string; name: string; version: string; latest: string | null; modified: boolean; takenDown?: string };
+export type Outdated = {
+  /** the component's tag, or a bundle's folder */
+  tag: string;
+  name: string;
+  version: string;
+  latest: string | null;
+  modified: boolean;
+  takenDown?: string;
+  bundle?: boolean;
+};
 
 /** Each imported package the Hub has a newer version of, or took down; a package the Hub never had is left out. */
 export async function outdated(p: Project): Promise<Outdated[]> {
   const out: Outdated[] = [];
-  for (const s of packageStatus(p)) {
+  const all = [
+    ...packageStatus(p).map((s) => ({ tag: s.tag, name: s.name, version: s.version, modified: s.modified })),
+    ...bundleStatus(p).map((s) => ({ tag: s.folder, name: s.name, version: s.version, modified: s.modified, bundle: true })),
+  ];
+  for (const s of all) {
     let pkg: HubInfo;
     try {
       pkg = await info(s.name);
@@ -147,8 +170,7 @@ export async function outdated(p: Project): Promise<Outdated[]> {
     const mine = pkg.versions.find((v) => v.version === s.version);
     const latest = pkg.version ?? null;
     const down = mine?.state === 'yanked' ? (mine.reason ?? 'taken down') : undefined;
-    if (latest !== s.version || down)
-      out.push({ tag: s.tag, name: s.name, version: s.version, latest, modified: s.modified, ...(down ? { takenDown: down } : {}) });
+    if (latest !== s.version || down) out.push({ ...s, latest, ...(down ? { takenDown: down } : {}) });
   }
   return out;
 }

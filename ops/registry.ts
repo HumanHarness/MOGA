@@ -52,6 +52,8 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
+import * as bundles from './bundles.ts';
+import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
@@ -823,6 +825,57 @@ export const OPERATIONS: Operation[] = [
   },
   // ------------------------------------------------------------------ write
   {
+    name: 'pack_folder',
+    fr: 'FR1',
+    description:
+      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts) and the rules written in TASTE.md, at out/packages/<name>-<version>.mogapkg (or in `to`). A package holds code, text, data, fonts and pictures only (no video or sound), up to 8 MB and 200 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+    input: {
+      type: 'object',
+      required: ['folder', 'version'],
+      properties: {
+        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
+        version: { type: 'string', description: 'e.g. 1.0.0' },
+        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
+      },
+    },
+    positional: ['folder', 'version'],
+    run: async (ctx, i) => {
+      const warnings: string[] = [];
+      const { items } = bundles.folderContents(ctx.project, i.folder);
+      const first = items.find((x) => x.kind === 'component');
+      const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
+      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
+      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, packages.fileName(manifest));
+      fs.writeFileSync(file, bytes);
+      const { files, ...m } = manifest;
+      return {
+        file,
+        bytes: bytes.length,
+        ...m,
+        files: Object.keys(files),
+        previews: Object.keys(previews ?? {}),
+        ...(skipped.length ? { skipped } : {}),
+        ...(warnings.length ? { warnings } : {}),
+      };
+    },
+  },
+  {
+    name: 'folder_bundle',
+    fr: 'FR1',
+    description:
+      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
+  },
+  {
     name: 'pack_component',
     writes: true,
     fr: 'FR1',
@@ -849,20 +902,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       const warnings: string[] = [];
-      let previews: Record<string, Uint8Array> | undefined;
-      if (i.preview !== false)
-        try {
-          // the cover is one frame, the last: the animation has settled there, so it shows the component whole
-          const pv = (await registry.run('preview_component', { tag: i.tag, theme: 'both', frames: 2 }, ctx)) as {
-            frames: { file: string; theme: string }[];
-            errors: string[];
-          };
-          if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-          const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
-          previews = Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
-        } catch (e) {
-          warnings.push(`packed without a preview: ${(e as Error).message}`);
-        }
+      const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
       const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
@@ -898,6 +938,8 @@ export const OPERATIONS: Operation[] = [
         : fromUrl
           ? await packages.fetchPackage(i.url)
           : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      if (readAny(bytes).manifest.kind === 'bundle')
+        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
       return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
     },
   },
@@ -958,12 +1000,13 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills and rules) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
-      required: ['tag', 'version'],
+      required: ['version'],
       properties: {
         tag: { type: 'string' },
+        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
         version: { type: 'string' },
         name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
         title: { type: 'string' },
@@ -974,9 +1017,10 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
-      const packed = (await registry.run('pack_component', i, ctx)) as { file: string; warnings?: string[] };
+      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
+      const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}) };
+      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}), ...(packed.skipped ? { skipped: packed.skipped } : {}) };
     },
   },
   {
@@ -1072,20 +1116,27 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx) => {
       const r = await hub.myPackages();
       // local: this project has the component under its tag, so hub_update can publish its next version from here
-      return { packages: r.packages.map((c) => ({ ...c, local: fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)) })) };
+      const here = new Set(folders(ctx.project));
+      return {
+        packages: r.packages.map((c) => ({
+          ...c,
+          local: c.kind === 'bundle' ? !!c.folder && here.has(c.folder) : fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)),
+        })),
+      };
     },
   },
   {
     name: 'hub_update',
     fr: 'FR1',
     description:
-      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag) is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
     input: {
       type: 'object',
       required: ['name'],
       properties: {
         name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
         tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
+        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
         version: { type: 'string', description: 'Default: the patch after the newest' },
         preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
       },
@@ -1093,17 +1144,22 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: async (ctx, i) => {
       const pkg = await hub.info(i.name);
+      const bundle = pkg.kind === 'bundle';
       const tag = i.tag ?? pkg.tag;
+      const folder = i.folder ?? pkg.folder ?? '';
+      const what = bundle ? `folder ${folder}` : tag;
       if (pkg.version) {
-        const now = packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+        const now = bundle
+          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
+          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
         const was = (await hub.manifestOf(i.name, pkg.version)).files;
         const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
-        if (same && !i.version) throw new Error(`${tag} has not changed since ${i.name}@${pkg.version}`);
+        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
       }
       const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
       const r = (await registry.run(
         'hub_publish',
-        { tag, version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
         ctx,
       )) as Record<string, unknown>;
       return { ...r, previous: pkg.version };
@@ -5423,6 +5479,23 @@ const LINT_AFTER = new Set([
   'set_motion',
   'stagger_layers',
 ]);
+
+/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
+ * shows the component whole. A failure is a warning: the package goes without a cover. */
+async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
+  try {
+    const pv = (await registry.run('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
+      frames: { file: string; theme: string }[];
+      errors: string[];
+    };
+    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
+    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
+    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
+  } catch (e) {
+    warnings.push(`packed without a preview: ${(e as Error).message}`);
+    return undefined;
+  }
+}
 
 export const registry = {
   operations: OPERATIONS,
