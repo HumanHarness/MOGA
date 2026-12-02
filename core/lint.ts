@@ -94,6 +94,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
   'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
+  'component/build': {
+    sev: 'error',
+    doc: "A project component's source does not build (TypeScript, JSX or an import it cannot find), so its layers draw nothing.",
+  },
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
   'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },

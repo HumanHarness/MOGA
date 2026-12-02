@@ -113,3 +113,51 @@ test('a component that does not load is listed with its error; history keeps com
   assert.ok(tracked(ctx.project).includes('components/progress-ring/component.js'));
   assert.ok(tracked(ctx.project).includes('components/progress-ring/schema.json'));
 });
+
+const TSX = `import { arc } from './arc.ts';
+type Props = { value: number; color: string };
+export default class Gauge extends HTMLElement {
+  private svg?: SVGSVGElement;
+  renderAt(t: number, props: Props) {
+    if (!this.svg) {
+      this.svg = (<svg viewBox="0 0 100 100" style={{ width: '100%' }}><path class="arc" /></svg>) as SVGSVGElement;
+      this.append(this.svg);
+    }
+    this.svg.querySelector('path')!.setAttribute('d', arc(props.value));
+    this.svg.querySelector('path')!.setAttribute('stroke', props.color);
+  }
+}
+`;
+const ARC = `export const arc = (v: number) => \`M 50 10 A 40 40 0 \${v > 0.5 ? 1 : 0} 1 \${50 + 40 * Math.sin(v * 2 * Math.PI)} \${50 - 40 * Math.cos(v * 2 * Math.PI)}\`;\n`;
+
+test('a component in TSX with its own imports is bundled into one module for the stage', async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'components/tsx-gauge'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/arc.ts'), ARC);
+  const put = await run('put_component', { tag: 'tsx-gauge', file: 'component.tsx', code: TSX, schema: RING_SCHEMA });
+  assert.deepEqual(put.files, ['components/tsx-gauge/component.tsx', 'components/tsx-gauge/schema.json']);
+  await run('put_asset', { name: 'gauge', asset: { description: 'g', type: 'component', props: { tag: 'tsx-gauge', w: 300, h: 300 } } });
+  const mod = ctx.project.assetDoc('gauge').components!['tsx-gauge'].code;
+  assert.doesNotMatch(mod, /^import /m, 'imports are bundled in');
+  assert.match(mod, /__mogaH\("svg"/, 'JSX makes DOM elements');
+  assert.doesNotMatch(mod, /: number/, 'types are stripped');
+  assert.equal((await run('read_item', { kind: 'component', name: 'tsx-gauge' })).language, 'tsx');
+  assert.ok(tracked(ctx.project).includes('components/tsx-gauge/arc.ts'));
+});
+
+test('a source that does not build is refused and the old one kept; one broken on disk is a lint error', async () => {
+  const before = fs.readFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx'), 'utf8');
+  await assert.rejects(
+    run('put_component', { tag: 'tsx-gauge', code: TSX.replace('./arc.ts', './nope.ts') }),
+    /does not build: components\/tsx-gauge\/component.tsx:1:\d+ Could not resolve/,
+  );
+  assert.equal(fs.readFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx'), 'utf8'), before);
+  // a new language replaces the old source
+  await run('put_component', { tag: 'tsx-gauge', file: 'component.js', code: RING });
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.tsx')));
+  // edited by hand into something that does not build
+  fs.writeFileSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.ts'), 'export default class extends HTMLElement { renderAt( }');
+  fs.rmSync(path.join(ctx.project.dir, 'components/tsx-gauge/component.js'));
+  assert.equal(ctx.project.assetDoc('gauge').components, undefined);
+  const issues = (await run('lint', { asset: 'gauge', render: false })).issues;
+  assert.ok(issues.some((x: any) => x.rule === 'component/build' && x.layer === 'gauge'));
+});

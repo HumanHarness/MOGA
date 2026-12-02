@@ -28,19 +28,19 @@ import {
 } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import {
-  checkCode as checkComponentCode,
-  checkSchema as checkComponentSchema,
   componentFiles,
   readProjectComponents,
   scaffold as scaffoldComponent,
   componentPaths,
+  writeComponent,
+  SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
-import { layerMoves, RULES } from '../core/lint.ts';
+import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
@@ -587,7 +587,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_components',
     fr: 'FR1',
     description:
-      'List the components a "component" layer can use (props.tag): the M3 Expressive kit and the project\'s own (components/<tag>/, source "project"), with their animatable props. Give a tag for its full prop schema (and a project component\'s code); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
+      'List the components a "component" layer can use (props.tag): the M3 Expressive kit and the project\'s own (components/<tag>/, source "project"), with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
     input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
@@ -598,7 +598,9 @@ export const OPERATIONS: Operation[] = [
         if (broken) throw new Error(broken.error);
         if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
         const own = mine.find((c) => c.tag === i.tag);
-        return { tag: i.tag, ...all[i.tag], ...(own ? { source: 'project', files: componentPaths(i.tag), code: own.code } : { source: 'kit' }) };
+        if (!own) return { tag: i.tag, ...all[i.tag], source: 'kit' };
+        const f = componentFiles(ctx.project.dir, i.tag);
+        return { tag: i.tag, ...all[i.tag], source: 'project', files: componentPaths(ctx.project.dir, i.tag), code: fs.readFileSync(f.source!, 'utf8') };
       }
       return [
         ...Object.entries(all).map(([tag, s]) => ({
@@ -618,7 +620,7 @@ export const OPERATIONS: Operation[] = [
     name: 'new_component',
     fr: 'FR1',
     description:
-      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" layer (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component, then look at it with still on an asset that uses it.',
+      'Start a project component (components/<tag>/): a custom element the project owns, used like a kit component by a "component" layer (props.tag). Writes a working component.js (default export: a class extending HTMLElement with renderAt(t, props, ctx), drawn once per frame, deterministically) and its schema.json (props as JSON Schema; x-m3e-animatable marks numbers that can be keyframed as "attr:<prop>", x-m3e-text words to translate). Edit both with put_component (in TypeScript or JSX if you like), then look at it with preview_component.',
     mutates: true,
     input: {
       type: 'object',
@@ -634,24 +636,23 @@ export const OPERATIONS: Operation[] = [
       if (fs.existsSync(f.dir)) throw new Error(`component "${i.tag}" exists already (put_component changes it)`);
       const { code, schema } = scaffoldComponent(i.tag, i.description);
       const { $id: _id, ...plain } = schema;
-      fs.mkdirSync(f.dir, { recursive: true });
-      fs.writeFileSync(f.code, code);
-      fs.writeFileSync(f.schema, JSON.stringify(plain, null, 2) + '\n');
-      return { tag: i.tag, files: componentPaths(i.tag), props: schema.properties, code };
+      writeComponent(ctx.project.dir, i.tag, { name: 'component.js', code, schema: plain });
+      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), props: schema.properties, code };
     },
   },
   {
     name: 'put_component',
     fr: 'FR1',
     description:
-      "Create or replace a project component's code and/or props schema (components/<tag>/component.js, schema.json). code: an ES module, one file with no imports, whose default export is the element class; MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the scene's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked before they are written.",
+      "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the scene's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
     mutates: true,
     input: {
       type: 'object',
       required: ['tag'],
       properties: {
         tag: { type: 'string' },
-        code: { type: 'string', description: 'The whole component.js' },
+        code: { type: 'string', description: 'The whole source file' },
+        file: { enum: [...COMPONENT_SOURCES], description: 'Which source file code is (its language); a different one replaces the one there' },
         schema: {
           type: 'object',
           description:
@@ -661,20 +662,84 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['tag'],
     run: (ctx, i) => {
-      if (i.code === undefined && i.schema === undefined) throw new Error('give code, schema or both');
-      const f = componentFiles(ctx.project.dir, i.tag);
-      if (i.schema !== undefined) checkComponentSchema(i.tag, i.schema);
-      if (i.code !== undefined) checkComponentCode(i.tag, i.code);
-      if (!fs.existsSync(f.dir) && (i.code === undefined || i.schema === undefined))
-        throw new Error(`component "${i.tag}" does not exist: give both code and schema, or start it with new_component`);
-      fs.mkdirSync(f.dir, { recursive: true });
-      if (i.code !== undefined) fs.writeFileSync(f.code, i.code.endsWith('\n') ? i.code : i.code + '\n');
-      if (i.schema !== undefined) fs.writeFileSync(f.schema, JSON.stringify(i.schema, null, 2) + '\n');
+      writeComponent(ctx.project.dir, i.tag, { name: i.file, code: i.code, schema: i.schema });
       const used = ctx.project
         .list('compositions')
         .filter((n) => JSON.stringify(ctx.project.get('compositions', n)).includes(`"${i.tag}"`))
         .concat(Object.entries(ctx.project.assets()).flatMap(([n, a]) => (JSON.stringify(a).includes(`"${i.tag}"`) ? [`asset:${n}`] : [])));
-      return { tag: i.tag, files: componentPaths(i.tag), usedBy: used };
+      return { tag: i.tag, files: componentPaths(ctx.project.dir, i.tag), usedBy: used };
+    },
+  },
+  {
+    name: 'preview_component',
+    fr: 'FR4',
+    description:
+      'Look at a component (a project one, or a kit one) on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+    input: {
+      type: 'object',
+      required: ['tag'],
+      properties: {
+        tag: { type: 'string' },
+        attrs: { type: 'object', description: 'Props, as a layer sets them' },
+        anim: { type: 'array', items: { type: 'object' }, description: "Keyframes, as a layer's anim[]" },
+        dur: { type: 'number', exclusiveMinimum: 0, maximum: 30, default: 2 },
+        frames: { type: 'integer', minimum: 1, maximum: 12, default: 6 },
+        w: { type: 'number', minimum: 16, maximum: 1800, default: 480 },
+        h: { type: 'number', minimum: 16, maximum: 1000, default: 480 },
+        theme: { enum: ['light', 'dark', 'both'], default: 'both' },
+      },
+    },
+    positional: ['tag'],
+    image: true,
+    run: async (ctx, i) => {
+      const schema = ctx.project.components()[i.tag];
+      if (!schema) {
+        const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
+        throw new Error(broken?.error ?? `unknown component "${i.tag}" (list_components)`);
+      }
+      const dur = i.dur ?? 2;
+      const anim =
+        i.anim ??
+        (schema['x-moga-source'] === 'project'
+          ? Object.entries(schema.properties)
+              .filter(([k, p]) => p['x-m3e-animatable'] && i.attrs?.[k] === undefined)
+              .map(([k, p]) => ({
+                prop: `attr:${k}`,
+                at: 0,
+                dur: dur * 0.8,
+                from: p.minimum ?? 0,
+                to: p.maximum ?? (typeof p.default === 'number' && p.default !== (p.minimum ?? 0) ? p.default : 1),
+                ease: { curve: 'outCubic', dur: dur * 0.8 },
+              }))
+          : []);
+      const doc = {
+        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}' },
+        scenes: [
+          {
+            id: 'preview',
+            start: 0,
+            end: dur,
+            layers: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
+          },
+        ],
+      } as Doc;
+      const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
+      if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
+      const n = i.frames ?? 6;
+      const frames = Array.from({ length: n }, (_, k) => Math.round(((dur * 30 - 1) * k) / Math.max(1, n - 1)));
+      const themes = i.theme === 'light' || i.theme === 'dark' ? [i.theme] : (['light', 'dark'] as const);
+      const out = path.join(ctx.outDir, 'components', i.tag);
+      const sheets: Record<string, string> = {};
+      const errors = new Set<string>();
+      let stills: { frame: number; t: number; file: string; theme: string }[] = [];
+      for (const theme of themes) {
+        const r = await ctx.renderer.docStills(ctx.project.withStageComponents(doc), frames, { theme, outDir: path.join(out, theme) });
+        r.errors.forEach((e) => errors.add(e));
+        stills = stills.concat(r.files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file), theme })));
+        // one frame is its own sheet
+        sheets[theme] = rel(ctx, r.files.length > 1 ? contactSheet(r.files, path.join(out, `${i.tag}-sheet-${theme}.png`), Math.min(n, 3)) : r.files[0].file);
+      }
+      return { tag: i.tag, sheets, frames: stills, errors: [...errors] };
     },
   },
   // ------------------------------------------------------------------ write
@@ -1433,11 +1498,11 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), or a project component\'s source (component by its tag). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code'] }, name: { type: 'string', minLength: 1 } },
+      properties: { kind: { enum: ['rule', 'skill', 'code', 'component'] }, name: { type: 'string', minLength: 1 } },
     },
     positional: ['kind', 'name'],
     run: async (ctx, i) => {
@@ -1465,6 +1530,19 @@ export const OPERATIONS: Operation[] = [
         const k = ctx.chats.skills().find((x) => x.name === i.name);
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'component') {
+        const f = componentFiles(ctx.project.dir, i.name);
+        if (!f.source) throw new Error(`no project component "${i.name}" (list_components)`);
+        return {
+          kind: 'component',
+          name: i.name,
+          title: `<${i.name}>`,
+          format: 'code',
+          language: langOf(f.source),
+          text: fs.readFileSync(f.source, 'utf8'),
+          path: rel(ctx, f.source),
+        };
       }
       if (i.kind === 'code') {
         const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);

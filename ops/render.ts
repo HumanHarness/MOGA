@@ -22,7 +22,7 @@ import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
 import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
-import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
+import type { Compiled, CompiledScene, Doc, Range, Sound, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { launchChromium } from './chromium.ts';
 
@@ -507,6 +507,47 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         return files;
       }),
     );
+  }
+
+  // Frames of a document made on the spot (a component previewed on its own), not one kept in the project: a blank
+  // stage page loads it, and the page's script errors come back with the frames.
+  docStillsE(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Effect.Effect<{ files: Still[]; errors: string[] }, RenderError> {
+    return Effect.scoped(
+      Effect.gen({ self: this }, function* () {
+        fs.mkdirSync(o.outDir, { recursive: true });
+        const c = MG.compile(doc, this.project.tokens());
+        const base = yield* attempt('start stage server', () => this.stage());
+        const b = yield* attempt('start browser', () => this.browser());
+        const p = yield* Effect.acquireRelease(
+          attempt('open stage page', async () => {
+            const page = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height } })) as StagePage;
+            page.errors = [];
+            page.on('pageerror', (e) => page.errors.push(e.message));
+            await page.goto(`${base}/runtime/stage.html`);
+            await page.evaluate(() => window.ready);
+            return page;
+          }),
+          (page) => Effect.promise(() => page.close().catch(() => {})),
+        );
+        const themed = { ...doc, meta: { ...doc.meta, ...(o.theme ? { theme: o.theme } : {}) } };
+        yield* attempt('load document', () => p.evaluate(([d, t]) => window.MOGA.load(d as Doc, t as TokenTree), [themed, this.project.tokens()] as const));
+        const files: Still[] = [];
+        for (const f of frames) {
+          const file = path.join(o.outDir, `f${String(f).padStart(5, '0')}.png`);
+          yield* attempt(`still ${f}`, async () => {
+            await p.evaluate((n) => window.renderFrameIndex(n), f);
+            await p.screenshot({ path: file });
+          });
+          files.push({ frame: f, t: f / c.meta.fps, file });
+        }
+        // an error thrown from renderAt reaches the page a moment after the frame
+        yield* attempt('settle', () => p.waitForTimeout(50));
+        return { files, errors: [...p.errors] };
+      }),
+    );
+  }
+  docStills(doc: Doc, frames: number[], o: { theme?: Theme; outDir: string }): Promise<{ files: Still[]; errors: string[] }> {
+    return this.run(this.docStillsE(doc, frames, o));
   }
 
   // A quick look at a range: a small fast-encoded MP4 plus a strip of frames, side by side in outDir.

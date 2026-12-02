@@ -1,6 +1,10 @@
 // A project's own components (FR1.3): custom elements an agent writes for this project, beside the m3e-kit ones.
-//   components/<tag>/component.js   an ES module whose default export is a class extending HTMLElement, with
-//                                   renderAt(t, props, ctx): draw time t (layer seconds) from props, deterministically
+//   components/<tag>/component.tsx | .ts | .jsx | .js
+//                                   the element: an ES module whose default export is a class extending HTMLElement,
+//                                   with renderAt(t, props, ctx): draw time t (layer seconds) from props, deterministically.
+//                                   A plain component.js with no imports goes to the stage as it is; anything else
+//                                   (TypeScript, JSX, imports of its own files or the project's node_modules) is bundled
+//                                   into one module by esbuild, JSX making DOM elements unless the file asks for React.
 //   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema in m3e-kit's form
 //                                   (x-m3e-animatable: may be keyframed as "attr:<prop>"; x-m3e-text: words to translate)
 // A layer uses one as it uses a kit component: "type": "component", props.tag = <tag>. list_components lists both,
@@ -16,16 +20,23 @@ import type { ComponentSchema, Components, Doc, PropSchema, StageComponent } fro
 export const TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
 const RESERVED = /^(m3e-|moga-|annotation-xml$|color-profile$|font-face|missing-glyph$)/;
 const TYPES = new Set(['number', 'string', 'boolean', 'array']);
+/** The element's source, in the order one is looked for (a folder has one). */
+export const SOURCES = ['component.tsx', 'component.ts', 'component.jsx', 'component.js'] as const;
+export type SourceName = (typeof SOURCES)[number];
 
 export const componentsDir = (projectDir: string) => path.join(projectDir, 'components');
 export const componentFiles = (projectDir: string, tag: string) => {
   checkTag(tag);
   const dir = path.join(componentsDir(projectDir), tag);
-  return { dir, code: path.join(dir, 'component.js'), schema: path.join(dir, 'schema.json') };
+  const name = SOURCES.find((n) => fs.existsSync(path.join(dir, n)));
+  return { dir, source: name ? path.join(dir, name) : undefined, name, schema: path.join(dir, 'schema.json') };
 };
 
-/** A component's files, as a project-relative path an agent opens. */
-export const componentPaths = (tag: string) => [`components/${tag}/component.js`, `components/${tag}/schema.json`];
+/** A component's files, as project-relative paths an agent opens: its source, then its schema. */
+export const componentPaths = (projectDir: string, tag: string) => [
+  `components/${tag}/${componentFiles(projectDir, tag).name ?? 'component.js'}`,
+  `components/${tag}/schema.json`,
+];
 
 export function checkTag(tag: string): void {
   if (!TAG.test(tag || '')) throw new Error(`invalid component name "${tag}": lowercase letters and digits with at least one hyphen, e.g. price-ticker`);
@@ -55,29 +66,126 @@ export function checkSchema(tag: string, raw: unknown): ComponentSchema {
   } as ComponentSchema;
 }
 
+/** A plain module: a component.js that imports nothing, which the stage loads as it is (in the web version too). */
+const plain = (name: string, code: string) => name === 'component.js' && !/^\s*(import|export\s+\*|export\s+\{[^}]*\}\s+from)\b|\bimport\s*\(/m.test(code);
+
 /**
- * The module is checked before it is written: it must parse as an ES module and say renderAt. What it draws is only
- * known on a stage (`still` an asset that uses it; a script error is a runtime/error in lint).
+ * The source is checked before it is kept: it must say renderAt and export its element by default, and it must build
+ * (a plain module parse; anything else bundle). What it draws is only known on a stage (preview_component; a script
+ * error is a runtime/error in lint).
  */
-export function checkCode(tag: string, code: string): void {
-  if (typeof code !== 'string' || !code.trim()) throw new Error(`${tag}: component.js is empty`);
+export function checkSource(tag: string, name: SourceName, code: string): void {
+  if (typeof code !== 'string' || !code.trim()) throw new Error(`${tag}: ${name} is empty`);
+  if (!/\brenderAt\b/.test(code)) throw new Error(`${tag}: ${name} must define renderAt(t, props, ctx) on its element`);
+  if (!/export\s+default\b/.test(code)) throw new Error(`${tag}: ${name} must "export default" its element class (MOGA defines the tag)`);
+  if (!plain(name, code)) return;
   // stripTypeScriptTypes parses the module; it is stable in use but still warns that it is experimental
   const emit = process.emitWarning;
   process.emitWarning = (() => {}) as typeof process.emitWarning;
   try {
     stripTypeScriptTypes(code);
   } catch (e) {
-    throw new Error(`${tag}: component.js does not parse: ${(e as Error).message.split('\n')[0]}`);
+    throw new Error(`${tag}: ${name} does not parse: ${(e as Error).message.split('\n')[0]}`);
   } finally {
     process.emitWarning = emit;
   }
-  if (!/\brenderAt\b/.test(code)) throw new Error(`${tag}: component.js must define renderAt(t, props, ctx) on its element`);
-  if (!/export\s+default\b/.test(code)) throw new Error(`${tag}: component.js must "export default" its element class (MOGA defines the tag)`);
 }
 
-export type ProjectComponent = { tag: string; schema: ComponentSchema; code: string; v: string };
+// JSX in a component makes real DOM elements (SVG ones inside <svg>), unless the file asks for another runtime
+// (/** @jsxImportSource react */ with /** @jsxRuntime automatic */, from the project's node_modules).
+const JSX_DOM = `const __mogaSvg = new Set(['svg','g','path','circle','ellipse','line','polyline','polygon','rect','text','tspan','textPath','defs','use','symbol','marker','pattern','mask','clipPath','linearGradient','radialGradient','stop','filter','feGaussianBlur','feOffset','feBlend','feColorMatrix','feComposite','feMerge','feMergeNode','feFlood','feMorphology','feTurbulence','feDisplacementMap','image','foreignObject']);
+function __mogaAppend(e, c) { if (c == null || c === false || c === true) return; if (Array.isArray(c)) c.forEach((x) => __mogaAppend(e, x)); else e.append(c instanceof Node ? c : String(c)); }
+function __mogaFragment(p, ...children) { const f = document.createDocumentFragment(); __mogaAppend(f, children); return f; }
+function __mogaH(tag, props, ...children) {
+  if (typeof tag === 'function') return tag({ ...props, children });
+  const e = __mogaSvg.has(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'ref' && typeof v === 'function') v(e);
+    else if (k === 'style' && v && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) sk.startsWith('--') ? e.style.setProperty(sk, String(sv)) : (e.style[sk] = sv);
+    else if (k === 'className') e.setAttribute('class', v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v != null && v !== false) e.setAttribute(k, String(v));
+  }
+  __mogaAppend(e, children);
+  return e;
+}
+`;
 
-/** Every component in the project's components/ folder; one that does not load is a problem, not an error. */
+// esbuild, loaded only when a component needs bundling (not in the web version, which has no native programs)
+type Esbuild = typeof import('esbuild');
+let esbuild: Esbuild | undefined;
+function loadEsbuild(): Esbuild {
+  if (esbuild) return esbuild;
+  const mod = (
+    globalThis as { process?: { getBuiltinModule?: (m: string) => { createRequire?: (u: string) => (id: string) => unknown } } }
+  ).process?.getBuiltinModule?.('node:module');
+  const require = mod?.createRequire?.(import.meta.url);
+  if (!require)
+    throw new Error('a component in TypeScript, JSX or with imports needs the MOGA desktop app or `npx moga`; the web version reads a plain component.js');
+  return (esbuild = require('esbuild') as Esbuild);
+}
+
+/** Every file a component's build may read, with its size and time: when none changed, the last bundle still holds. */
+function folderKey(dir: string): string {
+  const h = crypto.createHash('sha256');
+  const walk = (d: string) => {
+    for (const n of fs.readdirSync(d).sort()) {
+      if (n === 'node_modules' || n.startsWith('.')) continue;
+      const f = path.join(d, n);
+      const st = fs.statSync(f);
+      if (st.isDirectory()) walk(f);
+      else h.update(`${path.relative(dir, f)}:${st.size}:${st.mtimeMs}\n`);
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+}
+const bundles = new Map<string, { key: string; code: string }>();
+
+/** The module the stage loads for a component: its plain component.js, or its source bundled into one ES module. */
+export function moduleCode(projectDir: string, tag: string): string {
+  const f = componentFiles(projectDir, tag);
+  if (!f.source || !f.name) throw new Error(`${tag}: no ${SOURCES.join(', ')}`);
+  const text = fs.readFileSync(f.source, 'utf8');
+  if (plain(f.name, text)) return text;
+  const key = folderKey(f.dir);
+  const hit = bundles.get(f.dir);
+  if (hit?.key === key) return hit.code;
+  let out;
+  try {
+    out = loadEsbuild().buildSync({
+      entryPoints: [f.source],
+      absWorkingDir: projectDir,
+      bundle: true,
+      write: false,
+      format: 'esm',
+      platform: 'browser',
+      target: 'es2022',
+      jsxFactory: '__mogaH',
+      jsxFragment: '__mogaFragment',
+      banner: { js: JSX_DOM },
+      nodePaths: [path.join(projectDir, 'node_modules')],
+      legalComments: 'none',
+      charset: 'utf8',
+      logLevel: 'silent',
+    });
+  } catch (e) {
+    const errors = (e as { errors?: { text: string; location?: { file: string; line: number; column: number } | null }[] }).errors;
+    const first = errors?.[0];
+    if (!first) throw e;
+    const where = first.location
+      ? `${path.relative(projectDir, path.resolve(projectDir, first.location.file))}:${first.location.line}:${first.location.column + 1} `
+      : '';
+    throw new Error(`${tag}: does not build: ${where}${first.text}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`);
+  }
+  const code = out.outputFiles[0].text;
+  bundles.set(f.dir, { key, code });
+  return code;
+}
+
+export type ProjectComponent = { tag: string; schema: ComponentSchema; file: SourceName };
+
+/** Every component in the project's components/ folder, by its schema; one that does not load is a problem, not an error. */
 export function readProjectComponents(projectDir: string): { components: ProjectComponent[]; problems: { tag: string; error: string }[] } {
   const root = componentsDir(projectDir);
   const components: ProjectComponent[] = [],
@@ -88,16 +196,14 @@ export function readProjectComponents(projectDir: string): { components: Project
     try {
       const f = componentFiles(projectDir, tag);
       if (!fs.existsSync(f.schema)) throw new Error(`${tag}: no schema.json`);
-      if (!fs.existsSync(f.code)) throw new Error(`${tag}: no component.js`);
+      if (!f.name) throw new Error(`${tag}: no ${SOURCES.join(', ')}`);
       let raw: unknown;
       try {
         raw = JSON.parse(fs.readFileSync(f.schema, 'utf8'));
       } catch (e) {
         throw new Error(`${tag}: schema.json is not JSON: ${(e as Error).message}`);
       }
-      const schema = checkSchema(tag, raw);
-      const code = fs.readFileSync(f.code, 'utf8');
-      components.push({ tag, schema, code, v: crypto.createHash('sha256').update(code).digest('hex').slice(0, 10) });
+      components.push({ tag, schema: checkSchema(tag, raw), file: f.name });
     } catch (e) {
       problems.push({ tag, error: (e as Error).message });
     }
@@ -110,25 +216,80 @@ export function projectSchemas(projectDir: string): Components {
   return Object.fromEntries(readProjectComponents(projectDir).components.map((c) => [c.tag, { ...c.schema, 'x-moga-source': 'project' as const }]));
 }
 
-/** The project components a stage doc uses (any layer, asset or nested composition naming the tag), for doc.components. */
+/**
+ * The project components a stage doc uses (any layer, asset or nested composition naming the tag), for
+ * doc.components: each one's module (bundled once per change), a version of it and its props' types and defaults.
+ * One that does not build is left out, so its layers draw nothing and lint reports it (component/build).
+ */
 export function stageComponents(projectDir: string, doc: Doc): Record<string, StageComponent> | undefined {
   const all = readProjectComponents(projectDir).components;
   if (!all.length) return;
   const text = JSON.stringify(doc);
-  const used = all.filter((c) => text.includes(`"${c.tag}"`));
-  if (!used.length) return;
-  return Object.fromEntries(
-    used.map((c) => [
-      c.tag,
-      {
-        code: c.code,
-        v: c.v,
-        props: Object.fromEntries(
-          Object.entries(c.schema.properties).map(([k, p]) => [k, { type: p.type, ...(p.default !== undefined ? { default: p.default } : {}) }]),
-        ),
-      },
-    ]),
-  );
+  const out: Record<string, StageComponent> = {};
+  for (const c of all) {
+    if (!text.includes(`"${c.tag}"`)) continue;
+    let code: string;
+    try {
+      code = moduleCode(projectDir, c.tag);
+    } catch {
+      continue;
+    }
+    out[c.tag] = {
+      code,
+      v: crypto.createHash('sha256').update(code).digest('hex').slice(0, 10),
+      props: Object.fromEntries(
+        Object.entries(c.schema.properties).map(([k, p]) => [k, { type: p.type, ...(p.default !== undefined ? { default: p.default } : {}) }]),
+      ),
+    };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Why a project component does not build, if it does not (lint component/build). */
+export function buildError(projectDir: string, tag: string): string | null {
+  try {
+    moduleCode(projectDir, tag);
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+/**
+ * Writes a component's source and/or schema, checked first: the source must build. A source in another language
+ * than the one there replaces it (a folder keeps one). Anything that fails leaves the folder as it was.
+ */
+export function writeComponent(projectDir: string, tag: string, w: { name?: SourceName; code?: string; schema?: unknown }): void {
+  const f = componentFiles(projectDir, tag);
+  if (w.code === undefined && w.schema === undefined) throw new Error('give code, schema or both');
+  if (!fs.existsSync(f.dir) && (w.code === undefined || w.schema === undefined))
+    throw new Error(`component "${tag}" does not exist: give both code and schema, or start it with new_component`);
+  if (w.schema !== undefined) checkSchema(tag, w.schema);
+  const name = w.name ?? f.name ?? 'component.js';
+  if (w.code !== undefined) checkSource(tag, name, w.code);
+  // what is there now, to put back if the new source does not build
+  const before = new Map<string, string | null>();
+  const keep = (file: string) => before.set(file, fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
+  fs.mkdirSync(f.dir, { recursive: true });
+  try {
+    if (w.schema !== undefined) {
+      keep(f.schema);
+      fs.writeFileSync(f.schema, JSON.stringify(w.schema, null, 2) + '\n');
+    }
+    if (w.code !== undefined) {
+      for (const n of SOURCES) keep(path.join(f.dir, n));
+      for (const n of SOURCES) if (n !== name) fs.rmSync(path.join(f.dir, n), { force: true });
+      fs.writeFileSync(path.join(f.dir, name), w.code.endsWith('\n') ? w.code : w.code + '\n');
+      moduleCode(projectDir, tag);
+    }
+  } catch (e) {
+    for (const [file, text] of before) {
+      if (text === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, text);
+    }
+    if (!fs.readdirSync(f.dir).length) fs.rmSync(f.dir, { recursive: true });
+    throw e;
+  }
 }
 
 /** A new component to start from: a working, deterministic element and its schema (new_component). */
