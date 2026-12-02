@@ -4,11 +4,16 @@
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
+import { setSource } from '../../core/log.ts';
+import { startAnalytics } from '../../ops/analytics.ts';
 
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 
 async function run() {
   await start();
+  setSource('web');
+  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
+  startAnalytics();
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
     const d = e.data as Ask;
