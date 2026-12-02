@@ -1,12 +1,33 @@
-# The Studio's words for download, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for download, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 download.button:
   en: 'Download'
   zh: '下载'
+  zh-Hant: '下載'
+  ja: 'ダウンロード'
+  ko: '다운로드'
+  es: 'Descargar'
+  de: 'Download'
+  fr: 'Télécharger'
+  pt: 'Baixar'
 download.label:
   en: 'Download for %{os}'
   zh: '下载 %{os} 版'
+  zh-Hant: '下載 %{os} 版'
+  ja: '%{os} 版をダウンロード'
+  ko: '%{os}용 다운로드'
+  es: 'Descargar para %{os}'
+  de: 'Download für %{os}'
+  fr: 'Télécharger pour %{os}'
+  pt: 'Baixar para %{os}'
 download.tooltip:
   en: 'Download MOGA for desktop (%{os}): use your Claude Code and Codex subscriptions and render on your computer'
   zh: '下载 MOGA 桌面版（%{os}）：用你的 Claude Code、Codex 订阅，在电脑上渲染出片'
+  zh-Hant: '下載 MOGA 桌面版（%{os}）：用你的 Claude Code、Codex 訂閱，在電腦上渲染出片'
+  ja: 'MOGA デスクトップ版（%{os}）をダウンロード：Claude Code や Codex のサブスクリプションを使い、手元のコンピュータで書き出せます'
+  ko: 'MOGA 데스크톱(%{os}) 다운로드: Claude Code와 Codex 구독을 쓰고 내 컴퓨터에서 렌더링'
+  es: 'Descarga MOGA para escritorio (%{os}): usa tus suscripciones de Claude Code y Codex y renderiza en tu computadora'
+  de: 'MOGA für den Desktop laden (%{os}): nutzt deine Claude-Code- und Codex-Abos und rendert auf deinem Computer'
+  fr: 'Téléchargez MOGA pour ordinateur (%{os}) : utilise vos abonnements Claude Code et Codex et fait le rendu sur votre ordinateur'
+  pt: 'Baixe o MOGA para desktop (%{os}): usa suas assinaturas do Claude Code e do Codex e renderiza no seu computador'

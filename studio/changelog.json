@@ -6,84 +6,104 @@
       "date": "2026-12-02",
       "summary": {
         "zh": "MOGA 的第一个版本：用对话指挥 Agent 做动效视频，品味写成规则，每条反馈都留下来。",
-        "en": "MOGA's first release: direct an agent in conversation to make motion videos, with taste written as rules and every piece of feedback kept."
+        "en": "MOGA's first release: direct an agent in conversation to make motion videos, with taste written as rules and every piece of feedback kept.",
+        "ja": "MOGA 最初のリリース：チャットで Agent に指示してモーション動画を作り、センスはルールとして書き、フィードバックはすべて残ります。"
       },
       "changes": [
         {
           "zh": "在对话里指挥 Agent：Claude Code、Codex、DeepSeek，或者填自己的 key 接任意模型服务；可以引用消息、时刻、圈出的区域和素材。",
-          "en": "Direct an agent in conversation: Claude Code, Codex, DeepSeek, or any model service with your own key. Quote messages, moments, circled regions and assets."
+          "en": "Direct an agent in conversation: Claude Code, Codex, DeepSeek, or any model service with your own key. Quote messages, moments, circled regions and assets.",
+          "ja": "チャットで Agent に指示：Claude Code、Codex、DeepSeek、または自分のキーで使う任意のモデルサービス。メッセージ、瞬間、囲んだ領域、素材を引用できます。"
         },
         {
           "zh": "网页版 app.trymoga.app：不用安装，打开就是完整的 Studio，先看样例工程，再接上模型做自己的视频。",
-          "en": "The web version at app.trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own."
+          "en": "The web version at app.trymoga.app: the full Studio with nothing to install. Watch the sample project first, then connect a model and make your own.",
+          "ja": "app.trymoga.app の Web 版：インストール不要で Studio のすべてが使えます。まずサンプルプロジェクトを見て、モデルをつないで自分の動画を作りましょう。"
         },
         {
           "zh": "启动页：每次打开先到这里，说一句想做什么、挑一个 Agent，就新建工程开始做；也能打开样例工程跟着引导走，选浅色、深色或跟随系统，以及三种布局。",
-          "en": "A start screen on every launch: say what to make and pick an agent, and it starts the project. Or open the sample project and its onboarding, and choose light, dark or system and one of three layouts."
+          "en": "A start screen on every launch: say what to make and pick an agent, and it starts the project. Or open the sample project and its onboarding, and choose light, dark or system and one of three layouts.",
+          "ja": "起動ごとのスタート画面：作りたいものを伝えて Agent を選べば、プロジェクトを始めます。サンプルプロジェクトとはじめてガイドを開くこともでき、ライト・ダーク・システムと 3 つのレイアウトから選べます。"
         },
         {
-          "zh": "界面支持中文和英文：默认跟随系统，也可以在 设置 › 通用 › 语言 里切换。",
-          "en": "The Studio speaks English and Chinese: it follows your system, or pick one in Settings › General › Language."
+          "zh": "界面支持中文、英文和日文：默认跟随系统，也可以在 设置 › 通用 › 语言 里切换。",
+          "en": "The Studio speaks English, Chinese and Japanese: it follows your system, or pick one in Settings › General › Language.",
+          "ja": "Studio は英語・中国語・日本語に対応：システムの言語に従い、「設定 › 一般 › 表示言語」で選ぶこともできます。"
         },
         {
           "zh": "桌面 Studio：预览、时间线、素材库和对话都是面板，可以拖成标签或上下左右分屏；在时间线上拖动就能逐帧看。",
-          "en": "The desktop Studio: preview, timeline, library and conversation are panels you drag into tabs or splits. Drag on the ruler to scrub frame by frame."
+          "en": "The desktop Studio: preview, timeline, library and conversation are panels you drag into tabs or splits. Drag on the ruler to scrub frame by frame.",
+          "ja": "デスクトップ版 Studio：プレビュー、タイムライン、ライブラリ、チャットはパネルとして、タブや分割にドラッグできます。ルーラー上をドラッグするとフレーム単位でスクラブできます。"
         },
         {
           "zh": "反馈是一份记录：在预览上圈出区域、在时间线上选一段，标记好或不好，按维度打分，常用的评语一点就用；不好的例子会变成回归检查。",
-          "en": "Feedback is one record: circle a region or pick a stretch, mark it good or bad, score it on your dimensions and reuse phrases. Bad examples become regression checks."
+          "en": "Feedback is one record: circle a region or pick a stretch, mark it good or bad, score it on your dimensions and reuse phrases. Bad examples become regression checks.",
+          "ja": "フィードバックは 1 つの記録：領域を囲むか区間を選び、OK か NG を付け、自分の観点で採点し、定型コメントを再利用できます。NG 例は回帰チェックになります。"
         },
         {
           "zh": "在预览上批注：用范围滑块选一段，批注列在侧栏里，「发表」按钮可以选发表后做什么。",
-          "en": "Comment on the preview: pick a stretch with a range slider, see comments in a side panel, and choose what Post does next."
+          "en": "Comment on the preview: pick a stretch with a range slider, see comments in a side panel, and choose what Post does next.",
+          "ja": "プレビューにコメント：範囲スライダーで区間を選び、サイドパネルでコメントを見て、「投稿」後の動作を選べます。"
         },
         {
           "zh": "品味写成规则：TASTE.md 定下项目的风格，动效用命名的预设并按测量的曲线检查，从你的好坏标记里学出新规则。",
-          "en": "Taste as rules: TASTE.md sets the project's look, motion uses named presets audited by measured curves, and new rules are learned from your good and bad marks."
+          "en": "Taste as rules: TASTE.md sets the project's look, motion uses named presets audited by measured curves, and new rules are learned from your good and bad marks.",
+          "ja": "センスをルールに：TASTE.md がプロジェクトの見た目を決め、モーションは計測したカーブで監査される名前付きプリセットを使い、新しいルールは OK・NG の評価から学習されます。"
         },
         {
           "zh": "和参考视频逐帧对比：标出参考里的一段，MOGA 用数字说出差在哪（晚了多少、哪里该模糊）。",
-          "en": "Compare frame by frame with a reference: mark a stretch of it and MOGA says in numbers how far yours is (how late, where it should blur)."
+          "en": "Compare frame by frame with a reference: mark a stretch of it and MOGA says in numbers how far yours is (how late, where it should blur).",
+          "ja": "参考動画とフレーム単位で比較：区間を選ぶと、自分の動画との差を MOGA が数値で示します（どれだけ遅いか、どこでぼかすべきか）。"
         },
         {
           "zh": "镜头和景深：镜头平移、推近，按距离虚化；模糊、光圈和墨水转场；逐字出现的标题和打字效果。",
-          "en": "Camera and depth: pan and push in, blur by distance; blur, iris and ink transitions; headlines that enter letter by letter, and typed text."
+          "en": "Camera and depth: pan and push in, blur by distance; blur, iris and ink transitions; headlines that enter letter by letter, and typed text.",
+          "ja": "カメラと奥行き：パンとプッシュイン、距離によるぼかし。ブラー、アイリス、インクのトランジション。1 文字ずつ現れる見出しとタイプ入力のテキスト。"
         },
         {
           "zh": "真实素材和声音：视频图层、配乐和音效，在电脑上找素材导入，让 Agent 给视频配上音乐。",
-          "en": "Real footage and sound: video layers, music and effects. Find media on your computer, import it, and let the agent put music under a video."
+          "en": "Real footage and sound: video layers, music and effects. Find media on your computer, import it, and let the agent put music under a video.",
+          "ja": "実写と音：動画レイヤー、音楽、効果音。コンピュータ内のメディアを探して読み込み、Agent に動画へ音楽を付けてもらえます。"
         },
         {
           "zh": "代码库和网站进素材库：链接文件夹、克隆仓库或抓取网页，在对话里 @ 它们；网站的颜色会变成工程的颜色令牌（浅色和深色）。",
-          "en": "Codebases and websites in the library: link a folder, clone a repository or capture a site, and @ them in a chat. A site's colours become project tokens, light and dark."
+          "en": "Codebases and websites in the library: link a folder, clone a repository or capture a site, and @ them in a chat. A site's colours become project tokens, light and dark.",
+          "ja": "ライブラリにコードベースと Web サイト：フォルダをリンクし、リポジトリをクローンし、サイトをキャプチャして、チャットで @ できます。サイトの色はライト・ダーク両方のプロジェクトトークンになります。"
         },
         {
           "zh": "逐个元素审阅 Agent 的改动，看改动前后，一部分留下一部分撤回。",
-          "en": "Review an agent's change element by element, see it before and after, and keep or take back each part."
+          "en": "Review an agent's change element by element, see it before and after, and keep or take back each part.",
+          "ja": "Agent の変更を要素ごとにレビューし、前後を見比べ、部分ごとに残すか取り消すかを選べます。"
         },
         {
           "zh": "样例工程（MOGA 自己的宣传片）和新手引导：指针先在真的界面上做一遍，再你自己来。",
-          "en": "A sample project (MOGA's own promo) and an onboarding where a pointer does each task on the real Studio before you do."
+          "en": "A sample project (MOGA's own promo) and an onboarding where a pointer does each task on the real Studio before you do.",
+          "ja": "サンプルプロジェクト（MOGA 自身の紹介動画）と、ポインターが本物の Studio で各タスクを先に操作してみせるはじめてガイド。"
         },
         {
           "zh": "多语言视频：只翻译文字就能出另一种语言，一次导出所有语言，并检查每种语言放不放得下。",
-          "en": "Multilingual videos: translate only the words, export every language at once, and check each one still fits."
+          "en": "Multilingual videos: translate only the words, export every language at once, and check each one still fits.",
+          "ja": "多言語の動画：言葉だけを翻訳し、すべての言語を一度に書き出し、それぞれが収まっているかチェックできます。"
         },
         {
           "zh": "桌面版会自己更新；打开时会告诉你新版本带来了什么（就是这个窗口），设置里也能随时看更新日志。",
-          "en": "The desktop app updates itself, and on opening tells you what a new version brings (this window). The changelog is also in Settings."
+          "en": "The desktop app updates itself, and on opening tells you what a new version brings (this window). The changelog is also in Settings.",
+          "ja": "デスクトップ版は自動でアップデートし、開いたときに新しいバージョンの内容を知らせます（このウィンドウ）。更新履歴は設定にもあります。"
         },
         {
           "zh": "开源，MIT 许可证。",
-          "en": "Open source under the MIT license."
+          "en": "Open source under the MIT license.",
+          "ja": "MIT ライセンスのオープンソース。"
         },
         {
           "zh": "单独导出、导入一个合成、一个素材或工程的品味，连同它用到的东西一起带走。",
-          "en": "Export or import a single composition, asset or the project's taste, with everything it needs."
+          "en": "Export or import a single composition, asset or the project's taste, with everything it needs.",
+          "ja": "コンポジション、素材、プロジェクトのセンスを、必要なものごと 1 つずつ書き出し・読み込みできます。"
         },
         {
           "zh": "素材库里的图片和声音可以直接打开、播放；弹簧动效可以按手感写（回弹多少、多长时间）。",
-          "en": "Pictures and sounds open and play in the library, and springs can be set by feel: how much bounce, how long."
+          "en": "Pictures and sounds open and play in the library, and springs can be set by feel: how much bounce, how long.",
+          "ja": "画像や音はライブラリで開いて再生でき、スプリングは感覚で設定できます：どれだけ弾むか、どれくらいの長さか。"
         }
       ]
     }

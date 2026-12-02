@@ -1,5 +1,6 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
-import { batch, computed, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
 import {
@@ -31,7 +32,7 @@ import {
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
 import { openSide } from './panels';
-import { setLocale, t as tr } from 'nsh/i18n';
+import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
 /** A time as a timestamp: m:ss.cc (0:04.97). */
@@ -121,6 +122,16 @@ export const engineLabel = (e: { label: string }) => (e.label === '自己的模�
 export const defaultEngine = signal<Engine['id'] | null>(null);
 /** The language Studio itself shows (a BCP 47 tag), or null to follow the device's. */
 export const uiLang = signal<string | null>(null);
+export { UI_LANGUAGES } from './languages';
+/** The language Studio's words show in, as studio/locales/ names it (`en`, `zh`, `zh-Hant`, `ja`): the one picked in
+ * Settings, else the first of the device's preferred languages there are words for, else English. */
+export const uiLocale = computed((): string => pickLanguage([uiLang(), ...localeSettings().languages], availableLocales()));
+/** The page's `lang` on the web, so CJK text takes its glyphs from the right font. */
+export const uiLangTag = () => langTag(uiLocale());
+// Following the device, `t` would cut zh-TW and zh-HK down to zh, Simplified Chinese: show Traditional instead.
+effect(() => {
+  if (uiLang() === null && uiLocale() === 'zh-Hant') setLocale('zh-Hant');
+});
 /** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
