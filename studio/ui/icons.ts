@@ -15,6 +15,8 @@ import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
+import logIn from '../icons/log-in.svg';
+import upload from '../icons/upload.svg';
 import users from '../icons/users.svg';
 import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
@@ -31,6 +33,9 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
+import signalLow from '../icons/signal-low.svg';
+import signalMedium from '../icons/signal-medium.svg';
+import signalHigh from '../icons/signal-high.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -113,6 +118,8 @@ export const ICONS = {
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
+  'log-in': logIn,
+  upload: upload,
   users: users,
   bookmark: bookmark,
   'undo-2': undo2,
@@ -129,6 +136,9 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
+  'signal-low': signalLow,
+  'signal-medium': signalMedium,
+  'signal-high': signalHigh,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,

@@ -1,0 +1,84 @@
+// MOGA Hub on this computer: the Worker (worker.ts) served by Node over node:sqlite (D1's dialect) and a bucket in
+// memory. Tests use it, and so does `pnpm hub:local` to try the online library without Cloudflare.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import worker, { type D1, type Env, type R2 } from './worker.ts';
+
+const MIGRATIONS = path.join(import.meta.dirname, 'migrations');
+
+export function d1(file = ':memory:'): D1 {
+  const db = new DatabaseSync(file);
+  for (const m of fs.readdirSync(MIGRATIONS).sort()) db.exec(fs.readFileSync(path.join(MIGRATIONS, m), 'utf8'));
+  const stmt = (sql: string, args: unknown[] = []): any => ({
+    bind: (...v: unknown[]) => stmt(sql, v),
+    first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...(args as never[])) }),
+    run: async () => db.prepare(sql).run(...(args as never[])),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (s) => Promise.all(s.map((x) => x.run())) };
+}
+
+export function r2(): R2 & { keys: () => string[] } {
+  const m = new Map<string, Uint8Array>();
+  return {
+    get: async (k) => (m.has(k) ? { arrayBuffer: async () => m.get(k)!.slice().buffer } : null),
+    put: async (k, v) => void m.set(k, v),
+    keys: () => [...m.keys()],
+  };
+}
+
+/** Serves the Worker on 127.0.0.1 (port 0 picks a free one); `pending` holds its waitUntil work. */
+export async function serve(env: Env, port = 0) {
+  const pending: Promise<unknown>[] = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const r = await worker.fetch(
+      new Request(`http://${req.headers.host}${req.url}`, {
+        method: req.method,
+        headers: req.headers as Record<string, string>,
+        body: req.method === 'GET' || req.method === 'HEAD' || !chunks.length ? undefined : Buffer.concat(chunks),
+      }),
+      env,
+      { waitUntil: (p) => void pending.push(p) },
+    );
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(Buffer.from(await r.arrayBuffer()));
+  });
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
+  return { server, pending, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+}
+
+/** A stand-in for WorkOS's device flow that confirms every code on the second ask, as `who`: sign-in without a browser,
+ * for `pnpm hub:local --sign-in-as <name>` and tests. */
+export async function fakeWorkos(who: { id: string; email: string; first_name: string; last_name?: string; profile_picture_url?: string }) {
+  const asked = new Map<string, number>();
+  let n = 0;
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const b = JSON.parse(body || '{}') as { device_code?: string };
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/user_management/authorize/device') {
+      const code = `dev-${++n}`;
+      return res.end(
+        JSON.stringify({
+          device_code: code,
+          user_code: `MOGA-${String(1000 + n).slice(-4)}`,
+          verification_uri: 'https://example.com/activate',
+          verification_uri_complete: `https://example.com/activate?code=${code}`,
+          interval: 1,
+          expires_in: 300,
+        }),
+      );
+    }
+    const k = (asked.get(b.device_code ?? '') ?? 0) + 1;
+    asked.set(b.device_code ?? '', k);
+    if (k < 2) return res.writeHead(400).end(JSON.stringify({ error: 'authorization_pending' }));
+    res.end(JSON.stringify({ user: who, access_token: 'x', refresh_token: 'y' }));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { server, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+}

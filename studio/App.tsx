@@ -20,8 +20,7 @@ import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
-import { CommentsPane } from './features/comments';
-import { HistoryPane } from './features/history';
+import { FeedbackHistoryPane } from './features/feedback-history';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -55,6 +54,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -89,24 +89,14 @@ onScope(() => {
     render: () => <AssetsPane />,
   });
   registerPanel({
-    id: 'comments',
-    get title() {
-      return tr('panel.comments');
-    },
-    icon: 'sticky-note',
-    place: 'side',
-    order: 25,
-    render: () => <CommentsPane />,
-  });
-  registerPanel({
     id: 'history',
     get title() {
       return tr('panel.history');
     },
     icon: 'rotate-ccw-clock',
     place: 'side',
-    order: 30,
-    render: () => <HistoryPane />,
+    order: 25,
+    render: () => <FeedbackHistoryPane />,
   });
   registerPanel({
     id: EXPORTS,
@@ -401,6 +391,7 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <AccountDialogs />
       </If>
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}

@@ -34,17 +34,17 @@ const probe = (f: string) => {
 after(() => ctx.renderer.close());
 
 test('render rules catch low contrast; the token fixes it', async () => {
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '#C9822B' } });
   const r = await run('lint', { composition: 'teaser' });
   assert.ok(r.issues.some((x: any) => x.rule === 'token/raw-color'));
   assert.ok(r.issues.some((x: any) => x.rule === 'a11y/contrast'));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
   assert.equal((await run('lint', { composition: 'teaser' })).issues.length, 0);
 });
 
 test('layers at rest may not collide; a stated reason opts out', async () => {
   const lint = async () => (await run('lint', { composition: 'teaser-slash' })).issues.filter((x: any) => x.rule === 'layout/collision');
-  const menu = '/scenes/1/layers/2';
+  const menu = '/elements/1/elements/2';
   await run('patch_composition', {
     name: 'teaser-slash',
     patch: [
@@ -69,38 +69,42 @@ test('layers at rest may not collide; a stated reason opts out', async () => {
 
 test('component text is read too: size floor, text laid on a component, contrast inside it', async () => {
   const issues = async () => (await run('lint', { composition: 'teaser-slash' })).issues;
-  const slash = '/scenes/1';
+  const slash = '/elements/1';
   const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
   // a text field at its native size: its 12 px label is unreadable in a 1080p frame
   await run('patch_composition', {
     name: 'teaser-slash',
     patch: [
-      { op: 'test', path: `${slash}/layers/1/id`, value: 'field' },
-      { op: 'replace', path: `${slash}/layers/1/props/scale`, value: 1 },
+      { op: 'test', path: `${slash}/elements/1/id`, value: 'field' },
+      { op: 'replace', path: `${slash}/elements/1/props/scale`, value: 1 },
     ],
   });
   assert.ok((await issues()).some((x: any) => x.rule === 'text/too-small' && x.layer === 'field' && x.severity === 'error'));
-  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/layers/1/props/scale`, value: 2 }] });
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 2 }] });
   // a caption dropped inside the menu's box, on top of its rows
   await run('patch_composition', {
     name: 'teaser-slash',
-    patch: [{ op: 'add', path: `${slash}/layers/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
+    patch: [{ op: 'add', path: `${slash}/elements/-`, value: { id: 'caption', use: 'subtitle', props: { text: '挑一个', x: 700, y: 630 } } }],
   });
   assert.ok((await issues()).some((x: any) => x.rule === 'layout/collision' && x.layer === 'caption' && /own text/.test(x.message)));
   // an assist chip has no surface of its own: on a dark ground its dark label disappears
   await run('patch_composition', {
     name: 'teaser-slash',
     patch: [
-      { op: 'remove', path: `${slash}/layers/3` },
+      { op: 'remove', path: `${slash}/elements/3` },
       {
         op: 'add',
-        path: `${slash}/layers/-`,
-        value: { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 960, y: 960, scale: 2, attrs: { kind: 'assist', label: '锁屏', icon: 'lock' } } },
+        path: `${slash}/elements/-`,
+        value: {
+          id: 'assist',
+          type: 'component',
+          props: { tag: 'm3e-chip', x: 960, y: 960, scale: 2, attrs: { kind: 'assist', label: '锁屏', icon: 'lock' } },
+        },
       },
       { op: 'add', path: `${slash}/background`, value: '#0d0e12' },
     ],
   });
-  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.layer === 'chip'));
+  assert.ok((await issues()).some((x: any) => x.rule === 'a11y/contrast' && x.layer === 'assist'));
   await run('put_composition', { name: 'teaser-slash', composition: original });
   assert.equal((await issues()).length, 0);
 });
@@ -108,15 +112,15 @@ test('component text is read too: size floor, text laid on a component, contrast
 test('a pointer presses inside its target; a badge stays on its avatar; an empty frame is noticed', async () => {
   const original = structuredClone(await run('get_composition', { name: 'teaser' }));
   const issues = async (rule: string) => (await run('lint', { composition: 'teaser' })).issues.filter((x: any) => x.rule === rule);
-  const action = '/scenes/2';
+  const action = '/elements/2';
   // the press lands 300 px left of the button
   await run('patch_composition', {
     name: 'teaser',
     patch: [
-      { op: 'test', path: `${action}/layers/1/id`, value: 'cta' },
+      { op: 'test', path: `${action}/elements/1/id`, value: 'cta' },
       {
         op: 'add',
-        path: `${action}/layers/-`,
+        path: `${action}/elements/-`,
         value: { id: 'pointer', type: 'rect', props: { x: 672, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'cta' },
       },
     ],
@@ -125,47 +129,47 @@ test('a pointer presses inside its target; a badge stays on its avatar; an empty
   assert.equal(miss.length, 1);
   assert.match(miss[0].message, /outside "cta"/);
   // its tip on the button: no miss, and resting on the button is not a collision
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${action}/layers/2/props/x`, value: 972 }] });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${action}/elements/2/props/x`, value: 972 }] });
   assert.equal((await issues('interaction/cursor-target')).length, 0);
   assert.equal((await issues('layout/collision')).length, 0);
   // a badge on the corner of a card is fine; one hanging well off it is not
-  const team = '/scenes/1';
+  const team = '/elements/1';
   await run('patch_composition', {
     name: 'teaser',
     patch: [
-      { op: 'test', path: `${team}/layers/0/id`, value: 'card1' },
+      { op: 'test', path: `${team}/elements/0/id`, value: 'card1' },
       {
         op: 'add',
-        path: `${team}/layers/-`,
+        path: `${team}/elements/-`,
         value: { id: 'badge', type: 'rect', props: { x: 0, y: 0, w: 40, h: 40, radius: 20, fill: '{md.sys.color.primary}' }, on: 'card1', idle: true },
       },
     ],
   });
   // botCard is 420 × 520; the badge drifts with the card (idle), as it would if it were part of it
-  const c1 = original.scenes[1].layers[0].props;
+  const c1 = original.elements[1].elements[0].props;
   const corner = { x: c1.x + 210, y: c1.y - 260 };
   await run('patch_composition', {
     name: 'teaser',
     patch: [
-      { op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x },
-      { op: 'replace', path: `${team}/layers/6/props/y`, value: corner.y },
+      { op: 'replace', path: `${team}/elements/6/props/x`, value: corner.x },
+      { op: 'replace', path: `${team}/elements/6/props/y`, value: corner.y },
     ],
   });
   assert.equal((await issues('layout/badge')).length, 0);
   assert.equal((await issues('layout/collision')).length, 0);
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${team}/layers/6/props/x`, value: corner.x + 60 }] });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: `${team}/elements/6/props/x`, value: corner.x + 60 }] });
   assert.equal((await issues('layout/badge')).length, 1);
   await run('put_composition', { name: 'teaser', composition: original });
   // the intro with a small headline: a mostly empty frame that every other rule passes
-  await run('set_props', { composition: 'teaser', scene: 'intro', layer: 'headline', props: { fontSize: 44 } });
-  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.scene === 'intro'));
+  await run('set_props', { composition: 'teaser', layer: 'headline', props: { fontSize: 44 } });
+  assert.ok((await issues('layout/frame-fill')).some((x: any) => x.layer === 'intro'));
   await run('put_composition', { name: 'teaser', composition: original });
 });
 
 test('an ink transition burns the outgoing shot out to white, then the next one lands', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  doc.scenes.find((s: any) => s.id === 'team').transition = { type: 'ink', dur: 0.5 };
+  doc.elements.find((s: any) => s.id === 'team').transition = { type: 'ink', dur: 0.5 };
   const luma = (f: string) =>
     execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, f), '-vf', 'format=gray,scale=1:1', '-f', 'rawvideo', '-'])[0];
   try {
@@ -190,8 +194,8 @@ test('still renders PNGs headlessly for compositions and assets', async () => {
 test('layers_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
   await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, layers: ['cta'], note: '按钮抖', still: false });
   const all = await run('layers_at', { composition: 'teaser', t: 6.2 });
-  assert.equal(all.scene, 'action');
   const cta = all.layers.find((l: any) => l.layer === 'cta');
+  assert.equal(cta.group, 'action');
   assert.equal(cta.asset, 'ctaButton');
   assert.equal(cta.bad.length, 1);
   assert.ok(cta.box.w > 0 && cta.box.x >= 0 && cta.box.x + cta.box.w <= 1920);
@@ -207,12 +211,13 @@ test('layers_at says what is on screen at a time and where; a region narrows it;
 test('layers_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
   const two = await run('layers_at', { composition: 'teaser', t: [1, '80f'] });
   assert.deepEqual(
-    two.map((x: any) => x.scene),
-    ['intro', 'team'],
+    two.map((x: any) => x.compositions),
+    // 80f is the first frame of the push into team: both show
+    [['intro'], ['intro', 'team']],
   );
-  // during the push from intro to team: both scenes' layers, each once, with when it shows and where it went
+  // during the push from intro to team: both compositions' elements, each once, with when it shows and where it went
   const push = await run('layers_at', { composition: 'teaser', t: 2.3, to: 3.3 });
-  assert.deepEqual(push.scenes, ['intro', 'team']);
+  assert.deepEqual(push.compositions, ['intro', 'team']);
   const headline = push.layers.find((l: any) => l.layer === 'headline');
   assert.ok(headline.from <= 2.3 && headline.to < 3.3 && headline.boxTo.x < headline.box.x);
   for (const l of push.layers) assert.ok(l.box.x < 1920 && l.box.x + l.box.w > 0, `${l.layer} is on the frame`);
@@ -223,7 +228,7 @@ test('a Chromium that went away is launched again on the next page', async () =>
   await run('layers_at', { composition: 'teaser', t: 1 });
   await (await ctx.renderer.browser()).close();
   const again = await run('layers_at', { composition: 'teaser', t: 1 });
-  assert.equal(again.scene, 'intro');
+  assert.deepEqual(again.compositions, ['intro']);
 });
 
 test('MCP returns rendered frames as images', async () => {
@@ -244,8 +249,8 @@ test('MCP returns rendered frames as images', async () => {
   }
 });
 
-test('preview renders one scene small and fast, with a strip of frames', async () => {
-  const p = await run('preview', { composition: 'teaser', scene: 'team' });
+test('preview renders one nested composition small and fast, with a strip of frames', async () => {
+  const p = await run('preview', { composition: 'teaser', element: 'team' });
   assert.deepEqual([p.fromFrame, p.toFrame, p.frames], [80, 160, 80]);
   assert.deepEqual(probe(p.video), { w: 960, h: 540, frames: 80 });
   assert.match(p.file, /strip\.png$/);
@@ -294,18 +299,18 @@ test('stills name frames, and seconds, frames and beats hit the same frame', asy
   assert.match(s[0].file, /f00080\.png$/);
 });
 
-test('the frame cache: a second preview renders nothing; editing one scene re-renders only its frames', async () => {
+test('the frame cache: a second preview renders nothing; editing one nested composition re-renders only its frames', async () => {
   const first = await run('preview', { composition: 'teaser', strip: 0 });
   assert.ok(first.rendered > 0);
   const again = await run('preview', { composition: 'teaser', strip: 0 });
   assert.equal(again.rendered, 0);
   assert.equal(again.cached, again.frames);
-  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'url', props: { text: 'tobs.ai' } });
+  await run('set_props', { composition: 'teaser', layer: 'url', props: { text: 'tobs.ai' } });
   const edited = await run('preview', { composition: 'teaser', strip: 0 });
-  const endcard = await run('preview', { composition: 'teaser', scene: 'endcard', strip: 0, video: false });
-  assert.ok(edited.rendered > 0, 'the edited scene re-renders');
+  const endcard = await run('preview', { composition: 'teaser', element: 'endcard', strip: 0, video: false });
+  assert.ok(edited.rendered > 0, 'the edited composition re-renders');
   assert.ok(edited.rendered <= endcard.frames + 15, `only endcard frames (and its transition) re-render, got ${edited.rendered}`);
-  assert.equal((await run('preview', { composition: 'teaser', scene: 'intro', strip: 0 })).rendered, 0);
+  assert.equal((await run('preview', { composition: 'teaser', element: 'intro', strip: 0 })).rendered, 0);
 });
 
 test('a nested composition renders inside its layer, and an edit to it renders the outer frames again', async () => {
@@ -314,7 +319,7 @@ test('a nested composition renders inside its layer, and an edit to it renders t
     name: 'nest-card',
     patch: [
       { op: 'add', path: '/meta/background', value: '{md.sys.color.primary}' },
-      { op: 'add', path: '/scenes/0/layers/-', value: { id: 't', type: 'text', props: { text: '竖', x: 540, y: 960, fontSize: 200 } } },
+      { op: 'add', path: '/elements/-', value: { id: 't', type: 'text', props: { text: '竖', x: 540, y: 960, fontSize: 200 } } },
     ],
   });
   await run('new_composition', { name: 'nest-film', format: '720p', duration: 1 });
@@ -329,16 +334,16 @@ test('a nested composition renders inside its layer, and an edit to it renders t
         shown: inner.style.display !== 'none',
         w: Math.round(b.width),
         h: Math.round(b.height),
-        scenes: document.querySelectorAll('[data-scene]').length,
+        groups: document.querySelectorAll('[data-group]').length,
       };
     }, t);
-  // drawn at its own size, scaled into the box; only the outer composition's scenes are named
-  assert.deepEqual(await at(0.2), { shown: true, w: 360, h: 640, scenes: 1 });
+  // drawn at its own size, scaled into the box; a composition file shown in an element names no groups of its own on the outer stage
+  assert.deepEqual(await at(0.2), { shown: true, w: 360, h: 640, groups: 0 });
   await page.close();
   const v = await run('render', { composition: 'nest-film' });
   assert.deepEqual(probe(v.out), { w: 1280, h: 720, frames: 30 });
   assert.equal((await run('render', { composition: 'nest-film' })).rendered, 0);
-  await run('set_props', { composition: 'nest-card', scene: 'scene-1', layer: 't', props: { text: '横' } });
+  await run('set_props', { composition: 'nest-card', layer: 't', props: { text: '横' } });
   assert.ok((await run('render', { composition: 'nest-film' })).rendered > 0, 'the nested edit renders the outer film again');
 });
 
@@ -365,14 +370,14 @@ test('a background render reports progress and cancels cleanly: no pages or enco
 
 test('a background preview finishes and its result is on the job', async () => {
   const live = { ...ctx, surface: 'http' as const };
-  const job: any = await registry.run('preview', { composition: 'teaser', scene: 'intro', background: true }, live);
+  const job: any = await registry.run('preview', { composition: 'teaser', element: 'intro', background: true }, live);
   const done: any = await registry.run('jobs', { job: job.id, wait: true }, live);
   assert.equal(done.status, 'done');
   assert.equal(done.result.frames, 80);
 });
 
-test('lang "all" renders one video per language, the scene only', async () => {
-  const rs = await run('render', { composition: 'teaser', scene: 'action', lang: 'all', workers: 2 });
+test('lang "all" renders one video per language, one nested composition only', async () => {
+  const rs = await run('render', { composition: 'teaser', element: 'action', lang: 'all', workers: 2 });
   assert.deepEqual(
     rs.map((r: any) => [r.lang, r.out]),
     [
@@ -397,7 +402,7 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
         summary: 'Action holds too long.',
         scores: { legibility: 9, hierarchy: 4, composition: 2, taste: 5, copy: 5 },
         notes: [
-          { t: 99, scene: 'action', layer: 'ask', text: 'Shorten the hold.' },
+          { t: 99, layer: 'ask', text: 'Shorten the hold.' },
           { t: 1, text: ' ' },
         ],
       };
@@ -445,10 +450,10 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
 });
 
 test('a bad example is a regression case: its guard rule must catch it, and keeps catching it', async () => {
-  const slash = '/scenes/1';
+  const slash = '/elements/1';
   const original = structuredClone(await run('get_composition', { name: 'teaser-slash' }));
   // the field at native size: 12 px text, unreadable at 1080p
-  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/layers/1/props/scale`, value: 1 }] });
+  await run('patch_composition', { name: 'teaser-slash', patch: [{ op: 'replace', path: `${slash}/elements/1/props/scale`, value: 1 }] });
   const e = await run('mark_example', {
     composition: 'teaser-slash',
     scope: 'frame',
@@ -651,7 +656,7 @@ test('a code rule reads the painted frames: the brand colour must cover a share 
           n++;
           if (color.deltaE(h, hex) < 8) near++;
         }
-      if (near / n < 0.05) out.push({ scene: f.scene, t: f.t, message: f.scene + ' (' + f.theme + '): primary covers ' + Math.round((near / n) * 100) + '%' });
+      if (near / n < 0.05) out.push({ layer: f.group, t: f.t, message: f.group + ' (' + f.theme + '): primary covers ' + Math.round((near / n) * 100) + '%' });
     }
     return out;
   },
@@ -660,7 +665,7 @@ test('a code rule reads the painted frames: the brand colour must cover a share 
   fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'lint', 'brand-share.ts'), code);
   const put = await run('check_lint_rule', { id: 'brand-share', render: true });
-  const hit = (put.found.teaser as any[]).map((x) => x.scene);
+  const hit = (put.found.teaser as any[]).map((x) => x.layer);
   // the end card is painted in the primary colour, the opening on a plain surface
   assert.ok(hit.includes('intro') && !hit.includes('endcard'));
   // without rendering, a rule that reads pixels waits for a full lint

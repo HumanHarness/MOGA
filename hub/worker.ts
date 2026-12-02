@@ -1,0 +1,451 @@
+// MOGA Hub (DP14): the online library of component packages, at hub.trymoga.app. Anyone may search it, look at a
+// package and download one; publishing and taking down need an account (WorkOS: Google or GitHub), and a package
+// belongs to whoever first published it. Packages and their pictures are kept in R2 by
+// content hash, so a key never changes what it holds and is served with a year-long cache; what is listed, which
+// version is the newest and how often each was imported live in D1. A package is checked here exactly as MOGA checks
+// it before importing (ops/package-format.ts) and listed at once (no review: publishers are vetted instead).
+//
+//   GET  /v1/packages?q=&limit=&offset=      search the listed packages, newest first
+//   GET  /v1/packages/<name>                 a package and its versions
+//   GET  /v1/packages/<name>/<version>       one version's manifest
+//   GET  /v1/blobs/<hash>                    the .mogapkg (counts an import; a version taken down is gone)
+//   GET  /v1/previews/<hash>/<light|dark>.png
+//   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
+//   POST /v1/packages/<name>/<version>/yank  take a version down: { reason }               (signed in, owner)
+//   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
+//   POST /v1/auth/token  { device_code }     once confirmed: a session token for this computer
+//   POST /v1/auth/logout                     end this session                               (signed in)
+//   GET  /v1/me                              who is signed in                               (signed in)
+//   POST /v1/me  { name?, avatar? }          their name and picture (a PNG/JPEG, base64)    (signed in)
+//   GET  /v1/me/packages                     what they published, with how often it was imported
+//   GET  /v1/avatars/<user id>               a picture someone chose
+import { NAME, readPackage, VERSION } from '../ops/package-format.ts';
+
+type Row = Record<string, unknown>;
+type Stmt = {
+  bind(...v: unknown[]): Stmt;
+  first<T = Row>(): Promise<T | null>;
+  all<T = Row>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+};
+export type D1 = { prepare(sql: string): Stmt; batch(s: Stmt[]): Promise<unknown> };
+type Obj = { arrayBuffer(): Promise<ArrayBuffer> };
+export type R2 = {
+  get(key: string): Promise<Obj | null>;
+  put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+};
+type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
+export type Env = {
+  DB: D1;
+  BLOBS: R2;
+  RATE?: Limiter;
+  /** MOGA's own key: publishes as "moga" and may act on any package */
+  HUB_ADMIN_TOKEN?: string;
+  /** the WorkOS client (AuthKit) people sign in with */
+  WORKOS_CLIENT_ID?: string;
+  /** WorkOS's API (tests point it at a stand-in) */
+  WORKOS_API?: string;
+};
+type Ctx = { waitUntil(p: Promise<unknown>): void };
+
+const cors = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, content-type, x-moga-project',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+};
+const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
+  new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
+const fail = (status: number, error: string) => json({ error }, status, 'no-store');
+const now = () => new Date().toISOString();
+
+/** -1, 0 or 1: semver order, a pre-release before its release. */
+export function compareVersions(a: string, b: string): number {
+  const [x, xp] = a.split('-', 2);
+  const [y, yp] = b.split('-', 2);
+  const xs = x.split('.').map(Number),
+    ys = y.split('.').map(Number);
+  for (let k = 0; k < 3; k++) if (xs[k] !== ys[k]) return xs[k] < ys[k] ? -1 : 1;
+  if (xp === yp) return 0;
+  if (!xp) return 1;
+  if (!yp) return -1;
+  return xp < yp ? -1 : 1;
+}
+
+const hex = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+type Who = { id: string; admin: boolean };
+
+/** Who is asking: MOGA itself (its admin token), someone signed in (a session token), or nobody. */
+async function whoIs(req: Request, env: Env): Promise<Who | null> {
+  const auth = req.headers.get('authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return null;
+  if (env.HUB_ADMIN_TOKEN && token === env.HUB_ADMIN_TOKEN) return { id: 'moga', admin: true };
+  const h = await hex(token);
+  const s = await env.DB.prepare(`SELECT user_id FROM sessions WHERE token_hash = ?`).bind(h).first<{ user_id: string }>();
+  if (!s) return null;
+  await env.DB.prepare(`UPDATE sessions SET used_at = ? WHERE token_hash = ?`).bind(now(), h).run();
+  return { id: s.user_id, admin: false };
+}
+
+/** The newest listed version of a package, written back to packages.latest. */
+async function refreshLatest(env: Env, name: string): Promise<string | null> {
+  const { results } = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND state = 'listed'`).bind(name).all<{ version: string }>();
+  const latest =
+    results
+      .map((r) => r.version)
+      .sort(compareVersions)
+      .at(-1) ?? null;
+  await env.DB.prepare(`UPDATE packages SET latest = ?, updated_at = ? WHERE name = ?`).bind(latest, now(), name).run();
+  return latest;
+}
+
+const avatarUrl = (r: Row, base: string) => {
+  const a = r.owner_avatar as string | null | undefined;
+  return !a
+    ? undefined
+    : a.startsWith('avatars/')
+      ? `${base}/v1/avatars/${encodeURIComponent(String(r.owner))}?v=${encodeURIComponent(String(r.owner_updated ?? ''))}`
+      : a;
+};
+const OWNER = `u.name AS owner_name, u.avatar AS owner_avatar, u.updated_at AS owner_updated`;
+
+const card = (r: Row, base: string) => {
+  const previews = JSON.parse(String(r.previews ?? '[]')) as string[];
+  return {
+    name: r.name,
+    tag: r.tag,
+    kind: r.kind,
+    title: r.title,
+    description: r.description,
+    license: r.license,
+    version: r.latest,
+    hash: r.hash,
+    size: r.size,
+    imports: r.imports,
+    projects: r.projects ?? 0,
+    publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
+    updated: r.updated_at,
+    previews: Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
+  };
+};
+
+async function search(env: Env, u: URL): Promise<Response> {
+  const q = (u.searchParams.get('q') ?? '').trim().toLowerCase();
+  const limit = Math.min(100, Math.max(1, Number(u.searchParams.get('limit')) || 50));
+  const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
+  const like = `%${q.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
+  const { results } = await env.DB.prepare(
+    `SELECT p.*, v.hash, v.size, v.previews, ${OWNER} FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
+     LEFT JOIN users u ON u.id = p.owner
+     WHERE p.latest IS NOT NULL AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+       OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
+     ORDER BY p.updated_at DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(q, like, like, like, like, limit, offset)
+    .all();
+  return json({ packages: results.map((r) => card(r, u.origin)) });
+}
+
+async function info(env: Env, u: URL, name: string): Promise<Response> {
+  const p = await env.DB.prepare(`SELECT p.*, ${OWNER} FROM packages p LEFT JOIN users u ON u.id = p.owner WHERE p.name = ?`).bind(name).first();
+  if (!p) return fail(404, `no package ${name}`);
+  const { results } = await env.DB.prepare(`SELECT version, hash, size, previews, state, reason, created_at FROM versions WHERE name = ?`).bind(name).all();
+  const versions = results
+    .sort((a, b) => compareVersions(String(b.version), String(a.version)))
+    .map((v) => ({
+      version: v.version,
+      hash: v.hash,
+      size: v.size,
+      state: v.state,
+      ...(v.reason ? { reason: v.reason } : {}),
+      published: v.created_at,
+      url: v.state === 'listed' ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
+    }));
+  const head = results.find((v) => v.version === p.latest);
+  return json({ ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews }, u.origin), versions });
+}
+
+async function manifest(env: Env, name: string, version: string): Promise<Response> {
+  const v = await env.DB.prepare(`SELECT manifest, state, reason FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
+  if (!v) return fail(404, `no version ${name}@${version}`);
+  return json({ ...JSON.parse(String(v.manifest)), state: v.state, ...(v.reason ? { reason: v.reason } : {}) }, 200, 'public, max-age=300');
+}
+
+async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Response> {
+  if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'not a package hash');
+  const v = await env.DB.prepare(`SELECT name, state, reason FROM versions WHERE hash = ? ORDER BY state = 'listed' DESC LIMIT 1`).bind(hash).first();
+  if (!v) return fail(404, 'no such package');
+  if (v.state !== 'listed') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
+  const o = await env.BLOBS.get(`blobs/${hash}.mogapkg`);
+  if (!o) return fail(404, 'no such package');
+  ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
+  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'application/zip', 'cache-control': 'no-store', ...cors } });
+}
+
+/** One more import; a project seen for the first time also counts once toward projects. */
+async function countImport(env: Env, name: string, project: string | null) {
+  await env.DB.prepare(`UPDATE packages SET imports = imports + 1 WHERE name = ?`).bind(name).run();
+  if (!project || !/^[A-Za-z0-9_-]{8,64}$/.test(project)) return;
+  const had = await env.DB.prepare(`SELECT 1 FROM imports WHERE name = ? AND project = ?`).bind(name, project).first();
+  if (had) return;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO imports (name, project, created_at) VALUES (?, ?, ?)`).bind(name, project, now()),
+    env.DB.prepare(`UPDATE packages SET projects = projects + 1 WHERE name = ?`).bind(name),
+  ]);
+}
+
+async function preview(env: Env, hash: string, file: string): Promise<Response> {
+  if (!/^sha256-[0-9a-f]{64}$/.test(hash) || !/^(light|dark)\.png$/.test(file)) return fail(400, 'not a preview');
+  const o = await env.BLOBS.get(`previews/${hash}/${file}`);
+  if (!o) return fail(404, 'no such preview');
+  // a cover can be replaced (it is outside the package hash), so it is cached for an hour, not for good
+  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', ...cors } });
+}
+
+async function publish(env: Env, req: Request, who: Who): Promise<Response> {
+  const bytes = new Uint8Array(await req.arrayBuffer());
+  if (bytes.length > 16 * 1024 * 1024) return fail(413, 'the package is too large');
+  let pkg;
+  try {
+    pkg = readPackage(bytes);
+  } catch (e) {
+    return fail(400, (e as Error).message);
+  }
+  const m = pkg.manifest;
+  const owner = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(m.name).first<{ owner: string | null }>();
+  if (owner && owner.owner !== who.id && !who.admin) return fail(403, `${m.name} belongs to someone else; publish under another name`);
+  if (!owner && !who.admin && m.name.startsWith('@moga/')) return fail(403, "@moga/ is MOGA's own; publish under another name");
+  const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
+  if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
+  if (had) {
+    // the same content again: its covers (outside the hash) may be new, so they replace the old ones
+    for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+    if (Object.keys(pkg.previews).length)
+      await env.DB.prepare(`UPDATE versions SET previews = ? WHERE name = ? AND version = ?`)
+        .bind(JSON.stringify(Object.keys(pkg.previews)), m.name, m.version)
+        .run();
+    return json({ name: m.name, version: m.version, hash: m.hash, already: true }, 200, 'no-store');
+  }
+  await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
+  for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+  const t = now();
+  const scope = m.name.startsWith('@') ? m.name.split('/')[0] : null;
+  await env.DB.batch([
+    owner
+      ? env.DB.prepare(`UPDATE packages SET tag = ?, title = ?, description = ?, license = ?, updated_at = ? WHERE name = ?`).bind(
+          m.tag,
+          m.title,
+          m.description,
+          m.license,
+          t,
+          m.name,
+        )
+      : env.DB.prepare(
+          `INSERT INTO packages (name, scope, kind, tag, title, description, license, owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(m.name, scope, m.kind, m.tag, m.title, m.description, m.license, who.id, t, t),
+    env.DB.prepare(`INSERT INTO versions (name, version, hash, size, manifest, previews, publisher, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      m.name,
+      m.version,
+      m.hash,
+      bytes.length,
+      JSON.stringify(m),
+      JSON.stringify(Object.keys(pkg.previews)),
+      who.id,
+      t,
+    ),
+  ]);
+  const latest = await refreshLatest(env, m.name);
+  return json({ name: m.name, version: m.version, hash: m.hash, latest, previews: Object.keys(pkg.previews) }, 201, 'no-store');
+}
+
+async function yank(env: Env, req: Request, who: Who, name: string, version: string): Promise<Response> {
+  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
+  if (p && p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  const body = (await req.json().catch(() => ({}))) as { reason?: string };
+  const reason = String(body.reason ?? '').slice(0, 500);
+  const v = await env.DB.prepare(`SELECT version FROM versions WHERE name = ? AND version = ?`).bind(name, version).first();
+  if (!v) return fail(404, `no version ${name}@${version}`);
+  await env.DB.prepare(`UPDATE versions SET state = 'yanked', reason = ? WHERE name = ? AND version = ?`)
+    .bind(reason || null, name, version)
+    .run();
+  return json({ name, version, state: 'yanked', latest: await refreshLatest(env, name) }, 200, 'no-store');
+}
+
+// Accounts. Signing in is WorkOS's device flow, as a CLI does it: MOGA asks for a code, the person confirms it in their
+// browser (Google or GitHub), and MOGA trades the code for a session token of the Hub's own, kept on that computer.
+// WorkOS is only asked through these two calls, so the Hub needs its client id and no secret key.
+
+const workos = (env: Env) => (env.WORKOS_API ?? 'https://api.workos.com').replace(/\/$/, '');
+
+async function device(env: Env): Promise<Response> {
+  if (!env.WORKOS_CLIENT_ID) return fail(503, 'signing in is not set up on this hub');
+  const r = await fetch(`${workos(env)}/user_management/authorize/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_id: env.WORKOS_CLIENT_ID }),
+  });
+  const b = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok) return fail(502, `could not start signing in: ${String(b.error_description ?? b.message ?? r.status)}`);
+  return json(
+    {
+      device_code: b.device_code,
+      user_code: b.user_code,
+      verification_uri: b.verification_uri,
+      verification_uri_complete: b.verification_uri_complete,
+      interval: b.interval ?? 5,
+      expires_in: b.expires_in,
+    },
+    200,
+    'no-store',
+  );
+}
+
+type WorkosUser = { id: string; email?: string; first_name?: string | null; last_name?: string | null; profile_picture_url?: string | null };
+
+async function token(env: Env, req: Request): Promise<Response> {
+  if (!env.WORKOS_CLIENT_ID) return fail(503, 'signing in is not set up on this hub');
+  const { device_code } = (await req.json().catch(() => ({}))) as { device_code?: string };
+  if (!device_code) return fail(400, 'device_code is missing');
+  const r = await fetch(`${workos(env)}/user_management/authenticate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code, client_id: env.WORKOS_CLIENT_ID }),
+  });
+  const b = (await r.json().catch(() => ({}))) as { error?: string; error_description?: string; user?: WorkosUser };
+  if (b.error === 'authorization_pending' || b.error === 'slow_down') return json({ pending: true, slow: b.error === 'slow_down' }, 202, 'no-store');
+  if (!r.ok || !b.user?.id)
+    return fail(401, b.error === 'expired_token' ? 'the code expired; sign in again' : (b.error_description ?? 'signing in did not finish'));
+  const w = b.user;
+  const t = now();
+  const had = await env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(w.id).first();
+  if (!had)
+    await env.DB.prepare(`INSERT INTO users (id, name, avatar, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .bind(w.id, [w.first_name, w.last_name].filter(Boolean).join(' ') || (w.email ?? '').split('@')[0], w.profile_picture_url ?? null, w.email ?? null, t, t)
+      .run();
+  const session = `mh_${[...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+  await env.DB.prepare(`INSERT INTO sessions (token_hash, user_id, created_at, used_at) VALUES (?, ?, ?, ?)`)
+    .bind(await hex(session), w.id, t, t)
+    .run();
+  return json({ token: session, user: await me(env, new URL(req.url), w.id) }, 200, 'no-store');
+}
+
+async function me(env: Env, u: URL, id: string) {
+  const r = await env.DB.prepare(`SELECT id, name, avatar, email, updated_at FROM users WHERE id = ?`).bind(id).first();
+  if (!r) return id === 'moga' ? { id, name: 'MOGA' } : null;
+  return { id: r.id, name: r.name, email: r.email, avatar: avatarUrl({ owner: r.id, owner_avatar: r.avatar, owner_updated: r.updated_at }, u.origin) };
+}
+
+const MAX_AVATAR = 512 * 1024;
+
+async function setMe(env: Env, req: Request, u: URL, who: Who): Promise<Response> {
+  if (who.admin) return fail(400, 'MOGA has no profile');
+  const b = (await req.json().catch(() => ({}))) as { name?: string; avatar?: string | null };
+  if (b.name !== undefined) {
+    const name = String(b.name).trim();
+    if (!name || name.length > 40) return fail(400, 'a name is 1 to 40 characters');
+    await env.DB.prepare(`UPDATE users SET name = ?, updated_at = ? WHERE id = ?`).bind(name, now(), who.id).run();
+  }
+  if (b.avatar !== undefined) {
+    let key: string | null = null;
+    if (b.avatar) {
+      const bytes = Uint8Array.from(atob(b.avatar.replace(/^data:[^,]*,/, '')), (c) => c.charCodeAt(0));
+      const type = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : '';
+      if (!type) return fail(400, 'a picture is a PNG or a JPEG');
+      if (bytes.length > MAX_AVATAR) return fail(413, 'a picture is at most 512 KB');
+      key = `avatars/${who.id}`;
+      await env.BLOBS.put(key, bytes, { httpMetadata: { contentType: type } });
+    }
+    await env.DB.prepare(`UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?`).bind(key, now(), who.id).run();
+  }
+  return json(await me(env, u, who.id), 200, 'no-store');
+}
+
+async function avatar(env: Env, id: string): Promise<Response> {
+  const o = await env.BLOBS.get(`avatars/${id}`);
+  if (!o) return fail(404, 'no picture');
+  const b = new Uint8Array(await o.arrayBuffer());
+  return new Response(b, { headers: { 'content-type': b[0] === 0x89 ? 'image/png' : 'image/jpeg', 'cache-control': 'public, max-age=86400', ...cors } });
+}
+
+async function myPackages(env: Env, u: URL, who: Who): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.*, v.hash, v.size, v.previews, ${OWNER} FROM packages p LEFT JOIN versions v ON v.name = p.name AND v.version = p.latest
+     LEFT JOIN users u ON u.id = p.owner WHERE p.owner = ? ORDER BY p.updated_at DESC`,
+  )
+    .bind(who.id)
+    .all();
+  return json({ packages: results.map((r) => card(r, u.origin)) }, 200, 'no-store');
+}
+
+async function logout(env: Env, req: Request): Promise<Response> {
+  const t = (req.headers.get('authorization') ?? '').slice(7).trim();
+  await env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ?`)
+    .bind(await hex(t))
+    .run();
+  return json({ ok: true }, 200, 'no-store');
+}
+
+/** <name>[/<version>[/yank]] after /v1/packages/, a name being @scope/name or name. */
+function packagePath(rest: string): { name: string; version?: string; action?: string } | null {
+  const s = rest.split('/').map(decodeURIComponent);
+  const n = s[0].startsWith('@') ? 2 : 1;
+  const name = s.slice(0, n).join('/');
+  if (!NAME.test(name)) return null;
+  const [version, action, ...more] = s.slice(n);
+  if (more.length || (version !== undefined && !VERSION.test(version))) return null;
+  return { name, version, action };
+}
+
+export default {
+  async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+    const u = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (u.pathname === '/' || u.pathname === '/v1') return json({ name: 'MOGA Hub', api: '/v1/packages' });
+    if (env.RATE) {
+      const ip = req.headers.get('cf-connecting-ip') ?? 'local';
+      if (!(await env.RATE.limit({ key: ip })).success) return fail(429, 'too many requests; try again in a minute');
+    }
+    try {
+      if (req.method === 'GET') {
+        if (u.pathname === '/v1/packages') return await search(env, u);
+        const b = /^\/v1\/blobs\/([^/]+)$/.exec(u.pathname);
+        if (b) return await blob(env, ctx, req, b[1]);
+        const pv = /^\/v1\/previews\/([^/]+)\/([^/]+)$/.exec(u.pathname);
+        if (pv) return await preview(env, pv[1], pv[2]);
+        const av = /^\/v1\/avatars\/([^/]+)$/.exec(u.pathname);
+        if (av) return await avatar(env, decodeURIComponent(av[1]));
+        if (u.pathname.startsWith('/v1/packages/')) {
+          const p = packagePath(u.pathname.slice('/v1/packages/'.length));
+          if (!p || p.action) return fail(404, 'not found');
+          return p.version ? await manifest(env, p.name, p.version) : await info(env, u, p.name);
+        }
+        if (u.pathname === '/v1/me' || u.pathname === '/v1/me/packages') {
+          const who = await whoIs(req, env);
+          if (!who) return fail(401, 'not signed in');
+          return u.pathname === '/v1/me' ? json(await me(env, u, who.id), 200, 'no-store') : await myPackages(env, u, who);
+        }
+        return fail(404, 'not found');
+      }
+      if (req.method === 'POST') {
+        if (u.pathname === '/v1/auth/device') return await device(env);
+        if (u.pathname === '/v1/auth/token') return await token(env, req);
+        const who = await whoIs(req, env);
+        if (!who) return fail(401, 'sign in first (or publish with MOGA_HUB_TOKEN)');
+        if (u.pathname === '/v1/auth/logout') return await logout(env, req);
+        if (u.pathname === '/v1/me') return await setMe(env, req, u, who);
+        if (u.pathname === '/v1/packages') return await publish(env, req, who);
+        if (u.pathname.startsWith('/v1/packages/')) {
+          const p = packagePath(u.pathname.slice('/v1/packages/'.length));
+          if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);
+        }
+        return fail(404, 'not found');
+      }
+      return fail(405, 'method not allowed');
+    } catch (e) {
+      console.error(e);
+      return fail(500, 'the hub failed; try again');
+    }
+  },
+};

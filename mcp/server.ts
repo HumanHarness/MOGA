@@ -13,7 +13,8 @@ import { createContext, type Context } from '../ops/context.ts';
 import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
-import { APP_ONLY, REPLACED } from '../agent/toolset.ts';
+import { APP_ONLY, REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
+import type { Operation } from '../ops/registry.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -25,8 +26,14 @@ const USE_PROJECT = {
   description:
     'Which project the other tools work on from now: an id from list_projects, its name, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
   inputSchema: { type: 'object', required: ['project'], properties: { project: { type: 'string', description: 'An id from list_projects, or a folder.' } } },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
+
+/** What an operation does to the world, as MCP clients read it before calling. */
+export function annotations(o: Operation) {
+  const readOnly = !o.mutates && !o.writes;
+  return { readOnlyHint: readOnly, destructiveHint: !!o.destructive, idempotentHint: readOnly || !!o.idempotent, openWorldHint: !!o.openWorld };
+}
 
 export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false) {
   let ctx = start;
@@ -45,13 +52,8 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
     tools: [
       ...(by ? [] : [USE_PROJECT]),
       ...registry.operations
-        .filter((o) => !by || !(APP_ONLY.has(o.name) || o.name in REPLACED))
-        .map((o) => ({
-          name: o.name,
-          description: o.description,
-          inputSchema: o.input,
-          annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
-        })),
+        .filter((o) => !STUDIO_ONLY.has(o.name) && (!by || !(APP_ONLY.has(o.name) || o.name in REPLACED)))
+        .map((o) => ({ name: o.name, description: o.description, inputSchema: o.input, annotations: annotations(o) })),
     ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -84,6 +86,7 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         projects.openProject(entry.dir);
         return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };
       }
+      if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
       // the project operations read no project of their own
       const result = await registry.run(name, args || {}, {

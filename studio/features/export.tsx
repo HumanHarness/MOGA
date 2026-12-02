@@ -261,7 +261,7 @@ async function addToQueue() {
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
   void askPermission();
   const scene = single() && range() === 'scene' ? sceneNow() : undefined;
-  const where = scene ? { scene: scene.id } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
+  const where = scene?.id ? { element: scene.id } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
   const part = scene ? tr('export.range_scene_of', { id: scene.id }) : 'from' in where ? tr('export.range_selection') : tr('export.range_whole');
   const ls = langs().map((l) => l || undefined);
   const k = size() === 'half' ? 0.5 : 1;

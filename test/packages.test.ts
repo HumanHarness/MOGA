@@ -33,13 +33,13 @@ function writeSource(dir: string, label: string) {
 
 test('pack_component packs a component the same way every time', async () => {
   writeSource(from.project.dir, 'Score');
-  const a = await run(from, 'pack_component', { tag: 'score-tile', version: '1.0.0', name: '@acme/score-tile' });
+  const a = await run(from, 'pack_component', { tag: 'score-tile', version: '1.0.0', name: '@acme/score-tile', preview: false });
   assert.equal(path.basename(a.file), 'acme-score-tile-1.0.0.mogapkg');
   assert.deepEqual(a.files.sort(), ['component.js', 'pad.js', 'schema.json']);
   assert.match(a.hash, /^sha256-[0-9a-f]{64}$/);
   assert.equal(a.title, 'Score');
   const bytes = fs.readFileSync(a.file);
-  const b = await run(from, 'pack_component', { tag: 'score-tile', version: '1.0.0', name: '@acme/score-tile' });
+  const b = await run(from, 'pack_component', { tag: 'score-tile', version: '1.0.0', name: '@acme/score-tile', preview: false });
   assert.equal(b.hash, a.hash);
   assert.deepEqual(fs.readFileSync(b.file), bytes);
 });
@@ -63,7 +63,7 @@ test('import_package copies it in, records it, and leaves the same content alone
 
 test('a new version replaces an unchanged copy; a changed copy is kept unless asked', async () => {
   writeSource(from.project.dir, 'Points');
-  const v2 = await run(from, 'pack_component', { tag: 'score-tile', version: '1.1.0', name: '@acme/score-tile' });
+  const v2 = await run(from, 'pack_component', { tag: 'score-tile', version: '1.1.0', name: '@acme/score-tile', preview: false });
   const r = await run(to, 'import_package', { path: v2.file });
   assert.deepEqual(r.replaced, { version: '1.0.0', modified: false });
   assert.match(fs.readFileSync(path.join(to.project.dir, 'components/score-tile/component.js'), 'utf8'), /Points/);
@@ -111,7 +111,7 @@ test('a component that needs files outside its folder does not pack', async () =
     "import { x } from '../../shared.js';\nexport default class extends HTMLElement { renderAt() { this.textContent = String(x); } }\n",
   );
   fs.writeFileSync(path.join(d, 'schema.json'), JSON.stringify({ properties: {} }));
-  await assert.rejects(run(ctx, 'pack_component', { tag: 'leaky-tile', version: '1.0.0' }), /must build on its own/);
+  await assert.rejects(run(ctx, 'pack_component', { tag: 'leaky-tile', version: '1.0.0', preview: false }), /must build on its own/);
   await assert.rejects(run(ctx, 'pack_component', { tag: 'score-tile', version: 'v1' }), /does not exist|invalid version/);
 });
 

@@ -13,10 +13,10 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
-import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
+import { op, type Batch, type Changes, type Confidence, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
-  autoApprove,
+  autoAccept,
   closeTab,
   composition as current,
   error,
@@ -28,15 +28,18 @@ import {
   refresh,
   revision,
   send,
-  setAutoApprove,
+  setAutoAccept,
+  stands,
+  type Threshold,
   tabs,
   tell,
   timeline,
   versions,
 } from '../store';
 import { noteFocused, seek } from './feedback';
+import { openSide } from '../panels';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopedComputed, scopeEffect } from '../scope';
+import { bind, here, scoped, scopedComputed, scopeEffect } from '../scope';
 
 // ---- what a change did, loaded once per from..to and again after every decision
 export const changes = scoped<Record<string, Changes>>({});
@@ -80,7 +83,8 @@ export function unitState(u: Unit): { label: string; tone: 'good' | 'bad' | 'neu
   if (u.now === 'moved') return { label: tr('review.changed_since'), tone: 'neutral', icon: 'clock' };
   return null;
 }
-const pending = (u: Unit) => !u.decision && u.now === 'after';
+/** An element still waiting for a look: no one kept it or took it back. */
+export const pending = (u: Unit) => !u.decision && u.now === 'after';
 
 // ---- the compare tab: a change before and after, on the composition (or asset) an element is in
 export type CompareTarget = {
@@ -139,6 +143,9 @@ export function openCompare(c: CompareTarget) {
   const was = active();
   const replace = c.instead && tabs()[was]?.kind === 'compare' && tabs()[was]!.name !== `${c.from}..${c.to}:${on}`;
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
+  // how the two are looked at, and the verdicts, are in the 反馈与历史 panel: it comes up beside the preview, after
+  // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
+  queueMicrotask(bind(() => openSide('history')));
   if (replace) closeTab(was);
   focused.set(u?.id ?? null);
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
@@ -334,26 +341,40 @@ async function sendBack(from: string, to: string, units: Unit[], notes: Record<s
   });
 }
 
-// ---- agreeing by default (`autoApprove`, kept in the store beside the agent's questions it also answers)
-// agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
-// when it finishes, in its own card)
+// ---- keeping by default, by confidence (`autoAccept`, kept in the store beside the agent's questions 'all' answers)
+const outsideAsked = new Set<string>();
+// it covers agents outside too: what of their batches is sure enough stands as soon as it is known (a reply here
+// stands when it finishes, in its own card)
 scopeEffect(() => {
-  if (!autoApprove()) return;
-  for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
+  autoAccept();
+  for (const b of batches()) {
+    const sure = b.by ? [] : b.pending.filter((u) => stands(u.confidence) && !outsideAsked.has(`${b.to}/${u.id}`));
+    for (const u of sure) outsideAsked.add(`${b.to}/${u.id}`);
+    if (sure.length) void accept(b.from, b.to, sure);
+  }
 });
-/** Beside the model picker: whether each reply's changes wait for 同意, or stand by themselves. Its icon alone, one
- * for each way (a shield: each waits; a double check: all stand), its name in the tooltip and the menu. */
+/** How sure an element's change was, as a chip in the colour of it: the agent's own word for it. */
+const TONE: Record<Confidence, 'good' | 'neutral' | 'bad'> = { high: 'good', medium: 'neutral', low: 'bad' };
+export function ConfidenceChip(props: { c?: Confidence }) {
+  return props.c ? <Chip size="sm" tone={TONE[props.c]} label={tr(`review.confidence_${props.c}`)} testID={`confidence-${props.c}`} /> : null;
+}
+const THRESHOLDS: { value: Threshold; icon: IconName }[] = [
+  { value: 'none', icon: 'shield-check' },
+  { value: 'high', icon: 'signal-high' },
+  { value: 'medium', icon: 'signal-medium' },
+  { value: 'all', icon: 'check-check' },
+];
+/** Beside the model picker: which of the agent's changes wait for 同意, by how sure it was of them. Its icon alone,
+ * one for each step (a shield: each waits; signal bars: what is that sure stands; a double check: all stand), its name
+ * in the tooltip and the menu. */
 export function ApprovalPicker() {
   return (
     <Picker
-      items={[
-        { value: 'review', title: tr('review.mode_review'), icon: 'shield-check' },
-        { value: 'auto', title: tr('review.mode_auto'), icon: 'check-check' },
-      ]}
+      items={THRESHOLDS.map((x) => ({ value: x.value, icon: x.icon, title: tr(`review.auto_${x.value}`) }))}
       compact
       align="end"
-      value={autoApprove() ? 'auto' : 'review'}
-      onChange={(v) => setAutoApprove(v === 'auto')}
+      value={autoAccept()}
+      onChange={(v) => setAutoAccept(v as Threshold)}
       label={tr('review.mode_label')}
       testID="approval-pick"
     />
@@ -456,9 +477,10 @@ export function badgeOf(u: Unit): { box: string; ink: Tone } {
 export function UnitChips(props: { u: Unit; from: string; to: string }) {
   const state = () => unitState(props.u);
   return (
-    <If when={state() || props.u.feedback?.length}>
+    <If when={state() || props.u.confidence || props.u.feedback?.length}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
         {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+        <ConfidenceChip c={props.u.confidence} />
         <ForFeedback u={props.u} from={props.from} to={props.to} />
       </View>
     </If>
@@ -502,9 +524,13 @@ export function TurnChanges(props: { m: Message }) {
   const c = computed(() => (m.checkpoint && to() ? changes()[keyOf(m.checkpoint, to()!)] : undefined));
   const units = computed(() => c()?.units ?? []);
   const waiting = computed(() => units().filter(pending));
-  // set to agree by itself: a finished reply's changes stand as soon as they are known
+  // a finished reply's changes that are sure enough for the person's threshold stand as soon as they are known
+  // (each once: the list of what waits is read again only after the answer)
+  const asked = new Set<string>();
   effect(() => {
-    if (autoApprove() && m.status === 'done' && waiting().length) void accept(m.checkpoint!, to()!, waiting());
+    const sure = m.status === 'done' ? waiting().filter((u) => stands(u.confidence) && !asked.has(u.id)) : [];
+    for (const u of sure) asked.add(u.id);
+    if (sure.length) void accept(m.checkpoint!, to()!, sure);
   });
   const title = `${
     m.text
