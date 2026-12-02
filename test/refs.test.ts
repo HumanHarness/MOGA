@@ -122,3 +122,14 @@ test('the feedback a change answers is not repeated in its basis', async () => {
   );
   assert.deepEqual((await run('lookup', { ref: `commit:${await head()}` })).detail.basis, ['taste']);
 });
+
+test("a project's own code rule is a ref too", async () => {
+  fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
+  fs.writeFileSync(
+    path.join(ctx.project.dir, 'lint', 'brand-share.ts'),
+    "export default { description: '品牌主色在每个画面里至少占一成', check: () => [] };\n",
+  );
+  const hit = (await run('search', { q: '品牌主色', kind: 'rule' }))[0];
+  assert.equal(hit.ref, 'rule:project/brand-share');
+  assert.match((await run('lookup', { ref: hit.ref })).detail.source, /至少占一成/);
+});

@@ -201,6 +201,16 @@ preview.kind.composition:
   de: 'Komposition'
   fr: 'Composition'
   pt: 'Composição'
+preview.kind.doc:
+  en: 'Document'
+  zh: '文档'
+  zh-Hant: '文件'
+  ja: 'ドキュメント'
+  ko: '문서'
+  es: 'Documento'
+  de: 'Dokument'
+  fr: 'Document'
+  pt: 'Documento'
 preview.kind.media:
   en: 'Asset'
   zh: '素材'

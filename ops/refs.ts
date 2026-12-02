@@ -1,19 +1,20 @@
 // What a change was based on (FR1.10): an agent reads rules, the taste, earlier feedback and earlier changes before it
 // changes something, and names the ones it followed on the change (`basis` on the operation, kept on the commit), so a
 // person sees why the change is the way it is. One address for each thing that can be read, `<kind>:<id>`:
-//   rule:layout/collision   a lint rule, or a taste rule (rule:taste/<id>)
+//   rule:layout/collision   a lint rule, a taste rule (rule:taste/<id>) or the project's own (rule:project/<id>)
 //   taste                   the project's TASTE.md (its style, overrides and prose)
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
 //   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
 import { Library, type Example } from './library.ts';
 import { statusOf } from './feedback.ts';
-import { readTaste } from './taste.ts';
+import { describeRules, readTaste } from './taste.ts';
 import { phrases } from './ratings.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
@@ -87,6 +88,15 @@ export function rules(ctx: Context): RefBrief[] {
         tags: ['taste', r.severity],
       };
     }),
+    // the project's own rules written as code (lint/<id>.ts), reported as project/<id>
+    ...describeRules(ctx.project).map((r) => ({
+      ref: `rule:project/${r.id}`,
+      kind: 'rule' as const,
+      id: `project/${r.id}`,
+      title: `project/${r.id}`,
+      summary: brief(r.description),
+      tags: ['project', 'code'],
+    })),
   ];
 }
 
@@ -179,6 +189,10 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
   const detail = ((): unknown => {
     switch (b.kind) {
       case 'rule': {
+        if (b.id.startsWith('project/')) {
+          const r = describeRules(p).find((x) => `project/${x.id}` === b.id)!;
+          return { description: r.description, source: cap(fs.readFileSync(r.file, 'utf8')) };
+        }
         if (!b.id.startsWith('taste/')) {
           const r = RULES[b.id]!;
           return { severity: r.sev, doc: r.doc };

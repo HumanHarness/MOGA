@@ -59,6 +59,14 @@ export function tracked(p: Project): string[] {
     ...inDir('assets', '.json'),
     ...inDir('library/templates', '.json'),
     ...inDir('locales', '.json'),
+    // the project's own rules written as code, and its own skills: files an agent edits with its own tools
+    ...inDir('lint', '.ts'),
+    ...(fs.existsSync(path.join(p.dir, 'skills'))
+      ? fs
+          .readdirSync(path.join(p.dir, 'skills'))
+          .filter((n) => fs.existsSync(path.join(p.dir, 'skills', n, 'SKILL.md')))
+          .map((n) => `skills/${n}/SKILL.md`)
+      : []),
   ].sort();
 }
 
@@ -152,10 +160,24 @@ export async function around<T>(
   if (!head(p)) {
     fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
     for (const [h, b] of base.bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
-  } else record(p, { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' });
+  } else record(p, outsideOf(c.author));
   const out = await run();
   record(p, c, base.tree);
   return out;
+}
+
+/**
+ * Files changed since the last commit, without an operation: by a person (in an editor), or by an agent in a MOGA
+ * conversation with its own tools (Edit, Write, bash), which is then that turn's change, attributed and undone like one.
+ */
+function outsideOf(a?: Author): { author: Author; op: string; message: string } {
+  return a?.kind === 'agent' && a.by
+    ? { author: a, op: 'files', message: '用自己的工具改了文件' }
+    : { author: { kind: 'person' }, op: 'outside', message: '在 MOGA 之外改的' };
+}
+/** What an agent's turn changed in the project's files with its own tools since its last operation, as its commit. */
+export function settle(p: Project, author: Author): Commit | null {
+  return head(p) ? record(p, outsideOf(author)) : null;
 }
 
 /** The version the project is at now, recorded first if it changed outside MOGA: where a conversation turn starts. */
