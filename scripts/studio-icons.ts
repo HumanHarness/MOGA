@@ -80,6 +80,8 @@ export const ICONS = [
   'keyboard',
   'chart-column-stacked',
   'refresh-cw',
+  'chevron-up',
+  'skip-forward',
   'copy',
   'star',
   'server',

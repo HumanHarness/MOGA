@@ -1438,7 +1438,13 @@ function StageSkeleton() {
     const x = timeline();
     return x && (x.composition === (composition() || null) || x.asset === (asset() || null)) ? x : null;
   };
-  const name = () => (reference() ? reference().split('/').pop() : composition() || asset()) ?? '';
+  // what the tab calls it: a composition's title, else its file name
+  const name = () =>
+    (reference()
+      ? reference().split('/').pop()
+      : composition()
+        ? (info()?.compositions.find((c) => c.name === composition())?.title ?? composition())
+        : asset()) ?? '';
   const meta = () => (tl() ? `${tl()!.width}×${tl()!.height} · ${tl()!.fps} fps · ${tl()!.duration.toFixed(1)} s` : '');
   /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */
   const waiting = () => {
@@ -1455,8 +1461,15 @@ function StageSkeleton() {
           : tr('preview.loading');
   const stuck = () => failed() || slow() || !stageHtml();
   return (
-    <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID={failed() ? 'stage-failed' : slow() ? 'stage-slow' : 'stage-loading'}>
-      <View class={`absolute inset-0 ${stuck() ? 'bg-surface-container' : 'bg-surface-container-high'}`} style={{ ...pulse.style, pointerEvents: 'none' }} />
+    // an opaque ground: the stage's frame, blank until it draws, never shows through the pulse
+    <View
+      class="absolute inset-0 bg-surface-container"
+      style={{ pointerEvents: 'box-none' }}
+      testID={failed() ? 'stage-failed' : slow() ? 'stage-slow' : 'stage-loading'}
+    >
+      <If when={!stuck()}>
+        <View class="absolute inset-0 bg-surface-container-high" style={{ ...pulse.style, pointerEvents: 'none' }} />
+      </If>
       <View class="absolute inset-0 items-center justify-center gap-(--space-2) p-(--space-6)" style={{ pointerEvents: 'box-none' }}>
         <If when={stuck()}>
           <Icon name="circle-exclamation-point" size={24} tone={failed() ? 'destructive' : 'muted-foreground'} />
