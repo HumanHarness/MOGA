@@ -86,6 +86,11 @@ test('a project component layer is linted against its schema and keyframes its a
     [],
   );
   assert.deepEqual((await run('put_component', { tag: 'progress-ring', code: RING })).usedBy, ['teaser']);
+  // a double click on the layer opens the component's source, not the layer's JSON
+  const opened = await run('read_item', { kind: 'layer', name: 'teaser#action#ring' });
+  assert.equal(opened.kind, 'component');
+  assert.equal(opened.text, RING);
+  assert.equal(opened.path, 'components/progress-ring/component.js');
   // the words in it are words to translate, like a kit component's
   assert.ok((await run('list_strings', { lang: 'en' })).some((x: any) => x.source === 'Go'));
 });
