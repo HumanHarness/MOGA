@@ -39,7 +39,7 @@ export type StaggerFrom = 'first' | 'last' | 'center' | 'edges' | 'random' | num
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
-/** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
+/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;

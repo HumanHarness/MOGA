@@ -42,6 +42,8 @@ export class Footage {
   private config: VideoDecoderConfig;
   private ahead: number;
   closed = false;
+  /** Hears each frame the decoder puts out (a paused stage paints again when the frame it waits for is there). */
+  onFrame?: () => void;
 
   /**
    * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
@@ -81,20 +83,25 @@ export class Footage {
   frame(n: number): { frame: VideoFrame; n: number } | null {
     if (this.closed) return null;
     const p = this.ix.frames[Math.max(0, Math.min(this.ix.frames.length - 1, Math.floor(n)))];
-    this.want = p;
-    // keep the latest frame before p (shown while p is late) and those from p on
+    // a seek whose frame is not out yet is let finish: dragging fast across key frames would otherwise start again
+    // at every move and never show a thing (the frame it lands on shows, then the next seek goes where the playhead is)
+    const hold = this.seeking && !!this.dec && !this.frames.has(p);
     let late = -1;
-    for (const k of this.frames.keys()) if (k < p && k > late) late = k;
-    for (const [k, f] of this.frames)
-      if ((k < p && k !== late) || k > p + this.ahead * 2) {
-        f.close();
-        this.frames.delete(k);
-      }
+    if (!hold) {
+      this.want = p;
+      // keep the latest frame before p (shown while p is late) and those from p on
+      for (const k of this.frames.keys()) if (k < p && k > late) late = k;
+      for (const [k, f] of this.frames)
+        if ((k < p && k !== late) || k > p + this.ahead * 2) {
+          f.close();
+          this.frames.delete(k);
+        }
+    }
     const d = this.byShown[p];
     // a jump back (or to a frame already decoded and let go) starts again from the key frame before it; so does a
     // jump forward past the next key frame, which skips decoding what lies between. Falling behind within a run
     // of frames never starts again, or decoding would chase the playhead from key frame to key frame for ever.
-    if (!this.frames.has(p) && (!this.dec || d < this.start || p <= this.out || this.keyBefore(d) > this.fed)) this.seek(d);
+    if (!hold && !this.frames.has(p) && (!this.dec || d < this.start || p <= this.out || this.keyBefore(d) > this.fed)) this.seek(d);
     this.pump();
     const on = this.frames.get(p);
     if (on) return { frame: on, n: Math.floor(n) };
@@ -118,6 +125,8 @@ export class Footage {
   }
 
   private start = 0;
+  /** started from a key frame and the frame asked for then is not decoded yet */
+  private seeking = false;
   /** the latest frame (presentation order) the decoder has put out since it last started */
   private out = -1;
   private keyBefore(d: number) {
@@ -137,6 +146,7 @@ export class Footage {
         const p = this.shownOf.get(f.timestamp);
         if (gen !== this.gen || p === undefined) return f.close();
         this.out = Math.max(this.out, p);
+        if (p >= this.want) this.seeking = false;
         // late frames still come in: the latest of them is what shows until the playhead's frame is there
         if (p > this.want + this.ahead * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
         for (const [k, g] of this.frames)
@@ -147,15 +157,17 @@ export class Footage {
         this.frames.get(p)?.close();
         this.frames.set(p, f);
         this.pump();
+        this.onFrame?.();
       },
       error: () => {
-        if (gen === this.gen) this.dec = null;
+        if (gen === this.gen) [this.dec, this.seeking] = [null, false];
       },
     });
     this.dec.configure(this.config);
     this.start = k;
     this.fed = k;
     this.out = -1;
+    this.seeking = true;
   }
 
   // feed samples until the decoder holds what the next AHEAD frames need (a decoded frame, or the next frame asked

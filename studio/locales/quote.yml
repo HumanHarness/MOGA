@@ -1,15 +1,43 @@
-# The Studio's words for quote, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for quote, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 quote.example:
   en: 'Example %{id}'
   zh: '例子 %{id}'
+  zh-Hant: '例子 %{id}'
+  ja: '事例 %{id}'
+  ko: '사례 %{id}'
+  es: 'Ejemplo %{id}'
+  de: 'Beispiel %{id}'
+  fr: 'Exemple %{id}'
+  pt: 'Exemplo %{id}'
 quote.excerpt:
   en: '"%{text}"'
   zh: '“%{text}”'
+  zh-Hant: '“%{text}”'
+  ja: '「%{text}」'
+  ko: '"%{text}"'
+  es: '«%{text}»'
+  de: '„%{text}“'
+  fr: '« %{text} »'
+  pt: '“%{text}”'
 quote.message:
   en: 'A quoted message'
   zh: '引用的消息'
+  zh-Hant: '引用的訊息'
+  ja: '引用したメッセージ'
+  ko: '인용한 메시지'
+  es: 'Un mensaje citado'
+  de: 'Eine zitierte Nachricht'
+  fr: 'Un message cité'
+  pt: 'Uma mensagem citada'
 quote.note:
   en: 'Comment %{id}'
   zh: '批注 %{id}'
+  zh-Hant: '批註 %{id}'
+  ja: 'コメント %{id}'
+  ko: '코멘트 %{id}'
+  es: 'Comentario %{id}'
+  de: 'Kommentar %{id}'
+  fr: 'Commentaire %{id}'
+  pt: 'Comentário %{id}'

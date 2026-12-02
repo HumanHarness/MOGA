@@ -12,6 +12,8 @@ export type Tone =
   | 'on-secondary-container'
   | 'good-foreground'
   | 'bad-foreground'
+  | 'good'
+  | 'bad'
   | 'good-strong'
   | 'destructive'
   | 'on-tertiary'

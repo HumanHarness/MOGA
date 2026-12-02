@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Picker as Files, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
+import { computed, effect, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -551,8 +551,13 @@ function Crumbs() {
   );
 }
 
+/** A finger starts a drag only by moving sideways, so a swipe up or down on a row scrolls the list; a mouse drags any
+ * way. */
+const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
+
 /** Dragging a row (or a mark) onto the conversation's composer references it there, as @ does. */
 export const dragProps = (ref: () => Ref | null) => ({
+  panActivation: DRAG_SIDEWAYS,
   onPanStart: () => dragging.set(ref()),
   // the composer hears the release first; whatever was not dropped there is let go
   onPanEnd: () => setTimeout(() => dragging.set(null), 0),

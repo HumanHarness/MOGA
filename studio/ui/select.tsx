@@ -6,7 +6,7 @@ import { Select } from 'nsh/base';
 import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
-import { Hint } from './button';
+import { Button, Hint } from './button';
 
 /** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon, shown before
  * its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
@@ -103,5 +103,38 @@ export function Picker(props: {
         )
       }
     />
+  );
+}
+
+/** An M3 Expressive split button: the leading half does the chosen thing, the trailing half (a chevron) chooses it. One
+ * component for every split button, so they share their shape, size and the 2 px gap between the halves. */
+export function SplitButton(props: {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  items: PickerItem[];
+  value: string;
+  onChange: (value: string) => void;
+  /** What the menu half chooses, for screen readers. */
+  menuLabel: string;
+  testID?: string;
+  menuTestID?: string;
+}) {
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      <Button split size={props.size} label={props.label} icon={props.icon} onPress={props.onPress} disabled={props.disabled} testID={props.testID} />
+      <Picker
+        split
+        size={props.size}
+        align="end"
+        items={props.items}
+        value={props.value}
+        onChange={props.onChange}
+        label={props.menuLabel}
+        testID={props.menuTestID}
+      />
+    </View>
   );
 }
