@@ -38,9 +38,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR2** Show any moment of a video, the same way every time.
   DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
-  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`)
+  DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`, `core/design-features.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
-    DP3.1 Taste rules: good and bad notes measured as features of their layer or scene, bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
+    DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
   DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-grab.ts`)
   - **FR4.1** Look at any part of a video within seconds.
@@ -48,7 +48,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR4.2** Produce final footage of the whole video or one part.
     DP4.2 Ranged full render: frame-exact, full size, parallel pages.
 - **FR5** Tell whether a project is ready for a person, and catch unintended visual change.
-  DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`, `ops/compare.ts`)
+  DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes. (`ops/verify.ts`, `ops/judge.ts`, `ops/compare.ts`, `ops/code-rules.ts`)
   - **FR5.1** Have a model review the stills before a person does.
     DP5.1 The judge: contact sheets, storyboard, rules and the project's examples to a vision model, timed notes back.
   - **FR5.2** Never let a failure a person pointed out come back unnoticed.
@@ -61,6 +61,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read. (`ops/usage.ts`, `ops/pricing.ts`)
 - **FR11** Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.
   DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out. (`core/log.ts`, `ops/log-store.ts`)
+- **FR12** Learn which parts people use and where they get stuck, only from people who agreed.
+  DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process. (`ops/analytics.ts`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub, judge and talk about a video.
@@ -71,19 +73,20 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP11 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP12 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP6 | DP7 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | **X** |  |  |
-| **FR7** | X | X |  |  |  |  |  |  | X | **X** |  |
-| **FR9** | X | X | X |  |  | X |  |  | X | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP6 | DP7 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | **X** |  |  |
+| **FR7** | X | X |  |  |  |  |  |  |  | X | **X** |  |
+| **FR9** | X | X | X |  |  | X |  | X | X | X | X | **X** |

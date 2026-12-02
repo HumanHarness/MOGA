@@ -17,7 +17,6 @@ import { Picker } from '../ui/select';
 import {
   answerFinding,
   composition,
-  fmt,
   listedAsNote,
   phrases,
   playhead,
@@ -135,54 +134,20 @@ function Bar() {
   );
 }
 
-/**
- * The note picked on its lane, floating just under that lane next to where it sits (a tooltip, not a band of the
- * panel): who said it, when, what, and for a model's finding, whether the person agrees.
- */
 const LANE = 28 + 4; // h-7 and the gap under it
-const areaH = signal(10000);
 const showResolved = signal(false);
-const cardH = signal(0);
-const STATE = (s: string) => (s === 'waiting' || s === 'accepted' || s === 'rejected' ? tr(`timeline.state.${s}`) : undefined);
-function NoteCard() {
+/**
+ * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
+ * person's verdict on a fix, a follow-up, and for a model's finding, whether the person agrees.
+ */
+export function NoteDetail() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
-  const W = 380;
-  // under the row of the feedback lane it sits in (the ruler and scenes are above), beside its start, kept inside the
-  // panel: a long thread lifts the card over the lanes above rather than running off the bottom
-  const top = computed(() => {
-    const n = note();
-    const lanes = RULER;
-    // on an element's block: under that track's row; on the feedback lane: under its row there
-    const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
-    const r = home ? rows[home.track] : undefined;
-    const y = r ? lanes + FEED + r.y + r.h - scrollY() : lanes + FEED + 4;
-    return Math.max(4, Math.min(y, areaH() - cardH() - 8));
-  });
-  const x = computed(() => {
-    const n = note();
-    return n ? Math.max(0, Math.min((n.t - left()) * pps(), width() - W - 8)) : 0;
-  });
   const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
   const judge = () => note()!.author === 'judge';
   return (
     <If when={note()}>
-      <View
-        class="absolute gap-(--space-2) rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3) shadow-lg"
-        style={{ top: top(), left: HEAD_W + 4 + x(), width: W }}
-        onLayout={(e) => cardH.set(e.bounds.size.height)}
-        testID="note-focus"
-      >
-        {/* who, when, on what */}
-        <View class="flex-row items-center gap-(--space-2)">
-          <Icon name={judge() ? 'sparkles' : 'message-square'} size={16} tone="muted-foreground" />
-          <Text class={`tabular-nums flex-1 truncate ${small}`}>
-            {`${judge() ? tr('common.ai_review') : note()!.author === 'human' ? tr('history.me') : note()!.author} · ${fmt(note()!.t, tl()?.fps ?? 30)}${note()!.to !== undefined ? ` – ${note()!.to!.toFixed(2)} s` : ''}${note()!.layer ? ` · ${note()!.layer}` : ''}${STATE(note()!.review ?? '') ?? (note()!.status === 'resolved' ? tr('timeline.state.resolved') : '')}`}
-          </Text>
-          <IconButton icon="quote" label={tr('common.quote')} size="sm" onPress={() => quote({ kind: 'note', composition: composition(), id: note()!.id })} />
-          <IconButton icon="x" label={tr('rail.close')} size="sm" onPress={() => focused.set(null)} />
-        </View>
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{note()!.text}</Text>
+      <View class="gap-(--space-2)" testID="note-focus">
         <If when={note()!.changed}>
           <Text class={small} testID="note-changed">
             {tr('timeline.note_changed', { n: note()!.changed })}
@@ -828,6 +793,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
       <Press
         onPress={() => {
           focused.set(n.id);
+          openSide('comments');
           seek(n.t);
         }}
         selected={focused() === n.id}
@@ -846,8 +812,11 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
   return (
     <Press
       onPress={() => {
-        // a mark is a note too (the same record): its card says when it is handled
-        if (timeline()?.notes.some((n) => n.id === e.id)) focused.set(e.id);
+        // a mark is a note too (the same record): its row in the feedback panel opens, and says when it is handled
+        if (timeline()?.notes.some((n) => n.id === e.id)) {
+          focused.set(e.id);
+          openSide('comments');
+        }
         seek(props.it.t);
       }}
       selected={focused() === e.id}
@@ -905,7 +874,10 @@ function Chooser() {
   const pick = (it: FeedItem) => {
     chooser.set(null);
     seek(it.t);
-    if (it.note) focused.set(it.note.id);
+    if (it.note) {
+      focused.set(it.note.id);
+      openSide('comments');
+    }
   };
   return (
     <If when={c()}>
@@ -1299,7 +1271,7 @@ export function TimelinePanel() {
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        <View class="relative flex-1" onLayout={(e) => areaH.set(e.bounds.size.height)} onPinch={pinch}>
+        <View class="relative flex-1" onPinch={pinch}>
           {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
           <View class="flex-row" onWheel={wheel}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
@@ -1385,7 +1357,6 @@ export function TimelinePanel() {
               testID="playhead-line"
             />
           </If>
-          <NoteCard />
           <Chooser />
         </View>
       </If>

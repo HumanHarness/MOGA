@@ -53,10 +53,10 @@ test('the side panel holds what was said before about the picked element', async
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // a tap on the element's block on the timeline picks it
   await app.drag('id:part-action-cta', { x: 1 });
-  await app.waitFor('id:feedback-side', { timeout: 5000 });
-  await app.waitFor('id:feedback-thread', { timeout: 5000 });
-  // the picture keeps its room: the side sits right of it
-  const side = app.layout('id:feedback-side')!,
+  await app.waitFor('id:feedback-compose', { timeout: 5000 });
+  await app.waitFor('id:comments-here-card', { timeout: 5000 });
+  // the picture keeps its room: the feedback panel comes up right of the preview, not inside it
+  const side = app.layout('id:feedback-compose')!,
     frame = app.layout('id:stage-frame')!;
   expect(frame.x + frame.width <= side.x).toBe(true);
   await app.wait(300);
@@ -75,10 +75,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.drag('id:part-action-cta', { x: 1 });
-    await app.waitFor('id:feedback-side', { timeout: 5000 });
+    await app.waitFor('id:feedback-compose', { timeout: 5000 });
     // no 批注 press first: the rating dimensions and the box to write in are in sight
     await app.waitFor('id:feedback-draft', { timeout: 3000 });
     expect(app.shows('id:rate-可读性')).toBe(true);
+    // 发表 shows once there is something to post
+    await app.type('id:feedback-draft', '节奏');
     expect(app.texts()).toContain('记下');
     await app.press('id:feedback-after');
     await app.wait(300);

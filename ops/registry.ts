@@ -10,8 +10,22 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
+import {
+  codebases,
+  checkCodebaseName,
+  cloneDir,
+  cloneRepo,
+  findCode,
+  inside,
+  isGitUrl,
+  nameFor,
+  repoName,
+  splitCodeId,
+  summarize,
+  type Codebase,
+} from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
@@ -19,8 +33,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
-import { listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
+import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
@@ -35,6 +49,7 @@ import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, wri
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -1120,7 +1135,7 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      'What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). Taste rules and cases speak in these names.',
+      "What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and its scene (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, scene: S.scene, layer: { type: 'string' } } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1128,6 +1143,59 @@ export const OPERATIONS: Operation[] = [
       return c.scenes
         .filter((s) => !i.scene || s.id === i.scene)
         .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+    },
+  },
+  {
+    name: 'list_features',
+    fr: 'FR3',
+    description:
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and scene, layer), each listed feature carries its current values there.',
+    input: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', description: "The person's feedback, in their words" },
+        composition: S.composition,
+        scene: S.scene,
+        layer: { type: 'string' },
+      },
+    },
+    positional: ['words'],
+    run: (ctx, i) => {
+      const measured: { scene: string; layer: string; features: Record<string, number | string> }[] = [];
+      if (i.composition) {
+        const c = ctx.project.compiled({ composition: i.composition });
+        for (const s of c.scenes.filter((x) => !i.scene || x.id === i.scene))
+          for (const l of s.layers.filter((x) => !i.layer || x.id === i.layer)) measured.push({ scene: s.id, layer: l.id, features: features(c, s, l) });
+      }
+      const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
+      const now = (name: string) => {
+        const at = measured.filter((m) => m.features[name] !== undefined);
+        if (!at.length) return {};
+        // a scene feature once per scene, a layer feature per layer
+        const seen = new Set<string>();
+        return {
+          now: at
+            .filter((m) => {
+              const k = name.startsWith('scene.') ? m.scene : `${m.scene}/${m.layer}`;
+              return !seen.has(k) && !!seen.add(k);
+            })
+            .map((m) => ({ scene: m.scene, ...(name.startsWith('scene.') ? {} : { layer: m.layer }), value: m.features[name] })),
+        };
+      };
+      const info = (name: string) => {
+        const f = DESIGN_FEATURES.find((x) => x.name === name);
+        if (!f) return {};
+        const { name: _, ...rest } = f;
+        return rest;
+      };
+      return {
+        ...(i.words
+          ? {
+              pointedAt: suggestFeatures(i.words, known).map((x) => ({ ...x, ...info(x.feature), ...now(x.feature) })),
+            }
+          : {}),
+        features: DESIGN_FEATURES.map((f) => ({ ...f, ...now(f.name) })),
+      };
     },
   },
   {
@@ -1169,6 +1237,182 @@ export const OPERATIONS: Operation[] = [
       if (broken.length) throw new Error(`the rule contradicts its own cases: ${broken.join('; ')}`);
       writeRule(ctx.project.dir, rule);
       return { rule, file: 'TASTE.md' };
+    },
+  },
+  {
+    name: 'put_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description:
+      "Write a lint rule as code, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure): lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`. check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. The module must load and check must run on every composition, or nothing is written. Returns what it finds on each composition now (with render, also the rules that read frames).",
+    input: {
+      type: 'object',
+      required: ['id', 'code'],
+      properties: {
+        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        code: { type: 'string', minLength: 1, description: 'The TypeScript module (erasable syntax only)' },
+        render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
+      },
+    },
+    run: async (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, i.code);
+      const undo = () => (before === null ? fs.rmSync(file, { force: true }) : fs.writeFileSync(file, before));
+      try {
+        const rule = await loadRule(file);
+        const found: Record<string, unknown[]> = {};
+        for (const n of ctx.project.list('compositions')) {
+          if (n.startsWith('zz-example-')) continue;
+          const tg = { composition: n };
+          const c = ctx.project.compiled(tg);
+          const hits = await runCodeRules(ctx, tg, c, !!i.render, [rule]);
+          const broken = hits.find((h) => / failed: /.test(h.message));
+          if (broken) throw new Error(`${broken.message} (on ${n})`);
+          found[n] = hits;
+        }
+        return { id: rule.id, file: path.relative(ctx.project.dir, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
+      } catch (e) {
+        undo();
+        throw new Error(`lint/${i.id}.ts not written: ${(e as Error).message.split('\n')[0]}`);
+      }
+    },
+  },
+  {
+    name: 'get_lint_rule',
+    fr: 'FR3',
+    description: 'A code rule (lint/<id>.ts): its source, description and severity; or, without id, every code rule and whether it loads.',
+    input: { type: 'object', properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: async (ctx, i) => {
+      if (!i.id)
+        return (await codeRules(ctx.project)).map((r) =>
+          'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
+        );
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}" (lint/${i.id}.ts)`);
+      const code = fs.readFileSync(file, 'utf8');
+      try {
+        const r = await loadRule(file);
+        return { id: r.id, file: path.relative(ctx.project.dir, file), description: r.description, severity: r.severity, frames: r.frames, code };
+      } catch (e) {
+        return { id: i.id, file: path.relative(ctx.project.dir, file), error: (e as Error).message.split('\n')[0], code };
+      }
+    },
+  },
+  {
+    name: 'delete_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description: 'Remove a code rule (lint/<id>.ts). Bad examples it guarded need another guard.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}"`);
+      fs.rmSync(file);
+      forget(ctx.project, { kind: 'rule', name: i.id });
+      return { removed: i.id };
+    },
+  },
+  {
+    name: 'read_item',
+    fr: 'FR1',
+    description:
+      'A library item that is text, as the Studio shows it in a document tab (an agent with file tools reads the files themselves): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['rule', 'skill', 'code'] }, name: { type: 'string', minLength: 1 } },
+    },
+    positional: ['kind', 'name'],
+    run: async (ctx, i) => {
+      const LANG: Record<string, string> = {
+        ts: 'typescript',
+        tsx: 'tsx',
+        js: 'javascript',
+        jsx: 'jsx',
+        mjs: 'javascript',
+        json: 'json',
+        css: 'css',
+        html: 'html',
+        yml: 'yaml',
+        yaml: 'yaml',
+        py: 'python',
+        rs: 'rust',
+        swift: 'swift',
+        kt: 'kotlin',
+        go: 'go',
+        sh: 'bash',
+        toml: 'toml',
+      };
+      const langOf = (f: string) => LANG[path.extname(f).slice(1).toLowerCase()] ?? '';
+      if (i.kind === 'skill') {
+        const k = ctx.chats.skills().find((x) => x.name === i.name);
+        if (!k) throw new Error(`no skill "${i.name}"`);
+        return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'code') {
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const f = inside(codebase, rel);
+        if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
+        if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
+        const text = fs.readFileSync(f, 'utf8');
+        const md = /\.(md|markdown|mdx)$/i.test(f);
+        return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
+      }
+      const taste = ctx.project.taste();
+      const r = taste.rules.find((x) => x.id === i.name);
+      if (!r) {
+        const file = ruleFile(ctx.project, i.name);
+        if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
+        return {
+          kind: 'rule',
+          name: i.name,
+          title: i.name,
+          format: 'code',
+          language: 'typescript',
+          text: fs.readFileSync(file, 'utf8'),
+          path: path.relative(ctx.project.dir, file),
+        };
+      }
+      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const lines = [
+        `# ${r.id}`,
+        '',
+        r.because ? `${r.because}\n` : '',
+        `- **量什么**：\`${r.feature}\``,
+        `- **边界**：${boundOf(r).slice(r.feature.length).trim()}`,
+        `- **严重程度**：${r.severity}`,
+        `- **写在**：${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : 'TASTE.md'}`,
+        `- **lint**：\`taste/${r.id}\``,
+        '',
+      ];
+      const cs = r.cases ?? [];
+      if (cs.length)
+        lines.push(
+          '## 来自这些例子',
+          '',
+          '| 例子 | 判断 | 当时的值 |',
+          '| --- | --- | --- |',
+          ...cs.map((k) => `| ${cell(k.id)} | ${k.verdict === 'good' ? '好' : '不好'} | ${cell(k.value)} |`),
+          '',
+        );
+      const hits: string[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n.startsWith('zz-example-')) continue;
+        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r]))
+          hits.push(`| ${cell(n)} | ${cell(x.scene ?? '')}${x.layer ? ' / ' + cell(x.layer) : ''} | ${cell(x.message)} |`);
+      }
+      lines.push(
+        '## 现在在哪里报问题',
+        '',
+        ...(hits.length ? ['| 合成 | 场景 / 图层 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
+        '',
+      );
+      return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   },
   {
@@ -2123,7 +2367,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -2267,6 +2511,30 @@ export const OPERATIONS: Operation[] = [
           detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
           folder: folderOf('skill', k.name),
           tags: [],
+        });
+      // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
+      const taste = ctx.project.taste();
+      for (const r of taste.rules) {
+        const cs = r.cases ?? [];
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: [r.severity, r.feature.split('.')[0]],
+          good: cs.filter((k) => k.verdict === 'good').length,
+          bad: cs.filter((k) => k.verdict === 'bad').length,
+        });
+      }
+      for (const r of describeRules(ctx.project))
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: ['code'],
         });
       for (const e of ex)
         rows.push({
@@ -2825,6 +3093,35 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -2914,7 +3211,22 @@ export const OPERATIONS: Operation[] = [
             required: ['kind', 'id'],
             properties: {
               kind: {
-                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+                enum: [
+                  'composition',
+                  'scene',
+                  'track',
+                  'layer',
+                  'asset',
+                  'example',
+                  'template',
+                  'note',
+                  'reference',
+                  'media',
+                  'codebase',
+                  'code',
+                  'site',
+                  'rule',
+                ],
               },
               id: { type: 'string' },
               scene: { type: 'string' },
@@ -3878,7 +4190,18 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
+export const ANY_PROJECT = new Set([
+  'list_projects',
+  'open_project',
+  'new_project',
+  'indexed_folders',
+  'index_folder',
+  'logs',
+  'export_logs',
+  'analytics',
+  'set_analytics',
+  'track',
+]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
@@ -3919,6 +4242,21 @@ function commitOf(ctx: Context, op: string, i: In) {
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+
+// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+const LINT_AFTER = new Set([
+  'put_asset',
+  'put_composition',
+  'new_composition',
+  'set_format',
+  'nest_composition',
+  'patch_composition',
+  'move_track',
+  'set_props',
+  'set_keyframe',
+  'set_motion',
+  'stagger_layers',
+]);
 
 export const registry = {
   operations: OPERATIONS,
@@ -3974,6 +4312,21 @@ export const registry = {
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
+    // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
+    // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
+    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+      const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
+      const there =
+        'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);
+      if (there)
+        try {
+          const r = await lint(ctx, { ...tg, render: false });
+          const worst = r.issues.filter((x) => x.severity !== 'review').slice(0, 12);
+          result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
+        } catch {
+          // a check that cannot run says nothing here; lint says why
+        }
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;

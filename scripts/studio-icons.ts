@@ -16,6 +16,7 @@ export const ICONS = [
   'folder-code',
   'file-code',
   'globe',
+  'ruler',
   'arrow-up',
   'bot',
   'user',
