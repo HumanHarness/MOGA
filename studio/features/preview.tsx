@@ -18,7 +18,7 @@ import {
   type WebViewRef,
   type JSX,
 } from 'nsh';
-import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider } from 'nsh/base';
+import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
 import { Picker, SplitButton } from '../ui/select';
 import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
@@ -43,6 +43,7 @@ import {
   reference,
   references,
   mediaFile,
+  docItem,
   lint,
   mode,
   openTab,
@@ -868,10 +869,20 @@ function DimensionChip(props: { id: string; name: string }) {
 }
 
 const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare', media: 'image' };
+const KIND_ICON: Record<Tab['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  reference: 'video',
+  compare: 'git-compare',
+  media: 'image',
+  doc: 'file-code',
+};
+/** A doc tab's icon, by what it shows: a rule, a skill, a code file. */
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
-const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
+const tabIcon = (t: Tab): IconName =>
+  t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : t.kind === 'doc' ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code') : KIND_ICON[t.kind];
 
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
@@ -928,7 +939,9 @@ function Tabs() {
           ? (t.compare?.title ?? tr('preview.kind.compare'))
           : t.kind === 'media'
             ? t.name.slice(t.name.lastIndexOf('/') + 1)
-            : t.name;
+            : t.kind === 'doc'
+              ? docTitle(t.name)
+              : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -1040,7 +1053,9 @@ function Tabs() {
 }
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
-const showing = computed(() => !!(composition() || asset() || reference() || mediaFile()));
+const showing = computed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
+/** A tab with nothing to play or check: a picture or sound, or a text. */
+const still = () => !!(mediaFile() || docItem());
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -1104,10 +1119,10 @@ function Toolbar() {
         <FormatChip />
       </If>
       <ReviewChip />
-      <If when={showing() && !reference() && !mediaFile()}>
+      <If when={showing() && !reference() && !still()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
-      <If when={composition() && !reference() && !mediaFile()}>
+      <If when={composition() && !reference() && !still()}>
         <ExportButton />
       </If>
     </PanelHeader>
@@ -1184,6 +1199,61 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
 const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
 
 /** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
+/** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
+const docTitle = (item: string) => {
+  const [kind, ...rest] = item.split(':');
+  const name = rest.join(':');
+  return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
+};
+type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
+// a document at reading size: body text, headings that step down, tables and code at the body's small size
+const DOC_MD = {
+  paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
+  heading: 'mt-(--space-4) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold',
+  list: 'gap-(--space-1)',
+  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+  codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+};
+function wrapCode(b: TextViewBlock): TextViewBlock {
+  if (b.type === 'codeBlock') return { ...b, wrap: true };
+  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
+  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
+  return b;
+}
+/** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
+function DocStage(props: { item: string }) {
+  const doc = signal<DocText | null>(null);
+  const failed = signal('');
+  effect(() => {
+    const [kind, ...rest] = props.item.split(':');
+    doc.set(null);
+    failed.set('');
+    op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
+  });
+  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
+  const page = (): TextViewDocument => {
+    const d = doc();
+    if (!d) return { blocks: [] };
+    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
+    const md = TextView.parse(d.text);
+    return { ...md, blocks: md.blocks.map(wrapCode) };
+  };
+  return (
+    <View class="flex-1 pl-(--space-3)" testID="doc-stage">
+      <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
+        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
+          <If when={doc()?.path}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
+              {doc()?.path ?? ''}
+            </Text>
+          </If>
+          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
+        </Scroll>
+      </If>
+    </View>
+  );
+}
+
 function MediaStage(props: { path: string }) {
   const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
   const mine = () => held() === props.path;
@@ -1307,7 +1377,7 @@ export function PreviewPane() {
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
-        <If when={!mediaFile()} else={<MediaStage path={mediaFile()} />}>
+        <If when={!still()} else={docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}>
           <View class="flex-1">
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
@@ -1379,7 +1449,7 @@ export function PreviewPane() {
         </If>
         {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
             always in a compare tab, where it holds how the two are looked at and the verdicts */}
-        <If when={showing() && !mediaFile() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
+        <If when={showing() && !still() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
           <ReviewSide />
         </If>
       </View>

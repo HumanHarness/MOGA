@@ -2,12 +2,15 @@
 //
 //   features()  what can be measured about a layer (or its scene) from the document: its entrance (preset, delay,
 //               spring, overshoot, settle, speed, distance), text (size, length, split, stagger, typing rate), blur,
-//               press, and the scene's transition and length. Every case and every rule speaks in these names.
+//               press, the scene's transition and length, and its colour and layout (core/design-features.ts:
+//               OKLCH, distance from the brand, contrast, edge, gap, alignment, fill, balance, type scale). Every
+//               case and every rule speaks in these names.
 //   checkRules() the rules in TASTE.md, applied to every layer (taste/<id> issues).
 //   distill()   bad cases against good cases, feature by feature: a feature on which every bad case lies beyond every
 //               good one becomes a proposed rule (a max or min halfway between, or the bad names to avoid), with the
 //               cases it came from, so it can be checked against them for as long as it lives.
 import { resolve } from './core.ts';
+import { layerDesign, sceneDesign } from './design-features.ts';
 import { layerMoves, unitTail } from './lint.ts';
 import type { Compiled, CompiledLayer, CompiledScene, Issue, Note, TasteRule } from './types.ts';
 
@@ -24,6 +27,8 @@ export function sceneFeatures(c: Compiled, s: CompiledScene): Features {
     'scene.length': round(s.end - s.start),
     'scene.layers': s.layers.length,
     ...(c.scenes[s.index + 1]?.transition ? { 'scene.out': c.scenes[s.index + 1].transition!.type } : {}),
+    // its colours and layout: background, hue families, strongest chroma, fill, balance, margin, type scale
+    ...sceneDesign(c, s).scene,
   };
 }
 
@@ -75,6 +80,8 @@ export function features(c: Compiled, s: CompiledScene, l: CompiledLayer): Featu
     if (l.typing) f['typing.cps'] = l.typing.cps;
   }
   if (l.type === 'component') f['component.tag'] = String(l.props.tag || '');
+  // its colour (OKLCH, distance from the brand, contrast) and where it sits (edge, gap, alignment, area)
+  Object.assign(f, layerDesign(c, s, l));
   return f;
 }
 
@@ -159,24 +166,194 @@ export function casesOf(c: Compiled, composition: string, notes: Note[] = c.doc.
 
 export type Proposal = { rule: TasteRule; support: number; margin: number; hinted: number; why: string; bad: string[]; good: string[] };
 
-// What a layer is, not how it is done: never a taste rule on its own (it only tells good and bad apart by accident)
-const IDENTITY = /^(layer\.type|component\.tag|text\.chars|scene\.layers)$/;
-// Words in the person's notes that point at a feature ("bounces" → overshoot), in English and Chinese
+// What a layer is, not how it is done: never a taste rule on its own (it only tells good and bad apart by accident).
+// A hue in degrees is circular, so a bound halfway between is meaningless: color.family and color.hueOffBrand say it.
+const IDENTITY = /^(layer\.type|component\.tag|text\.chars|scene\.layers|color\.hue)$/;
+// Words in the person's notes that point at a feature ("bounces" → overshoot, "土" → chroma), in English and Chinese
 const HINTS: [RegExp, RegExp][] = [
   [/bounc|pop|spring|overshoot|wobbl|jelly|弹|晃|抖|蹦/i, /\.(overshoot|bounce|damping|stiffness|preset)$/],
   [/slow|drag|sluggish|late|long|慢|拖|久|晚/i, /\.(settle|at|afterCut)$|stagger|unitTail|scene\.length/],
   [/fast|rush|jerk|abrupt|快|急|突兀|太猛/i, /peakSpeed|stiffness|\.settle$|inDur|typing\.cps/],
   [/early|before|premature|早|提前/i, /afterCut|\.at$|scene\.(in|out)/],
-  [/small|tiny|read|小|看不清/i, /text\.size/],
+  [/small|tiny|read|小|看不清/i, /text\.size|color\.contrast/],
   [/blur|soft|fuzzy|focus|糊|模糊|虚/i, /blur\.peak/],
   [/far|distance|jump|远|跳/i, /distance/],
   [/typ|打字/i, /typing\.cps/],
   [/letter|char|one block|as a block|逐字|每个字|一排|整行|一起/i, /text\.(split|stagger|unitTail)|enter\.preset/],
   [/cut|transition|转场|切/i, /scene\.(in|out|inDur)/],
+  // colour
+  [/muddy|dull|dirty|drab|gr[ae]y|washed|faded|土|脏|灰|闷|暗淡|发灰|旧/i, /color\.(chroma|lightness|family)|scene\.(chromaMax|bgChroma|bgLightness)/],
+  [/garish|loud|saturat|neon|vivid|harsh|艳|刺眼|扎眼|荧光|太跳/i, /color\.chroma|scene\.chromaMax/],
+  [/too many colou?rs|colou?rful|rainbow|花哨|太花|杂|颜色多|颜色太多/i, /scene\.hues|color\.family/],
+  [/brand|on-brand|off-brand|跑偏|品牌|不像我们/i, /color\.(brandDistance|hueOffBrand|token)/],
+  [/contrast|legib|readab|washes out|对比|读不清|看不见/i, /color\.contrast/],
+  [/too dark|too bright|gloomy|太暗|太亮|偏暗|偏亮|黑乎乎/i, /color\.lightness|scene\.bgLightness/],
+  // layout
+  [/crowd|cramp|tight|busy|packed|挤|拥挤|太满|塞|密/i, /layout\.(gap|edge)|scene\.(fill|margin)/],
+  [/empty|sparse|bare|lonely|空|太散|稀|空洞|单薄/i, /scene\.fill|layout\.area/],
+  [/align|crooked|misalign|ragged|歪|不齐|没对齐|对不齐/i, /layout\.alignOff/],
+  [/unbalanced|lopsided|off.?cent|heavy on|重心|偏一边|不平衡|失衡/i, /scene\.balance/],
+  [/edge|margin|bleed|贴边|靠边|边距|出血/i, /layout\.edge|scene\.margin/],
+  [/hierarch|flat|same size|headline|层级|主次|一样大|标题不突出/i, /scene\.(typeRatio|typeSizes)|text\.size/],
 ];
 // how strongly the words point at a feature: the number of hint words found, over the groups that name it
 const hinted = (feature: string, texts: string[]) =>
   HINTS.reduce((n, [w, f]) => (f.test(feature) ? n + texts.reduce((k, t) => k + (t.match(new RegExp(w.source, 'gi')) || []).length, 0) : n), 0);
+
+/** One measurable feature, as the agent explains it to a person and turns it into variants. */
+export type FeatureInfo = {
+  name: string;
+  /** layer: measured on each layer; scene: once per scene. */
+  of: 'layer' | 'scene';
+  unit: string;
+  /** What it measures, in Chinese, as said to a person. */
+  zh: string;
+  /** How to make two or three variants that differ in this feature alone. */
+  vary: string;
+};
+
+/** The colour and layout features (motion and text are in the features op's description), for guiding a person from words to a rule. */
+export const DESIGN_FEATURES: FeatureInfo[] = [
+  {
+    name: 'color.chroma',
+    of: 'layer',
+    unit: 'OKLCH C, 0 grey … 0.37',
+    zh: '彩度：越低越灰、越「土」，越高越艳',
+    vary: 'the same hue and lightness at chroma about 0.05, 0.11 and 0.17 (a project colour token for each)',
+  },
+  {
+    name: 'color.lightness',
+    of: 'layer',
+    unit: 'OKLCH L, 0 black … 1 white',
+    zh: '明度：偏暗显得闷，偏亮显得飘',
+    vary: 'the same hue and chroma at lightness 0.45, 0.6 and 0.75',
+  },
+  {
+    name: 'color.family',
+    of: 'layer',
+    unit: 'name (neutral, brown, red, orange, yellow, green, cyan, blue, purple, pink)',
+    zh: '色相家族：暗而弱的橙黄算 brown，是常说的「土」',
+    vary: 'the same lightness and chroma in two or three hue families',
+  },
+  {
+    name: 'color.brandDistance',
+    of: 'layer',
+    unit: 'ΔE OKLab × 100 to the nearest brand colour (2 is barely visible)',
+    zh: '离品牌主色多远：越大越「不像我们」',
+    vary: 'the brand colour itself, a near tint, and the current colour',
+  },
+  {
+    name: 'color.hueOffBrand',
+    of: 'layer',
+    unit: 'degrees of hue from the nearest brand hue',
+    zh: '色相偏离品牌色多少度',
+    vary: 'the brand hue, ±30° and ±60°',
+  },
+  {
+    name: 'color.token',
+    of: 'layer',
+    unit: 'token name, or raw',
+    zh: '用的是哪个颜色令牌（raw 是手写颜色）',
+    vary: 'two or three scheme tokens (primary, tertiary, a container)',
+  },
+  {
+    name: 'color.contrast',
+    of: 'layer',
+    unit: 'WCAG ratio of a text against what is behind it',
+    zh: '文字和背后颜色的对比度，4.5 以上才好读',
+    vary: 'the text colour, or the surface behind it, one step darker or lighter',
+  },
+  {
+    name: 'scene.bgLightness',
+    of: 'scene',
+    unit: 'OKLCH L of the background',
+    zh: '背景明度',
+    vary: 'surface, surface-container-high and a key colour as the background',
+  },
+  {
+    name: 'scene.bgChroma',
+    of: 'scene',
+    unit: 'OKLCH C of the background',
+    zh: '背景彩度：灰底还是有色底',
+    vary: 'a neutral surface, a tonal container, the key colour',
+  },
+  {
+    name: 'scene.hues',
+    of: 'scene',
+    unit: 'count of hue families in the scene',
+    zh: '一个画面里用了几种色相，多了就「花」',
+    vary: 'one, two and three hue families (recolour the extra ones to the brand colour)',
+  },
+  {
+    name: 'scene.chromaMax',
+    of: 'scene',
+    unit: 'highest OKLCH C in the scene',
+    zh: '画面里最艳的那个颜色有多艳',
+    vary: 'cap the loudest colour at chroma 0.1, 0.15, 0.2',
+  },
+  {
+    name: 'layout.edge',
+    of: 'layer',
+    unit: 'px at 1080p from the frame edge (negative: off the frame)',
+    zh: '离画面边缘的距离，太小显得贴边',
+    vary: 'move or scale it to 48, 96 and 144 px from the edge',
+  },
+  {
+    name: 'layout.gap',
+    of: 'layer',
+    unit: 'px at 1080p to the nearest separate element',
+    zh: '和最近的元素隔多远，太小显得挤',
+    vary: 'spacing of 16, 32 and 64 px between the elements',
+  },
+  {
+    name: 'layout.alignOff',
+    of: 'layer',
+    unit: 'px at 1080p to the nearest shared edge or centre line',
+    zh: '离最近的对齐线差几像素，0 是对齐',
+    vary: 'aligned (0), and nudged 12 and 40 px',
+  },
+  { name: 'layout.area', of: 'layer', unit: 'share of the frame its box covers', zh: '占画面的面积比例', vary: 'scale 0.8, 1 and 1.25' },
+  {
+    name: 'scene.fill',
+    of: 'scene',
+    unit: 'share of the frame any element covers',
+    zh: '画面填充率：低了「空」，高了「满」',
+    vary: 'scale the group so it fills about 25%, 40% and 60%',
+  },
+  {
+    name: 'scene.balance',
+    of: 'scene',
+    unit: 'visual weight off the centre, 0 centred … 1 in a corner',
+    zh: '视觉重心偏离中心多少',
+    vary: 'the heaviest element centred, a third off, and to one side',
+  },
+  {
+    name: 'scene.margin',
+    of: 'scene',
+    unit: 'px at 1080p: the closest any element comes to the edge',
+    zh: '整个画面的安全边距',
+    vary: 'everything inside 48, 96 and 144 px of the edge',
+  },
+  {
+    name: 'scene.typeRatio',
+    of: 'scene',
+    unit: 'largest text size over the next size',
+    zh: '标题和下一级文字的字号比：小了没层次',
+    vary: 'ratios 1.25, 1.6 and 2 (change the headline size)',
+  },
+  { name: 'scene.typeSizes', of: 'scene', unit: 'count of distinct text sizes', zh: '一个画面里有几种字号', vary: 'two, three and four sizes' },
+];
+
+/**
+ * Which features a person's words point at, strongest first: what to ask about when feedback is vague ("颜色有点土"
+ * → chroma, lightness, hue family). Every feature the hints name, motion ones included.
+ */
+export function suggestFeatures(words: string, known: string[]): { feature: string; hits: number }[] {
+  return known
+    .map((feature) => ({ feature, hits: hinted(feature, [words]) }))
+    .filter((x) => x.hits > 0 && !IDENTITY.test(x.feature))
+    .sort((a, b) => b.hits - a.hits || a.feature.localeCompare(b.feature));
+}
 
 /**
  * Proposed rules from cases: for each feature measured on at least one bad and one good case, a bound that every
