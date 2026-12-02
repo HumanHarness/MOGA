@@ -493,14 +493,16 @@ async function copyCommand() {
 const openLink = (url: string) => void openUrl(url).catch(() => {});
 
 /** The app's own MOGA is being unpacked or started: a moment, the first time a little longer. */
+/** The wall clock, read off render (the starting card's timer ticks it). */
+const wallClock = () => Date.now();
 const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting';
 
 function StartingMoga() {
   // the time it has taken, once it is long enough to wonder about
-  const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 1000);
+  const now = signal(0);
+  const timer = setInterval(() => now.set(wallClock()), 1000);
   cleanup(() => clearInterval(timer));
-  const seconds = () => Math.max(0, Math.round((now() - engineSince()) / 1000));
+  const seconds = () => (now() ? Math.max(0, Math.round((now() - engineSince()) / 1000)) : 0);
   const label = () => {
     const s = engineStep();
     if (!s.first) return tr('beta.engine_starting');
