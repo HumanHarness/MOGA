@@ -483,6 +483,10 @@ docker build -t moga https://github.com/HumanHarness/MOGA.git
 claude mcp add moga -s user -- docker run -i --rm -v moga-projects:/root/.moga moga
 ```
 
+MOGA 已收录在 Glama，可以在那里浏览它的工具、查看质量评分：
+
+<a href="https://glama.ai/mcp/servers/HumanHarness/MOGA"><img width="380" height="200" src="https://glama.ai/mcp/servers/HumanHarness/MOGA/badges/card.svg" alt="MOGA MCP server on Glama" /></a>
+
 ## 项目结构
 
 ```
