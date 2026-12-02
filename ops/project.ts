@@ -347,7 +347,11 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;
     } else if (op.op === 'replace') {
-      if (!(idx in parent)) throw missing(op.path, at, last, parent);
+      if (!(idx in parent)) {
+        const e = missing(op.path, at, last, parent);
+        // RFC 6902: replace needs the key to be there; a new one is set with add
+        throw Array.isArray(parent) ? e : new Error(`${e.message}; to set a key that is not there yet, use op "add"`);
+      }
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(idx, 1);

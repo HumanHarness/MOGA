@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { unquoteJson } from '../ops/registry.ts';
 import { applyPatch, Project } from '../ops/project.ts';
+import { hexOf } from '../ops/code-rules.ts';
 
 test('a 429 or 5xx from the model service is retried before the turn fails', async (t) => {
   const was = RETRY.ms;
@@ -94,4 +95,17 @@ test('one item where a list is wanted becomes a list of one', () => {
   const schema = { properties: { kind: { type: 'array' }, q: { type: 'string' } } };
   assert.deepEqual(unquoteJson({ q: 'x', kind: 'rule' }, schema), { q: 'x', kind: ['rule'] });
   assert.equal(unquoteJson({ q: 'x' }, schema), null);
+});
+
+test('replace of a key that is not there says to add it', () => {
+  assert.throws(
+    () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),
+    /there: x\); to set a key that is not there yet, use op "add"/,
+  );
+});
+
+test("a code rule's colour helpers take a pixel as frames give it", () => {
+  assert.equal(hexOf([26, 115, 232, 255]), '#1a73e8');
+  assert.equal(hexOf('#ffffff'), '#ffffff');
+  assert.throws(() => hexOf(42 as unknown as string), /hex string .* or a pixel/);
 });

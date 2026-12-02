@@ -45,7 +45,13 @@ export type RuleInput = {
   scenes: Compiled['scenes'];
   /** Every feature of a layer (as features lists it), or of a scene with no layer. */
   features(scene: string, layer?: string): Features;
-  color: { oklch: typeof oklch; deltaE: typeof deltaE; contrast: typeof contrastRatio; family: (hex: string) => string };
+  /** Colour helpers; a colour is a hex string or a pixel as frames give it ([r, g, b] or [r, g, b, a], 0–255). */
+  color: {
+    oklch: (c: Color) => ReturnType<typeof oklch>;
+    deltaE: (a: Color, b: Color) => number;
+    contrast: (a: Color, b: Color) => number;
+    family: (c: Color) => string;
+  };
   /** A layer's box at rest in composition pixels (text estimated), or null. */
   box(scene: string, layer: string): { x: number; y: number; w: number; h: number } | null;
   /** The painted frames the rule asked for; empty when lint runs without rendering. */
@@ -62,6 +68,24 @@ export type CodeRule = {
 };
 
 const SEVERITIES = ['error', 'warn', 'review'];
+type Color = string | readonly number[];
+/** A colour as the helpers take it: a hex string as it is, a pixel ([r, g, b(, a)]) as its hex. */
+export function hexOf(c: Color): string {
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c) && c.length >= 3)
+    return (
+      '#' +
+      c
+        .slice(0, 3)
+        .map((v) =>
+          Math.max(0, Math.min(255, Math.round(Number(v))))
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')
+    );
+  throw new Error(`a colour is a hex string ("#1a73e8") or a pixel ([r, g, b]), not ${JSON.stringify(c)}`);
+}
 
 /** The rule's module. Node imports the file (stripping its types); the web version's files live in browser storage,
  * which import() cannot reach, so it imports the file's text instead, as JavaScript: a tab has no TypeScript. */
@@ -178,7 +202,12 @@ export async function runCodeRules(
       if (!l) throw new Error(`no layer "${lid}" in scene "${sid}"`);
       return features(c, s, l);
     },
-    color: { oklch, deltaE, contrast: contrastRatio, family: (hex) => hueFamily(oklch(hex)) },
+    color: {
+      oklch: (c) => oklch(hexOf(c)),
+      deltaE: (a, b) => deltaE(hexOf(a), hexOf(b)),
+      contrast: (a, b) => contrastRatio(hexOf(a), hexOf(b)),
+      family: (c) => hueFamily(oklch(hexOf(c))),
+    },
     box: (sid, lid) => {
       const l = scene(sid).layers.find((x) => x.id === lid);
       const b = l ? layerBox(c, l) : null;
