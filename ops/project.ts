@@ -314,7 +314,8 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
     // JSON documents are untyped trees here; the result is validated by compiling it
     let parent: any = out;
     for (const k of keys) {
-      if (parent[k] === undefined) throw new Error(`patch path ${op.path} does not exist`);
+      if (parent[k] === undefined)
+        throw new Error(`patch path ${op.path} does not exist (its parent ${k} is missing: add it first, or set a layer's props with set_props)`);
       parent = parent[k];
     }
     const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : Number(last)) : last;
@@ -322,7 +323,10 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;
     } else if (op.op === 'replace') {
-      if (!(idx in parent)) throw new Error(`patch path ${op.path} does not exist`);
+      if (!(idx in parent))
+        throw new Error(
+          `patch path ${op.path} does not exist ("replace" needs a value already there; "add" sets one, e.g. a prop the layer takes from its asset, or use set_props)`,
+        );
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(idx, 1);

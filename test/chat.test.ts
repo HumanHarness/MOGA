@@ -92,6 +92,11 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
+  // the composition comes as an index of what is in it now, with the assets and token values it uses
+  assert.match(prompt, /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\nintro 0–2\.667s\n  kicker \(rect\) \/scenes\/0\/layers\/0 /);
+  assert.match(prompt, /\n  cta \(ctaButton\) \/scenes\/2\/layers\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
+  assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
+  assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
   assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" scene="action" scene-time="0.867">/);
   assert.match(prompt, /<layer id="cta" scene="action" path="\/scenes\/2\/layers\/1">\{"use":"ctaButton","props":\{"y":620\}/);
@@ -126,6 +131,8 @@ test('a second message carries the conversation so far, quoting the agent', asyn
   assert.match(prompt, /<moment composition="teaser" t="6.200" region="[^"]+" layers="cta"\/>/);
   assert.doesNotMatch(prompt, /One `mark_example` per judgement/);
   assert.doesNotMatch(prompt, /path="\/scenes\/2\/layers\/1"/);
+  // only the latest message carries the index
+  assert.equal(prompt.match(/<composition-now /g)?.length, 1);
   // a turn sends the operations editing needs and load_tools, not all of them
   const names = seen[0].body.tools.map((t: any) => t.function.name);
   assert.ok(names.includes('set_props') && names.includes('load_tools') && !names.includes('chat_send') && !names.includes('distill'), names.join(' '));

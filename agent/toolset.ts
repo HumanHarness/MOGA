@@ -22,10 +22,6 @@ export const CORE = [
   'list_motion',
   'list_tokens',
   'search',
-  'lookup',
-  'mark_example',
-  'list_notes',
-  'undo',
 ];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
@@ -46,7 +42,7 @@ export function gist(description = ''): string {
   const s = description.replace(/\s+/g, ' ').trim();
   const end = s.search(/[.;](\s|$)/);
   const first = end > 0 ? s.slice(0, end) : s;
-  return first.length > 80 ? first.slice(0, 77).replace(/\s+\S*$/, '') + '…' : first;
+  return first.length > 56 ? first.slice(0, 53).replace(/\s+\S*$/, '') + '…' : first;
 }
 
 export type Toolset = {

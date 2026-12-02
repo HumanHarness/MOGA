@@ -12,12 +12,26 @@ import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const TURNS: { text: string; quotes?: any[] }[] = process.argv[2]
+type Doc = { scenes: { id: string; layers: { id: string; props?: Record<string, unknown>; motion?: unknown[] }[] }[] };
+const layer = (d: Doc, id: string) => d.scenes.flatMap((s) => s.layers).find((l) => l.id === id);
+/** Each turn, and (for the default ones) whether the composition afterwards does what was asked. */
+const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = process.argv[2]
   ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
   : [
-      { text: '开头的标题 Team of Bots 太小了，放大一点' },
-      { text: '第二幕三张卡片的颜色再亮一点' },
-      { text: '这个按钮出现得太突然了，柔和一点', quotes: [{ kind: 'moment', composition: 'teaser', t: 5.9, layers: ['cta'] }] },
+      // the headline's size comes from its asset (112): it now has a bigger one of its own
+      { text: '开头的标题 Team of Bots 太小了，放大一点', done: (d) => Number(String(layer(d, 'headline')?.props?.fontSize).replace(/\D/g, '')) > 112 },
+      {
+        text: '第二幕三张卡片的颜色再亮一点',
+        done: (d) =>
+          ['card1', 'card2', 'card3'].every(
+            (c, k) => layer(d, c)?.props?.fill !== ['{md.sys.color.primary}', '{md.sys.color.tertiary}', '{md.sys.color.secondary}'][k],
+          ),
+      },
+      {
+        text: '这个按钮出现得太突然了，柔和一点',
+        quotes: [{ kind: 'moment', composition: 'teaser', t: 5.9, layers: ['cta'] }],
+        done: (d) => JSON.stringify(layer(d, 'cta')?.motion?.[0]) !== JSON.stringify({ use: 'pop', at: 0.5 }),
+      },
     ];
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
@@ -53,7 +67,8 @@ ENGINES.deepseek.turn = (i, on) => {
   });
 };
 
-const chats = new Chats(new Project(dir), REPO);
+const project = new Project(dir);
+const chats = new Chats(project, REPO);
 const chat = chats.create('deepseek', 'teaser');
 const report = [];
 for (const m of TURNS) {
@@ -62,10 +77,21 @@ for (const m of TURNS) {
   const t0 = Date.now();
   const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes: m.quotes });
   const input = requests.reduce((a, r) => a + r.input, 0);
-  report.push({ text: m.text, status: reply.status, error: reply.error, s: Math.round((Date.now() - t0) / 1000), input, requests, answers, reply: reply.text });
+  const done = m.done ? m.done(project.get('compositions', 'teaser') as unknown as Doc) : undefined;
+  report.push({
+    text: m.text,
+    status: reply.status,
+    error: reply.error,
+    done,
+    s: Math.round((Date.now() - t0) / 1000),
+    input,
+    requests,
+    answers,
+    reply: reply.text,
+  });
   console.log(
     `${m.text.slice(0, 24).padEnd(26)} ${String(requests.length).padStart(2)} requests  ${String(input).padStart(7)} input  ` +
-      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools  ${report.at(-1)!.s}s  ${reply.status}`,
+      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => a.tool).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
   );
 }
 const out = path.join(REPO, 'out/bench/agent-tokens.json');

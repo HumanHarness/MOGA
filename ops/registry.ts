@@ -457,6 +457,13 @@ function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) 
   ctx.project.get('compositions', composition); // a composition that is not there says so
   return onFeedback(ctx.project, composition, id, fn);
 }
+/** A layer by its id alone, when only one scene has it. */
+const layerAnywhere = (doc: Doc, layer: string): Layer => {
+  const found = (doc.scenes || []).flatMap((s) => (s.layers || []).filter((l) => l.id === layer).map((l) => ({ s: s.id, l })));
+  if (!found.length) throw new Error(`layer "${layer}" not found`);
+  if (found.length > 1) throw new Error(`layer "${layer}" is in scenes ${found.map((f) => f.s).join(', ')}: name the scene`);
+  return found[0].l;
+};
 const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
   const s = (doc.scenes || []).find((x) => x.id === scene);
   if (!s) throw new Error(`scene "${scene}" not found`);
@@ -551,10 +558,27 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_composition',
     fr: 'FR1',
-    description: 'Read one composition document (scenes, layers, keyframe segments). Its review notes are in list_notes.',
-    input: { type: 'object', required: ['name'], properties: { name: S.name } },
+    description:
+      'Read one composition document (scenes, layers, keyframe segments), or only one scene or one layer of it (with its JSON Patch path). Its review notes are in list_notes.',
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: S.name, scene: { type: 'string', description: 'Only this scene' }, layer: { type: 'string', description: 'Only this layer' } },
+    },
     positional: ['name'],
-    run: (ctx, i) => ctx.project.get('compositions', i.name),
+    run: (ctx, i) => {
+      const doc = ctx.project.get('compositions', i.name);
+      if (!i.scene && !i.layer) return doc;
+      const scenes = doc.scenes ?? [];
+      for (const [si, sc] of scenes.entries()) {
+        if (i.layer) {
+          if (i.scene && sc.id !== i.scene) continue;
+          const li = (sc.layers ?? []).findIndex((l) => l.id === i.layer);
+          if (li >= 0) return { scene: sc.id, path: `/scenes/${si}/layers/${li}`, layer: sc.layers![li] };
+        } else if (sc.id === i.scene) return { path: `/scenes/${si}`, scene: sc };
+      }
+      throw new Error(`no ${i.layer ? `layer "${i.layer}"` : `scene "${i.scene}"`} in ${i.name} (scenes: ${scenes.map((x) => x.id).join(', ')})`);
+    },
   },
   {
     name: 'list_tokens',
@@ -1001,18 +1025,39 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'set_props',
     fr: 'FR1',
-    description: 'Set static props on a layer (merged over its asset). Values may be token refs like "{md.sys.color.primary}".',
+    description:
+      'Set static props on a layer, or on several layers at once with layers (each merged over what the layer has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}". scene may be left out when the layer id is used once in the composition.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'scene', 'layer', 'props'],
-      properties: { composition: S.composition, scene: { type: 'string' }, layer: { type: 'string' }, props: { type: 'object' } },
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        scene: { type: 'string' },
+        layer: { type: 'string' },
+        props: { type: 'object' },
+        layers: {
+          type: 'array',
+          description: 'Several layers in one change, instead of scene, layer and props',
+          items: {
+            type: 'object',
+            required: ['layer', 'props'],
+            properties: { scene: { type: 'string' }, layer: { type: 'string' }, props: { type: 'object' } },
+          },
+        },
+      },
     },
-    run: (ctx, i) =>
-      mutateComposition(ctx, i.composition, (d) => {
-        const l = layerIn(d, i.scene, i.layer);
-        l.props = { ...l.props, ...i.props };
-      }),
+    run: (ctx, i) => {
+      const each: { scene?: string; layer: string; props: Layer['props'] }[] =
+        i.layers ?? (i.layer && i.props ? [{ scene: i.scene, layer: i.layer, props: i.props }] : []);
+      if (!each.length) throw new Error('set_props takes layer and props, or layers: [{ layer, props, scene? }]');
+      return mutateComposition(ctx, i.composition, (d) => {
+        for (const x of each) {
+          const l = x.scene ? layerIn(d, x.scene, x.layer) : layerAnywhere(d, x.layer);
+          l.props = { ...l.props, ...x.props };
+        }
+      });
+    },
   },
   {
     name: 'set_keyframe',
