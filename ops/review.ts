@@ -7,10 +7,12 @@
 // as pictures, not only as values.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asset, Doc } from '../core/types.ts';
+import type { Asset, Attempt, Doc } from '../core/types.ts';
 import * as history from './history.ts';
 import type { FieldChange } from './history.ts';
-import { valueAt } from './trail.ts';
+import { keepOf, valueAt } from './trail.ts';
+import { statusOf } from './feedback.ts';
+import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
@@ -49,6 +51,18 @@ export type Unit = {
   note?: string;
   /** A layer that went from one scene to another (like a renamed file in a code diff): the scene it was in. */
   was?: { scene: string };
+  /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
+  feedback?: FeedbackLink[];
+};
+/** A piece of feedback a change answers, with enough to show it beside the change. */
+export type FeedbackLink = {
+  id: string;
+  text: string;
+  status: 'open' | 'resolved';
+  verdict?: 'good' | 'bad';
+  author: string;
+  /** The composition it was said on (where review_note marks it resolved). */
+  composition?: string;
 };
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
@@ -258,6 +272,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
     }
   }
   pairMoves(units);
+  const links = linksOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
   const current = (file: string) => {
@@ -285,6 +300,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+          ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
       })
       .sort(
@@ -459,4 +475,148 @@ export function batches(p: Project, o: { limit?: number; pending?: boolean } = {
     });
   }
   return out;
+}
+
+// ---- which feedback a change answers, and what keeping it means for that feedback
+/** The units a commit changed, by id. */
+function touched(p: Project, c: history.Commit): string[] {
+  if (!c.parent) return [];
+  const ids = new Set<string>();
+  for (const f of history.diff(p, c.parent, c.id).files) {
+    if (f.status !== 'changed' || !f.path.endsWith('.json')) {
+      const u = unitOf(f.path, '/');
+      if (u) ids.add(u.id);
+      continue;
+    }
+    for (const x of f.changes) {
+      const u = unitOf(f.path, x.path);
+      if (u) ids.add(u.id);
+    }
+  }
+  return [...ids];
+}
+/** Whether a piece of feedback is about this element: the same layer, scene, composition or asset. */
+function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer'>): boolean {
+  if (e.asset && !e.composition) return u.asset === e.asset;
+  if (e.composition !== u.composition) return false;
+  if (e.layer) return u.layer === e.layer && (!e.scene || u.scene === e.scene);
+  if (e.scene) return u.scene === e.scene;
+  return true;
+}
+const linkOf = (e: Example | undefined): FeedbackLink[] =>
+  e
+    ? [
+        {
+          id: e.id,
+          text: e.note,
+          status: statusOf(e),
+          ...(e.verdict ? { verdict: e.verdict } : {}),
+          author: e.author,
+          ...(e.composition ? { composition: e.composition } : {}),
+        },
+      ]
+    : [];
+
+/**
+ * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit
+ * (`feedback` on the operation), or a fix a note's thread points at (resolve_note). A commit that changed several
+ * elements gives the feedback to the ones it is about (same layer, scene…), or to all of them when none is.
+ */
+function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>) {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  const range = all.slice(ix(from) + 1, ix(to) + 1);
+  const out = { units: new Map<string, Map<string, string[]>>(), feedback: new Map<string, Example>() };
+  if (!range.length) return out;
+  const lib = new Library(p);
+  const examples = new Map(lib.examples({ all: true }).map((e) => [e.id, e] as const));
+  const fromThreads = new Map<string, string[]>();
+  for (const e of examples.values()) for (const r of e.thread ?? []) if (r.commit) fromThreads.set(r.commit, [...(fromThreads.get(r.commit) ?? []), e.id]);
+  for (const c of range) {
+    const ids = [...new Set([...(c.feedback ?? []), ...(fromThreads.get(c.id) ?? [])])].filter((id) => examples.has(id));
+    if (!ids.length) continue;
+    // an element moved to another scene is one unit under its new id
+    const hit = touched(p, c)
+      .map((id) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene}/${u.layer}`))
+      .filter((u): u is Unit => !!u);
+    for (const id of ids) {
+      const e = examples.get(id)!;
+      out.feedback.set(id, e);
+      const mine = hit.filter((u) => about(e, u));
+      for (const u of mine.length ? mine : hit) {
+        const m = out.units.get(u.id) ?? new Map<string, string[]>();
+        m.set(id, [...new Set([...(m.get(id) ?? []), c.id])]);
+        out.units.set(u.id, m);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * After a person decided on elements of a change: the feedback those elements answer hears of it. Kept, and every
+ * element that answers it kept: the change is on the feedback's thread and what it set is kept, but the feedback stays
+ * open (review "waiting") until the person marks it resolved, as a change kept can be only part of a fix. Taken back:
+ * the feedback opens again, with the reason in its thread. Either way the change is an attempt in the feedback's
+ * record, with each element before and after; the attempt that was the last kept one when it was resolved is its fix.
+ */
+export function settle(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], why?: string) {
+  const all = changes(p, from, to);
+  const units = new Map(all.units.map((u) => [u.id, u] as const));
+  const links = linksOf(p, all.from, all.to === 'now' ? 'now' : all.to, units);
+  const out = { answered: [] as string[], reopened: [] as string[], waiting: [] as string[] };
+  const fbs = [...new Set(ids.flatMap((id) => [...(links.units.get(id)?.keys() ?? [])]))];
+  if (!fbs.length) return out;
+  const lib = new Library(p);
+  const at = new Date().toISOString();
+  for (const id of fbs) {
+    const mine = all.units.filter((u) => links.units.get(u.id)?.has(id));
+    const commits = [...new Set(mine.flatMap((u) => links.units.get(u.id)!.get(id)!))];
+    const order = new Map(history.commits(p).map((c, k) => [c.id, k] as const));
+    commits.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const message = commits.map((c) => history.get(p, c).message).join('；');
+    const chosen = decision === 'accepted' ? mine : mine.filter((u) => ids.includes(u.id));
+    if (decision === 'accepted' && !mine.every((u) => u.decision === 'accepted')) {
+      out.waiting.push(id);
+      continue;
+    }
+    const e = lib.example(id);
+    const attempt: Attempt = {
+      at,
+      outcome: decision,
+      from: all.from,
+      to: all.to,
+      commits,
+      message,
+      units: chosen.map((u) => ({
+        id: u.id,
+        fields: u.fields.map((f) => ({ path: f.path, ...('before' in f ? { before: f.before } : {}), ...('after' in f ? { after: f.after } : {}) })),
+      })),
+      ...(why ? { why } : {}),
+    };
+    // the same verdict on the same change again (a second press) is one attempt
+    const last = e.attempts?.at(-1);
+    if (last && last.from === attempt.from && last.to === attempt.to && last.outcome === attempt.outcome) e.attempts!.pop();
+    e.attempts = [...(e.attempts ?? []), attempt];
+    if (decision === 'accepted') {
+      // keeping a change is not saying the feedback is done: it may be only part of the way there. The feedback stays
+      // open with the change on its thread, and waits for the person to mark it resolved (review_note)
+      e.thread = [...(e.thread ?? []), { author: 'agent', text: message || '改好了', at, commit: commits.at(-1)! }];
+      Object.assign(e, { review: 'waiting' });
+      if (e.composition) e.keep = keepOf(p, e.composition, e.thread);
+      out.answered.push(id);
+    } else {
+      e.thread = [...(e.thread ?? []), { author: 'person', text: why || '没改对，退回了', at }];
+      Object.assign(e, { status: 'open', review: 'rejected' });
+      out.reopened.push(id);
+    }
+    lib.save(e);
+  }
+  return out;
+}
+/** Where the elements a piece of feedback was fixed by sit on the timeline, in the version they were kept in. */
+export function spanOf(p: Project, from: string, to: string, unitIds: string[]): { composition: string; from: number; to: number } | undefined {
+  const us = changes(p, from, to).units.filter((u) => unitIds.includes(u.id) && u.composition && u.start !== undefined && u.end !== undefined);
+  if (!us.length) return undefined;
+  return { composition: us[0]!.composition!, from: Math.min(...us.map((u) => u.start!)), to: Math.max(...us.map((u) => u.end!)) };
 }

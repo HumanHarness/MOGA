@@ -32,6 +32,8 @@ type Config = {
   references?: string[];
   /** The product's source folders, linked where they are (codebases.ts). */
   codebases?: { name: string; path: string }[];
+  /** How tall the clips kept with feedback are (a mark's stretch, a fix): 480, 720 or 1080; default 720. */
+  clipHeight?: number;
 };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));

@@ -25,6 +25,9 @@ import {
 import { t as tr } from 'nsh/i18n';
 import type { IconName } from '../ui/icon';
 
+/** The note open on the timeline, under its lane. */
+export const noteFocused = signal<string | null>(null);
+
 export const seek = (t: number) => {
   playing.set(false);
   playhead.set(Math.max(0, t));

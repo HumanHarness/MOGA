@@ -41,6 +41,7 @@ import { Chip } from '../ui/chip';
 import { spot, type Point } from '../ui/spot';
 import {
   hiddenTracks,
+  noteFocused,
   pickComposition,
   pickFrame,
   pickLayer,
@@ -103,7 +104,8 @@ const TYPE_INK: Record<string, string> = {
 };
 
 // ---- the bar above the lanes: its title, a word about the current frame, and zoom
-export const focused = signal<string | null>(null);
+/** The note open on the timeline (kept with the feedback state, so what links to a note can open it). */
+export const focused = noteFocused;
 
 function Bar() {
   return (
