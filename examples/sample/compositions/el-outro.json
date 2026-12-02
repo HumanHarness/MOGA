@@ -4,7 +4,7 @@
     "title": "片尾：功能飞入",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -28,14 +28,14 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "210f",
+              "at": "420f",
               "dur": 0.35,
               "ease": "inQuad"
             },
             {
               "prop": "scale",
               "to": 0.9,
-              "at": "210f",
+              "at": "420f",
               "dur": 0.4,
               "ease": "inQuad"
             }
@@ -58,40 +58,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "21f"
+              "at": "42f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 100,
-              "at": "21f",
+              "at": "42f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 118,
-              "at": "87f",
+              "at": "174f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 582,
-              "at": "210f",
+              "to": 599,
+              "at": "420f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "210f",
+              "at": "420f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -111,40 +111,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "23f"
+              "at": "46f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 100,
-              "at": "21f",
+              "at": "42f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 118,
-              "at": "87f",
+              "at": "174f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 582,
-              "at": "210f",
+              "to": 599,
+              "at": "420f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "210f",
+              "at": "420f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -163,40 +163,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "28f"
+              "at": "55f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 84,
-              "at": "28f",
+              "at": "55f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 102,
-              "at": "94f",
+              "at": "187f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 792,
-              "at": "211f",
+              "to": 809,
+              "at": "422f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "211f",
+              "at": "422f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -216,40 +216,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "29f"
+              "at": "59f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 84,
-              "at": "28f",
+              "at": "55f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 102,
-              "at": "94f",
+              "at": "187f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 792,
-              "at": "211f",
+              "to": 809,
+              "at": "422f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "211f",
+              "at": "422f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -260,7 +260,7 @@
           "props": {
             "x": 230,
             "y": 400,
-            "w": 260,
+            "w": 226,
             "h": 68,
             "fill": "{md.sys.color.tertiary-container}",
             "radius": "{md.sys.shape.corner.full}"
@@ -268,40 +268,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "34f"
+              "at": "68f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 388,
-              "at": "34f",
+              "at": "68f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 406,
-              "at": "100f",
+              "at": "200f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1030,
-              "at": "212f",
+              "at": "425f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "212f",
+              "at": "425f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -321,40 +321,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "36f"
+              "at": "72f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 388,
-              "at": "34f",
+              "at": "68f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 406,
-              "at": "100f",
+              "at": "200f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1030,
-              "at": "212f",
+              "at": "425f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "212f",
+              "at": "425f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -373,40 +373,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "41f"
+              "at": "82f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 348,
-              "at": "41f",
+              "at": "82f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 366,
-              "at": "107f",
+              "at": "214f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 1310,
-              "at": "214f",
+              "to": 1293,
+              "at": "427f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "214f",
+              "at": "427f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -426,40 +426,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "43f"
+              "at": "85f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 348,
-              "at": "41f",
+              "at": "82f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 366,
-              "at": "107f",
+              "at": "214f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 1310,
-              "at": "214f",
+              "to": 1293,
+              "at": "427f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 600,
-              "at": "214f",
+              "at": "427f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -478,40 +478,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "47f"
+              "at": "95f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 728,
-              "at": "47f",
+              "at": "95f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 746,
-              "at": "113f",
+              "at": "227f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 655,
-              "at": "215f",
+              "to": 653.5,
+              "at": "430f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "215f",
+              "at": "430f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -531,40 +531,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "49f"
+              "at": "98f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 728,
-              "at": "47f",
+              "at": "95f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 746,
-              "at": "113f",
+              "at": "227f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 655,
-              "at": "215f",
+              "to": 653.5,
+              "at": "430f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "215f",
+              "at": "430f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -583,40 +583,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "54f"
+              "at": "108f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 678,
-              "at": "54f",
+              "at": "108f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 696,
-              "at": "120f",
+              "at": "240f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 879,
-              "at": "216f",
+              "to": 877.5,
+              "at": "432f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "216f",
+              "at": "432f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -636,40 +636,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "56f"
+              "at": "112f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 678,
-              "at": "54f",
+              "at": "108f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 696,
-              "at": "120f",
+              "at": "240f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 879,
-              "at": "216f",
+              "to": 877.5,
+              "at": "432f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "216f",
+              "at": "432f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -680,7 +680,7 @@
           "props": {
             "x": 560,
             "y": 990,
-            "w": 226,
+            "w": 229,
             "h": 68,
             "fill": "{md.sys.color.primary-container}",
             "radius": "{md.sys.shape.corner.full}"
@@ -688,40 +688,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "61f"
+              "at": "121f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 978,
-              "at": "61f",
+              "at": "121f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 996,
-              "at": "127f",
+              "at": "253f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1100,
-              "at": "217f",
+              "at": "434f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "217f",
+              "at": "434f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -741,40 +741,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "62f"
+              "at": "125f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 978,
-              "at": "61f",
+              "at": "121f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 996,
-              "at": "127f",
+              "at": "253f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1100,
-              "at": "217f",
+              "at": "434f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "217f",
+              "at": "434f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -793,40 +793,40 @@
           "motion": [
             {
               "use": "pop",
-              "at": "67f"
+              "at": "134f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 988,
-              "at": "67f",
+              "at": "134f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 1006,
-              "at": "133f",
+              "at": "266f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 1307,
-              "at": "218f",
+              "to": 1308.5,
+              "at": "437f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "218f",
+              "at": "437f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a feature chip over the recording"
           }
@@ -846,40 +846,40 @@
           "motion": [
             {
               "use": "fade",
-              "at": "69f"
+              "at": "138f"
             }
           ],
           "anim": [
             {
               "prop": "y",
               "to": 988,
-              "at": "67f",
+              "at": "134f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "y",
               "to": 1006,
-              "at": "133f",
+              "at": "266f",
               "dur": 2.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
-              "to": 1307,
-              "at": "218f",
+              "to": 1308.5,
+              "at": "437f",
               "dur": 0.62,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 688,
-              "at": "218f",
+              "at": "437f",
               "dur": 0.62,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "the chip's label"
           }
@@ -898,7 +898,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "220f"
+              "at": "441f"
             }
           ],
           "allow": {
@@ -928,20 +928,20 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "226f",
+              "at": "453f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "226f",
+              "at": "453f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ],
           "motion": [
             {
               "use": "grow",
-              "at": "224f"
+              "at": "447f"
             }
           ],
           "allow": {
@@ -965,7 +965,7 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "225f"
+              "at": "450f"
             }
           ]
         },
@@ -986,7 +986,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "237f"
+              "at": "474f"
             }
           ]
         },
@@ -1007,7 +1007,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "246f"
+              "at": "492f"
             }
           ]
         },
@@ -1025,7 +1025,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "258f"
+              "at": "516f"
             }
           ],
           "allow": {
@@ -1047,7 +1047,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "260f"
+              "at": "520f"
             }
           ],
           "allow": {
@@ -1069,7 +1069,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "264f"
+              "at": "528f"
             }
           ]
         }

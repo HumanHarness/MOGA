@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Shape wipe transition",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "light",
+    "background": "transparent"
+  },
+  "scenes": [
+    {
+      "id": "main",
+      "start": 0,
+      "end": 2.8,
+      "background": "transparent",
+      "layers": [
+        {
+          "id": "wipe-tertiary-container",
+          "type": "component",
+          "props": {
+            "tag": "m3e-shape",
+            "x": 960,
+            "y": 540,
+            "w": 2600,
+            "h": 2600,
+            "scale": 0,
+            "attrs": {
+              "from": "soft-burst",
+              "to": "cookie-9",
+              "width": 2600,
+              "height": 2600,
+              "color": "{md.sys.color.tertiary-container}"
+            },
+            "attr:morph": 0,
+            "attr:rotation": 90
+          },
+          "anim": [
+            {
+              "prop": "scale",
+              "to": 1,
+              "at": "12f",
+              "dur": 0.75,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 0,
+              "at": "12f",
+              "dur": 0.75,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "attr:morph",
+              "to": 1,
+              "at": "30f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "scale",
+              "to": 0,
+              "at": "67f",
+              "dur": 0.7,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": -90,
+              "at": "67f",
+              "dur": 0.7,
+              "ease": "inOutCubic"
+            }
+          ],
+          "allow": {
+            "overlap": "the wipe covers the frame on purpose"
+          }
+        },
+        {
+          "id": "wipe-primary-container",
+          "type": "component",
+          "props": {
+            "tag": "m3e-shape",
+            "x": 960,
+            "y": 540,
+            "w": 2600,
+            "h": 2600,
+            "scale": 0,
+            "attrs": {
+              "from": "soft-burst",
+              "to": "cookie-12",
+              "width": 2600,
+              "height": 2600,
+              "color": "{md.sys.color.primary-container}"
+            },
+            "attr:morph": 0,
+            "attr:rotation": -90
+          },
+          "anim": [
+            {
+              "prop": "scale",
+              "to": 1,
+              "at": "22f",
+              "dur": 0.75,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 0,
+              "at": "22f",
+              "dur": 0.75,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "attr:morph",
+              "to": 1,
+              "at": "40f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "scale",
+              "to": 0,
+              "at": "58f",
+              "dur": 0.7,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 90,
+              "at": "58f",
+              "dur": 0.7,
+              "ease": "inOutCubic"
+            }
+          ],
+          "allow": {
+            "overlap": "the wipe covers the frame on purpose"
+          }
+        }
+      ]
+    }
+  ]
+}

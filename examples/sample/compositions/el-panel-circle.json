@@ -4,7 +4,7 @@
     "title": "面板：圈出来改",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -28,7 +28,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "3f"
+              "at": "6f"
             }
           ]
         },
@@ -46,7 +46,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "6f"
+              "at": "12f"
             }
           ]
         },
@@ -64,7 +64,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "12f"
+              "at": "24f"
             }
           ],
           "allow": {
@@ -74,7 +74,7 @@
             {
               "prop": "scale",
               "to": 1.45,
-              "at": "213f",
+              "at": "426f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -93,7 +93,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "15f"
+              "at": "30f"
             }
           ],
           "allow": {
@@ -114,7 +114,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "18f"
+              "at": "36f"
             }
           ],
           "allow": {
@@ -135,7 +135,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "20f"
+              "at": "39f"
             }
           ],
           "allow": {
@@ -156,7 +156,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "21f"
+              "at": "42f"
             }
           ],
           "allow": {
@@ -177,7 +177,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "22f"
+              "at": "45f"
             }
           ],
           "allow": {
@@ -200,13 +200,13 @@
             {
               "prop": "opacity",
               "to": 0.18,
-              "at": "27f",
+              "at": "54f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "60f",
+              "at": "120f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -230,7 +230,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "28f",
+              "at": "57f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -255,7 +255,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "28f",
+              "at": "57f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -281,7 +281,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "39f",
+              "at": "78f",
               "dur": 0.7,
               "ease": "inOutSine"
             }
@@ -289,7 +289,7 @@
           "motion": [
             {
               "use": "fade-out",
-              "at": "207f"
+              "at": "414f"
             }
           ],
           "allow": {
@@ -310,7 +310,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "63f"
+              "at": "126f"
             }
           ]
         },
@@ -328,7 +328,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "67f"
+              "at": "133f"
             }
           ],
           "allow": {
@@ -350,7 +350,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "67f"
+              "at": "133f"
             }
           ],
           "allow": {
@@ -374,7 +374,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "68f"
+              "at": "137f"
             }
           ],
           "allow": {
@@ -397,7 +397,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "68f"
+              "at": "137f"
             }
           ],
           "allow": {
@@ -421,7 +421,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "70f"
+              "at": "140f"
             }
           ],
           "allow": {
@@ -442,7 +442,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "72f"
+              "at": "144f"
             }
           ],
           "allow": {
@@ -463,7 +463,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "74f"
+              "at": "148f"
             }
           ],
           "allow": {
@@ -484,7 +484,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "74f"
+              "at": "148f"
             }
           ],
           "allow": {
@@ -505,7 +505,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "76f"
+              "at": "151f"
             }
           ],
           "allow": {
@@ -528,7 +528,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "76f"
+              "at": "151f"
             }
           ],
           "allow": {
@@ -550,7 +550,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "76f"
+              "at": "151f"
             }
           ],
           "allow": {
@@ -571,7 +571,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "77f"
+              "at": "155f"
             }
           ],
           "allow": {
@@ -594,7 +594,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "77f"
+              "at": "155f"
             }
           ],
           "allow": {
@@ -616,7 +616,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "77f"
+              "at": "155f"
             }
           ],
           "allow": {
@@ -645,7 +645,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "79f"
+              "at": "158f"
             }
           ],
           "allow": {
@@ -674,7 +674,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "81f"
+              "at": "162f"
             }
           ],
           "allow": {
@@ -697,7 +697,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "96f",
+              "at": "192f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -719,7 +719,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "83f"
+              "at": "166f"
             }
           ],
           "allow": {
@@ -743,14 +743,14 @@
           "motion": [
             {
               "use": "fade",
-              "at": "83f"
+              "at": "166f"
             }
           ],
           "anim": [
             {
               "prop": "opacity",
               "to": 0,
-              "at": "100f",
+              "at": "201f",
               "dur": 0.1,
               "ease": "outQuad"
             }
@@ -779,13 +779,13 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.03,
               "ease": "linear"
             }
           ],
           "typing": {
-            "at": "102f",
+            "at": "204f",
             "cps": 9
           },
           "allow": {
@@ -806,11 +806,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "85f"
+              "at": "169f"
             },
             {
               "use": "squish",
-              "at": "180f"
+              "at": "360f"
             }
           ],
           "allow": {
@@ -837,7 +837,7 @@
           "motion": [
             {
               "use": "press-ripple",
-              "at": "180f"
+              "at": "360f"
             }
           ],
           "allow": {
@@ -860,7 +860,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "85f"
+              "at": "169f"
             }
           ],
           "allow": {
@@ -882,7 +882,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "85f"
+              "at": "169f"
             }
           ],
           "allow": {
@@ -907,7 +907,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "86f"
+              "at": "173f"
             }
           ],
           "anim": []
@@ -932,7 +932,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "86f"
+              "at": "173f"
             }
           ]
         },
@@ -954,7 +954,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "88f"
+              "at": "176f"
             }
           ],
           "anim": []
@@ -978,7 +978,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "88f"
+              "at": "176f"
             }
           ]
         },
@@ -1000,32 +1000,32 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1341,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1305,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 190,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 118,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1046,7 +1046,7 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1056,7 +1056,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1078,44 +1078,44 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1341,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1305,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 190,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 118,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1138,42 +1138,42 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             },
             {
               "use": "squish",
-              "at": "172f"
+              "at": "344f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1341,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1305,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 190,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 118,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1195,13 +1195,13 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1211,7 +1211,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1232,7 +1232,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1242,7 +1242,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1262,25 +1262,25 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "156f",
+              "at": "313f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "158f",
+              "at": "316f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "163f",
+              "at": "326f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1290,7 +1290,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1310,25 +1310,25 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "156f",
+              "at": "313f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "158f",
+              "at": "316f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "163f",
+              "at": "326f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1338,7 +1338,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1358,25 +1358,25 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "156f",
+              "at": "313f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "158f",
+              "at": "316f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "163f",
+              "at": "326f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1386,7 +1386,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1406,25 +1406,25 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "156f",
+              "at": "313f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "158f",
+              "at": "316f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "163f",
+              "at": "326f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1434,7 +1434,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1454,25 +1454,25 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "156f",
+              "at": "313f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "158f",
+              "at": "316f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "163f",
+              "at": "326f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1482,7 +1482,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1503,14 +1503,14 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "158f",
+              "at": "316f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "163f",
+              "at": "326f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -1521,7 +1521,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1542,14 +1542,14 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "163f",
+              "at": "326f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "172f",
+              "at": "344f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -1560,7 +1560,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1581,7 +1581,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1591,7 +1591,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "89f"
+              "at": "179f"
             }
           ]
         },
@@ -1613,44 +1613,44 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1450,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1414,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1520,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1448,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1671,19 +1671,19 @@
             {
               "prop": "x",
               "to": 1503,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1431,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1693,7 +1693,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -1715,56 +1715,56 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1450,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1414,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1520,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1448,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1787,54 +1787,54 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             },
             {
               "use": "squish",
-              "at": "152f"
+              "at": "305f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1450,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1414,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1520,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1448,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1856,25 +1856,25 @@
             {
               "prop": "x",
               "to": 1503,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1431,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "136f",
+              "at": "272f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1884,7 +1884,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -1905,19 +1905,19 @@
             {
               "prop": "x",
               "to": 1503,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1431,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1927,7 +1927,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -1947,37 +1947,37 @@
             {
               "prop": "x",
               "to": 1559,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1487,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "137f",
+              "at": "274f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "139f",
+              "at": "277f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "143f",
+              "at": "287f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1987,7 +1987,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2007,37 +2007,37 @@
             {
               "prop": "x",
               "to": 1571,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1499,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "137f",
+              "at": "274f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "139f",
+              "at": "277f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "143f",
+              "at": "287f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2047,7 +2047,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2067,37 +2067,37 @@
             {
               "prop": "x",
               "to": 1583,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1511,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "137f",
+              "at": "274f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "139f",
+              "at": "277f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "143f",
+              "at": "287f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2107,7 +2107,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2127,37 +2127,37 @@
             {
               "prop": "x",
               "to": 1595,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1523,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "137f",
+              "at": "274f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "139f",
+              "at": "277f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "143f",
+              "at": "287f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2167,7 +2167,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2187,37 +2187,37 @@
             {
               "prop": "x",
               "to": 1607,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1535,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "137f",
+              "at": "274f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "139f",
+              "at": "277f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "143f",
+              "at": "287f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2227,7 +2227,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2248,26 +2248,26 @@
             {
               "prop": "x",
               "to": 1628,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1556,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "139f",
+              "at": "277f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "143f",
+              "at": "287f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -2278,7 +2278,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2299,26 +2299,26 @@
             {
               "prop": "x",
               "to": 1628,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1556,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "143f",
+              "at": "287f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "152f",
+              "at": "305f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -2329,7 +2329,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2350,19 +2350,19 @@
             {
               "prop": "x",
               "to": 1564,
-              "at": "156f",
+              "at": "311f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1492,
-              "at": "172f",
+              "at": "344f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "152f",
+              "at": "305f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2372,7 +2372,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "91f"
+              "at": "182f"
             }
           ]
         },
@@ -2380,9 +2380,9 @@
           "id": "fb-gr0",
           "type": "rect",
           "props": {
-            "x": 1118,
+            "x": 1121.8,
             "y": 701,
-            "w": 124,
+            "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -2394,7 +2394,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "90f"
+              "at": "180f"
             }
           ],
           "anim": []
@@ -2404,7 +2404,7 @@
           "type": "text",
           "props": {
             "text": "# title",
-            "x": 1121,
+            "x": 1126.2,
             "y": 701,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
@@ -2418,7 +2418,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "90f"
+              "at": "180f"
             }
           ]
         },
@@ -2426,9 +2426,9 @@
           "id": "fb-gr1",
           "type": "rect",
           "props": {
-            "x": 1247,
+            "x": 1257.5,
             "y": 701,
-            "w": 110,
+            "w": 116,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -2440,20 +2440,20 @@
           "motion": [
             {
               "use": "pop",
-              "at": "92f"
+              "at": "183f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1262,
-              "at": "171f",
+              "to": 1272.5,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
-              "to": 140,
-              "at": "171f",
+              "to": 146,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -2462,9 +2462,9 @@
           "id": "fb-gr1on",
           "type": "rect",
           "props": {
-            "x": 1247,
+            "x": 1257.5,
             "y": 701,
-            "w": 110,
+            "w": 116,
             "h": 56,
             "fill": "{md.sys.color.secondary-container}",
             "radius": 16,
@@ -2476,30 +2476,30 @@
           "motion": [
             {
               "use": "pop",
-              "at": "92f"
+              "at": "183f"
             },
             {
               "use": "squish",
-              "at": "170f"
+              "at": "339f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1262,
-              "at": "171f",
+              "to": 1272.5,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
-              "to": 140,
-              "at": "171f",
+              "to": 146,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "171f",
+              "at": "342f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -2509,7 +2509,7 @@
           "type": "text",
           "props": {
             "text": "# logo",
-            "x": 1250,
+            "x": 1262,
             "y": 701,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
@@ -2523,7 +2523,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "92f"
+              "at": "183f"
             }
           ]
         },
@@ -2539,13 +2539,13 @@
             "strokeWidth": 3,
             "d": "M3 3 L15 15 M15 3 L3 15",
             "opacity": 0,
-            "x": 1310
+            "x": 1323.5
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "172f",
+              "at": "345f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2555,7 +2555,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "92f"
+              "at": "183f"
             }
           ]
         },
@@ -2563,9 +2563,9 @@
           "id": "fb-gr2",
           "type": "rect",
           "props": {
-            "x": 1376,
+            "x": 1393.2,
             "y": 701,
-            "w": 124,
+            "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -2577,14 +2577,14 @@
           "motion": [
             {
               "use": "pop",
-              "at": "93f"
+              "at": "186f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1406,
-              "at": "171f",
+              "to": 1423.2,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -2594,7 +2594,7 @@
           "type": "text",
           "props": {
             "text": "# cards",
-            "x": 1379,
+            "x": 1397.8,
             "y": 701,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
@@ -2604,8 +2604,8 @@
           "anim": [
             {
               "prop": "x",
-              "to": 1409,
-              "at": "171f",
+              "to": 1427.8,
+              "at": "342f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -2615,7 +2615,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "93f"
+              "at": "186f"
             }
           ]
         },
@@ -2636,7 +2636,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "94f"
+              "at": "187f"
             }
           ],
           "allow": {
@@ -2660,7 +2660,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "95f"
+              "at": "191f"
             }
           ],
           "allow": {
@@ -2681,11 +2681,11 @@
           "motion": [
             {
               "use": "rise",
-              "at": "189f"
+              "at": "378f"
             },
             {
               "use": "sink",
-              "at": "246f"
+              "at": "492f"
             }
           ]
         },
@@ -2707,18 +2707,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "192f"
+              "at": "384f"
             },
             {
               "use": "fade-out",
-              "at": "246f"
+              "at": "492f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 2.4,
-              "at": "189f",
+              "at": "378f",
               "dur": 2.4,
               "ease": "linear"
             }
@@ -2744,11 +2744,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "194f"
+              "at": "387f"
             },
             {
               "use": "fade-out",
-              "at": "246f"
+              "at": "492f"
             }
           ],
           "allow": {
@@ -2773,57 +2773,57 @@
               "y": 1059.5
             },
             {
-              "at": "27f",
+              "at": "54f",
               "x": 386.6,
               "y": 579.5
             },
             {
-              "at": "39f",
+              "at": "78f",
               "x": 367.6,
               "y": 439.5
             },
             {
-              "at": "60f",
+              "at": "120f",
               "x": 386.6,
               "y": 429.5
             },
             {
-              "at": "96f",
+              "at": "192f",
               "x": 1340.6,
               "y": 574.5
             },
             {
-              "at": "135f",
+              "at": "270f",
               "x": 1423.6,
               "y": 670.5
             },
             {
-              "at": "143f",
+              "at": "287f",
               "x": 1383.6,
               "y": 670.5
             },
             {
-              "at": "154f",
+              "at": "309f",
               "x": 1314.6,
               "y": 670.5
             },
             {
-              "at": "163f",
+              "at": "326f",
               "x": 1354.6,
               "y": 670.5
             },
             {
-              "at": "170f",
-              "x": 1273.6,
+              "at": "339f",
+              "x": 1284.1,
               "y": 740.5
             },
             {
-              "at": "180f",
+              "at": "360f",
               "x": 1700.6,
               "y": 574.5
             },
             {
-              "at": "216f",
+              "at": "432f",
               "x": 1726.6,
               "y": 859.5
             }
@@ -2835,27 +2835,27 @@
           "motion": [
             {
               "use": "fade",
-              "at": "6f"
+              "at": "12f"
             },
             {
               "use": "tap",
-              "at": "96f"
+              "at": "192f"
             },
             {
               "use": "tap",
-              "at": "135f"
+              "at": "270f"
             },
             {
               "use": "tap",
-              "at": "154f"
+              "at": "309f"
             },
             {
               "use": "tap",
-              "at": "170f"
+              "at": "339f"
             },
             {
               "use": "tap",
-              "at": "180f"
+              "at": "360f"
             }
           ],
           "allow": {

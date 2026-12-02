@@ -4,14 +4,14 @@
     "title": "文字页：名字的由来",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
     {
       "id": "main",
       "start": 0,
-      "end": 6.007,
+      "end": 6.023,
       "background": "{md.sys.color.surface}",
       "layers": [
         {
@@ -31,7 +31,7 @@
               "prop": "x",
               "from": 1260,
               "to": 360,
-              "at": "4f",
+              "at": "7f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -39,28 +39,28 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "4f",
+              "at": "7f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "x",
               "to": 334,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 780,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "38f",
+              "at": "75f",
               "dur": 0.05,
               "ease": "linear"
             }
@@ -68,7 +68,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "p0",
@@ -87,21 +87,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "32f",
+              "at": "63f",
               "dur": 0.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 334,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 780,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             }
@@ -109,7 +109,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c1",
@@ -128,7 +128,7 @@
               "prop": "x",
               "from": 1402,
               "to": 502,
-              "at": "4f",
+              "at": "9f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -136,28 +136,28 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "4f",
+              "at": "9f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "x",
               "to": 476,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 922,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "39f",
+              "at": "79f",
               "dur": 0.05,
               "ease": "linear"
             }
@@ -165,7 +165,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "p1",
@@ -184,21 +184,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "33f",
+              "at": "67f",
               "dur": 0.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 476,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 922,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             }
@@ -206,7 +206,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c2",
@@ -225,7 +225,7 @@
               "prop": "x",
               "from": 1498,
               "to": 598,
-              "at": "5f",
+              "at": "10f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -233,21 +233,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "5f",
+              "at": "10f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "45f",
+              "at": "89f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "45f",
+              "at": "89f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -255,7 +255,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c3",
@@ -274,7 +274,7 @@
               "prop": "x",
               "from": 1554,
               "to": 654,
-              "at": "6f",
+              "at": "11f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -282,21 +282,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "6f",
+              "at": "11f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -304,7 +304,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c4",
@@ -323,7 +323,7 @@
               "prop": "x",
               "from": 1628,
               "to": 728,
-              "at": "6f",
+              "at": "12f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -331,21 +331,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "6f",
+              "at": "12f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "46f",
+              "at": "92f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "46f",
+              "at": "92f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -353,7 +353,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c5",
@@ -372,7 +372,7 @@
               "prop": "x",
               "from": 1728,
               "to": 828,
-              "at": "7f",
+              "at": "14f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -380,21 +380,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "7f",
+              "at": "14f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "44f",
+              "at": "87f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "44f",
+              "at": "87f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -402,7 +402,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c7",
@@ -421,7 +421,7 @@
               "prop": "x",
               "from": 1876,
               "to": 976,
-              "at": "8f",
+              "at": "16f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -429,28 +429,28 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "8f",
+              "at": "16f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "x",
               "to": 950,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1048,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "41f",
+              "at": "82f",
               "dur": 0.05,
               "ease": "linear"
             }
@@ -458,7 +458,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "p7",
@@ -477,21 +477,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "35f",
+              "at": "70f",
               "dur": 0.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 950,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1048,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             }
@@ -499,7 +499,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c8",
@@ -518,7 +518,7 @@
               "prop": "x",
               "from": 1974,
               "to": 1074,
-              "at": "9f",
+              "at": "18f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -526,21 +526,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "9f",
+              "at": "18f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -548,7 +548,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c9",
@@ -567,7 +567,7 @@
               "prop": "x",
               "from": 2060,
               "to": 1160,
-              "at": "10f",
+              "at": "19f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -575,28 +575,28 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "10f",
+              "at": "19f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "x",
               "to": 1134,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1164,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "43f",
+              "at": "86f",
               "dur": 0.05,
               "ease": "linear"
             }
@@ -604,7 +604,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "p9",
@@ -623,21 +623,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "37f",
+              "at": "74f",
               "dur": 0.2,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1134,
-              "at": "47f",
+              "at": "94f",
               "dur": 0.28,
               "ease": "inOutSine"
             },
             {
               "prop": "x",
               "to": 1164,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.55,
               "ease": "inOutQuart"
             }
@@ -645,7 +645,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c10",
@@ -664,7 +664,7 @@
               "prop": "x",
               "from": 2162,
               "to": 1262,
-              "at": "10f",
+              "at": "20f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -672,21 +672,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "10f",
+              "at": "20f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "44f",
+              "at": "87f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "44f",
+              "at": "87f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -694,7 +694,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c11",
@@ -713,7 +713,7 @@
               "prop": "x",
               "from": 2264,
               "to": 1364,
-              "at": "11f",
+              "at": "22f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -721,21 +721,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "11f",
+              "at": "22f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "44f",
+              "at": "88f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "44f",
+              "at": "88f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -743,7 +743,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c12",
@@ -762,7 +762,7 @@
               "prop": "x",
               "from": 2338,
               "to": 1438,
-              "at": "12f",
+              "at": "23f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -770,21 +770,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "12f",
+              "at": "23f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "45f",
+              "at": "89f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "45f",
+              "at": "89f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -792,7 +792,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c13",
@@ -811,7 +811,7 @@
               "prop": "x",
               "from": 2408,
               "to": 1508,
-              "at": "12f",
+              "at": "24f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -819,21 +819,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "12f",
+              "at": "24f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "45f",
+              "at": "91f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -841,7 +841,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "c14",
@@ -860,7 +860,7 @@
               "prop": "x",
               "from": 2496,
               "to": 1596,
-              "at": "13f",
+              "at": "26f",
               "dur": 0.42,
               "ease": "outExpo"
             },
@@ -868,21 +868,21 @@
               "prop": "opacity",
               "from": 0,
               "to": 1,
-              "at": "13f",
+              "at": "26f",
               "dur": 0.06,
               "ease": "linear"
             },
             {
               "prop": "y",
               "to": 700,
-              "at": "46f",
+              "at": "92f",
               "dur": 0.28,
               "ease": "inQuart"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "46f",
+              "at": "92f",
               "dur": 0.26,
               "ease": "inQuart"
             }
@@ -890,7 +890,7 @@
           "allow": {
             "overlap": "part of one element"
           },
-          "motionBlur": 180
+          "motionBlur": 360
         },
         {
           "id": "kick",
@@ -909,7 +909,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "74f"
+              "at": "147f"
             }
           ]
         }

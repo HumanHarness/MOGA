@@ -4,7 +4,7 @@
     "title": "章节卡",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -37,24 +37,24 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "8f",
+              "at": "15f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "8f",
+              "at": "15f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ],
           "motion": [
             {
               "use": "grow",
-              "at": "4f"
+              "at": "9f"
             },
             {
               "use": "sink",
-              "at": "100f"
+              "at": "201f"
             }
           ]
         },
@@ -73,11 +73,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "14f"
+              "at": "27f"
             },
             {
               "use": "fade-out",
-              "at": "100f"
+              "at": "201f"
             }
           ],
           "allow": {
@@ -103,11 +103,11 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "18f"
+              "at": "36f"
             },
             {
               "use": "sink",
-              "at": "102f"
+              "at": "204f"
             }
           ]
         },
@@ -130,11 +130,11 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "33f"
+              "at": "66f"
             },
             {
               "use": "fade-out",
-              "at": "104f"
+              "at": "207f"
             }
           ]
         }

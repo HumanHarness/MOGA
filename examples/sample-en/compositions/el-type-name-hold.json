@@ -1,0 +1,919 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Title: the name",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "light"
+  },
+  "scenes": [
+    {
+      "id": "main",
+      "start": 0,
+      "end": 6.023,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "c0",
+          "type": "text",
+          "props": {
+            "text": "M",
+            "x": 360,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1260,
+              "to": 360,
+              "at": "7f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "7f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "x",
+              "to": 334,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 780,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "75f",
+              "dur": 0.05,
+              "ease": "linear"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "p0",
+          "type": "text",
+          "props": {
+            "text": "M",
+            "x": 360,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.primary}",
+            "fontWeight": 800,
+            "font": "flex",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "63f",
+              "dur": 0.2,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 334,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 780,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c1",
+          "type": "text",
+          "props": {
+            "text": "O",
+            "x": 502,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1402,
+              "to": 502,
+              "at": "9f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "9f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "x",
+              "to": 476,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 922,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "79f",
+              "dur": 0.05,
+              "ease": "linear"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "p1",
+          "type": "text",
+          "props": {
+            "text": "O",
+            "x": 502,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.primary}",
+            "fontWeight": 800,
+            "font": "flex",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "67f",
+              "dur": 0.2,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 476,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 922,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c2",
+          "type": "text",
+          "props": {
+            "text": "t",
+            "x": 598,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1498,
+              "to": 598,
+              "at": "10f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "10f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "89f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "89f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c3",
+          "type": "text",
+          "props": {
+            "text": "i",
+            "x": 654,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1554,
+              "to": 654,
+              "at": "11f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "11f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "91f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "91f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c4",
+          "type": "text",
+          "props": {
+            "text": "o",
+            "x": 728,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1628,
+              "to": 728,
+              "at": "12f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "12f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "92f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "92f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c5",
+          "type": "text",
+          "props": {
+            "text": "n",
+            "x": 828,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1728,
+              "to": 828,
+              "at": "14f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "14f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "87f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "87f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c7",
+          "type": "text",
+          "props": {
+            "text": "G",
+            "x": 976,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1876,
+              "to": 976,
+              "at": "16f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "16f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "x",
+              "to": 950,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 1048,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "82f",
+              "dur": 0.05,
+              "ease": "linear"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "p7",
+          "type": "text",
+          "props": {
+            "text": "G",
+            "x": 976,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.primary}",
+            "fontWeight": 800,
+            "font": "flex",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "70f",
+              "dur": 0.2,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 950,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 1048,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c8",
+          "type": "text",
+          "props": {
+            "text": "r",
+            "x": 1074,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 1974,
+              "to": 1074,
+              "at": "18f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "18f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "91f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "91f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c9",
+          "type": "text",
+          "props": {
+            "text": "A",
+            "x": 1160,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2060,
+              "to": 1160,
+              "at": "19f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "19f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "x",
+              "to": 1134,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 1164,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "86f",
+              "dur": 0.05,
+              "ease": "linear"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "p9",
+          "type": "text",
+          "props": {
+            "text": "A",
+            "x": 1160,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.primary}",
+            "fontWeight": 800,
+            "font": "flex",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "74f",
+              "dur": 0.2,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 1134,
+              "at": "94f",
+              "dur": 0.28,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 1164,
+              "at": "111f",
+              "dur": 0.55,
+              "ease": "inOutQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c10",
+          "type": "text",
+          "props": {
+            "text": "p",
+            "x": 1262,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2162,
+              "to": 1262,
+              "at": "20f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "20f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "87f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "87f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c11",
+          "type": "text",
+          "props": {
+            "text": "h",
+            "x": 1364,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2264,
+              "to": 1364,
+              "at": "22f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "22f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "88f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "88f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c12",
+          "type": "text",
+          "props": {
+            "text": "i",
+            "x": 1438,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2338,
+              "to": 1438,
+              "at": "23f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "23f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "89f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "89f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c13",
+          "type": "text",
+          "props": {
+            "text": "c",
+            "x": 1508,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2408,
+              "to": 1508,
+              "at": "24f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "24f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "91f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "91f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "c14",
+          "type": "text",
+          "props": {
+            "text": "s",
+            "x": 1596,
+            "y": 520,
+            "fontSize": 160,
+            "color": "{md.sys.color.outline-variant}",
+            "fontWeight": 800,
+            "font": "flex"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 2496,
+              "to": 1596,
+              "at": "26f",
+              "dur": 0.42,
+              "ease": "outExpo"
+            },
+            {
+              "prop": "opacity",
+              "from": 0,
+              "to": 1,
+              "at": "26f",
+              "dur": 0.06,
+              "ease": "linear"
+            },
+            {
+              "prop": "y",
+              "to": 700,
+              "at": "92f",
+              "dur": 0.28,
+              "ease": "inQuart"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "92f",
+              "dur": 0.26,
+              "ease": "inQuart"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          },
+          "motionBlur": 360
+        },
+        {
+          "id": "kick",
+          "type": "text",
+          "props": {
+            "text": "Make Motion Graphics Easy to Adjust",
+            "x": 960,
+            "y": 690,
+            "fontSize": 46,
+            "color": "{md.sys.color.on-surface-variant}",
+            "fontWeight": 500,
+            "font": "flex",
+            "split": "word",
+            "stagger": 0.05
+          },
+          "motion": [
+            {
+              "use": "chars-in",
+              "at": "147f"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

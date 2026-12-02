@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "字幕条",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "light",
+    "background": "transparent"
+  },
+  "scenes": [
+    {
+      "id": "main",
+      "start": 0,
+      "end": 3.6,
+      "background": "transparent",
+      "layers": [
+        {
+          "id": "chip",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 950,
+            "w": 640,
+            "h": 96,
+            "fill": "{md.sys.color.tertiary-container}",
+            "radius": "{md.sys.shape.corner.full}"
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": "12f"
+            },
+            {
+              "use": "sink",
+              "at": "180f"
+            }
+          ],
+          "allow": {
+            "overlap": "the caption sits on the footage"
+          }
+        },
+        {
+          "id": "dot",
+          "type": "component",
+          "props": {
+            "tag": "m3e-shape",
+            "x": 700,
+            "y": 950,
+            "w": 44,
+            "h": 44,
+            "attrs": {
+              "from": "circle",
+              "to": "cookie-4",
+              "width": 44,
+              "height": 44,
+              "color": "{md.sys.color.on-tertiary-container}"
+            },
+            "attr:morph": 0,
+            "attr:rotation": -90
+          },
+          "anim": [
+            {
+              "prop": "attr:morph",
+              "to": 1,
+              "at": "21f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 0,
+              "at": "21f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
+              "prop": "attr:rotation",
+              "from": 0,
+              "to": 180,
+              "at": "60f",
+              "dur": 2,
+              "ease": "linear"
+            }
+          ],
+          "motion": [
+            {
+              "use": "pop",
+              "at": "18f"
+            },
+            {
+              "use": "fade-out",
+              "at": "180f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "say",
+          "type": "text",
+          "props": {
+            "text": "改了哪里，一眼就看出来",
+            "x": 990,
+            "y": 950,
+            "fontSize": 40,
+            "color": "{md.sys.color.on-tertiary-container}",
+            "fontWeight": 600,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": "27f"
+            },
+            {
+              "use": "fade-out",
+              "at": "180f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        }
+      ]
+    }
+  ]
+}
