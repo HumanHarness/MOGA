@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
-import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import {
@@ -61,6 +61,7 @@ import {
 } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
+import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
@@ -603,7 +604,7 @@ export const OPERATIONS: Operation[] = [
     name: 'taste',
     fr: 'FR1',
     description:
-      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
+      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, the scene transitions (what each type does on the frame), and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
     input: { type: 'object', properties: {} },
     run: (ctx) => {
       const t = ctx.project.taste();
@@ -611,6 +612,8 @@ export const OPERATIONS: Operation[] = [
         ...t,
         file: t.file && rel(ctx, t.file),
         motion: Object.fromEntries(Object.entries(t.motion).map(([k, p]) => [k, { role: p.role, description: p.description }])),
+        // a scene's transition: { type, dur } on the scene it leads into
+        transitions: TRANSITIONS,
       };
     },
   },
@@ -869,7 +872,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'patch_composition',
     fr: 'FR1',
-    description: 'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything.',
+    description:
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything. In a list, a path step may be an item's id instead of its index: /scenes/team/layers/card1/props/x (the scene and layer ids get_composition and layers_at show). A scene's transition in is { type, dur } on that scene: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -1302,7 +1306,7 @@ export const OPERATIONS: Operation[] = [
     name: 'check_lint_rule',
     fr: 'FR3',
     description:
-      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure). check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure). check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
     input: {
       type: 'object',
       properties: {
@@ -1397,9 +1401,14 @@ export const OPERATIONS: Operation[] = [
         return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
       }
       const taste = ctx.project.taste();
-      const r = taste.rules.find((x) => x.id === i.name);
+      const r = taste.rules.find((x) => x.id === i.name.replace(/^(rule:)?(taste|project)\//, ''));
       if (!r) {
-        const file = ruleFile(ctx.project, i.name);
+        // a built-in lint rule (layout/collision) is not a library item: lookup opens its doc
+        if (i.name.includes('/') && !/^(rule:)?(taste|project)\//.test(i.name))
+          throw new Error(
+            `"${i.name}" is one of MOGA's built-in lint rules, not the project's: open it with lookup { ref: "rule:${i.name.replace(/^rule:/, '')}" }`,
+          );
+        const file = ruleFile(ctx.project, i.name.replace(/^(rule:)?(taste|project)\//, ''));
         if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
         return {
           kind: 'rule',
@@ -3652,14 +3661,15 @@ export const OPERATIONS: Operation[] = [
     name: 'layers_at',
     fr: 'FR4',
     description:
-      'What is on screen at one time (headless): the scene and every visible layer with its box in composition pixels, each with the asset it shows and the good/bad examples judged on it. With region, only the layers overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the scene and every visible layer (its id, the id set_props and set_motion take) with its box in composition pixels, the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every layer seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the layers overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
       properties: {
         composition: S.composition,
         asset: S.asset,
-        t: S.time,
+        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }] },
+        to: { ...S.time, description: 'End of a stretch from t (seconds, "80f" or "4b"): what is on screen at any time in it' },
         region: {
           type: 'object',
           required: ['x', 'y', 'w', 'h'],
@@ -3672,26 +3682,45 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       needTarget(i);
       const c = ctx.project.compiled(target(i));
-      const f = toFrame(ctx, i, i.t);
-      const t = f / c.meta.fps;
-      const r = await layersAt(ctx.renderer, target(i), t, i.region);
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
       const use = new Map(c.scenes.flatMap((s) => s.layers.map((l) => [`${s.id}/${l.id}`, l.use ?? null] as const)));
-      return {
-        t: +t.toFixed(3),
-        frame: f,
-        scene: r.scene,
-        layers: r.layers.map((l) => {
-          const asset = use.get(`${l.scene}/${l.layer}`) ?? null;
-          const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
-          return {
-            ...l,
-            asset,
-            good: on.filter((e) => e.verdict === 'good').map((e) => e.id),
-            bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id),
-          };
-        }),
+      const judged = <L extends { layer: string; scene: string }>(l: L) => {
+        const asset = use.get(`${l.scene}/${l.layer}`) ?? null;
+        const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
+        return { ...l, asset, good: on.filter((e) => e.verdict === 'good').map((e) => e.id), bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id) };
       };
+      const last = Math.max(0, c.frames - 1);
+      const clamp = (f: number) => Math.min(last, Math.max(0, f));
+      if (i.to !== undefined) {
+        if (Array.isArray(i.t)) throw new Error('with to, t is one time: the start of the stretch');
+        const [a, b] = [clamp(toFrame(ctx, i, i.t)), clamp(toFrame(ctx, i, i.to))].sort((x, y) => x - y);
+        // every frame of a short stretch, at most 48 through a long one
+        const step = Math.max(1, Math.ceil((b - a) / 48));
+        const frames: number[] = [];
+        for (let f = a; f <= b; f += step) frames.push(f);
+        if (frames.at(-1) !== b) frames.push(b);
+        const seen = await layersAt(
+          ctx.renderer,
+          target(i),
+          frames.map((f) => f / c.meta.fps),
+          i.region,
+        );
+        return {
+          from: +(a / c.meta.fps).toFixed(3),
+          to: +(b / c.meta.fps).toFixed(3),
+          scenes: [...new Set(seen.map((s) => s.scene).filter(Boolean))],
+          layers: overStretch(frames, c.meta.fps, seen).map(judged),
+        };
+      }
+      const frames = (Array.isArray(i.t) ? i.t : [i.t]).map((t: number | string) => clamp(toFrame(ctx, i, t)));
+      const seen = await layersAt(
+        ctx.renderer,
+        target(i),
+        frames.map((f) => f / c.meta.fps),
+        i.region,
+      );
+      const one = (f: number, r: (typeof seen)[number]) => ({ t: +(f / c.meta.fps).toFixed(3), frame: f, scene: r.scene, layers: r.layers.map(judged) });
+      return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },
   },
   {
@@ -4482,6 +4511,24 @@ function commitOf(ctx: Context, op: string, i: In) {
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
+/** The input with each field that is a JSON list or object written as a string parsed, or null when there is none. */
+export function unquoteJson(i: In): In | null {
+  let changed = false;
+  const out: In = { ...i };
+  for (const [k, v] of Object.entries(i)) {
+    if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
+    try {
+      const parsed = JSON.parse(v);
+      if (parsed && typeof parsed === 'object') {
+        out[k] = parsed;
+        changed = true;
+      }
+    } catch {
+      // a string that only starts like JSON
+    }
+  }
+  return changed ? out : null;
+}
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
@@ -4530,8 +4577,14 @@ export const registry = {
   async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
-    const i = structuredClone((input || {}) as In);
-    if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
+    let i = structuredClone((input || {}) as In);
+    if (!op.validate!(i)) {
+      const why = `invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`;
+      // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
+      const fixed = unquoteJson(i);
+      if (!fixed || !op.validate!(fixed)) throw new Error(why);
+      i = fixed;
+    }
     const who = commitOf(ctx, name, i);
     // the feedback a change says it answers must be there: an id made up would link the change to nothing
     if (who.feedback) {

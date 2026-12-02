@@ -98,3 +98,20 @@ test('joined tools send each call to its owner, MOGA first on a name clash', asy
   assert.equal((await both.call('read', {})).text, 'moga:read');
   assert.equal((await both.call('bash', {})).text, 'pi:bash');
 });
+
+test('~ in a path is the home folder', async () => {
+  const dir = project();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+  fs.writeFileSync(path.join(home, 'note.txt'), 'hi\n');
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    assert.equal(allowedAlone('read', { path: '~/note.txt' }, dir, [home]), true);
+    const tools = fileTools(input(dir, { dirs: [home] }));
+    const r = await tools.call('read', { path: '~/note.txt' });
+    assert.equal(r.ok, true);
+    assert.match(r.text, /hi/);
+  } finally {
+    process.env.HOME = prev;
+  }
+});

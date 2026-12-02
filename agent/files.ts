@@ -5,6 +5,7 @@
 // the project, and reading the product codebases linked to it, go ahead; a command, or a read or change anywhere else,
 // is the person's call (TurnInput.ask).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { Tool, Tools } from './api-chat.ts';
@@ -17,13 +18,18 @@ const MAX_BYTES = 50_000;
 const MAX_HITS = 200;
 const SKIP = new Set(['.git', 'node_modules', 'out', '.moga']);
 
+/** A path as the tools take it: relative to the project, absolute, or from the home folder (~/…). */
+const resolve = (cwd: string, p: unknown) => {
+  const s = typeof p === 'string' && p ? p : '.';
+  return path.resolve(cwd, s === '~' || s.startsWith('~/') ? path.join(os.homedir(), s.slice(1)) : s);
+};
 const within = (dir: string, p: string) => {
   const r = path.relative(dir, p);
   return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
 };
 /** Whether this call may run without asking the person. */
 export function allowedAlone(tool: string, input: Record<string, unknown>, projectDir: string, dirs: string[] = []): boolean {
-  const target = path.resolve(projectDir, typeof input.path === 'string' ? input.path : '.');
+  const target = resolve(projectDir, input.path);
   if (WRITES.has(tool)) return within(projectDir, target);
   if (READS.has(tool)) return [projectDir, ...dirs].some((d) => within(d, target));
   return false;
@@ -129,7 +135,7 @@ const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).
 const isText = (b: Uint8Array) => !b.subarray(0, 8000).includes(0);
 
 function run(name: string, a: Record<string, any>, cwd: string): string {
-  const at = (p: unknown) => path.resolve(cwd, typeof p === 'string' && p ? p : '.');
+  const at = (p: unknown) => resolve(cwd, p);
   switch (name) {
     case 'read': {
       const file = at(a.path);
@@ -228,6 +234,16 @@ function bash(command: string, cwd: string, timeout: number, signal?: AbortSigna
   });
 }
 
+/** A file error in words a model acts on: what was not there, and where paths start from. */
+function explain(e: NodeJS.ErrnoException, a: Record<string, any>, projectDir: string): string {
+  const p = String(a.path ?? '.');
+  if (e.code === 'ENOENT') return `${p} does not exist (a relative path starts at the project folder, ${projectDir}; ls shows what is there)`;
+  if (e.code === 'ENOTDIR') return `${p} is a file, not a folder; read it`;
+  if (e.code === 'EISDIR') return `${p} is a folder; use ls or find`;
+  if (e instanceof SyntaxError) return `pattern is not a valid regular expression (${e.message}); pass literal: true to search for the text as it is`;
+  return e.message;
+}
+
 /** The file tools rooted at the project, as a tool source for apiTurn; `shell` adds bash where there is one. */
 export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
   const tools = opts.shell ? [...FILE_TOOLS, BASH_TOOL] : FILE_TOOLS;
@@ -245,7 +261,7 @@ export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
       try {
         return { ok: true, text: run(name, args, i.projectDir) };
       } catch (e) {
-        return { ok: false, text: (e as Error).message };
+        return { ok: false, text: explain(e as NodeJS.ErrnoException, args, i.projectDir) };
       }
     },
     close() {},

@@ -63,10 +63,27 @@ export type CodeRule = {
 
 const SEVERITIES = ['error', 'warn', 'review'];
 
+/** The rule's module. Node imports the file (stripping its types); the web version's files live in browser storage,
+ * which import() cannot reach, so it imports the file's text instead, as JavaScript: a tab has no TypeScript. */
+async function importRule(file: string): Promise<{ default?: any }> {
+  if (import.meta.url.startsWith('file:')) return import(/* @vite-ignore */ pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  const url = URL.createObjectURL(new Blob([fs.readFileSync(file, 'utf8')], { type: 'text/javascript' }));
+  try {
+    return await import(/* @vite-ignore */ url);
+  } catch (e) {
+    const why = (e as Error).message.split('\n')[0];
+    throw new Error(
+      `it does not run as JavaScript (${why}). The web version runs lint/<id>.ts as plain JavaScript: leave out type annotations, interfaces, \`as\` casts and imports (everything the rule needs comes in check's argument)`,
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Load one rule module (fresh each time its file changes). Throws with what is wrong with it. */
 export async function loadRule(file: string): Promise<CodeRule> {
   const id = path.basename(file, '.ts');
-  const m = await import(pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  const m = await importRule(file);
   const r = m.default;
   if (!r || typeof r !== 'object') throw new Error('it must `export default { description, check }`');
   if (typeof r.check !== 'function') throw new Error('check must be a function returning a list of issues');
