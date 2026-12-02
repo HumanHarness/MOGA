@@ -25,14 +25,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
     await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
-    await app.waitFor('id:for-feedback-c:teaser/endcard/logo', { timeout: 15000 });
+    await app.waitFor('id:unit-chips-c:teaser/endcard/logo', { timeout: 15000 });
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-card-${colorScheme}`));
     // the review panel beside the preview: Claude Code's change to the title names the comment it answers
     await app.waitFor('id:review-chip', { timeout: 15000 });
     await app.press('id:review-chip');
     await app.waitFor('id:review-side', { timeout: 5000 });
-    await app.waitFor('id:for-feedback-c:teaser/intro/headline', { timeout: 5000 });
+    await app.waitFor('id:unit-chips-c:teaser/intro/headline', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
     // keeping the logo resolves the comment it was made for

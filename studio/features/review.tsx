@@ -10,7 +10,8 @@ import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Icon, type IconName } from '../ui/icon';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { ListCard, ListRow } from '../ui/list';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
@@ -224,22 +225,20 @@ export function showFeedback(f: FeedbackLink) {
   noteFocused.set(f.id);
 }
 /** Under an element: the feedback its change was made for, 针对「…」, and 已解决「…」 once keeping it resolved that. */
-export function ForFeedback(props: { u: Unit; inset?: boolean }) {
+export function ForFeedback(props: { u: Unit }) {
   return (
-    <If when={props.u.feedback?.length}>
-      <View class={`flex-row flex-wrap items-center gap-(--space-1) ${props.inset ? 'pl-(--space-8)' : ''}`} testID={`for-feedback-${props.u.id}`}>
-        {(props.u.feedback ?? []).map((f) => (
-          <Chip
-            size="sm"
-            icon={f.status === 'resolved' ? 'check' : 'message-square'}
-            tone={f.status === 'resolved' ? 'good' : 'neutral'}
-            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
-            onPress={() => showFeedback(f)}
-            testID={`for-${props.u.id}-${f.id}`}
-          />
-        ))}
-      </View>
-    </If>
+    <>
+      {(props.u.feedback ?? []).map((f) => (
+        <Chip
+          size="sm"
+          icon={f.status === 'resolved' ? 'check' : 'message-square'}
+          tone={f.status === 'resolved' ? 'good' : 'neutral'}
+          label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
+          onPress={() => showFeedback(f)}
+          testID={`for-${props.u.id}-${f.id}`}
+        />
+      ))}
+    </>
   );
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
@@ -381,31 +380,44 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
   );
 }
 
-function Row(props: { from: string; to: string; u: Unit; title: string }) {
-  const u = props.u;
+/** An element's badge: what happened to it, in the colour of that (added good, removed bad, changed neutral). */
+export function badgeOf(u: Unit): { box: string; ink: Tone } {
+  if (u.status === 'added') return { box: 'bg-good', ink: 'good-foreground' };
+  if (u.status === 'removed') return { box: 'bg-bad', ink: 'bad-foreground' };
+  return { box: 'bg-secondary-container', ink: 'on-secondary-container' };
+}
+/** Under an element: where it stands (kept, taken back), then the feedback its change was made for. */
+export function UnitChips(props: { u: Unit }) {
   const state = () => unitState(props.u);
   return (
-    <View class="gap-(--space-2)" testID={`unit-${u.id}`}>
-      <View class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${pending(u) ? '' : 'opacity-80'}`}>
-        <Press
-          onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
-          accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
-          class="flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-          testID={`compare-${u.id}`}
-        >
-          <Icon name={KIND_ICON[u.kind]} size={16} tone={u.status === 'added' ? 'good-foreground' : u.status === 'removed' ? 'destructive' : 'primary'} />
-          <View class="flex-1 gap-0">
-            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(u)}</Text>
-            <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
-          {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        </Press>
-        <Verdict from={props.from} to={props.to} u={u} title={props.title} />
+    <If when={state() || props.u.feedback?.length}>
+      <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
+        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+        <ForFeedback u={props.u} />
       </View>
-      <ForFeedback u={u} inset />
-    </View>
+    </If>
+  );
+}
+
+/** One element of a reply's change, a row of the list card: press it to see it before and after. */
+function Row(props: { from: string; to: string; u: Unit; title: string; index: number; count: number }) {
+  const u = props.u;
+  return (
+    <ListRow
+      index={props.index}
+      count={props.count}
+      icon={KIND_ICON[u.kind]}
+      badge={badgeOf(u)}
+      headline={unitName(u)}
+      supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
+      chips={<UnitChips u={u} />}
+      trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} />}
+      onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
+      dim={!pending(u)}
+      label={tr('review.compare_unit', { name: unitName(u) })}
+      testID={`unit-${u.id}`}
+      pressID={`compare-${u.id}`}
+    />
   );
 }
 
@@ -437,7 +449,7 @@ export function TurnChanges(props: { m: Message }) {
   }${m.text.length > 16 ? '…' : ''}`;
   return (
     <If when={units().length}>
-      <View class="w-full gap-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID={`turn-changes-${m.id}`}>
+      <View class="w-full gap-(--space-2)" testID={`turn-changes-${m.id}`}>
         <View class="flex-row items-center gap-(--space-2)">
           <Press
             onPress={() => open.set(!open())}
@@ -462,11 +474,11 @@ export function TurnChanges(props: { m: Message }) {
           />
         </View>
         <If when={open()}>
-          <View class="gap-(--space-1)">
-            {units().map((u) => (
-              <Row from={m.checkpoint!} to={to()!} u={u} title={title} />
+          <ListCard testID={`turn-units-${m.id}`}>
+            {units().map((u, k) => (
+              <Row from={m.checkpoint!} to={to()!} u={u} title={title} index={k} count={units().length} />
             ))}
-          </View>
+          </ListCard>
         </If>
       </View>
     </If>

@@ -4,16 +4,16 @@
 // compare tab; the panel stays beside it, with how the two are looked at, so the frames keep the height. A chip in the
 // preview's toolbar counts what waits and shows or hides the panel.
 import { computed, effect, Scroll, signal, Storage, Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { Empty } from '../ui/surface';
+import { ListCard, ListRow } from '../ui/list';
 import type { Batch, Unit } from '../api';
 import {
   batches,
   focused,
-  ForFeedback,
+  badgeOf,
   pendingLoaded,
   KIND_ICON,
   loadPending,
@@ -23,7 +23,9 @@ import {
   rejecting,
   skip,
   sourceOf,
-  unitState,
+  unitName,
+  UnitChips,
+  unitWhat,
   Verdict,
 } from './review';
 import { chipText, CompareControls, comparing, target, units } from './compare';
@@ -69,35 +71,32 @@ export function ReviewChip() {
   );
 }
 
-/** One element, one row: press it to see it before and after; keep it or take it back on its own. */
-function Row(props: { from: string; to: string; title: string; u: Unit }) {
+/** One element, one row of a list card: press it to see it before and after; keep it or take it back on its own. */
+function Row(props: { from: string; to: string; title: string; u: Unit; index: number; count: number }) {
   const u = props.u;
   const here = () => target()?.from === props.from && target()?.to === props.to;
   const on = () => here() && focused() === u.id;
-  const state = () => unitState(u);
   return (
-    <View class="gap-(--space-2)">
-      <View class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${on() ? 'bg-secondary-container' : ''}`}>
-        <Press
-          onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true })}
-          selected={on()}
-          // the element being compared keeps its highlight while the pointer still rests on it
-          class={`flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${on() ? '' : 'hover:bg-accent'}`}
-          accessibilityLabel={tr('review.compare_unit', { name: chipText(u) })}
-          testID={`review-unit-${u.id}`}
-        >
-          <Icon name={KIND_ICON[u.kind]} size={16} tone={u.status === 'added' ? 'good-foreground' : u.status === 'removed' ? 'destructive' : 'primary'} />
-          <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
-          {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        </Press>
-        {/* in the compare tab, a verdict on the element looked at goes on to the next one waiting */}
-        <Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />
-      </View>
-      <ForFeedback u={u} inset />
+    <>
+      <ListRow
+        index={props.index}
+        count={props.count}
+        icon={KIND_ICON[u.kind]}
+        badge={badgeOf(u)}
+        headline={unitName(u)}
+        supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
+        chips={<UnitChips u={u} />}
+        // in the compare tab, a verdict on the element looked at goes on to the next one waiting
+        trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />}
+        onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true })}
+        selected={on()}
+        label={tr('review.compare_unit', { name: chipText(u) })}
+        pressID={`review-unit-${u.id}`}
+      />
       <If when={on() && rejecting()}>
         <RejectCard from={props.from} to={props.to} u={u} />
       </If>
-    </View>
+    </>
   );
 }
 
@@ -125,9 +124,11 @@ function Group(props: { b: Batch }) {
           {b.messages.join(tr('inbox.then'))}
         </Text>
       ) : null}
-      {b.pending.map((u) => (
-        <Row from={b.from} to={b.to} title={sourceOf(b)} u={u} />
-      ))}
+      <ListCard>
+        {b.pending.map((u, k) => (
+          <Row from={b.from} to={b.to} title={sourceOf(b)} u={u} index={k} count={b.pending.length} />
+        ))}
+      </ListCard>
     </View>
   );
 }
@@ -175,9 +176,11 @@ export function ReviewSide() {
               </View>
               <View class="gap-(--space-1)">
                 <Heading text={target()?.title ?? ''} icon="git-compare" />
-                {units().map((u) => (
-                  <Row from={target()!.from} to={target()!.to} title={target()!.title} u={u} />
-                ))}
+                <ListCard>
+                  {units().map((u, k) => (
+                    <Row from={target()!.from} to={target()!.to} title={target()!.title} u={u} index={k} count={units().length} />
+                  ))}
+                </ListCard>
               </View>
             </View>
           </If>
