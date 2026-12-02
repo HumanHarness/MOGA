@@ -87,6 +87,25 @@ export type CompareTarget = {
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
+/** The compare tab looks at the whole step: every element it changed at once, the before side the whole old version
+ * (unchanged parts too, at its own length) and the after side the whole new one. Off, it looks at one element. */
+export const whole = signal(false);
+/** Where a step's changes lie on each side: from the first changed stretch's start to the last one's end. */
+export function changedSpan(units: Unit[], side: 'before' | 'after') {
+  const places = units.map((u) => u[side]).filter((p): p is NonNullable<Unit['before']> => !!p);
+  if (!places.length) return null;
+  return { from: Math.min(...places.map((p) => p.start)), to: Math.max(...places.map((p) => p.end)) };
+}
+/** Where to stop on a whole step: where its first change has landed (a scene's first frame is often still blank),
+ * else where its changes start on either side. */
+export function stepMoment(units: Unit[]) {
+  const landed = units.flatMap((u) => (u.at !== undefined ? [u.at] : []));
+  if (landed.length) return Math.min(...landed);
+  const a = changedSpan(units, 'after'),
+    b = changedSpan(units, 'before');
+  const from = Math.min(a?.from ?? Infinity, b?.from ?? Infinity);
+  return Number.isFinite(from) ? from : 0;
+}
 /** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
  * landing and the other's entrance when they don't overlap, else halfway between the two entrances. */
 export function momentOf(u: Unit) {
@@ -111,24 +130,23 @@ export function openCompare(c: CompareTarget) {
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
   if (replace) closeTab(was);
   focused.set(u?.id ?? null);
+  // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
+  whole.set(!u);
   rejecting.set(false);
   if (u?.at !== undefined) {
     playing.set(false);
     playhead.set(momentOf(u));
   }
+  if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
-  // opened on a whole step (from the history): look at the first element it changed, where it is
-  if (!u)
-    void load.then((all) => {
-      const first = all?.units.find((x) => x.at !== undefined && (!composition || x.composition === composition)) ?? all?.units[0];
-      if (!first || focused()) return;
-      focused.set(first.id);
-      if (first.at !== undefined) {
-        playing.set(false);
-        playhead.set(momentOf(first));
-      }
-    });
+  // the whole step: stop where its first change has landed
+  void load.then((all) => {
+    if (!whole() || focused()) return;
+    const here = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+    playing.set(false);
+    playhead.set(stepMoment(here));
+  });
 }
 
 /** An error's own words, out of the server's JSON when it came wrapped in it. */
@@ -181,6 +199,7 @@ export async function advance(from: string, to: string) {
   if (here.length) {
     const u = here[0]!;
     focused.set(u.id);
+    whole.set(false);
     rejecting.set(false);
     playing.set(false);
     playhead.set(momentOf(u));

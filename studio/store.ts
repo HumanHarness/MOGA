@@ -64,6 +64,10 @@ export const reference = signal('');
 /** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
 export const mediaFile = signal('');
 export const timeline = signal<Timeline | null>(null);
+/** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
+export const compareLength = signal(0);
+/** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
+export const duration = computed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = signal<Example[]>([]);
 /**
  * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
