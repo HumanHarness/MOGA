@@ -23,6 +23,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a first launch asks about usage analytics (where this build can send them): answer, or the next press only closes it
+    await app.waitFor('id:consent-dialog', { timeout: 3000 }).then(
+      () => app.press('id:consent-no'),
+      () => {},
+    );
     await app.press('id:rail-library');
     await app.waitFor('id:open-composition-unplayable', { timeout: 10000 });
     await app.press('id:open-composition-unplayable');
