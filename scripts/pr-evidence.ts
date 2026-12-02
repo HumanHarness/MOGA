@@ -6,8 +6,8 @@
 // Ported from BotHarness/DeepSeekBot scripts/pr-evidence.mjs; see docs/agents/pr-visual-evidence.md.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { extname, posix, resolve, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const ACCOUNT = '332e72d480d7cb3e60ee671d3ca0cad0';
@@ -61,17 +61,40 @@ export async function verifyEvidence(receipt: Receipt, fetcher: typeof fetch = f
   if (length !== receipt.bytes || digest.digest('hex') !== receipt.sha256) throw new Error('Public R2 SHA-256 or size does not match');
 }
 
+/** How to run `npx <args>` without a shell. A shell joins the arguments into one line, and cmd.exe splits
+ * `public, max-age=…` apart, so npm's own npx-cli.js runs on this Node; only where it is not found does it go
+ * through the shell, every argument quoted for it. */
+export function npxCall(
+  args: string[],
+  {
+    platform = process.platform,
+    execPath = process.execPath,
+    exists = existsSync,
+  }: { platform?: string; execPath?: string; exists?: (f: string) => boolean } = {},
+): { command: string; args: string[]; shell: boolean } {
+  const p = platform === 'win32' ? win32 : posix;
+  const bin = p.dirname(execPath);
+  // Windows installs npm beside node.exe; Unix one level up, under lib/
+  const cli = [p.join(bin, 'node_modules', 'npm', 'bin', 'npx-cli.js'), p.join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js')].find(exists);
+  if (cli) return { command: execPath, args: [cli, ...args], shell: false };
+  if (platform !== 'win32') return { command: 'npx', args, shell: false };
+  return { command: ['npx', ...args].map(cmdQuote).join(' '), args: [], shell: true };
+}
+/** One argument for cmd.exe: quoted when it holds a space or one of cmd's own characters. */
+export const cmdQuote = (a: string) => (/^[\w@./:=+-]+$/.test(a) ? a : `"${a.replace(/"/g, '""')}"`);
+
 export async function uploadEvidence(receipt: Receipt, bytes: Uint8Array) {
   const args = ['--yes', WRANGLER, 'r2', 'object', 'put', `${BUCKET}/${receipt.key}`, '--remote', '--pipe'];
   args.push('--content-type', receipt.contentType, '--cache-control', 'public, max-age=31536000, immutable');
+  const call = npxCall(args);
   try {
-    execFileSync('npx', args, {
+    execFileSync(call.command, call.args, {
       input: bytes,
       stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 1024 * 1024,
       timeout: 300_000,
       env: { ...process.env, CI: 'true', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, WRANGLER_SEND_METRICS: 'false' },
-      shell: process.platform === 'win32',
+      shell: call.shell,
       windowsHide: true,
     });
   } catch {

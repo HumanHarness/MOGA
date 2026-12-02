@@ -62,13 +62,15 @@ function sendTs(res: Res, f: string) {
   res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(hit.js);
 }
 
-export function sendFile(res: Res, f: string, range?: string): boolean {
+export function sendFile(res: Res, f: string, range?: string, cors = false): boolean {
   if (!f || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
   if (f.endsWith('.ts')) {
     sendTs(res, f);
     return true;
   }
   const type = MIME[path.extname(f).toLowerCase()] || 'application/octet-stream';
+  // a code layer's page has no origin of its own (a sandboxed frame): its module scripts load media/ across origins
+  const open = cors ? { 'access-control-allow-origin': '*' } : {};
   // videos seek by byte ranges
   const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
   if (m) {
@@ -79,11 +81,17 @@ export function sendFile(res: Res, f: string, range?: string): boolean {
       res.writeHead(416, { 'content-range': `bytes */${size}` }).end();
       return true;
     }
-    res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1 });
+    res.writeHead(206, {
+      ...open,
+      'content-type': type,
+      'content-range': `bytes ${start}-${end}/${size}`,
+      'accept-ranges': 'bytes',
+      'content-length': end - start + 1,
+    });
     fs.createReadStream(f, { start, end }).pipe(res);
     return true;
   }
-  res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'content-length': fs.statSync(f).size });
+  res.writeHead(200, { ...open, 'content-type': type, 'cache-control': 'no-store', 'accept-ranges': 'bytes', 'content-length': fs.statSync(f).size });
   fs.createReadStream(f).pipe(res);
   return true;
 }
@@ -147,7 +155,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   if (u.pathname.startsWith('/media/')) {
     const root = path.join(project.dir, 'media');
     const f = path.join(root, path.normalize(decodeURIComponent(u.pathname.slice('/media/'.length))));
-    return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range);
+    return f.startsWith(root + path.sep) && sendFile(res, f, req.headers.range, true);
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));

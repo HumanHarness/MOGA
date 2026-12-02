@@ -8,7 +8,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, op, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -621,7 +621,7 @@ function mentionOptions(query: string): Option[] {
       detail: e.note,
       file: fileOf(e),
       verdict: e.verdict,
-      thumb: e.still ? `${base()}/${e.still}` : undefined,
+      thumb: e.still ? fileUrl(e.still) : undefined,
       group: tr('chat.g.feedback'),
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
@@ -1177,8 +1177,6 @@ function stillOf(composition: string, t: number): string | undefined {
   return stills()[k];
 }
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
-/** A rendered file (out/…) as the server hands it out (/files/…). */
-const outUrl = (f: string) => `${base()}/files/${f.replace(/^out\//, '')}`;
 /** What a draft looks like, when it is something to see: a mark's frame, an image, a video, a composition's frame. */
 function previewOf(d: Draft): { image?: string; video?: string } | null {
   const comp = (name: string) => info()?.compositions.find((c) => c.name === name);
@@ -1186,7 +1184,7 @@ function previewOf(d: Draft): { image?: string; video?: string } | null {
     const q = d.quote;
     if (q.kind === 'example') {
       const e = examples().find((x) => x.id === q.id);
-      return e?.still ? { image: `${base()}/${e.still}` } : null;
+      return e?.still ? { image: fileUrl(e.still) } : null;
     }
     if (q.kind === 'moment' || q.kind === 'note') {
       const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
@@ -1198,9 +1196,9 @@ function previewOf(d: Draft): { image?: string; video?: string } | null {
   const r = d.ref;
   if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.id);
-    return e?.still ? { image: `${base()}/${e.still}` } : null;
+    return e?.still ? { image: fileUrl(e.still) } : null;
   }
-  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: `${base()}/${r.id}` };
+  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: fileUrl(r.id) };
   if (r.kind === 'reference') return { video: `${base()}/reference?path=${encodeURIComponent(r.id)}` };
   if (r.kind === 'composition' && comp(r.id)) {
     const f = stillOf(r.id, Math.min(2, (comp(r.id)?.duration ?? 4) / 2));

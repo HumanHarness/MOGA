@@ -12,6 +12,7 @@ import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
 import { isMark, Library, type Example } from './library.ts';
 import { check, keyFrames, type VerifyContext } from './verify.ts';
+import { relPath } from './rel.ts';
 
 // read at call time, so a test (or a caller) can point the judge elsewhere
 export const judgeModel = () => ({
@@ -197,5 +198,5 @@ The two images are contact sheets of the key frames, light theme then dark theme
       return asNote(e);
     });
   }
-  return { ...v, model: JUDGE.model, sheets: sheets.map((f) => path.relative(ctx.project.dir, f)), saved };
+  return { ...v, model: JUDGE.model, sheets: sheets.map((f) => relPath(ctx.project.dir, f)), saved };
 }
