@@ -50,6 +50,7 @@ import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
 import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
+import { apply as betaApply, betaStatus, invites as betaInvites, redeem as betaRedeem, signOut as betaSignOut } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -3122,6 +3123,69 @@ export const OPERATIONS: Operation[] = [
     run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
   },
   {
+    name: 'beta',
+    fr: 'FR13',
+    description:
+      'Whether this computer may use the MOGA beta: unlocked, the member (email, name), when the pass runs out offline (expiresAt, ms) and, when locked, why (none, revoked, expired). The pass is kept in the MOGA home and checked without the network; one older than six hours is traded for a fresh one first, which is where a revoked member is turned away. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
+    input: { type: 'object', properties: { appVersion: { type: 'string', description: 'The app version, shown to the beta admin.' } } },
+    run: (_ctx, i) => betaStatus(i.appVersion),
+  },
+  {
+    name: 'beta_redeem',
+    fr: 'FR13',
+    description:
+      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
+    input: {
+      type: 'object',
+      required: ['code', 'email'],
+      properties: {
+        code: { type: 'string' },
+        email: { type: 'string' },
+        name: { type: 'string' },
+        about: { type: 'string', description: 'Who they are.' },
+        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
+        appVersion: { type: 'string' },
+      },
+    },
+    positional: ['code', 'email'],
+    run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
+  },
+  {
+    name: 'beta_apply',
+    fr: 'FR13',
+    description:
+      "Join the MOGA beta waitlist for someone without an invite code: who they are and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
+    input: {
+      type: 'object',
+      required: ['email', 'name', 'about', 'useCase'],
+      properties: {
+        email: { type: 'string' },
+        name: { type: 'string' },
+        contact: { type: 'string', description: 'Another way to reach them (X, WeChat, Discord).' },
+        about: { type: 'string', description: 'Who they are.' },
+        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
+        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
+        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
+      },
+    },
+    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, about: i.about, useCase: i.useCase }),
+  },
+  {
+    name: 'beta_invites',
+    fr: 'FR13',
+    description:
+      "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
+    input: { type: 'object', properties: {} },
+    run: () => betaInvites(),
+  },
+  {
+    name: 'beta_sign_out',
+    fr: 'FR13',
+    description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
+    input: { type: 'object', properties: {} },
+    run: () => betaSignOut(),
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -4201,6 +4265,11 @@ export const ANY_PROJECT = new Set([
   'analytics',
   'set_analytics',
   'track',
+  'beta',
+  'beta_redeem',
+  'beta_apply',
+  'beta_invites',
+  'beta_sign_out',
 ]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));

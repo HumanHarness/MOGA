@@ -551,6 +551,16 @@ settings.section.appearance:
   de: 'Aussehen'
   fr: 'Apparence'
   pt: 'Aparência'
+settings.section.beta:
+  en: 'Beta'
+  zh: '内测'
+  zh-Hant: '內測'
+  ja: 'ベータ'
+  ko: '베타'
+  es: 'Beta'
+  de: 'Beta'
+  fr: 'Bêta'
+  pt: 'Beta'
 settings.section.diagnostics:
   en: 'Diagnostics'
   zh: '诊断'

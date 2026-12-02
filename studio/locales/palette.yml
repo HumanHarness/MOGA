@@ -231,6 +231,16 @@ palette.kw.appearance:
   de: 'Design hell dunkel Farbe Farben Aussehen theme light dark'
   fr: 'thème clair sombre couleur couleurs apparence theme light dark'
   pt: 'tema claro escuro cor cores aparência theme light dark'
+palette.kw.beta:
+  en: 'beta invite code invitation waitlist friends pass sign out'
+  zh: '内测 邀请码 邀请 Waitlist 朋友 通行证 退出'
+  zh-Hant: '內測 邀請碼 邀請 Waitlist 朋友 通行證 登出'
+  ja: 'ベータ 招待コード 招待 ウェイトリスト 友だち パス サインアウト'
+  ko: '베타 초대 코드 초대 대기자 친구 패스 로그아웃'
+  es: 'beta código invitación lista de espera amigos pase cerrar sesión'
+  de: 'beta einladungscode einladung warteliste freunde pass abmelden'
+  fr: "bêta code d'invitation invitation liste d'attente amis pass déconnexion"
+  pt: 'beta código convite lista de espera amigos passe sair'
 palette.kw.general:
   en: 'language preview language guide after saying'
   zh: '语言 界面语言 预览语言 引导'

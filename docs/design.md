@@ -63,6 +63,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out. (`core/log.ts`, `ops/log-store.ts`)
 - **FR12** Learn which parts people use and where they get stuck, only from people who agreed.
   DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process. (`ops/analytics.ts`)
+- **FR13** Let only invited people use the released app during the beta, and let anyone without an invitation ask for one.
+  DP13 Beta pass: an invitation code and an email traded with the beta service for a signed pass, kept in the MOGA home with the key that signed it, checked offline until it runs out and traded for a fresh one every few hours (where a revoked member is turned away); the waitlist application sent from the app after a proof of work solved on the person's computer; and the member's own invitation codes to give on. (`ops/beta.ts`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub, judge and talk about a video.
@@ -73,20 +75,21 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP12 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP13 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP6 | DP7 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |
-| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | X | **X** |  |  |
-| **FR7** | X | X |  |  |  |  |  |  |  | X | **X** |  |
-| **FR9** | X | X | X |  |  | X |  | X | X | X | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |
+| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |
+| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |
+| **FR9** | X | X | X |  |  | X |  | X | X | X | X | X | **X** |

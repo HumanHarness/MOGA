@@ -40,6 +40,9 @@ async function run() {
   if (!navigator.serviceWorker.controller)
     await new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
+  // the deployed web version is in the beta: the Studio asks for an invite code (studio/features/beta.tsx); a dev run
+  // does not, nor a build made with VITE_MOGA_BETA=0 once the beta is over
+  (globalThis as { mogaBeta?: boolean }).mogaBeta = import.meta.env.PROD && import.meta.env.VITE_MOGA_BETA !== '0';
   // the Studio's own start script, named by the packaged page
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);

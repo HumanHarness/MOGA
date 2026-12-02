@@ -49,6 +49,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Palette } from './features/palette';
@@ -319,6 +320,8 @@ function App() {
     })
     .then(() => Promise.all([loadChats(), loadPlugins()]))
     .finally(splashReady)
+    // a build in the beta opens only for invited people: nothing else is asked over the lock
+    .then(untilUnlocked)
     // what is new since the version last seen, over the start screen
     .then(showWhatsNew)
     // then, once on this computer, whether anonymous usage analytics may be sent
@@ -351,6 +354,8 @@ function App() {
       <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
+      {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only) */}
+      <BetaLock />
       <ChangelogDialog />
       <AnalyticsDialog />
       <Guide />
