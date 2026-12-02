@@ -4,7 +4,7 @@ import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-import { libraryBesideChat } from './place';
+import { libraryBesideChat, pickFilter } from './place';
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
@@ -20,10 +20,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await libraryBesideChat(app);
-    await app.waitFor('id:kind-skill', { timeout: 10000 });
+    await app.waitFor('id:library-filter', { timeout: 10000 });
     // no button that changes the film from here
     expect(app.shows('label:把模板')).toBe(false);
-    await app.press('id:kind-skill');
+    await pickFilter(app, 'kind-skill');
     await app.waitFor('id:row-skill-review', { timeout: 5000 });
     await app.hover('id:cite-skill-review');
     await app.waitFor('text:在对话里引用技能 /review', { timeout: 3000 });
@@ -33,8 +33,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the snack bar says where it went, in the other panel
     await app.waitFor('id:notice >> text:对话框里用上了 /review', { timeout: 3000 });
     // an asset goes in as a reference
-    await app.press('id:kind-skill');
-    await app.press('id:kind-asset');
+    await pickFilter(app, 'kind-skill');
+    await pickFilter(app, 'kind-asset');
     await app.waitFor('id:cite-asset-botCard', { timeout: 5000 });
     await app.press('id:cite-asset-botCard');
     await app.waitFor('id:draft-chips');

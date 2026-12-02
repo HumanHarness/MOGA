@@ -19,7 +19,7 @@ import { IconButton } from './ui/button';
 import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
-import { AssetsPane } from './features/assets';
+import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { CommentsPane } from './features/comments';
 import { HistoryPane } from './features/history';
 import { PreviewPane } from './features/preview';
@@ -87,6 +87,7 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
+    actions: () => <LibraryViewSwitch />,
   });
   registerPanel({
     id: 'comments',
@@ -166,7 +167,14 @@ function Shown(props: { s: Stack; id: string }) {
   return (
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
-        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
+          {p.actions ? (
+            <>
+              <View class="flex-1" />
+              {p.actions()}
+            </>
+          ) : null}
+        </PanelHeader>
         <PanelBody>{p.render()}</PanelBody>
       </Panel>
     </InPanel.Provider>
@@ -500,6 +508,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
           <Panel testID={`panel-${p.id}`}>
             <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
               <View class="flex-1" />
+              {p.actions?.()}
               <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
             </PanelHeader>
             <PanelBody>{p.render()}</PanelBody>

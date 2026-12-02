@@ -7,6 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
+import { pickFilter } from './place';
 import manifest from '../nsh.json';
 
 const LANGS = {
@@ -310,8 +311,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-library');
         await app.waitFor('id:browser', { timeout: 10000 });
         await shot(app, 'library', lang, scheme, 800);
-        await app.press('id:kind-asset');
-        await app.press('id:media-video');
+        await pickFilter(app, 'kind-asset');
+        await pickFilter(app, 'media-video');
         await shot(app, 'library-media', lang, scheme, 800);
 
         await app.press('id:rail-comments');

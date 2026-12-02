@@ -9,6 +9,9 @@ import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
 import folderInput from '../icons/folder-input.svg';
 import folderCode from '../icons/folder-code.svg';
+import layoutGrid from '../icons/layout-grid.svg';
+import list from '../icons/list.svg';
+import listFilter from '../icons/list-filter.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
 import ruler from '../icons/ruler.svg';
@@ -107,6 +110,9 @@ export const ICONS = {
   'folder-plus': folderPlus,
   'folder-input': folderInput,
   'folder-code': folderCode,
+  'layout-grid': layoutGrid,
+  list: list,
+  'list-filter': listFilter,
   'file-code': fileCode,
   globe: globe,
   ruler: ruler,
