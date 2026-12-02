@@ -1,5 +1,6 @@
-// A model service's whole list in Settings, picked by typing and the keys; and the composer's buttons: the approval
-// choice is always its icon alone, the model says its short name and folds to its mark when the chat panel is narrow.
+// A model service's whole list in Settings, picked by typing and the keys; and the composer's buttons: the model is
+// picked from every model there is (Claude Code's and Codex's by their logins, each keyed service's), says its short
+// name and folds to its mark when the chat panel is narrow; the approval choice is always its icon alone.
 // nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served on
 // 8790 whose MOGA home has OpenRouter set up with a key (any text: its catalogue answers without one, and the api engine
 // only needs one to be ready): node cli/moga.ts set_provider --provider openrouter --key <key>.
@@ -60,14 +61,21 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the panel's divider, dragged: wide enough for every word first
     await app.drag('label:调整面板宽度', { x: 120 });
     await app.wait(500);
-    // the model service answers: its model's short name beside its maker's mark
+    // a model, never a product: Claude Code's and Codex's models by their logins (a subscription or an API key), then
+    // each service with a key and every model it offers
     await app.press('id:engine-pick');
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('Claude Code · ')), { timeout: 40000 });
     await app.wait(300);
     await app.screenshot(out(`composer-menu-${colorScheme}`));
-    await app.press('text:OpenRouter · deepseek/deepseek-v4.1-flash', { position: { x: 20, y: 10 } });
+    expect(app.texts().some((t) => /^Claude Code · (API|订阅)/.test(t))).toBe(true);
+    // typing narrows all of them, by name or a pasted id
+    await app.type('text:搜索模型', 'deepseek/deepseek-v4.1-flash');
+    await app.wait(400);
+    await app.screenshot(out(`composer-menu-typed-${colorScheme}`));
+    await app.press('text:DeepSeek: DeepSeek V4.1 Flash');
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
-    expect(app.shows('text:v4.1 flash')).toBe(true);
+    expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(true);
     // the approval choice: its icon alone, never its words
     expect(app.shows('text:逐项同意')).toBe(false);
     expect(app.shows('id:approval-pick')).toBe(true);
@@ -85,9 +93,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('label:调整面板宽度', { x: -160 });
     await app.wait(500);
     await app.screenshot(out(`composer-narrow-${colorScheme}`));
-    expect(app.shows('text:v4.1 flash')).toBe(true);
+    expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(true);
     await app.drag('label:调整面板宽度', { x: -100 });
     await app.wait(500);
     await app.screenshot(out(`composer-narrowest-${colorScheme}`));
-    expect(app.shows('text:v4.1 flash')).toBe(false);
+    expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(false);
   }, 60000);
