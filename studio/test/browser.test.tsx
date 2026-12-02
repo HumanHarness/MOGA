@@ -14,7 +14,7 @@ test('file a composition in a folder, browse into it, search every folder (light
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);
@@ -52,7 +52,7 @@ test('kind chips narrow the browser (dark)', async () => {
     height: 900,
     colorScheme: 'dark',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(1000);

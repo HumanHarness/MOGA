@@ -3,6 +3,7 @@
 // something with the show_in_studio operation; the Studio redraws, or goes there.
 import { effect } from 'nsh';
 import { base } from '../api';
+import { here, perScope } from '../scope';
 import { asset, composition, openTab, refresh, revision, tabs, timeline } from '../store';
 import { pickLayer, seek } from './feedback';
 import { startGuide } from './guide';
@@ -10,9 +11,9 @@ import { loadPending } from './review';
 
 type Show = { composition?: string; asset?: string; t?: number; scene?: string; layer?: string; guide?: string; task?: string; auto?: boolean; at: string };
 
-let wait: ReturnType<typeof setTimeout> | undefined;
-let seen = '';
+const kept = perScope(() => ({ wait: undefined as ReturnType<typeof setTimeout> | undefined, seen: '' }));
 function changed(file: string) {
+  const w = here();
   const f = file.replace(/\\/g, '/');
   // what is on the stage changed: draw it again
   if ((composition() && f === `compositions/${composition()}.json`) || (asset() && f.startsWith('assets/')) || f.startsWith('tokens'))
@@ -20,29 +21,31 @@ function changed(file: string) {
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);
   if (made && !tabs().length) openTab({ kind: 'composition', name: made[1]! });
-  clearTimeout(wait);
+  clearTimeout(kept().wait);
   // and what agents changed waits for a look in the stack over the preview
-  wait = setTimeout(() => void Promise.all([refresh(), loadPending()]), 150);
+  kept().wait = setTimeout(() => w.run(() => void Promise.all([refresh(), loadPending()])), 150);
 }
 async function show(s: Show) {
   // the stream may tell one show twice (the file is written once, watched twice)
-  if (s.at === seen) return;
-  seen = s.at;
+  if (s.at === kept().seen) return;
+  kept().seen = s.at;
+  const w = here();
   if (s.guide) return startGuide(s.guide, { auto: s.auto, at: s.task });
   openTab(s.composition ? { kind: 'composition', name: s.composition } : { kind: 'asset', name: s.asset! });
   if (s.t !== undefined) seek(s.t);
   if (!s.layer) return;
   // the layer's scene: the one named, else the one on screen at t
-  for (let i = 0; i < 40 && timeline()?.composition !== (s.composition ?? null); i++) await new Promise((r) => setTimeout(r, 50));
-  const tl = timeline();
+  for (let i = 0; i < 40 && timeline.of(w)()?.composition !== (s.composition ?? null); i++) await new Promise((r) => setTimeout(r, 50));
+  const tl = timeline.of(w)();
   const t = s.t ?? 0;
   const scene = s.scene ?? tl?.scenes.find((x) => t >= x.start && t < x.end)?.id;
-  if (scene) pickLayer(scene, s.layer);
+  if (scene) w.run(() => pickLayer(scene, s.layer!));
 }
 
 /** Listens for as long as the window is on this server and project; reconnects when the stream drops. */
 export function followProject() {
   effect(() => {
+    const w = here();
     const url = `${base()}/api/events`;
     const stop = new AbortController();
     const listen = async () => {
@@ -67,8 +70,7 @@ export function followProject() {
                 .join('\n');
               if (!data) continue;
               const e = JSON.parse(data) as { file?: string; show?: Show };
-              if (e.show) void show(e.show);
-              else if (e.file) changed(e.file);
+              w.run(() => (e.show ? void show(e.show) : e.file ? changed(e.file) : undefined));
             }
           }
         } catch {

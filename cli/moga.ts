@@ -11,6 +11,7 @@ import type { RequestListener } from 'node:http';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
+import { startAnalytics } from '../ops/analytics.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
 
@@ -70,6 +71,7 @@ function printLint(r: CheckResult) {
   // every MOGA process on the computer keeps its steps in the same daily log (logs, export_logs)
   setSource(cmd === 'serve' ? 'server' : cmd === 'mcp' ? 'mcp' : 'cli');
   keepLogOnDisk();
+  startAnalytics();
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   if (cmd === 'mcp') {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];

@@ -251,3 +251,13 @@ shortcut.palette:
   de: 'Suche (Medien, Kompositionen, Panels, Einstellungen)'
   fr: 'Recherche (médias, compositions, panneaux, réglages)'
   pt: 'Buscar (mídias, composições, painéis, ajustes)'
+shortcut.new_window:
+  en: 'New window'
+  zh: '新建窗口'
+  zh-Hant: '新增視窗'
+  ja: '新規ウインドウ'
+  ko: '새 윈도우'
+  es: 'Nueva ventana'
+  de: 'Neues Fenster'
+  fr: 'Nouvelle fenêtre'
+  pt: 'Nova janela'

@@ -21,14 +21,15 @@ import { goTo } from './projects';
 import { isSample, openSample, startGuide } from './guide';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped } from '../scope';
 
 const leave = () => launching.set(false);
 
-const all = signal<ProjectEntry[]>([]);
-const asking = signal<'new' | 'open' | 'ai' | null>(null);
-const text = signal('');
-const problem = signal('');
-const everything = signal(false);
+const all = scoped<ProjectEntry[]>([]);
+const asking = scoped<'new' | 'open' | 'ai' | null>(null);
+const text = scoped('');
+const problem = scoped('');
+const everything = scoped(false);
 const firstTime = signal(false);
 void Storage.getItem('moga.onboarded')
   .catch(() => '1')
@@ -140,12 +141,12 @@ const nameFrom = (t: string) =>
     .slice(0, 18)
     .trim() || tr('launcher.untitled');
 
-const wish = signal('');
-const who = signal<EngineId | null>(null);
-const starting = signal(false);
-const keying = signal(false);
+const wish = scoped('');
+const who = scoped<EngineId | null>(null);
+const starting = scoped(false);
+const keying = scoped(false);
 /** Picking another AI than the one already set up. */
-const changing = signal(false);
+const changing = scoped(false);
 
 /** Say what to make, pick who makes it: a new project for it, and the Studio opens on the agent making it. */
 function Ask() {
@@ -160,6 +161,7 @@ function Ask() {
     const engine = to();
     if (!text || !engine || starting()) return;
     starting.set(true);
+    const w = here();
     try {
       let p: ProjectEntry | null = null;
       for (let k = 1; !p && k <= 5; k++)
@@ -167,18 +169,22 @@ function Ask() {
           if (k === 5) throw e;
           return null;
         });
-      saveSettings({ engine: engine });
-      changing.set(false);
-      leave();
-      await goTo(p!.id);
-      openSide('chat');
-      nextEngine.set(engine);
-      wish.set('');
-      await send(text);
+      w.run(() => {
+        saveSettings({ engine: engine });
+        changing.set(false);
+        leave();
+      });
+      await w.run(() => goTo(p!.id));
+      await w.run(() => {
+        openSide('chat');
+        nextEngine.set(engine);
+        wish.set('');
+        return send(text);
+      });
     } catch (e) {
-      tell((e as Error).message);
+      w.run(() => tell((e as Error).message));
     } finally {
-      starting.set(false);
+      w.run(() => starting.set(false));
     }
   };
   return (
@@ -239,20 +245,24 @@ function Ask() {
 
 function Page() {
   effect(() => {
-    if (launching()) void op<ProjectEntry[]>('list_projects').then(all.set, () => all.set([]));
+    const set = all.set;
+    if (launching()) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
   });
   const go = async () => {
     const v = text().trim();
     if (!v) return;
+    const w = here();
     try {
       const p = asking() === 'new' ? await op<ProjectEntry>('new_project', { name: v }) : await op<ProjectEntry>('open_project', { dir: v });
-      asking.set(null);
-      text.set('');
-      problem.set('');
-      leave();
-      await goTo(p.id);
+      await w.run(() => {
+        asking.set(null);
+        text.set('');
+        problem.set('');
+        leave();
+        return goTo(p.id);
+      });
     } catch (e) {
-      problem.set((e as Error).message);
+      w.run(() => problem.set((e as Error).message));
     }
   };
   const ask = (a: 'new' | 'open' | 'ai') => {
@@ -262,7 +272,8 @@ function Page() {
   };
   const sample = async () => {
     leave();
-    if (isSample(info()?.name) || (await openSample())) startGuide();
+    const w = here();
+    if (isSample(info()?.name) || (await openSample())) w.run(() => startGuide());
   };
   const shown = () => (everything() ? all() : all().slice(0, 4));
   return (

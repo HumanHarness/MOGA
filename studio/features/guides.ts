@@ -5,6 +5,7 @@
 // the same tasks.
 import { chat, composition, engines, examples, info, media, selection, timeline, type Selection } from '../store';
 import { t as tr } from 'nsh/i18n';
+import { perScope } from '../scope';
 
 /** Something on screen, by its testID, or computed when the beat runs (the first asset there is, a free name). */
 export type Target = string | (() => string | null);
@@ -49,22 +50,21 @@ const firstFree = (base: string) => {
   const names = new Set((info()?.compositions ?? []).map((c) => c.name));
   for (let i = 1; ; i++) if (!names.has(`${base}-${i}`)) return `${base}-${i}`;
 };
-let made = '';
+const kept = perScope(() => ({ made: '', film: '', said: 0 }));
 /** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
-let film = '';
 export const remember = () => {
   const ours = (n: string) => n.startsWith('my-first-');
   const first = (info()?.compositions ?? []).find((c) => !ours(c.name))?.name ?? '';
-  film = composition() && !ours(composition()) ? composition() : first;
+  kept().film = composition() && !ours(composition()) ? composition() : first;
 };
-const title = () => info()?.compositions.find((c) => c.name === film)?.title ?? film;
+const title = () => info()?.compositions.find((c) => c.name === kept().film)?.title ?? kept().film;
 const back: Beat = {
   do: 'choose',
   target: 'open-tab',
-  value: () => `composition:${film}`,
+  value: () => `composition:${kept().film}`,
   item: () => `${tr('preview.kind.composition')} · ${title()}`,
   say: () => tr('guide.common.say1'),
-  skip: () => !film || composition() === film,
+  skip: () => !kept().film || composition() === kept().film,
 };
 const range = (s: Selection | null) => (s?.scope === 'range' || (s?.scope === 'layer' && s.to! > s.from!) ? `${s.from}-${s.to}` : null);
 /** The testID of the timeline's n-th track row (rows are named after their track). */
@@ -105,9 +105,14 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       },
       demo: [
         { do: 'choose', target: 'open-tab', value: 'new:composition', item: () => tr('preview.new_composition'), say: () => tr('guide.composition.say1') },
-        { do: 'type', target: 'format-name', text: () => (made = firstFree('my-first')), say: () => tr('guide.composition.say2') },
+        { do: 'type', target: 'format-name', text: () => (kept().made = firstFree('my-first')), say: () => tr('guide.composition.say2') },
         { do: 'press', target: 'format-save', say: () => tr('guide.composition.say3') },
-        { do: 'wait', target: 'stage-frame', until: () => (info()?.compositions ?? []).some((c) => c.name === made), say: () => tr('guide.composition.say4') },
+        {
+          do: 'wait',
+          target: 'stage-frame',
+          until: () => (info()?.compositions ?? []).some((c) => c.name === kept().made),
+          say: () => tr('guide.composition.say4'),
+        },
       ],
       yours: { say: () => tr('guide.composition.say5'), target: 'open-tab', done: () => info()?.compositions.length ?? 0 },
     },
@@ -181,8 +186,15 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.7, 0.72], say: () => tr('guide.feedback.say2') },
         { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: () => tr('guide.feedback.say3') },
         { do: 'press', target: 'card-bad', say: () => tr('guide.feedback.say4') },
-        { do: 'type', target: 'feedback-draft', text: () => tr('guide.feedback.text5'), say: () => tr('guide.feedback.say6') },
+        {
+          do: 'type',
+          target: 'feedback-draft',
+          text: () => ((kept().said = said()), tr('guide.feedback.text5')),
+          say: () => tr('guide.feedback.say6'),
+        },
         { do: 'press', target: 'feedback-submit', say: () => tr('guide.feedback.say7') },
+        // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn
+        { do: 'wait', target: 'stage-frame', until: () => said() > kept().said, say: () => tr('guide.feedback.say7') },
       ],
       yours: { say: () => tr('guide.feedback.say8'), target: 'stage-frame', done: said },
     },

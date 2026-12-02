@@ -1,0 +1,271 @@
+// File tools for the engines MOGA runs itself (DP8): read, write, edit, ls, find and grep over `node:fs`, and bash where
+// there is a shell. The desktop engines (`api`, `deepseek`) and the web version's engine get the same tools, names and
+// schemas: in a tab `node:fs` is the project kept in browser storage (web/src/node/fs.ts) and there is no shell, so bash
+// is left out. Their permissions stand in for the settings Claude Code and Codex have: reading and changing files in
+// the project, and reading the product codebases linked to it, go ahead; a command, or a read or change anywhere else,
+// is the person's call (TurnInput.ask).
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import type { Tool, Tools } from './api-chat.ts';
+import type { TurnInput } from './turn.ts';
+
+const READS = new Set(['read', 'grep', 'find', 'ls']);
+const WRITES = new Set(['write', 'edit']);
+const MAX_LINES = 2000;
+const MAX_BYTES = 50_000;
+const MAX_HITS = 200;
+const SKIP = new Set(['.git', 'node_modules', 'out', '.moga']);
+
+const within = (dir: string, p: string) => {
+  const r = path.relative(dir, p);
+  return r === '' || (!r.startsWith('..') && !path.isAbsolute(r));
+};
+/** Whether this call may run without asking the person. */
+export function allowedAlone(tool: string, input: Record<string, unknown>, projectDir: string, dirs: string[] = []): boolean {
+  const target = path.resolve(projectDir, typeof input.path === 'string' ? input.path : '.');
+  if (WRITES.has(tool)) return within(projectDir, target);
+  if (READS.has(tool)) return [projectDir, ...dirs].some((d) => within(d, target));
+  return false;
+}
+
+const str = (d: string) => ({ type: 'string', description: d });
+const num = (d: string) => ({ type: 'number', description: d });
+const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required });
+const PATH = 'A path relative to the project folder, or absolute';
+
+export const FILE_TOOLS: Tool[] = [
+  {
+    name: 'read',
+    description: `Read a text file, with line numbers. Up to ${MAX_LINES} lines or ${MAX_BYTES / 1000} KB at a time; pass offset (the first line, from 1) and limit to read further.`,
+    inputSchema: obj({ path: str(PATH), offset: num('Line to start at, from 1'), limit: num('How many lines') }, ['path']),
+  },
+  {
+    name: 'write',
+    description: 'Write a whole file, creating it and its folders if needed, replacing what was there.',
+    inputSchema: obj({ path: str(PATH), content: str('The whole new content') }, ['path', 'content']),
+  },
+  {
+    name: 'edit',
+    description:
+      'Change a file by exact replacement. Each oldText must appear exactly once in the file (include enough around it to be unique); the edits apply in order, all or none. Read the file first.',
+    inputSchema: obj(
+      {
+        path: str(PATH),
+        edits: {
+          type: 'array',
+          items: obj({ oldText: str('Exact text to replace, whitespace included'), newText: str('What replaces it') }, ['oldText', 'newText']),
+        },
+      },
+      ['path', 'edits'],
+    ),
+  },
+  {
+    name: 'ls',
+    description: 'List a folder; folders end with /.',
+    inputSchema: obj({ path: str(`${PATH}; the project folder by default`) }, []),
+  },
+  {
+    name: 'find',
+    description: `Find files by glob (\`**/*.json\`, \`compositions/*\`), up to ${MAX_HITS}. Skips .git, node_modules and out.`,
+    inputSchema: obj({ pattern: str('Glob, relative to path'), path: str(`Folder to search; the project folder by default`) }, ['pattern']),
+  },
+  {
+    name: 'grep',
+    description: `Search file contents with a regular expression; answers path:line: text, up to ${MAX_HITS} lines.`,
+    inputSchema: obj(
+      {
+        pattern: str('Regular expression (JavaScript syntax), or plain text with literal'),
+        path: str('File or folder to search; the project folder by default'),
+        glob: str('Only files whose path matches this glob, e.g. **/*.json'),
+        ignoreCase: { type: 'boolean' },
+        literal: { type: 'boolean', description: 'Treat pattern as plain text' },
+      },
+      ['pattern'],
+    ),
+  },
+];
+export const BASH_TOOL: Tool = {
+  name: 'bash',
+  description: 'Run a shell command in the project folder; answers its output (stdout and stderr) and exit code.',
+  inputSchema: obj({ command: str('The command'), timeout: num('Seconds before it is stopped (default 120)') }, ['command']),
+};
+
+/** A glob as a regular expression over a path with forward slashes. */
+export function globRegex(glob: string): RegExp {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      const slash = glob[i + 2] === '/';
+      re += slash ? '(?:.*/)?' : '.*';
+      i += slash ? 2 : 1;
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else if (c === '{') {
+      const end = glob.indexOf('}', i);
+      re += `(?:${glob
+        .slice(i + 1, end)
+        .split(',')
+        .map(escape)
+        .join('|')})`;
+      i = end;
+    } else re += escape(c);
+  }
+  return new RegExp(`^${re}$`);
+}
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function* walk(dir: string): Generator<string> {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => String(a.name).localeCompare(String(b.name)))) {
+    const name = String(e.name);
+    if (SKIP.has(name)) continue;
+    const p = path.join(dir, name);
+    if (e.isDirectory()) yield* walk(p);
+    else if (e.isFile()) yield p;
+  }
+}
+const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).join('/') || '.';
+const isText = (b: Uint8Array) => !b.subarray(0, 8000).includes(0);
+
+function run(name: string, a: Record<string, any>, cwd: string): string {
+  const at = (p: unknown) => path.resolve(cwd, typeof p === 'string' && p ? p : '.');
+  switch (name) {
+    case 'read': {
+      const file = at(a.path);
+      if (fs.statSync(file).isDirectory()) throw new Error(`${a.path} is a folder; use ls`);
+      const buf = fs.readFileSync(file);
+      if (!isText(buf)) return `${a.path} is binary (${buf.length} bytes)`;
+      const lines = buf.toString('utf8').split('\n');
+      const from = Math.max(1, Math.floor(Number(a.offset) || 1));
+      const out: string[] = [];
+      let bytes = 0;
+      for (let n = from; n <= Math.min(lines.length, from - 1 + (Number(a.limit) || MAX_LINES)); n++) {
+        const line = `${String(n).padStart(6)}\t${lines[n - 1]}`;
+        if ((bytes += line.length + 1) > MAX_BYTES) break;
+        out.push(line);
+      }
+      const last = from - 1 + out.length;
+      return out.join('\n') + (last < lines.length ? `\n[lines ${from}-${last} of ${lines.length}; read on with offset ${last + 1}]` : '');
+    }
+    case 'write': {
+      const file = at(a.path);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, String(a.content ?? ''));
+      return `wrote ${a.path} (${String(a.content ?? '').length} characters)`;
+    }
+    case 'edit': {
+      const file = at(a.path);
+      let text = fs.readFileSync(file, 'utf8');
+      const edits: { oldText: string; newText: string }[] = Array.isArray(a.edits) ? a.edits : [];
+      if (!edits.length) throw new Error('no edits');
+      edits.forEach((e, n) => {
+        const old = String(e.oldText ?? '');
+        const count = old ? text.split(old).length - 1 : 0;
+        if (count !== 1)
+          throw new Error(
+            `edit ${n + 1}: oldText ${count ? `appears ${count} times; add more around it` : 'was not found; read the file again'}, nothing changed`,
+          );
+        text = text.replace(old, () => String(e.newText ?? ''));
+      });
+      fs.writeFileSync(file, text);
+      return `edited ${a.path} (${edits.length} change${edits.length > 1 ? 's' : ''})`;
+    }
+    case 'ls': {
+      const dir = at(a.path);
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).map((e) => String(e.name) + (e.isDirectory() ? '/' : ''));
+      return entries.sort().join('\n') || '(empty)';
+    }
+    case 'find': {
+      const root = at(a.path);
+      const re = globRegex(String(a.pattern ?? '**/*'));
+      const hits: string[] = [];
+      for (const f of walk(root)) if (re.test(rel(root, f)) && hits.push(rel(root, f)) >= MAX_HITS) break;
+      return hits.join('\n') || 'no files match';
+    }
+    case 'grep': {
+      const root = at(a.path);
+      const src = String(a.pattern ?? '');
+      const re = new RegExp(a.literal ? escape(src) : src, a.ignoreCase ? 'i' : '');
+      const only = a.glob ? globRegex(String(a.glob)) : null;
+      const files = fs.statSync(root).isDirectory() ? walk(root) : [root];
+      const base = fs.statSync(root).isDirectory() ? root : path.dirname(root);
+      const hits: string[] = [];
+      for (const f of files) {
+        if (only && !only.test(rel(base, f))) continue;
+        const buf = fs.readFileSync(f);
+        if (!isText(buf)) continue;
+        const lines = buf.toString('utf8').split('\n');
+        for (let n = 0; n < lines.length && hits.length < MAX_HITS; n++)
+          if (re.test(lines[n])) hits.push(`${rel(base, f)}:${n + 1}: ${lines[n].slice(0, 300)}`);
+        if (hits.length >= MAX_HITS) break;
+      }
+      return hits.join('\n') || 'no matches';
+    }
+  }
+  throw new Error(`no tool ${name}`);
+}
+
+function bash(command: string, cwd: string, timeout: number, signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.platform === 'win32' ? 'cmd' : 'bash', process.platform === 'win32' ? ['/c', command] : ['-c', command], {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let out = '';
+    const take = (d: Buffer) => (out = (out + d).slice(-MAX_BYTES * 2));
+    child.stdout!.on('data', take);
+    child.stderr!.on('data', take);
+    const stop = () => child.kill('SIGTERM');
+    const timer = setTimeout(stop, timeout * 1000);
+    signal?.addEventListener('abort', stop, { once: true });
+    child.on('error', (e) => resolve({ ok: false, text: e.message }));
+    child.on('close', (code, sig) => {
+      clearTimeout(timer);
+      const tail = out.length > MAX_BYTES ? `[first part cut]\n${out.slice(-MAX_BYTES)}` : out;
+      resolve({ ok: code === 0, text: `${tail.trimEnd()}\n[exit ${code ?? sig}]`.trimStart() });
+    });
+  });
+}
+
+/** The file tools rooted at the project, as a tool source for apiTurn; `shell` adds bash where there is one. */
+export function fileTools(i: TurnInput, opts: { shell?: boolean } = {}): Tools {
+  const tools = opts.shell ? [...FILE_TOOLS, BASH_TOOL] : FILE_TOOLS;
+  return {
+    list: async () => tools,
+    async call(name, input) {
+      if (!tools.some((t) => t.name === name)) return { ok: false, text: `no tool ${name}` };
+      const args = input && typeof input === 'object' ? (input as Record<string, any>) : {};
+      if (!allowedAlone(name, args, i.projectDir, i.dirs)) {
+        const title = typeof args.command === 'string' ? `${name}: ${args.command}` : `${name}: ${String(args.path ?? '')}`;
+        const yes = await (i.ask?.({ tool: name, input, title }) ?? Promise.resolve(false));
+        if (!yes) return { ok: false, text: 'The person said no to this in MOGA.' };
+      }
+      if (name === 'bash') return bash(String(args.command ?? ''), i.projectDir, Number(args.timeout) || 120, i.signal);
+      try {
+        return { ok: true, text: run(name, args, i.projectDir) };
+      } catch (e) {
+        return { ok: false, text: (e as Error).message };
+      }
+    },
+    close() {},
+  };
+}
+
+/** Two tool sources as one: MOGA's operations first, the file tools after. */
+export function joinTools(a: Tools, b: Tools): Tools {
+  let owner = new Map<string, Tools>();
+  return {
+    async list() {
+      const [x, y] = await Promise.all([a.list(), b.list()]);
+      owner = new Map([...y.map((t) => [t.name, b] as const), ...x.map((t) => [t.name, a] as const)]);
+      const seen = new Set(x.map((t) => t.name));
+      return [...x, ...y.filter((t) => !seen.has(t.name))];
+    },
+    call: (name, input) => (owner.get(name) ?? a).call(name, input),
+    close() {
+      a.close();
+      b.close();
+    },
+  };
+}

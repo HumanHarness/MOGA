@@ -8,5 +8,26 @@
   "updater": {
     "url": "https://download.trymoga.app/latest.json",
     "publicKey": "J6ATggcgjHJndLROHFY9Xp8uGBzSyIXRDzTVFteNJ+g="
+  },
+  "capabilities": {
+    "network": {
+      "hosts": ["*"]
+    },
+    "webview": {
+      "hosts": ["*"],
+      "media": ["camera"]
+    },
+    "openUrl": true,
+    "audio": true,
+    "picker": true,
+    "clipboard": true,
+    "windows": true,
+    "application": true,
+    "homeDir": true
+  },
+  "macos": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "MOGA shows your camera's picture in the camera panel, so a screen recording can show you explaining the app. It records nothing."
+    }
   }
 }

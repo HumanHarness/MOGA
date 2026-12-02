@@ -12,6 +12,7 @@ import { parse as parseYaml } from 'yaml';
 import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
 import { parseDocument } from 'yaml';
 import type { MotionLimits, MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
+import { relPath } from './rel.ts';
 
 export const DEFAULT_STYLE = 'm3-expressive';
 const ROLES: MotionRole[] = ['enter', 'exit', 'emphasis', 'hold', 'progress'];
@@ -43,6 +44,8 @@ export type Taste = {
   limits: MotionLimits;
   /** Taste rules: the style's, then the project's (same id replaces). */
   rules: TasteRule[];
+  /** Where each rule (by id) is written: the style package it extends, or the project's TASTE.md. */
+  ruleFrom: Record<string, 'style' | 'project'>;
   /** What the style and the project are going for, in words. The judge reads these. */
   prose: { style: string; project: string };
   diagnostics: string[];
@@ -150,7 +153,7 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition', 'code'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
@@ -263,8 +266,10 @@ export function readTaste(projectDir: string): Taste {
     return fallback;
   };
   const sw = `${style.name}/STYLE.md`;
+  const ownRules = rules(own.front.rules, 'TASTE.md', diag);
+  const styleRules = rules(st.front.rules, sw, diag).filter((r) => !ownRules.some((o) => o.id === r.id));
   return {
-    style: { ...style, dir: path.relative(projectDir, style.dir) || '.' },
+    style: { ...style, dir: relPath(projectDir, style.dir) || '.' },
     ...(pin ? { pin } : {}),
     file: has ? file : null,
     seed: pick('seed'),
@@ -273,10 +278,8 @@ export function readTaste(projectDir: string): Taste {
     maxHold: hold(own.front.maxHold, 'TASTE.md', hold(st.front.maxHold, sw, 3)),
     motion: { ...presets(st.front.motion?.presets, sw, diag), ...presets(own.front.motion?.presets, 'TASTE.md', diag) },
     limits: limits(limits(BASE_LIMITS, st.front.motion?.limits, sw, diag, true), own.front.motion?.limits, 'TASTE.md', diag, true),
-    rules: [
-      ...rules(st.front.rules, sw, diag).filter((r) => !((own.front.rules as any[]) || []).some((o) => o?.id === r.id)),
-      ...rules(own.front.rules, 'TASTE.md', diag),
-    ],
+    rules: [...styleRules, ...ownRules],
+    ruleFrom: Object.fromEntries([...styleRules.map((r) => [r.id, 'style'] as const), ...ownRules.map((r) => [r.id, 'project'] as const)]),
     prose: { style: st.prose, project: own.prose },
     diagnostics: diag,
   };
@@ -368,4 +371,43 @@ export function mergeTaste(projectDir: string, theirsText: string, origin: strin
   if (theirs.prose && !rest.includes(heading)) rest = `${rest.trimEnd()}\n\n${heading}\n\n${theirs.prose}\n`;
   fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
   return out;
+}
+
+/** A rule's bound in one line: "enter.overshoot ≤ 0.055", "color.family not brown", "text.split only char, word". */
+export function boundOf(r: TasteRule): string {
+  const parts = [
+    r.min !== undefined ? `≥ ${r.min}` : '',
+    r.max !== undefined ? `≤ ${r.max}` : '',
+    r.not ? `not ${r.not.join(', ')}` : '',
+    r.only ? `only ${r.only.join(', ')}` : '',
+  ].filter(Boolean);
+  const w = r.where;
+  const scope = w
+    ? [w.type, w.feature ? `${w.feature}${w.min !== undefined ? ` ≥ ${w.min}` : ''}${w.max !== undefined ? ` ≤ ${w.max}` : ''}` : ''].filter(Boolean).join(', ')
+    : '';
+  return `${r.feature} ${parts.join(' and ')}${scope ? ` (${scope})` : ''}`;
+}
+
+// ---------------------------------------------------------------- code rules: where they live (ops/code-rules.ts runs them)
+export const CODE_RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const codeRuleDir = (p: { dir: string }) => path.join(p.dir, 'lint');
+export const ruleFile = (p: { dir: string }, id: string) => {
+  if (!CODE_RULE_ID.test(id)) throw new Error(`invalid rule id "${id}": lowercase letters, digits and dashes`);
+  return path.join(codeRuleDir(p), id + '.ts');
+};
+
+/** A rule's description without running it (the library lists these; a broken one says why). */
+export function describeRules(p: { dir: string }): { id: string; file: string; description: string }[] {
+  const d = codeRuleDir(p);
+  if (!fs.existsSync(d)) return [];
+  return fs
+    .readdirSync(d)
+    .filter((f) => f.endsWith('.ts') && CODE_RULE_ID.test(f.slice(0, -3)))
+    .sort()
+    .map((n) => {
+      const file = path.join(d, n);
+      // the description as written, read without importing the module
+      const m = /description\s*:\s*(['"`])((?:\\.|(?!\1).)*)\1/.exec(fs.readFileSync(file, 'utf8'));
+      return { id: n.slice(0, -3), file, description: m ? m[2] : '' };
+    });
 }

@@ -1,5 +1,6 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
 import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
+import { here, perScope, scoped, scopedComputed } from './scope';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -50,68 +51,77 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 };
 
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
-export const info = signal<Info | null>(null);
+export const info = scoped<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media';
+  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
+  /** A doc tab: "<kind>:<name>" of the library item it shows as text (a rule, a skill, a code file). */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
 };
-export const tabs = signal<Tab[]>([]);
-export const active = signal(0);
+export const tabs = scoped<Tab[]>([]);
+export const active = scoped(0);
 /** The composition on screen ('' when the tab shows an asset). */
-export const composition = signal('');
+export const composition = scoped('');
 /** The asset on screen, on its own ('' when the tab shows a composition). */
-export const asset = signal('');
+export const asset = scoped('');
 /** The reference video on screen, by its path ('' otherwise). */
-export const reference = signal('');
+export const reference = scoped('');
 /** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
-export const mediaFile = signal('');
-export const timeline = signal<Timeline | null>(null);
+export const mediaFile = scoped('');
+/** A library item shown as text (a rule, a skill, a code file), as "<kind>:<name>" ('' otherwise): read, nothing to play. */
+export const docItem = scoped('');
+export const timeline = scoped<Timeline | null>(null);
 /** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
-export const compareLength = signal(0);
+export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
-export const duration = computed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
-export const examples = signal<Example[]>([]);
+export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
+export const examples = scoped<Example[]>([]);
 /**
  * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
  * model's finding a person agreed with, which stays a finding (its answer and why), with the example's data beside it.
  */
 export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
-export const templates = signal<Template[]>([]);
-export const references = signal<Reference[]>([]);
+export const templates = scoped<Template[]>([]);
+export const references = scoped<Reference[]>([]);
 /** The pictures, sounds and subtitles under media/, for @ by name. */
-export const media = signal<Media[]>([]);
-export const lint = signal<Lint | null>(null);
+export const media = scoped<Media[]>([]);
+export const lint = scoped<Lint | null>(null);
 /** The version history, newest first. */
-export const versions = signal<Commit[]>([]);
+export const versions = scoped<Commit[]>([]);
 /** Bumped when the files change under the open tab (a restore): the stage loads it again. */
-export const revision = signal(0);
+export const revision = scoped(0);
 export async function loadVersions() {
-  versions.set(await op<Commit[]>('history', { limit: 200 }).catch(() => [] as Commit[]));
+  const s = here();
+  const v = await op<Commit[]>('history', { limit: 200 }, s).catch(() => [] as Commit[]);
+  s.run(() => versions.set(v));
 }
 /** Goes back to a version (before: to just before it); the restore is a commit of its own, so it can be undone. */
 export async function restoreTo(commit: string, before = false, message?: string) {
-  await op('restore', { commit, before, ...(message ? { message } : {}) });
-  revision.update((n) => n + 1);
-  await Promise.all([refresh(), loadVersions()]);
+  const s = here();
+  await op('restore', { commit, before, ...(message ? { message } : {}) }, s);
+  await s.run(() => {
+    revision.update((n) => n + 1);
+    return Promise.all([refresh(), loadVersions()]);
+  });
 }
-export const error = signal('');
+export const error = scoped('');
 /** A short word on what just happened (撤回了…, 引用了…), shown for a moment at the bottom of the window as a snack
  * bar: above all when it happened in another panel than the one pressed. `action` offers one step on from it
  * (撤回, 去看看). */
 export type Notice = { text: string; action?: { label: string; run: () => void } };
-export const notice = signal<Notice | null>(null);
+export const notice = scoped<Notice | null>(null);
 /** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
-export const paletteOpen = signal(false);
+export const paletteOpen = scoped(false);
 /** A reference the palette's Shift+Enter puts into the message: the composer takes it at its caret when it had the
  * focus as the palette opened, else at the end, and keeps the focus for typing on. */
-export const citing = signal<Ref | null>(null);
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+export const citing = scoped<Ref | null>(null);
+const noticeTimer = perScope(() => ({ id: undefined as ReturnType<typeof setTimeout> | undefined }));
 export function tell(text: string, action?: Notice['action']) {
+  const s = here();
   notice.set({ text, action });
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.set(null), action ? 6000 : 3000);
+  clearTimeout(noticeTimer().id);
+  noticeTimer().id = setTimeout(() => s.run(() => notice.set(null)), action ? 6000 : 3000);
 }
 export const mode = signal<'light' | 'dark'>('light');
 // settings, kept on this device: the language the preview shows (null: the source language) and the agent new
@@ -145,6 +155,11 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
+/** How a reply shows the work it did (its thoughts, tool calls and what it said along the way): in a card that stays
+ * open while it works and folds when it is done, leaving the answer out ('card'); or folded into one line above the
+ * whole answer ('line'). */
+export type ReplySteps = 'card' | 'line';
+export const replySteps = signal<ReplySteps>('card');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
   const s = JSON.parse(v) as {
@@ -154,6 +169,7 @@ void Storage.getItem('moga.settings').then((v) => {
     scheme?: string;
     appearance?: Appearance;
     send?: SendKey;
+    steps?: ReplySteps;
   };
   lang.set(s.lang ?? null);
   uiLang.set(s.ui ?? null);
@@ -164,6 +180,7 @@ void Storage.getItem('moga.settings').then((v) => {
   }
   defaultEngine.set(s.engine ?? null);
   if (s.send) sendKey.set(s.send);
+  if (s.steps === 'card' || s.steps === 'line') replySteps.set(s.steps);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
@@ -177,8 +194,10 @@ export function saveSettings(s: {
   scheme?: string;
   appearance?: Appearance;
   send?: SendKey;
+  steps?: ReplySteps;
 }) {
   if (s.send !== undefined) sendKey.set(s.send);
+  if (s.steps !== undefined) replySteps.set(s.steps);
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.ui !== undefined) {
     uiLang.set(s.ui);
@@ -195,7 +214,7 @@ export function saveSettings(s: {
   }
   void Storage.setItem(
     'moga.settings',
-    JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance(), send: sendKey() }),
+    JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance(), send: sendKey(), steps: replySteps() }),
   );
 }
 
@@ -205,16 +224,19 @@ export function setMode(m: Appearance) {
 }
 
 export async function loadProject() {
+  const s = here();
   try {
-    const i = await op<Info>('info');
-    batch(() => {
-      info.set(i);
-      error.set('');
+    const i = await op<Info>('info', {}, s);
+    await s.run(() => {
+      batch(() => {
+        info.set(i);
+        error.set('');
+      });
+      if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
+      else return refresh();
     });
-    if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
-    else await refresh();
   } catch (e) {
-    error.set(withRef(e));
+    s.run(() => error.set(withRef(e)));
   }
 }
 /** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
@@ -237,31 +259,38 @@ export async function switchProject(id: string) {
     examples.set([]);
     projectId.set(id);
   });
-  views.clear();
-  void Storage.setItem('moga.project', id);
+  views().clear();
+  // the first window comes back on it next time (a project's own window is kept by its project: windows.ts)
+  if (here().win === 'main') void Storage.setItem('moga.project', id);
+  const s = here();
   await loadProject();
-  await loadChats();
+  await s.run(loadChats);
 }
 
 export async function refresh() {
+  const s = here();
   const target = composition() ? { composition: composition() } : asset() ? { asset: asset() } : reference() ? { reference: reference() } : null;
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
   const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
-    target ? op<Timeline>('timeline', target) : Promise.resolve(null),
-    op<Example[]>('list_examples', {}),
-    op<Template[]>('list_templates'),
-    op<Reference[]>('list_references').catch(() => [] as Reference[]),
-    op<Dimension[]>('list_dimensions').catch(() => [] as Dimension[]),
-    op<Phrase[]>('list_phrases', { limit: 200 }).catch(() => [] as Phrase[]),
-    op<Media[]>('list_media').catch(() => [] as Media[]),
+    target ? op<Timeline>('timeline', target, s) : Promise.resolve(null),
+    op<Example[]>('list_examples', {}, s),
+    op<Template[]>('list_templates', {}, s),
+    op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),
+    op<Dimension[]>('list_dimensions', {}, s).catch(() => [] as Dimension[]),
+    op<Phrase[]>('list_phrases', { limit: 200 }, s).catch(() => [] as Phrase[]),
+    op<Media[]>('list_media', {}, s).catch(() => [] as Media[]),
   ]);
+  s.run(() => afterRefresh(target, tl, ex, tp, rf, dm, ph, md));
+}
+function afterRefresh(target: object | null, tl: Timeline | null, ex: Example[], tp: Template[], rf: Reference[], dm: Dimension[], ph: Phrase[], md: Media[]) {
+  const s = here();
   batch(() => {
     if (tl) timeline.set(tl);
     // a film opened for the first time shows its first scene at rest, not frame 0, where nothing has come in yet
     const first = tl?.scenes?.[0];
-    if (poster && poster === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
-    poster = '';
+    if (poster().name && poster().name === composition() && first && playhead() === 0) playhead.set(+((first.start + first.end) / 2).toFixed(3));
+    poster().name = '';
     examples.set(ex);
     templates.set(tp);
     references.set(rf);
@@ -273,23 +302,23 @@ export async function refresh() {
   void loadVersions();
   // a reference is pixels: nothing to lint
   if (reference()) return lint.set(null);
-  op<Lint>('lint', { ...target, render: false }).then(lint.set, () => lint.set(null));
+  op<Lint>('lint', { ...target, render: false }, s).then(lint.set, () => s.run(() => lint.set(null)));
 }
 
 // each tab keeps where its playhead was and what was selected in it
-const views = new Map<string, { playhead: number; selection: Selection | null }>();
-let poster = '';
+const views = perScope(() => new Map<string, { playhead: number; selection: Selection | null }>());
+const poster = perScope(() => ({ name: '' }));
 const keyOf = (t: Tab) => `${t.kind}:${t.name}`;
 /** The tab in front. */
-export const activeTab = computed(() => tabs()[active()] ?? null);
+export const activeTab = scopedComputed(() => tabs()[active()] ?? null);
 function keep() {
   const cur = tabs()[active()];
-  if (cur) views.set(keyOf(cur), { playhead: playhead(), selection: selection() });
+  if (cur) views().set(keyOf(cur), { playhead: playhead(), selection: selection() });
 }
 function show(i: number) {
   const t = tabs()[i];
   if (!t) return;
-  const v = views.get(keyOf(t));
+  const v = views().get(keyOf(t));
   batch(() => {
     active.set(i);
     playing.set(false);
@@ -300,10 +329,11 @@ function show(i: number) {
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
+    docItem.set(t.kind === 'doc' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
-  poster = !v && t.kind === 'composition' ? t.name : '';
+  poster().name = !v && t.kind === 'composition' ? t.name : '';
   void refresh();
 }
 /** Opens a composition or an asset in a tab, or goes to its tab when it is open already. */
@@ -322,7 +352,7 @@ export function switchTab(i: number) {
 export function closeTab(i: number) {
   const t = tabs()[i];
   if (!t) return;
-  views.delete(keyOf(t));
+  views().delete(keyOf(t));
   const next = tabs().filter((_, j) => j !== i);
   const wasActive = i === active();
   tabs.set(next);
@@ -332,6 +362,7 @@ export function closeTab(i: number) {
       asset.set('');
       reference.set('');
       mediaFile.set('');
+      docItem.set('');
       timeline.set(null);
       selection.set(null);
     });
@@ -344,7 +375,7 @@ function closeTabsBut(i: number, stay: (j: number) => boolean) {
   if (!t) return;
   const front = tabs()[active()];
   const next = tabs().filter((_, j) => stay(j));
-  for (const x of tabs()) if (!next.includes(x)) views.delete(keyOf(x));
+  for (const x of tabs()) if (!next.includes(x)) views().delete(keyOf(x));
   const k = front ? next.findIndex((x) => keyOf(x) === keyOf(front)) : -1;
   if (k >= 0)
     return batch(() => {
@@ -361,8 +392,8 @@ export const closeTabsRight = (i: number) => closeTabsBut(i, (j) => j <= i);
 export const openComposition = (name: string) => openTab({ kind: 'composition', name });
 
 // ---- time
-export const playhead = signal(0);
-export const playing = signal(false);
+export const playhead = scoped(0);
+export const playing = scoped(false);
 
 // ---- what a person points at: a selection on the timeline, or a circled region of a frame
 export type Selection = {
@@ -381,17 +412,18 @@ export type Selection = {
   /** Several components picked together (shift-click): where each is drawn. */
   boxes?: Record<string, Region>;
 };
-export const selection = signal<Selection | null>(null);
+export const selection = scoped<Selection | null>(null);
 
 /** The library's dimensions, and its reusable feedback, most used first. */
-export const dimensions = signal<Dimension[]>([]);
-export const phrases = signal<Phrase[]>([]);
+export const dimensions = scoped<Dimension[]>([]);
+export const phrases = scoped<Phrase[]>([]);
 
 /** Scores on the dimensions and reusable phrases that go with a mark. */
 export type Rating = { scores?: Record<string, number>; phrases?: string[]; tags?: string[] };
 
-export async function markExample(s: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
-  const { label: _l, box: _b, ...where } = s;
+export async function markExample(sel: Selection, verdict: 'good' | 'bad', note: string, rating: Rating = {}) {
+  const w = here();
+  const { label: _l, box: _b, ...where } = sel;
   const said = {
     ...(note ? { note } : {}),
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
@@ -410,8 +442,8 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
       verdict,
       ...said,
     });
-    await refresh();
-    refer({ kind: 'example', id: e.id });
+    await w.run(refresh);
+    w.run(() => refer({ kind: 'example', id: e.id }));
     return e;
   }
   // in an asset's tab, the whole thing is the asset itself
@@ -428,13 +460,15 @@ export async function markExample(s: Selection, verdict: 'good' | 'bad', note: s
     }
   }
   const e = await op<Example>('mark_example', { ...target, ...where, scope, verdict, ...said });
-  await refresh();
-  refer({ kind: 'example', id: e.id });
+  await w.run(refresh);
+  w.run(() => refer({ kind: 'example', id: e.id }));
   return e;
 }
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
 export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string, rating: Rating = {}) {
+  const w = here();
+  const on = composition();
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
@@ -446,8 +480,8 @@ export async function addNote(at: { t: number; to?: number; scene?: string; laye
     ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),
     ...(rating.tags?.length ? { tags: rating.tags } : {}),
   });
-  await refresh();
-  refer({ kind: 'note', composition: composition(), id: n.id });
+  await w.run(refresh);
+  w.run(() => refer({ kind: 'note', composition: on, id: n.id }));
   return n;
 }
 /**
@@ -466,56 +500,64 @@ export function setAfterSaying(v: AfterSaying) {
 /** Does what `afterSaying` says with what was just said (its record already waits in the composer as a chip). */
 export async function followUp(text: string, how: AfterSaying = afterSaying()) {
   if (how === 'note') return;
+  const w = here();
   if (how === 'fix') {
     const ready = engines().find((e) => e.ok && e.id === sendingTo()) ?? engines().find((e) => e.ok);
     if (ready) await newChat(ready.id);
   }
-  openSide('chat');
-  await send(text || tr('feedback.fix_this'));
+  await w.run(() => {
+    openSide('chat');
+    return send(text || tr('feedback.fix_this'));
+  });
 }
 /** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
 export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
+  const w = here();
   await op('answer_finding', { composition: composition(), id, answer, ...(why.trim() ? { why: why.trim() } : {}) });
-  await refresh();
+  await w.run(refresh);
 }
 export async function resolveNote(id: string) {
+  const w = here();
   await op('resolve_note', { composition: composition(), id });
-  await refresh();
+  await w.run(refresh);
 }
 /** A person marks feedback (a note or a good / bad mark) handled, or open again. */
 export async function settleNote(id: string, status: 'open' | 'resolved') {
+  const w = here();
   await op('set_note_status', { composition: composition(), id, status });
-  await refresh();
+  await w.run(refresh);
 }
 /** The person's verdict on a fix: accepted keeps what it changed; not_fixed opens the note again with what is still wrong. */
 export async function reviewNote(id: string, verdict: 'accepted' | 'not_fixed', text = '') {
+  const w = here();
   await op('review_note', { composition: composition(), id, verdict, ...(text.trim() ? { text: text.trim() } : {}) });
-  await refresh();
+  await w.run(refresh);
 }
 export async function replyNote(id: string, text: string) {
   if (!text.trim()) return;
+  const w = here();
   await op('reply_note', { composition: composition(), id, text: text.trim() });
-  await refresh();
+  await w.run(refresh);
 }
 
 // ---- conversations
 export const engines = signal<Engine[]>([]);
-export const skills = signal<Skill[]>([]);
-export const chats = signal<ChatSummary[]>([]);
-export const chat = signal<Chat | null>(null);
-export const draftQuotes = signal<Quote[]>([]);
-export const draftRefs = signal<Ref[]>([]);
+export const skills = scoped<Skill[]>([]);
+export const chats = scoped<ChatSummary[]>([]);
+export const chat = scoped<Chat | null>(null);
+export const draftQuotes = scoped<Quote[]>([]);
+export const draftRefs = scoped<Ref[]>([]);
 /** Words to put in the composer from elsewhere (a starter card): it takes them, at the end of what is there, and clears
  * this. With a trailing @ or /, its list opens as typing it would. */
-export const prefill = signal<string | null>(null);
+export const prefill = scoped<string | null>(null);
 /** What a starter asks the person to bring (素材, 参考视频): the composer shows a place to drop or pick files for it. */
-export const asking = signal<string | null>(null);
+export const asking = scoped<string | null>(null);
 /** The skill (/name) the next message asks for: picked with / or from the library. */
-export const draftSkill = signal('');
+export const draftSkill = scoped('');
 /** The list of sessions is showing instead of one conversation. */
-export const sessionsOpen = signal(false);
+export const sessionsOpen = scoped(false);
 /** Whether a message carries the open tab as context (on by default; the composer's tab chip turns it off). */
-export const withTab = signal(true);
+export const withTab = scoped(true);
 export const focusRef = (): Ref | null => {
   const t = tabs()[active()];
   if (!t) return null;
@@ -523,6 +565,11 @@ export const focusRef = (): Ref | null => {
   if (t.kind === 'compare') {
     const c = t.compare;
     return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
+  }
+  // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
+  if (t.kind === 'doc') {
+    const [kind, ...rest] = t.name.split(':');
+    return kind === 'rule' || kind === 'code' ? { kind, id: rest.join(':'), focus: true } : null;
   }
   return { kind: t.kind, id: t.name, focus: true };
 };
@@ -545,56 +592,77 @@ export function loadAgentModels(force = false) {
 }
 
 export async function loadChats() {
-  const [e, s, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
-  batch(() => {
-    engines.set(e);
-    skills.set(s);
-    chats.set(c);
+  const w = here();
+  const [e, sk, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
+  await w.run(() => {
+    batch(() => {
+      engines.set(e);
+      skills.set(sk);
+      chats.set(c);
+    });
+    void loadAgentModels();
+    if (!chat() && c[0]) return openChat(c[0].id);
   });
-  void loadAgentModels();
-  if (!chat() && c[0]) await openChat(c[0].id);
 }
 export async function openChat(id: string) {
+  const w = here();
   const c = await op<Chat>('get_chat', { id });
-  batch(() => {
-    chat.set(c);
-    sessionsOpen.set(false);
+  w.run(() => {
+    batch(() => {
+      chat.set(c);
+      sessionsOpen.set(false);
+    });
+    if (c.messages.at(-1)?.status === 'running') follow(id);
   });
-  if (c.messages.at(-1)?.status === 'running') follow(id);
 }
 export async function newChat(engine: Engine['id'], pick: Pick = {}) {
+  const w = here();
   const c = await op<Chat>('new_chat', {
     engine,
     ...(pick.model ? { model: pick.model } : {}),
     ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
     ...(composition() ? { composition: composition() } : {}),
   });
-  batch(() => {
-    chat.set(c);
-    sessionsOpen.set(false);
-  });
-  chats.set(await op<ChatSummary[]>('list_chats'));
+  w.run(() =>
+    batch(() => {
+      chat.set(c);
+      sessionsOpen.set(false);
+    }),
+  );
+  const list = await op<ChatSummary[]>('list_chats', {}, w);
+  w.run(() => chats.set(list));
 }
 export async function renameChat(id: string, title: string) {
+  const w = here();
   await op('rename_chat', { id, title });
-  chats.set(await op<ChatSummary[]>('list_chats'));
-  if (chat()?.id === id) chat.set({ ...chat()!, title });
+  const list = await op<ChatSummary[]>('list_chats', {}, w);
+  w.run(() => {
+    chats.set(list);
+    if (chat()?.id === id) chat.set({ ...chat()!, title });
+  });
 }
 export async function deleteChat(id: string) {
+  const w = here();
   await op('delete_chat', { id });
-  chats.set(await op<ChatSummary[]>('list_chats'));
-  if (chat()?.id === id) chat.set(null);
+  const list = await op<ChatSummary[]>('list_chats', {}, w);
+  w.run(() => {
+    chats.set(list);
+    if (chat()?.id === id) chat.set(null);
+  });
 }
 // while the list shows a session the agent is still answering, keep the list current
-let watching = false;
+const watching = perScope(() => ({ on: false }));
 export function watchSessions() {
-  if (watching) return;
-  watching = true;
+  const w = here();
+  if (watching().on) return;
+  watching().on = true;
   const tick = async () => {
-    const list = await op<ChatSummary[]>('list_chats').catch(() => chats());
-    chats.set(list);
-    if (sessionsOpen() && list.some((c) => c.status === 'running')) setTimeout(tick, 1500);
-    else watching = false;
+    const list = await op<ChatSummary[]>('list_chats', {}, w).catch(() => chats.of(w)());
+    w.run(() => {
+      chats.set(list);
+      if (sessionsOpen() && list.some((c) => c.status === 'running')) setTimeout(tick, 1500);
+      else watching().on = false;
+    });
   };
   void tick();
 }
@@ -609,7 +677,7 @@ export function quote(q: Quote) {
   openSide('chat');
 }
 /** What is being dragged from the library, to be dropped on the composer as a reference (the same as @ makes). */
-export const dragging = signal<Ref | null>(null);
+export const dragging = scoped<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }
@@ -619,19 +687,19 @@ export function unmention(r: Ref) {
 }
 
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
-export const nextEngine = signal<Engine['id'] | null>(null);
+export const nextEngine = scoped<Engine['id'] | null>(null);
 /** With nextEngine: which of its models (and for the api engine which service) the composer picked. */
-export const nextPick = signal<Pick | null>(null);
+export const nextPick = scoped<Pick | null>(null);
 /** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
 // one that can answer: a conversation begun before any agent was set up (a model service added on the web's first
 // screen) goes to the one that now can
-export const sendingTo = computed<Engine['id'] | null>(() => {
+export const sendingTo = scopedComputed<Engine['id'] | null>(() => {
   const ok = (id?: Engine['id'] | null) => !!id && engines().some((e) => e.id === id && e.ok);
   return [nextEngine(), chat()?.engine, defaultEngine()].find(ok) ?? engines().find((e) => e.ok)?.id ?? null;
 });
 /** The model of the engine the next message goes to: the one picked, else the conversation's own while it stays on
  * that engine, else none (the engine's default; for the api engine, the service and model Settings chose). */
-export const sendingPick = computed<Pick>(() => {
+export const sendingPick = scopedComputed<Pick>(() => {
   const to = sendingTo();
   if (nextEngine() === to && nextPick()) return nextPick()!;
   const c = chat();
@@ -639,6 +707,7 @@ export const sendingPick = computed<Pick>(() => {
 });
 
 export async function send(text: string, skill?: string) {
+  const w = here();
   let c = chat();
   const to = sendingTo();
   const pick = sendingPick();
@@ -646,8 +715,12 @@ export async function send(text: string, skill?: string) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error(tr('chat.no_agent'));
     await newChat(ready.id, ready.id === to ? pick : {});
-    c = chat()!;
+    c = chat.of(w)()!;
   }
+  return w.run(() => sendIn(c!, text, to, pick, skill));
+}
+async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick, skill?: string) {
+  const w = here();
   // a model switched to mid-conversation answers from here on; the server hands it the conversation so far
   const engine = to && to !== c.engine ? to : undefined;
   const model = pick.model && pick.model !== c.model ? pick.model : undefined;
@@ -680,33 +753,37 @@ export async function send(text: string, skill?: string) {
       ...(quotes.length ? { quotes } : {}),
       ...(refs.length ? { refs } : {}),
     },
-    (m) => {
-      const cur = chat();
-      if (cur?.id !== id) return;
-      chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
-    },
+    (m) =>
+      w.run(() => {
+        const cur = chat();
+        if (cur?.id !== id) return;
+        chat.set({ ...cur, messages: cur.messages.map((x) => (x.id === reply.id ? { ...x, ...m } : x)) });
+      }),
   );
-  if (r.error) error.set(r.error);
+  if (r.error) w.run(() => error.set(r.error!));
   // the saved conversation is the truth: read it back, with the list and what the agent changed; a turn still going
   // there (its stream went silent and was dropped) is followed until it is done
-  if (chat()?.id === id) {
-    const saved = await op<Chat>('get_chat', { id });
-    chat.set(saved);
-    if (saved.messages.at(-1)?.status === 'running') return follow(id);
+  if (chat.of(w)()?.id === id) {
+    const saved = await op<Chat>('get_chat', { id }, w);
+    w.run(() => chat.set(saved));
+    if (saved.messages.at(-1)?.status === 'running') return w.run(() => follow(id));
   }
-  chats.set(await op<ChatSummary[]>('list_chats'));
-  await refresh();
+  const list = await op<ChatSummary[]>('list_chats', {}, w);
+  w.run(() => chats.set(list));
+  await w.run(refresh);
 }
 // a turn started elsewhere (another window, the CLI) fills in on the server: read it until it is done
 function follow(id: string) {
+  const w = here();
   const tick = async () => {
-    if (chat()?.id !== id) return;
-    const c = await op<Chat>('get_chat', { id });
-    chat.set(c);
+    if (chat.of(w)()?.id !== id) return;
+    const c = await op<Chat>('get_chat', { id }, w);
+    w.run(() => chat.set(c));
     if (c.messages.at(-1)?.status === 'running') setTimeout(tick, 700);
     else {
-      chats.set(await op<ChatSummary[]>('list_chats'));
-      await refresh();
+      const list = await op<ChatSummary[]>('list_chats', {}, w);
+      w.run(() => chats.set(list));
+      await w.run(refresh);
     }
   };
   setTimeout(tick, 500);
@@ -718,8 +795,10 @@ export async function stop() {
 
 /** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
  * as the tests do). It shows on every launch, and again from the projects panel. */
-export const launching = signal<boolean | null>(null);
+export const launching = scoped<boolean | null>(null);
+// the first window's: a project window opened later starts on its project
+const first = here();
 void Storage.getItem('moga.launcher')
   .catch(() => null)
-  .then((v) => launching.set(v !== 'off'));
+  .then((v) => launching.of(first).set(v !== 'off'));
 export const showLauncher = () => launching.set(true);

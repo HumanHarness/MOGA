@@ -10,6 +10,7 @@ import folderInput from '../icons/folder-input.svg';
 import folderCode from '../icons/folder-code.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
+import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
@@ -28,7 +29,6 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
-import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -69,13 +69,18 @@ import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
-import chevronRight from '../icons/chevron-right.svg';
+import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
+import skipForward from '../icons/skip-forward.svg';
+import cameraOff from '../icons/camera-off.svg';
+import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
+import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
@@ -83,6 +88,10 @@ import panelsTopLeft from '../icons/panels-top-left.svg';
 import download from '../icons/download.svg';
 import info from '../icons/info.svg';
 import externalLink from '../icons/external-link.svg';
+import ticket from '../icons/ticket.svg';
+import logOut from '../icons/log-out.svg';
+import mailCheck from '../icons/mail-check.svg';
+import circleCheck from '../icons/circle-check.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -96,6 +105,7 @@ export const ICONS = {
   'folder-code': folderCode,
   'file-code': fileCode,
   globe: globe,
+  ruler: ruler,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
@@ -114,7 +124,6 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
-  'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,
@@ -155,13 +164,18 @@ export const ICONS = {
   puzzle: puzzle,
   'panel-bottom': panelBottom,
   video: video,
-  'chevron-right': chevronRight,
+  camera: camera,
   'chevron-up': chevronUp,
+  'skip-forward': skipForward,
+  'camera-off': cameraOff,
+  'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
+  'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  copy: copy,
   star: star,
   server: server,
   'sliders-horizontal': slidersHorizontal,
@@ -169,5 +183,9 @@ export const ICONS = {
   download: download,
   info: info,
   'external-link': externalLink,
+  ticket: ticket,
+  'log-out': logOut,
+  'mail-check': mailCheck,
+  'circle-check': circleCheck,
 };
 export type IconName = keyof typeof ICONS;

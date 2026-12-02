@@ -103,7 +103,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
       // the frames judged examples were made on
       if (u.pathname.startsWith('/library/')) {
         const lib = path.join(project.dir, 'library');
-        const f = path.join(lib, path.normalize(u.pathname.slice(9)));
+        const f = path.join(lib, path.normalize(decodeURIComponent(u.pathname.slice('/library/'.length))));
         if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {

@@ -4,11 +4,22 @@
 import { start, contextOf, registry } from './moga.ts';
 import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
+import { setSource } from '../../core/log.ts';
+import { startAnalytics } from '../../ops/analytics.ts';
+import type { BootStep } from './boot-tile.ts';
+import theme from '../../studio/theme.json';
+import themes from '../../studio/themes.json';
+
+/** The loading tile's progress line (src/boot-tile.ts, run before this script). */
+const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
 
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 
 async function run() {
-  await start();
+  await start((s) => progress?.step(s));
+  setSource('web');
+  // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
+  startAnalytics();
   const handle = server({ registry, projectDir: PROJECT, contextOf });
   navigator.serviceWorker.addEventListener('message', (e: MessageEvent) => {
     const d = e.data as Ask;
@@ -32,13 +43,20 @@ async function run() {
   });
   navigator.serviceWorker.startMessages();
   // the Studio's requests must pass the service worker: on a first visit it takes over this page (clients.claim)
-  if (!navigator.serviceWorker.controller)
+  if (!navigator.serviceWorker.controller) {
+    progress?.step('worker');
     await new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
+  }
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
+  // the deployed web version is in the beta: the Studio asks for an invite code (studio/features/beta.tsx); a dev run
+  // does not, nor a build made with VITE_MOGA_BETA=0 once the beta is over
+  (globalThis as { mogaBeta?: boolean }).mogaBeta = import.meta.env.PROD && import.meta.env.VITE_MOGA_BETA !== '0';
   // the Studio's own start script, named by the packaged page
+  progress?.step('studio');
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
   handOver();
+  followGround();
 }
 
 /** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn
@@ -80,8 +98,46 @@ function handOver() {
   else obs.observe(document.body, { childList: true, subtree: true });
 }
 
+/**
+ * The browser's bar and an installed app's status bar (iPad, iPhone, Android) take the Studio's ground, as the Studio
+ * shows it: dark when it is dark, whether the system is or Settings picked it, in the colour scheme Settings picked.
+ * The page's theme-color tags (vite.config.ts) follow only the system, so the bar stayed light over a dark Studio. NSH
+ * marks the effective look on its root (`nsh-dark`); the scheme is in the Studio's settings.
+ */
+function followGround() {
+  const root = document.querySelector('.nsh-root');
+  if (!root) {
+    const wait = new MutationObserver(() => document.querySelector('.nsh-root') && (wait.disconnect(), followGround()));
+    return wait.observe(document.body, { childList: true, subtree: true });
+  }
+  const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
+  metas.slice(1).forEach((m) => m.remove());
+  meta.removeAttribute('media');
+  const schemes = themes.schemes as Record<string, Record<'light' | 'dark', Record<string, string>>>;
+  const ground = () => {
+    const dark = root.classList.contains('nsh-dark') ? 'dark' : 'light';
+    let id = '';
+    try {
+      id = (JSON.parse(localStorage.getItem('nsh:app.moga.studio:moga.settings') || '{}') as { scheme?: string }).scheme ?? '';
+    } catch {
+      /* no storage: the default scheme */
+    }
+    const bg = schemes[id]?.[dark]?.background ?? theme.cssVars[dark].background!;
+    if (meta.content !== bg) meta.content = bg;
+    // what shows round the Studio (the safe areas, an overscroll) is the same ground
+    document.documentElement.style.background = bg;
+  };
+  ground();
+  // a look picked in Settings changes NSH's root; a scheme picked there is written to the settings
+  new MutationObserver(ground).observe(root, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('storage', ground);
+  setInterval(ground, 2000);
+}
+
 run().catch((e: Error) => {
+  progress?.fail(e.message);
   const s = document.getElementById('status');
-  if (s) s.textContent = `MOGA could not start: ${e.message}`;
+  if (s && !progress) s.textContent = `MOGA could not start: ${e.message}`;
   console.error(e);
 });

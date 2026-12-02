@@ -12,7 +12,7 @@
 // longer way, as Fitts's law says (≈ 300 ms + 110 ms per doubling of distance, at most 1.1 s). A drag goes straight and
 // a little slower, since the hand is holding something. Positions are set every frame, so a drag hands every point to
 // the view's own move handler.
-import { Animated, batch, createAnimatedValue, Easing, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View, type JSX } from 'nsh';
+import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
 import { open } from '../panels';
@@ -23,7 +23,7 @@ import { windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline } from '../store';
-import { formatDialog } from './format';
+import { here, scoped, type Win } from '../scope';
 import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
@@ -53,6 +53,11 @@ let token_ = 0;
 const DONE_KEY = 'moga.onboarded';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The window the guide plays in: it shows there, and works that window's project whichever window has the focus. */
+const playsIn = signal<Win | null>(null);
+const G = () => untracked(playsIn) ?? here();
+/** Runs what the guide does to the Studio (a press, a check of what changed) in the guide's window. */
+const inG = <T,>(fn: () => T): T => G().run(fn);
 const task = () => {
   const g = guide();
   return g ? g.tasks[g.i] : undefined;
@@ -66,6 +71,7 @@ const check = (t: number) => {
  * turns, for a recording. */
 export function startGuide(_name = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
   token_++;
+  playsIn.set(here());
   remember();
   const tasks = ONBOARDING.tasks;
   const i = Math.max(
@@ -87,6 +93,7 @@ export function endGuide() {
     shown.set(false);
   });
   void Storage.setItem(DONE_KEY, '1');
+  playsIn.set(null);
 }
 
 /** The sample project's name, in the language Studio shows; either name is the sample. */
@@ -98,13 +105,14 @@ const opening = signal(false);
  * nothing of the person's own is touched. True once it is open and its timeline is in. */
 export async function openSample(): Promise<boolean> {
   opening.set(true);
+  const w = here();
   try {
     const p = await op<{ id: string }>('new_project', { name: sampleName(), sample: true });
-    await switchProject(p.id);
-    for (let k = 0; k < 100 && !(info()?.id === p.id && timeline()); k++) await wait(100);
+    await w.run(() => switchProject(p.id));
+    for (let k = 0; k < 100 && !(info.of(w)()?.id === p.id && timeline.of(w)()); k++) await wait(100);
     return true;
   } catch (e) {
-    tell(tr('guide.sample_failed', { why: (e as Error).message }));
+    w.run(() => tell(tr('guide.sample_failed', { why: (e as Error).message })));
     return false;
   } finally {
     opening.set(false);
@@ -112,7 +120,8 @@ export async function openSample(): Promise<boolean> {
 }
 /** The sample first, then the tasks start there. */
 async function withSample() {
-  if (await openSample()) remember();
+  const w = here();
+  if (await openSample()) w.run(remember);
   void playTask();
 }
 
@@ -181,7 +190,7 @@ const resolve = (t: Target | undefined) => (typeof t === 'function' ? t() : (t ?
 async function measure(id: string, tries = 40): Promise<Rect | null> {
   // the control may take a moment to mount (a panel just opened, a card coming in)
   for (let k = 0; k < tries; k++) {
-    const s = spots.get(id);
+    const s = spots(G()).get(id);
     const m = s ? await Promise.race([s.ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
     if (m && m.bounds.size.width > 0) return { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height };
     await wait(50);
@@ -204,10 +213,10 @@ const reading = (s: string | (() => string)) => Math.max(900, (typeof s === 'fun
 
 /** Plays one beat on the real Studio. A beat whose target never shows is passed over. */
 async function beat(b: Beat, t: number) {
-  if (b.skip?.()) return;
-  if (b.open) open(b.open);
+  if (inG(() => b.skip?.())) return;
+  if (b.open) inG(() => open(b.open!));
   caption.set(b.say);
-  const target = resolve(b.do === 'drag' ? b.on : b.target);
+  const target = inG(() => resolve(b.do === 'drag' ? b.on : b.target));
   const r = target ? await measure(target) : null;
   check(t);
   box.set(r);
@@ -226,7 +235,7 @@ async function beat(b: Beat, t: number) {
       await wait(160);
       check(t);
       await pressDown();
-      spots.get(target!)?.press?.();
+      inG(() => spots(G()).get(target!)?.press?.());
       await wait(Math.max(500, reading(b.say) / 2));
       break;
     }
@@ -235,34 +244,37 @@ async function beat(b: Beat, t: number) {
       await glide(centre(r!).x, centre(r!).y);
       await pressDown();
       action.set(tr('guide.act.type'));
-      const s = spots.get(target!);
-      const text = typeof b.text === 'function' ? b.text() : b.text;
+      const s = spots(G()).get(target!);
+      const text = inG(() => (typeof b.text === 'function' ? b.text() : b.text));
       // about 16 characters a second, unevenly, as a person types (an editor that takes keys gets them one by one)
       for (let k = 1; k <= text.length; k++) {
         check(t);
-        if (s?.key) s.key(text[k - 1]);
-        else s?.type?.(text.slice(0, k));
+        inG(() => (s?.key ? s.key(text[k - 1]!) : s?.type?.(text.slice(0, k))));
         await wait(reduceMotion() ? 0 : 45 + ((k * 37) % 40));
       }
       await wait(500);
       break;
     }
     case 'choose': {
-      const item = typeof b.item === 'function' ? b.item() : b.item;
+      const item = inG(() => (typeof b.item === 'function' ? b.item() : b.item));
       action.set(tr('guide.act.click'));
       await glide(centre(r!).x, centre(r!).y);
       await pressDown();
       action.set(tr('guide.act.choose', { item }));
       await wait(700);
       check(t);
-      spots.get(target!)?.choose?.(typeof b.value === 'function' ? b.value() : b.value);
+      inG(() =>
+        spots(G())
+          .get(target!)
+          ?.choose?.(typeof b.value === 'function' ? b.value() : b.value),
+      );
       await wait(600);
       break;
     }
     case 'drag': {
-      const via = resolve(b.via) ?? target!;
+      const via = inG(() => resolve(b.via)) ?? target!;
       const vr = via === target ? r! : await measure(via);
-      const h = spots.get(via)?.drag;
+      const h = spots(G()).get(via)?.drag;
       if (!vr || !h) return;
       // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
       const a = { x: at(vr, b.from).x, y: at(r!, b.from).y };
@@ -270,19 +282,19 @@ async function beat(b: Beat, t: number) {
       action.set(tr('guide.act.hold'));
       await glide(a.x, a.y);
       await pressDown(true);
-      h.grant(point(a, vr));
+      inG(() => h.grant(point(a, vr)));
       action.set(tr('guide.act.drag'));
-      await glide(z.x, z.y, (x, y) => h.move(point({ x, y }, vr)));
+      await glide(z.x, z.y, (x, y) => inG(() => h.move(point({ x, y }, vr))));
       action.set(tr('guide.act.release'));
       await wait(200);
-      h.release(point(z, vr));
+      inG(() => h.release(point(z, vr)));
       await letGo();
       await wait(Math.max(600, reading(b.say) / 2));
       break;
     }
     case 'drop': {
       // the file comes in from beyond the window's right edge, carried by the pointer
-      const { width } = windowSize();
+      const { width } = windowSize.of(G())();
       const c = centre(r!);
       put(width + 40, c.y - 40);
       carrying.set(b.file);
@@ -292,7 +304,7 @@ async function beat(b: Beat, t: number) {
       await wait(250);
       check(t);
       carrying.set(null);
-      spots.get(target!)?.drop?.(b.file, b.bytes());
+      inG(() => spots(G()).get(target!)?.drop?.(b.file, b.bytes()));
       await wait(600);
       break;
     }
@@ -300,7 +312,7 @@ async function beat(b: Beat, t: number) {
       action.set(null);
       if (r) await glide(centre(r).x, centre(r).y);
       const until = Date.now() + (b.timeout ?? 6000);
-      while (!b.until() && Date.now() < until) {
+      while (!inG(b.until) && Date.now() < until) {
         check(t);
         await wait(150);
       }
@@ -317,7 +329,7 @@ async function playTask() {
   const k = task();
   const g = guide();
   if (!k || !g) return;
-  const why = k.blocked?.();
+  const why = inG(() => k.blocked?.());
   if (why) {
     guide.set({ ...g, phase: 'blocked' });
     caption.set(why);
@@ -342,16 +354,22 @@ async function playTask() {
 async function yours(t: number) {
   const k = task()!;
   const y = k.yours!;
-  guide.set({ ...guide()!, phase: 'yours' });
-  caption.set(y.say);
-  action.set(null);
-  shown.set(false);
-  if (y.open) open(y.open);
-  const id = resolve(y.target);
-  box.set(id ? await measure(id) : null);
-  const before = y.done();
+  if (y.open) inG(() => open(y.open!));
+  // the place is measured first, so the stepper and the caption come up where they stay (they ride high while it is
+  // low) and their buttons do not jump away from a press
+  const id = inG(() => resolve(y.target));
+  const r = id ? await measure(id) : null;
+  if (t !== token_ || !guide()) return;
+  batch(() => {
+    box.set(r);
+    guide.set({ ...guide()!, phase: 'yours' });
+    caption.set(y.say);
+    action.set(null);
+    shown.set(false);
+  });
+  const before = inG(y.done);
   while (t === token_ && guide()) {
-    const now = y.done();
+    const now = inG(y.done);
     if (now && now !== before) return finish(t);
     await wait(250);
   }
@@ -407,36 +425,38 @@ const label = 'text-(length:--type-label-large) leading-(--type-label-large-line
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
 /** In a demo, the window dimmed all round the place (four panes, so it stays lit); in the person's turn only a ring,
- * so everything stays theirs to use. */
+ * so everything stays theirs to use. Drawn again whenever the place moves. */
 function Spot() {
-  const { width, height } = windowSize();
-  const r = box();
-  if (!r) return null;
-  const x0 = Math.max(r.x - PAD, 0);
-  const y0 = Math.max(r.y - PAD, 0);
-  const x1 = Math.min(r.x + r.w + PAD, width);
-  const y1 = Math.min(r.y + r.h + PAD, height);
-  const dim = guide()?.phase === 'demo';
-  return (
-    <>
-      <If when={dim}>
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: 0, width, height: y0, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: y1, width, height: height - y1, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: y0, width: x0, height: y1 - y0, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0, pointerEvents: 'none' }} />
-      </If>
-      <View
-        class="absolute rounded-(--radius) bg-tertiary/10"
-        style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, pointerEvents: 'none' }}
-        testID="guide-spot"
-      >
-        <View class="absolute inset-x-0 top-0 h-0.5 bg-tertiary" />
-        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tertiary" />
-        <View class="absolute inset-y-0 left-0 w-0.5 bg-tertiary" />
-        <View class="absolute inset-y-0 right-0 w-0.5 bg-tertiary" />
-      </View>
-    </>
-  );
+  return () => {
+    const { width, height } = windowSize();
+    const r = box();
+    if (!r) return null;
+    const x0 = Math.max(r.x - PAD, 0);
+    const y0 = Math.max(r.y - PAD, 0);
+    const x1 = Math.min(r.x + r.w + PAD, width);
+    const y1 = Math.min(r.y + r.h + PAD, height);
+    const dim = guide()?.phase === 'demo';
+    return (
+      <>
+        <If when={dim}>
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: 0, width, height: y0, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: y1, width, height: height - y1, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: y0, width: x0, height: y1 - y0, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0, pointerEvents: 'none' }} />
+        </If>
+        <View
+          class="absolute rounded-(--radius) bg-tertiary/10"
+          style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, pointerEvents: 'none' }}
+          testID="guide-spot"
+        >
+          <View class="absolute inset-x-0 top-0 h-0.5 bg-tertiary" />
+          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tertiary" />
+          <View class="absolute inset-y-0 left-0 w-0.5 bg-tertiary" />
+          <View class="absolute inset-y-0 right-0 w-0.5 bg-tertiary" />
+        </View>
+      </>
+    );
+  };
 }
 
 /** The seven tasks across the top: done ones checked, the current one open with its title, the rest numbered. */
@@ -621,23 +641,27 @@ const high = () => {
   return !!r && r.y + r.h / 2 > windowSize().height / 2;
 };
 
-/** Over the whole window while the onboarding plays. Only its own controls take presses; the Studio under it stays
- * the person's to use in their turn. */
-export function Guide() {
-  const g = () => guide();
-  // in a layer of its own over the window, made again whenever a dialog opens (新建合成): the newest layer is on top,
-  // so the pointer and the guide's controls stay over the dialog and its scrim
-  const top = (body: () => JSX.Element) => () => {
-    formatDialog();
-    return untracked(() => (
-      <Overlay class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
-        {body()}
-      </Overlay>
-    ));
-  };
+/** The guide's open layers in this window, newest last: the window's own, then one inside each open dialog. */
+const layers = scoped<number[]>([]);
+let layerSeq = 0;
+
+/** The guide (the lit place, the pointer and its tooltip, the stepper and the caption) over the whole window while the
+ * onboarding plays; only its own controls take presses, so the Studio under it stays the person's to use in their turn.
+ * The window puts one over everything in it. A dialog is a window layer of its own, drawn over that one, so every dialog
+ * puts one inside itself too: the newest open layer draws the guide, over the dialog and its scrim (新建合成), and the
+ * window's takes it back when the dialog closes. */
+export function GuideLayer() {
+  const s = here();
+  const id = ++layerSeq;
+  effect(() => {
+    s.run(() => layers.set([...untracked(layers), id]));
+    return () => s.run(() => layers.set(untracked(layers).filter((l) => l !== id)));
+  });
+  // only in the window it plays in
+  const g = () => (!playsIn() || playsIn() === s ? guide() : null);
   return (
-    <If when={g()}>
-      {top(() => (
+    <If when={g() && layers().at(-1) === id}>
+      <Overlay class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
         <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="guide">
           <If when={g()!.phase === 'intro' || g()!.phase === 'finished'} else={<Spot />}>
             <Card last={g()!.phase === 'finished'} />
@@ -657,7 +681,7 @@ export function Guide() {
             <Pointer />
           </If>
         </View>
-      ))}
+      </Overlay>
     </If>
   );
 }

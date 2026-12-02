@@ -28,7 +28,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a first launch: the start screen, where the sample project is the way in
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.settings': ZH, 'moga.setup': 'done' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.setup': 'done' },
       width: 1440,
       height: 900,
       colorScheme,
@@ -65,8 +65,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     // the person's own drag on another track ends the task
     await app.press('label:取消选中').catch(() => undefined);
     await app.drag('id:track-tile', { x: 200 });
-    await app.waitFor('id:guide-card >> text:做到了', { timeout: 5000 });
-    await app.screenshot(out(`onboarding-3-done-${colorScheme}`));
+    // 做到了 shows for 1.4 s, about as long as the web target's drag takes: by the time it returns the guide may be
+    // on the next task already, which also says the task was done (only the person's change ends their turn)
+    await app.waitUntil(() => app.shows('id:guide-card >> text:做到了') || app.shows('id:guide-step-feedback >> text:给一条反馈'), { timeout: 5000 });
+    if (app.shows('id:guide-card >> text:做到了')) await app.screenshot(out(`onboarding-3-done-${colorScheme}`));
 
     // 4: a box on the frame, 👎, a sentence, saved
     await app.waitFor('id:marquee', { timeout: 20000 });

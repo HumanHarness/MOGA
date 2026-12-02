@@ -13,6 +13,7 @@ import log from '../changelog.json';
 import { splashDone } from './splash';
 import { releasesSince, whatsNew, type Release, type Text as Words } from '../changelog';
 import { uiLocale } from '../store';
+import { GuideLayer } from './guide';
 
 export const VERSION: string = app.version;
 export const CHANGELOG_URL = 'https://trymoga.app/changelog';
@@ -27,6 +28,9 @@ const ONBOARDED_KEY = 'moga.onboarded';
 
 /** The versions the dialog lists, newest first; null while it is closed. `fresh` is true when it opened by itself. */
 const shown = signal<{ releases: Release[]; fresh: boolean } | null>(null);
+
+/** Whether the dialog is showing (other first-launch dialogs wait for it). */
+export const whatsNewOpen = () => !!shown();
 
 /** Every version up to this one (Settings' 更新日志). */
 export function openChangelog() {
@@ -106,6 +110,8 @@ export function ChangelogDialog() {
         />
         <Button label={tr('changelog.done')} onPress={() => shown.set(null)} testID="changelog-close" />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }

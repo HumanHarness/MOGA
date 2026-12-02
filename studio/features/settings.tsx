@@ -14,6 +14,8 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
+import { BetaPage } from './beta';
+import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
 import {
@@ -29,13 +31,15 @@ import {
   saveSettings,
   scheme,
   sendKey,
+  replySteps,
   setAfterSaying,
   type AfterSaying,
 } from '../store';
-import { panels, subs, toggleSub } from '../panels';
+import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
@@ -43,6 +47,7 @@ import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopeEffect } from '../scope';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -197,8 +202,8 @@ function Folders() {
 }
 
 /** Whether Settings is showing, over the panels. */
-export const settingsOpen = signal(false);
-export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'diagnostics' | 'about';
+export const settingsOpen = scoped(false);
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'beta' | 'diagnostics' | 'about';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -208,6 +213,7 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
+  ['beta', 'ticket'],
   ['diagnostics', 'wrench'],
   ['about', 'info'],
 ];
@@ -218,7 +224,11 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
     return tr(`settings.section.${id}`);
   },
 }));
-export const section = signal<Section>('appearance');
+export const section = scoped<Section>('appearance');
+// which pages people open: a usage event, sent only when they said yes to analytics
+scopeEffect(() => {
+  if (settingsOpen()) track('settings_opened', { section: section() });
+});
 
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
@@ -328,6 +338,17 @@ function Page(props: { id: Section }) {
               onChange={(v) => saveSettings({ send: v })}
             />
           </Row>
+          <Row title={tr('settings.reply_steps')} body={tr('settings.reply_steps_body')}>
+            <Segmented
+              value={replySteps()}
+              items={[
+                { value: 'card', label: tr('settings.reply_steps_card') },
+                { value: 'line', label: tr('settings.reply_steps_line') },
+              ]}
+              onChange={(v) => saveSettings({ steps: v })}
+              testID="settings-reply-steps"
+            />
+          </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>
             {engines().map((e) => {
               const how = HOW[e.id];
@@ -352,6 +373,8 @@ function Page(props: { id: Section }) {
       );
     case 'usage':
       return <UsagePage />;
+    case 'beta':
+      return <BetaPage />;
     case 'diagnostics':
       return <DiagnosticsPage />;
     case 'about':
@@ -390,8 +413,9 @@ function Page(props: { id: Section }) {
                   label={tr('settings.remove_dimension', { name: d.name })}
                   size="sm"
                   onPress={async () => {
+                    const w = here();
                     await op('remove_dimension', { id: d.id });
-                    await refresh();
+                    await w.run(refresh);
                   }}
                 />
               </View>
@@ -402,9 +426,10 @@ function Page(props: { id: Section }) {
               onSubmit={async () => {
                 const id = dimension().trim();
                 if (!id) return;
+                const w = here();
                 await op('set_dimension', { id, name: id });
                 dimension.set('');
-                await refresh();
+                await w.run(refresh);
               }}
               label={tr('settings.new_dimension')}
               placeholder={tr('settings.new_dimension_hint')}
@@ -443,6 +468,24 @@ function Page(props: { id: Section }) {
         <>
           <Row title={tr('settings.layout')} body={tr('settings.layout_body')}>
             <PresetPick />
+          </Row>
+          <Row title={tr('settings.camera')} body={tr('settings.camera_body')}>
+            <Segmented
+              value={cameraEnabled() ? 'on' : 'off'}
+              items={[
+                { value: 'off', label: tr('settings.camera_off') },
+                { value: 'on', label: tr('settings.camera_on') },
+              ]}
+              onChange={(v) => {
+                setCameraEnabled(v === 'on');
+                // turned on from here, it opens on the panels
+                if (v === 'on') {
+                  settingsOpen.set(false);
+                  open(CAMERA);
+                }
+              }}
+              testID="settings-camera"
+            />
           </Row>
           <Row title={tr('settings.section.panels')} body={tr('settings.panels_body')}>
             <View class="gap-(--space-2)">

@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -8,7 +8,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, op, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, fileUrl, op, outUrl, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -51,18 +51,21 @@ import {
   versions,
   listedAsNote,
   sendKey,
+  replySteps,
+  type ReplySteps,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
-const undo = signal<Record<string, string>>({});
+const undo = scoped<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, localDetail, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
+import { bind, here, perScope, scoped } from '../scope';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
@@ -226,6 +229,12 @@ const MD = {
   code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
   codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
+// what a reply said along the way, inside its work card: a size down from the answer
+const MD_STEP = {
+  ...MD,
+  paragraph: 'text-(length:--type-body-small) leading-(--type-body-small-line)',
+  heading: MD.heading.replace(/body-medium/g, 'body-small'),
+};
 
 // what a call was about, to tell one call from the next: the first of these its input names
 const ABOUT = ['composition', 'asset', 'name', 'layer', 'reference', 'file_path', 'path', 'command', 'pattern', 'query', 'q', 'url'];
@@ -262,6 +271,19 @@ export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thin
   return steps;
 }
 
+/** A row of a reply's steps in two columns: a small icon (or the same space left empty), then what it says, so every
+ * step's words start on one edge. */
+function StepRow(props: { icon?: IconName; tone?: 'muted-foreground' | 'destructive'; children?: JSX.Element; testID?: string }) {
+  return (
+    <View class="flex-row items-start gap-(--space-3)" testID={props.testID}>
+      <View class="h-(--type-body-small-line) w-(--space-5) items-center justify-center">
+        {props.icon ? <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} /> : null}
+      </View>
+      <View class="flex-1 gap-(--space-1)">{props.children}</View>
+    </View>
+  );
+}
+
 /** What the model thought: a few lines, all of it on a press. */
 function Thought(props: { text: string }) {
   const open = signal(false);
@@ -269,15 +291,14 @@ function Thought(props: { text: string }) {
     <Press
       onPress={() => open.set(!open())}
       accessibilityLabel={open() ? tr('chat.thought_less') : tr('chat.thought_more')}
-      class="gap-(--space-1) rounded-(--radius-sm) active:opacity-80"
+      class="rounded-(--radius-sm) active:opacity-80"
       testID="thinking"
     >
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="sparkles" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{tr('chat.thought')}</Text>
-        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      </View>
-      <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>{props.text}</Text>
+      <StepRow icon="sparkles">
+        <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>
+          {props.text}
+        </Text>
+      </StepRow>
     </Press>
   );
 }
@@ -297,19 +318,162 @@ export function statsOf(u: NonNullable<Message['usage']>) {
  * failed one in the error tone. */
 function Tools(props: { calls: NonNullable<Message['tools']> }) {
   return (
-    <View class="gap-(--space-1)" testID="tool-calls">
+    <View class="gap-(--space-2)" testID="tool-calls">
       {props.calls.map((c) => (
-        <View class="flex-row items-center gap-(--space-2)" testID="tool-call">
-          <Icon name={c.ok === false ? 'x' : 'wrench'} size={16} tone={c.ok === false ? 'destructive' : 'muted-foreground'} />
-          <Text
-            class={`text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
-          >
-            {toolName(c.name)}
-          </Text>
-          <If when={aboutOf(c.input)}>
-            <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
-          </If>
+        <StepRow icon={c.ok === false ? 'x' : 'wrench'} tone={c.ok === false ? 'destructive' : 'muted-foreground'} testID="tool-call">
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text
+              class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+            >
+              {toolName(c.name)}
+            </Text>
+            <If when={aboutOf(c.input)}>
+              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
+            </If>
+          </View>
+        </StepRow>
+      ))}
+    </View>
+  );
+}
+
+/** What a reply did along the way, in order: each thought, each tool call, and what it said between them. */
+function StepList(props: { steps: Step[]; running: boolean }) {
+  return (
+    <View class="gap-(--space-2)" testID="reply-steps">
+      {props.steps.map((step) =>
+        step.kind === 'tools' ? (
+          <Tools calls={step.calls} />
+        ) : step.kind === 'thinking' ? (
+          <Thought text={step.text} />
+        ) : (
+          <StepRow>
+            <TextView
+              markdown={step.text}
+              options={{ streaming: props.running }}
+              class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
+              classes={MD_STEP}
+            />
+          </StepRow>
+        ),
+      )}
+    </View>
+  );
+}
+
+/** The step a running reply is on, as one short line: the tool it is calling and on what, or that it is thinking. */
+function nowDoing(steps: Step[]): string {
+  const last = [...steps].reverse().find((s) => s.kind !== 'text');
+  if (!last) return tr('chat.answering');
+  if (last.kind === 'thinking') return tr('chat.thought');
+  const c = last.calls[last.calls.length - 1]!;
+  return [toolName(c.name), aboutOf(c.input)].filter(Boolean).join(' · ');
+}
+
+/** How long a reply took and how many tools it called, for the line its work folds into. */
+function workSummary(m: Message, steps: Step[]): string {
+  const calls = steps.reduce((n, s) => n + (s.kind === 'tools' ? s.calls.length : 0), 0);
+  return [calls ? tr('chat.work_tools', { n: calls }) : '', m.usage?.ms ? tr('chat.took', { n: (m.usage.ms / 1000).toFixed(1) }) : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The work of a reply in a card of its own: open while the reply runs, folded to its header once it is done. */
+function WorkCard(props: { m: Message; steps: Step[] }) {
+  const open = signal(false);
+  const running = () => props.m.status === 'running';
+  return (
+    <View class="rounded-(--radius-lg) bg-surface-container" testID="reply-work">
+      <Press
+        onPress={() => open.set(!open())}
+        accessibilityLabel={running() || open() ? tr('chat.work_less') : tr('chat.work_more')}
+        class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
+        testID="reply-work-toggle"
+      >
+        <View class="w-(--space-5) items-center justify-center">
+          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
         </View>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
+          {running() ? tr('chat.work_running') : tr('chat.work_done')}
+        </Text>
+        <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
+          {running() ? nowDoing(props.steps) : workSummary(props.m, props.steps)}
+        </Text>
+        <Icon name={running() || open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </Press>
+      <If when={running() || open()}>
+        <View class="px-(--space-4) pb-(--space-4)">
+          <StepList steps={props.steps} running={running()} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The work of a reply folded into one line above the answer: the step it is on while it runs, what it took once it
+ * is done; pressed, the thoughts and tool calls in order. */
+function WorkLine(props: { m: Message; steps: Step[] }) {
+  const open = signal(false);
+  const running = () => props.m.status === 'running';
+  return (
+    <View class="gap-(--space-2)" testID="reply-work">
+      <Press
+        onPress={() => open.set(!open())}
+        accessibilityLabel={open() ? tr('chat.work_less') : tr('chat.work_more')}
+        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-2) pr-(--space-3) hover:bg-accent"
+        testID="reply-work-toggle"
+      >
+        <View class="w-(--space-5) items-center justify-center">
+          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
+        </View>
+        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+          {running() ? nowDoing(props.steps) : [tr('chat.work_done'), workSummary(props.m, props.steps)].filter(Boolean).join(' · ')}
+        </Text>
+        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      </Press>
+      <If when={open()}>
+        <View class="rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)">
+          <StepList steps={props.steps.filter((s) => s.kind !== 'text')} running={running()} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** A reply cut into its work and its answer, as `how` folds it: the card keeps what was said along the way and leaves
+ * out only the answer at the end (none while it runs); the line leaves out everything it said. */
+function partsOf(m: Message, how: ReplySteps) {
+  const steps = stepsOf(m.text, m.tools ?? [], m.thinking);
+  const texts = steps.filter((s) => s.kind === 'text');
+  if (!steps.some((s) => s.kind !== 'text')) return { work: [] as Step[], answer: texts };
+  if (how === 'line') return { work: steps.filter((s) => s.kind !== 'text'), answer: texts };
+  const last = steps[steps.length - 1];
+  const answer: Step[] = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
+  return { work: steps.filter((s) => !answer.includes(s)), answer };
+}
+
+/** A reply on the page's ground at the panel's full width, its work folded the way Settings says. */
+function Reply(props: { m: Message }) {
+  const m = props.m;
+  return (
+    <View class="gap-(--space-4)">
+      {partsOf(m, replySteps()).work.length ? (
+        replySteps() === 'card' ? (
+          <WorkCard m={m} steps={partsOf(m, 'card').work} />
+        ) : (
+          <WorkLine m={m} steps={partsOf(m, 'line').work} />
+        )
+      ) : null}
+      <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
+      </If>
+      {partsOf(m, replySteps()).answer.map((step, k, all) => (
+        <TextView
+          markdown={step.kind === 'text' ? step.text : ''}
+          options={{ streaming: m.status === 'running' && k === all.length - 1 }}
+          class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+          classes={MD}
+        />
       ))}
     </View>
   );
@@ -322,7 +486,8 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
   const answer = async (allow: boolean) => {
     const c = chat();
     if (!c) return;
-    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => tell(e.message));
+    const w = here();
+    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
   };
   const open = a.allow === undefined && props.running;
   return (
@@ -347,8 +512,9 @@ function Bubble(props: { m: Message }) {
   const m = props.m;
   const mine = m.role === 'user';
   return (
-    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-start pr-(--space-7)'}`} testID={`message-${m.role}`}>
-      <View class={`max-w-full gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) ${mine ? 'bg-primary-container' : 'bg-surface-container'}`}>
+    // only what the person said is a bubble; a reply is Markdown on the panel's ground at its full width
+    <View class={`gap-(--space-2) ${mine ? 'items-end pl-(--space-9)' : 'items-stretch'}`} testID={`message-${m.role}`}>
+      <View class={mine ? 'max-w-full gap-(--space-3) rounded-(--radius-lg) bg-primary-container px-(--space-4) py-(--space-3)' : 'gap-(--space-3)'}>
         {(m.quotes ?? []).map((q) => (
           <QuoteCard q={q} mine={mine} />
         ))}
@@ -366,24 +532,8 @@ function Bubble(props: { m: Message }) {
         <If when={mine && m.text}>
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-on-primary-container">{m.text}</Text>
         </If>
-        {/* the reply as it streams: what it said and each tool it called, in turn */}
-        {(mine ? [] : stepsOf(m.text, m.tools ?? [], m.thinking)).map((step, k, all) =>
-          step.kind === 'tools' ? (
-            <Tools calls={step.calls} />
-          ) : step.kind === 'thinking' ? (
-            <Thought text={step.text} />
-          ) : (
-            <TextView
-              markdown={step.text}
-              options={{ streaming: m.status === 'running' && k === all.length - 1 }}
-              class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
-              classes={MD}
-            />
-          ),
-        )}
-        <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
-        </If>
+        {/* the reply: its work folded (a card, or a line), then the answer in full */}
+        {mine ? null : <Reply m={m} />}
         <If when={m.error}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
         </If>
@@ -417,15 +567,18 @@ function Bubble(props: { m: Message }) {
         <If when={!mine && m.checkpoint && m.status !== 'running' && (undo()[m.id] || versions().some((c) => c.author.by?.message === m.id))}>
           <Press
             onPress={async () => {
+              const w = here();
               const back = undo()[m.id];
               if (back) {
                 await restoreTo(back, false, tr('chat.undo_revert'));
-                const { [m.id]: _, ...rest } = undo();
-                undo.set(rest);
+                w.run(() => {
+                  const { [m.id]: _, ...rest } = undo();
+                  undo.set(rest);
+                });
               } else {
                 const now = versions()[0]?.id;
                 await restoreTo(m.checkpoint!, false, tr('chat.revert_message', { text: `${m.text.slice(0, 24)}${m.text.length > 24 ? '…' : ''}` }));
-                if (now) undo.set({ ...undo(), [m.id]: now });
+                if (now) w.run(() => undo.set({ ...undo(), [m.id]: now }));
               }
             }}
             accessibilityLabel={undo()[m.id] ? tr('chat.undo_revert_long') : tr('chat.revert_long')}
@@ -467,12 +620,14 @@ type Option = {
 };
 // the product's source: its codebases, and the files in them that match what is typed after @ (asked of the server,
 // which searches every file; the look comes first: tokens, components, styles)
-const codebases = signal<Codebase[]>([]);
+const codebases = scoped<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
-const sites = signal<{ name: string; url: string; title: string }[]>([]);
+const sites = scoped<{ name: string; url: string; title: string }[]>([]);
+/** The project's lint rules (taste rules), as browse lists them: @ one to talk about it. */
+const rules = scoped<{ name: string; detail: string }[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
-const codeHits = signal<CodeRow[]>([]);
+const codeHits = scoped<CodeRow[]>([]);
 function codeOptions(query: string): Option[] {
   const words = query
     .toLowerCase()
@@ -499,6 +654,17 @@ function codeOptions(query: string): Option[] {
         icon: 'globe',
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
+      });
+  for (const r of rules())
+    if (words.every((x) => `${r.name} ${r.detail} 规则 lint rule`.toLowerCase().includes(x)))
+      out.push({
+        key: 'rule:' + r.name,
+        label: r.name,
+        detail: localDetail(r.detail),
+        group: tr('chat.g.rules'),
+        icon: 'ruler',
+        search: r.detail,
+        ref: { kind: 'rule', id: r.name, label: r.name },
       });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
@@ -565,6 +731,21 @@ function mentionOptions(query: string): Option[] {
   }
   for (const t of tabs()) {
     if (t.kind === 'compare') continue;
+    if (t.kind === 'doc') {
+      // an open rule or code file is offered as itself; a skill is reached with /
+      const [kind, ...rest] = t.name.split(':');
+      const id = rest.join(':');
+      if (kind === 'rule' || kind === 'code')
+        out.push({
+          key: `tab:doc:${t.name}`,
+          label: id,
+          detail: tabTitle(t.kind, t.name),
+          group: tr('chat.g.tabs'),
+          icon: kind === 'rule' ? 'ruler' : 'file-code',
+          ref: { kind, id, label: id },
+        });
+      continue;
+    }
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
@@ -593,7 +774,7 @@ function mentionOptions(query: string): Option[] {
       detail: e.note,
       file: fileOf(e),
       verdict: e.verdict,
-      thumb: e.still ? `${base()}/${e.still}` : undefined,
+      thumb: e.still ? fileUrl(e.still) : undefined,
       group: tr('chat.g.feedback'),
       icon: e.verdict === 'good' ? 'thumbs-up' : 'thumbs-down',
       search: [
@@ -794,16 +975,24 @@ function Composer() {
     const a = query();
     const at = !!a && a.sign === '@';
     if (at && !open) {
-      void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
-      void op<{ name: string; url: string; title: string }[]>('list_sites').then(sites.set, () => sites.set([]));
+      const setCodebases = codebases.set;
+      const setSites = sites.set;
+      void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
+      void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
+      const setRules = rules.set;
+      void op<{ items: { name: string; detail: string }[] }>('browse', { kind: ['rule'] }).then(
+        (r) => setRules(r.items),
+        () => setRules([]),
+      );
     }
     open = at;
     latest = at ? a!.query.trim() : '';
     if (!latest) return codeHits.set([]);
     const q = latest;
+    const setHits = codeHits.set;
     void op<{ items: CodeRow[] }>('browse', { kind: ['code'], q }).then(
-      (r) => latest === q && codeHits.set(r.items.slice(0, 8)),
-      () => codeHits.set([]),
+      (r) => latest === q && setHits(r.items.slice(0, 8)),
+      () => setHits([]),
     );
   });
   const dismissed = signal('');
@@ -945,12 +1134,15 @@ function Composer() {
   };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
+    const w = here();
     const all = await got;
-    if (all.length) asking.set(null);
-    for (const x of all) {
-      if (x.kind === 'skill') skill.set(x.name);
-      else mention(refOfImport(x));
-    }
+    w.run(() => {
+      if (all.length) asking.set(null);
+      for (const x of all) {
+        if (x.kind === 'skill') skill.set(x.name);
+        else mention(refOfImport(x));
+      }
+    });
   };
   const over = signal(false);
   // how wide the composer is, which says how much its buttons may say
@@ -1055,7 +1247,7 @@ function Composer() {
       <View
         ref={spot('composer-box')}
         class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
-        onLayout={(e) => boxWidth.set(e.bounds.size.width)}
+        onLayout={bind((e) => boxWidth.set(e.bounds.size.width))}
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
@@ -1132,21 +1324,20 @@ function Composer() {
 }
 
 /** Frames of compositions asked for a preview: by composition and time, the still's path once rendered. */
-const stills = signal<Record<string, string>>({});
-const asked = new Set<string>();
+const stills = scoped<Record<string, string>>({});
+const asked = perScope(() => new Set<string>());
 function stillOf(composition: string, t: number): string | undefined {
   const k = `${composition}@${t.toFixed(2)}`;
-  if (!asked.has(k)) {
-    asked.add(k);
+  if (!asked().has(k)) {
+    asked().add(k);
+    const update = stills.update;
     void op<{ file: string }[]>('still', { composition, t: [t] })
-      .then(([f]) => f && stills.update((all) => ({ ...all, [k]: f.file })))
+      .then(([f]) => f && update((all) => ({ ...all, [k]: f.file })))
       .catch(() => undefined);
   }
   return stills()[k];
 }
 const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif)$/i;
-/** A rendered file (out/…) as the server hands it out (/files/…). */
-const outUrl = (f: string) => `${base()}/files/${f.replace(/^out\//, '')}`;
 /** What a draft looks like, when it is something to see: a mark's frame, an image, a video, a composition's frame. */
 function previewOf(d: Draft): { image?: string; video?: string } | null {
   const comp = (name: string) => info()?.compositions.find((c) => c.name === name);
@@ -1154,7 +1345,7 @@ function previewOf(d: Draft): { image?: string; video?: string } | null {
     const q = d.quote;
     if (q.kind === 'example') {
       const e = examples().find((x) => x.id === q.id);
-      return e?.still ? { image: `${base()}/${e.still}` } : null;
+      return e?.still ? { image: fileUrl(e.still) } : null;
     }
     if (q.kind === 'moment' || q.kind === 'note') {
       const t = q.kind === 'moment' ? q.t : timeline()?.notes.find((n) => n.id === q.id)?.t;
@@ -1166,9 +1357,9 @@ function previewOf(d: Draft): { image?: string; video?: string } | null {
   const r = d.ref;
   if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.id);
-    return e?.still ? { image: `${base()}/${e.still}` } : null;
+    return e?.still ? { image: fileUrl(e.still) } : null;
   }
-  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: `${base()}/${r.id}` };
+  if (r.kind === 'media' && IMAGE.test(r.id)) return { image: fileUrl(r.id) };
   if (r.kind === 'reference') return { video: `${base()}/reference?path=${encodeURIComponent(r.id)}` };
   if (r.kind === 'composition' && comp(r.id)) {
     const f = stillOf(r.id, Math.min(2, (comp(r.id)?.duration ?? 4) / 2));
@@ -1234,13 +1425,13 @@ function Messages() {
         testID="messages"
         ref={(r) => (box = r)}
         scrollEventThrottle={50}
-        onScroll={(e) => {
+        onScroll={bind((e) => {
           y.set(e.offset.y);
           follow.set(end() - e.offset.y < AT_END);
-        }}
-        onLayout={(e) => view.set(e.bounds.size.height)}
+        })}
+        onLayout={bind((e) => view.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-5) p-(--space-5)" onLayout={(e) => content.set(e.bounds.size.height)}>
+        <View class="gap-(--space-5) p-(--space-5)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
           {(chat()?.messages ?? []).map((m) => (
             <Bubble m={m} />
           ))}

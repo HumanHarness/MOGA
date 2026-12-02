@@ -3,12 +3,18 @@
 // and rows as a person drags them, panels sharing a place as tabs. Every panel is a ui/panel Panel: a rounded tonal
 // block with a fixed-height header of icon + label; one gap token (--panel-gap) separates them everywhere and shows the
 // window's darker tone (no lines). Panels come from the registry, so a plugin can add one or replace a built-in.
+//
+// Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
+// in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
+import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
-import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
+import { follow, Panel, PanelBody, PanelHeader, refs, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
+import { IconButton } from './ui/button';
 import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
@@ -22,10 +28,13 @@ import { SettingsScreen, settingsOpen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
+import { loadCamera } from './features/camera';
 import {
+  dockBack,
   dragAt,
   draggingPanel,
   dropAt,
+  floating,
   frontOf,
   layout,
   panels,
@@ -34,6 +43,7 @@ import {
   setSizes,
   sizes,
   tabsOf,
+  windowId,
   type Node,
   type Stack,
   type Target,
@@ -44,94 +54,99 @@ import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
+import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
-import { Guide } from './features/guide';
+import { GuideLayer } from './features/guide';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
 import { t as tr } from 'nsh/i18n';
 
-registerPanel({
-  id: 'projects',
-  get title() {
-    return tr('panel.projects');
-  },
-  icon: 'folder-open',
-  place: 'side',
-  order: 5,
-  render: () => <ProjectsPane />,
-});
-registerPanel({
-  id: 'chat',
-  get title() {
-    return tr('panel.chat');
-  },
-  icon: 'message-square',
-  place: 'side',
-  order: 10,
-  render: () => <ChatPane />,
-});
-registerPanel({
-  id: 'library',
-  get title() {
-    return tr('panel.library');
-  },
-  icon: 'shapes',
-  place: 'side',
-  order: 20,
-  render: () => <AssetsPane />,
-});
-registerPanel({
-  id: 'comments',
-  get title() {
-    return tr('panel.comments');
-  },
-  icon: 'sticky-note',
-  place: 'side',
-  order: 25,
-  render: () => <CommentsPane />,
-});
-registerPanel({
-  id: 'history',
-  get title() {
-    return tr('panel.history');
-  },
-  icon: 'rotate-ccw-clock',
-  place: 'side',
-  order: 30,
-  render: () => <HistoryPane />,
-});
-registerPanel({
-  id: EXPORTS,
-  get title() {
-    return tr('panel.exports');
-  },
-  icon: 'download',
-  place: 'side',
-  order: 35,
-  render: () => <ExportsPane />,
-});
-registerPanel({
-  id: PREVIEW,
-  get title() {
-    return tr('panel.preview');
-  },
-  icon: 'video',
-  place: 'sub',
-  order: 0,
-  chrome: false,
-  render: () => <PreviewPane />,
-});
-registerPanel({
-  id: 'timeline',
-  get title() {
-    return tr('panel.timeline');
-  },
-  icon: 'panel-bottom',
-  place: 'sub',
-  order: 10,
-  chrome: false,
-  render: () => <TimelinePanel />,
+// every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
+onScope(() => {
+  registerPanel({
+    id: 'projects',
+    get title() {
+      return tr('panel.projects');
+    },
+    icon: 'folder-open',
+    place: 'side',
+    order: 5,
+    render: () => <ProjectsPane />,
+  });
+  registerPanel({
+    id: 'chat',
+    get title() {
+      return tr('panel.chat');
+    },
+    icon: 'message-square',
+    place: 'side',
+    order: 10,
+    render: () => <ChatPane />,
+  });
+  registerPanel({
+    id: 'library',
+    get title() {
+      return tr('panel.library');
+    },
+    icon: 'shapes',
+    place: 'side',
+    order: 20,
+    render: () => <AssetsPane />,
+  });
+  registerPanel({
+    id: 'comments',
+    get title() {
+      return tr('panel.comments');
+    },
+    icon: 'sticky-note',
+    place: 'side',
+    order: 25,
+    render: () => <CommentsPane />,
+  });
+  registerPanel({
+    id: 'history',
+    get title() {
+      return tr('panel.history');
+    },
+    icon: 'rotate-ccw-clock',
+    place: 'side',
+    order: 30,
+    render: () => <HistoryPane />,
+  });
+  registerPanel({
+    id: EXPORTS,
+    get title() {
+      return tr('panel.exports');
+    },
+    icon: 'download',
+    place: 'side',
+    order: 35,
+    render: () => <ExportsPane />,
+  });
+  registerPanel({
+    id: PREVIEW,
+    get title() {
+      return tr('panel.preview');
+    },
+    icon: 'video',
+    place: 'sub',
+    order: 0,
+    chrome: false,
+    render: () => <PreviewPane />,
+  });
+  registerPanel({
+    id: 'timeline',
+    get title() {
+      return tr('panel.timeline');
+    },
+    icon: 'panel-bottom',
+    place: 'sub',
+    order: 10,
+    chrome: false,
+    render: () => <TimelinePanel />,
+  });
 });
 
 /** One place: the panels sharing it as tabs in its header (in their order), the front one showing. The preview and
@@ -144,7 +159,7 @@ function Place(props: { s: Stack }) {
     return (t.find((x) => x.id === frontOf(props.s)) ?? t[0])?.id ?? null;
   });
   return (
-    <View class="flex-1" ref={(r: ViewRef) => props.s.tabs[0] && bodies.set(props.s.tabs[0], r)}>
+    <View class="flex-1" ref={bind((r: ViewRef) => props.s.tabs[0] && refs().bodies.set(props.s.tabs[0], r))}>
       {front() ? untracked(() => <Shown s={props.s} id={front()!} />) : null}
     </View>
   );
@@ -165,24 +180,27 @@ function Shown(props: { s: Stack; id: string }) {
 /** The preview is drawn once and kept: its place only holds room for it, and the preview sits over that room. A layout
  * change moves it and never draws it again, so its page does not reload (and flash black). */
 type Box = { x: number; y: number; w: number; h: number };
-const previewAt = signal<Box | null>(null);
-let rooms = 0;
+const previewAt = scoped<Box | null>(null);
+const rooms = perScope(() => ({ n: 0 }));
 function PreviewRoom() {
   let ref: ViewRef | undefined;
-  const settle = <T,>(p: Promise<T>) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+  const w = here();
+  const settled = <T,>(p: Promise<T>) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 300))]);
   const at = async () => {
-    if (!ref || !area.ref) return;
-    const [m, a] = await Promise.all([settle(ref.measure()), settle(area.ref.measure())]);
+    const area = refs(w).area;
+    if (!ref || !area) return;
+    const [m, a] = await Promise.all([settled(ref.measure()), settled(area.measure())]);
     if (m && a)
-      previewAt.set({ x: m.pagePosition.x - a.pagePosition.x, y: m.pagePosition.y - a.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
+      previewAt.of(w).set({ x: m.pagePosition.x - a.pagePosition.x, y: m.pagePosition.y - a.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height });
   };
-  rooms++;
+  const room = rooms();
+  room.n++;
   cleanup(() => {
-    rooms--;
+    room.n--;
     // the layout drawn again makes a new room in the same turn: only a preview put away loses its room
-    queueMicrotask(() => rooms === 0 && previewAt.set(null));
+    queueMicrotask(() => room.n === 0 && previewAt.of(w).set(null));
   });
-  return <View class="flex-1" ref={(r: ViewRef) => (ref = r)} onLayout={() => void at()} testID="preview-room" />;
+  return <View class="flex-1" ref={(r: ViewRef) => (ref = r)} onLayout={bind(() => void at())} testID="preview-room" />;
 }
 function KeptPreview() {
   const preview = untracked(() =>
@@ -225,7 +243,7 @@ function Part(props: { n: Node }) {
     >
       {n.kids.map((k, i) => (
         <ResizablePanel
-          ref={(r: ViewRef) => parts.set(`${n.id}:${i}`, r)}
+          ref={bind((r: ViewRef) => refs().parts.set(`${n.id}:${i}`, r))}
           size={saved()?.[i] ?? want(k, n.axis, n.kids)}
           minSize={n.axis === 'row' ? 280 : 160}
           class="flex"
@@ -298,32 +316,49 @@ function DragChip() {
 const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
-function App() {
+/** Once, as the app starts: the keys, updates, the look, and the first window on the project it was on last (one the
+ * server no longer has falls back to the one it started with), then the windows that were open beside it. */
+async function start(first: Win) {
   bindShortcuts();
-  followProject();
   watchForUpdates();
+  void loadCamera();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
-  // the window comes back on the project it was on last; one the server no longer has falls back to the one it started with
-  void Storage.getItem('moga.project')
-    .then((id) => id && projectId.set(id))
-    .then(loadProject)
-    .then(() => {
-      if (!error() || !projectId()) return;
-      projectId.set('');
+  const id = await Storage.getItem('moga.project').catch(() => null);
+  try {
+    await first.run(() => {
+      if (id) projectId.set(id);
       return loadProject();
-    })
-    .then(() => Promise.all([loadChats(), loadPlugins()]))
-    .finally(splashReady)
-    // what is new since the version last seen, over the start screen
-    .then(showWhatsNew);
+    });
+    if (error.of(first)() && projectId.of(first)())
+      await first.run(() => {
+        projectId.set('');
+        return loadProject();
+      });
+    await first.run(() => Promise.all([loadChats(), loadPlugins()]));
+  } finally {
+    splashReady();
+  }
+  // a build in the beta opens only for invited people: nothing else is asked over the lock
+  await untilUnlocked();
+  // what is new since the version last seen, over the start screen
+  showWhatsNew();
+  // then, once on this computer, whether anonymous usage analytics may be sent
+  void askAnalytics();
+  await reopenWindows();
+}
+
+/** A project window's content: the rail, the layout, and what shows over it. */
+function App() {
+  followProject();
+  const first = () => scopes()[0] === here();
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
-      onLayout={(e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height })}
-      onMouseMove={(e) => draggingPanel() && follow(e.pagePosition)}
+      onLayout={bind((e) => windowSize.set({ width: e.bounds.size.width, height: e.bounds.size.height }))}
+      onMouseMove={bind((e) => draggingPanel() && follow(e.pagePosition))}
     >
       <Rail />
-      <View class="flex-1" ref={(r: ViewRef) => (area.ref = r)} testID="layout">
+      <View class="flex-1" ref={bind((r: ViewRef) => (refs().area = r))} testID="layout">
         {/* drawn again as a whole when the layout changes: a part's kids are fixed for as long as it is drawn */}
         {layout() ? <Part n={layout()!} /> : null}
         <KeptPreview />
@@ -344,12 +379,20 @@ function App() {
       <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
-      <ChangelogDialog />
-      <Guide />
+      {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}
+      <BetaLock />
+      {/* what is new, and the launch, show in the first window */}
+      <If when={first()}>
+        <ChangelogDialog />
+        <AnalyticsDialog />
+      </If>
+      <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
-      <Splash />
+      <If when={first()}>
+        <Splash />
+      </If>
     </View>
   );
 }
@@ -410,10 +453,76 @@ const windowTitle = () => {
   return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
 };
 
-mount(() => (
-  <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
-    {/* on the web the window is the browser tab: its title */}
-    <Head title={windowTitle()} lang={uiLangTag()} />
-    <App />
-  </Window>
-));
+/** A panel popped out of the layout: a window of its own that the project's window owns (above it, closed with it),
+ * the panel filling it as it would a place. Closing the window puts the panel back where it was; the project's window
+ * closing keeps it popped out for the next launch. */
+function FloatingPanel(props: { id: string; s: Win }) {
+  const s = props.s;
+  const p = untracked(() => panels().find((x) => x.id === props.id));
+  const title = () => {
+    const name = panels().find((x) => x.id === props.id)?.title ?? '';
+    const project = launching() ? '' : info()?.name;
+    return project ? tr('layout.window_title', { panel: name, project }) : name;
+  };
+  return (
+    <Window
+      id={windowId(props.id, s)}
+      parent={s.win}
+      title={s.run(title)}
+      defaultSize={{ width: 480, height: 640 }}
+      defaultPosition="parentCenter"
+      restoreBounds
+      onFocusChange={(e) => e.focused && focusScope(s)}
+      onOpenChange={(e) => {
+        if (!e.open && e.reason !== 'parentClose') s.run(() => dockBack(props.id));
+      }}
+    >
+      <View class="flex-1 bg-surface-container-highest p-(--panel-gap)" testID={`window-${props.id}`}>
+        {!p ? null : p.chrome === false ? (
+          p.render()
+        ) : (
+          <Panel testID={`panel-${p.id}`}>
+            <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
+              <View class="flex-1" />
+              <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
+            </PanelHeader>
+            <PanelBody>{p.render()}</PanelBody>
+          </Panel>
+        )}
+      </View>
+    </Window>
+  );
+}
+
+/** A project's window, and the windows of its panels popped out, which it owns. */
+function ProjectWindow(props: { s: Win }) {
+  const s = props.s;
+  return (
+    <ScopeContext.Provider value={s}>
+      <Window
+        id={s.win}
+        title={s.run(windowTitle)}
+        defaultSize={{ width: 1440, height: 900 }}
+        // the first window opens where the system puts it; a project's own where it was last
+        restoreBounds={s.win !== 'main'}
+        onFocusChange={(e) => e.focused && focusScope(s)}
+        onOpenChange={(e) => !e.open && e.reason !== 'parentClose' && closed(s)}
+      >
+        {/* on the web the window is the browser tab: its title */}
+        <Head title={s.run(windowTitle)} lang={uiLangTag()} />
+        <App />
+      </Window>
+      {/* panels popped out into windows of their own (the desktop only) */}
+      <Each of={WEB ? [] : s.run(floating)}>{(id) => <FloatingPanel id={id()} s={s} />}</Each>
+    </ScopeContext.Provider>
+  );
+}
+
+// the first window's scope (the modules made it as they loaded), with every piece of scoped state made in it now,
+// before anything renders
+settle();
+const first = scopes()[0]!;
+focusScope(first);
+void start(first);
+
+mount(() => <Each of={scopes()}>{(s) => <ProjectWindow s={s()} />}</Each>);

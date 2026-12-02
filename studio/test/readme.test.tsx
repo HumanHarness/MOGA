@@ -148,6 +148,7 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     colorScheme,
     network: 'live',
     storage: {
+      'moga.ask-analytics': 'off',
       'moga.server': L.server,
       'moga.onboarded': '1',
       'moga.launcher': 'off',

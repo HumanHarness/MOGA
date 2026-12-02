@@ -18,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
     // the first time, only the look and the panels: the ways in wait until they are confirmed
@@ -63,7 +63,7 @@ test('start screen: the appearance follows the pick', async () => {
     height: 800,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1' },
   });
   await app.waitFor('id:launcher', { timeout: 20000 });
   await app.press('label:深色');
@@ -79,7 +79,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.onboarded': '1', 'moga.setup': 'done' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', 'moga.setup': 'done' },
     });
     await app.waitFor('id:launch-ai', { timeout: 20000 });
     await app.press('id:launch-ai');
@@ -107,7 +107,7 @@ test('start screen: the AI set up before', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.settings': JSON.stringify({ engine: 'deepseek' }) },
+    storage: { 'moga.ask-analytics': 'off', 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.settings': JSON.stringify({ engine: 'deepseek' }) },
   });
   await app.waitFor('id:launch-ai', { timeout: 20000 });
   await app.press('id:launch-ai');

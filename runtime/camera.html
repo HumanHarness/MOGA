@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- The Studio's camera panel (studio/features/camera.tsx): a camera's live picture and nothing else. It is served
+     beside the stage so its web view has a real origin (localhost), the secure context getUserMedia needs; inline HTML
+     would have none. The Studio chooses the camera and says when to stop; this page says what it has. -->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      video.mirror {
+        transform: scaleX(-1);
+      }
+    </style>
+  </head>
+  <body>
+    <video id="v" autoplay muted playsinline></video>
+    <script>
+      const v = document.getElementById('v');
+      const md = navigator.mediaDevices;
+      let stream = null,
+        want = null;
+      const send = (m) => {
+        const s = JSON.stringify(m);
+        if (window.nsh) window.nsh.postMessage(s);
+        else if (parent !== window) parent.postMessage(s, '*');
+      };
+      const stop = () => {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+        v.srcObject = null;
+      };
+      async function list() {
+        try {
+          const all = await md.enumerateDevices();
+          send({ type: 'devices', devices: all.filter((d) => d.kind === 'videoinput').map((d) => ({ id: d.deviceId, label: d.label })) });
+        } catch (e) {}
+      }
+      async function start(id) {
+        stop();
+        const ask = (want = {});
+        if (!md || !md.getUserMedia) return send({ type: 'error', name: 'NotSupportedError' });
+        try {
+          const s = await md.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id } } : true });
+          if (want !== ask) return s.getTracks().forEach((t) => t.stop());
+          stream = s;
+          v.srcObject = s;
+          v.play().catch(() => {});
+          const track = s.getVideoTracks()[0];
+          const st = (track && track.getSettings && track.getSettings()) || {};
+          const live = () =>
+            send({ type: 'live', width: v.videoWidth || st.width || 16, height: v.videoHeight || st.height || 9, device: st.deviceId || id || '' });
+          v.onloadedmetadata = live;
+          v.onresize = live;
+          if (v.videoWidth) live();
+          if (track) track.onended = () => want === ask && send({ type: 'error', name: 'EndedError' });
+          list();
+        } catch (e) {
+          if (want === ask) send({ type: 'error', name: (e && e.name) || 'Error' });
+          list();
+        }
+      }
+      addEventListener('message', (e) => {
+        if (typeof e.data !== 'string' || e.data[0] !== '{') return;
+        let m;
+        try {
+          m = JSON.parse(e.data);
+        } catch (err) {
+          return;
+        }
+        if (m.type === 'start') start(m.device || null);
+        else if (m.type === 'stop') {
+          want = null;
+          stop();
+        } else if (m.type === 'mirror') v.classList.toggle('mirror', !!m.on);
+      });
+      if (md && md.addEventListener) md.addEventListener('devicechange', list);
+      send({ type: 'ready' });
+    </script>
+  </body>
+</html>

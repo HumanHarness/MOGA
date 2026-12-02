@@ -9,6 +9,8 @@ import { clientLog, withRef, type ClientEntry } from '../log';
 import { installed } from './update';
 import { download, reveal } from './export';
 import { t as tr } from 'nsh/i18n';
+import { Segmented } from '../ui/tabs';
+import { analytics, loadAnalytics, setAnalytics, track } from './consent';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
@@ -42,6 +44,7 @@ async function exportLog(ref?: string) {
     const name = r.path.split(/[\\/]/).pop()!;
     if (WEB) await download(r.path, name);
     else await reveal(r.path);
+    track('logs_exported', { scope: ref ? 'error' : 'all' });
     saved.set(tr('diagnostics.saved', { name, n: r.counts.entries }));
   } catch (e) {
     problem.set(withRef(e));
@@ -73,8 +76,27 @@ function Card(props: { title: string; body: string; action?: JSX.Element; childr
 
 export function DiagnosticsPage() {
   void load();
+  void loadAnalytics();
   return (
     <>
+      {analytics()?.available ? (
+        <Card
+          title={tr('diagnostics.analytics')}
+          body={tr('diagnostics.analytics_body')}
+          action={
+            <Segmented
+              value={analytics()!.enabled ? 'on' : 'off'}
+              items={[
+                { value: 'on', label: tr('diagnostics.analytics_on') },
+                { value: 'off', label: tr('diagnostics.analytics_off') },
+              ]}
+              onChange={(v) => void setAnalytics(v === 'on').catch((e) => problem.set(withRef(e)))}
+              testID="diagnostics-analytics"
+            />
+          }
+          testID="diagnostics-analytics-card"
+        />
+      ) : null}
       <Card
         title={tr('diagnostics.export')}
         body={tr('diagnostics.export_body')}

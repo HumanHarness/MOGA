@@ -557,3 +557,39 @@ test('a frame grabber opens and paints a frame on this platform', { timeout: 120
     server.close();
   }
 });
+
+test('a code rule reads the painted frames: the brand colour must cover a share of each one', async () => {
+  // what share of the middle frame of each scene is close to the primary colour (pixels, both themes)
+  const code = `export default {
+  description: '品牌主色在每个画面里至少占 5%',
+  frames: true,
+  themes: ['light', 'dark'],
+  check({ frames, doc, color }) {
+    const out = [];
+    for (const f of frames) {
+      const brand = doc.tokens['md.sys.color.primary'];
+      const hex = f.theme === 'dark' && brand.dark ? brand.dark : brand.value;
+      let near = 0, n = 0;
+      for (let y = 0; y < doc.meta.height; y += 24)
+        for (let x = 0; x < doc.meta.width; x += 24) {
+          const [r, g, b] = f.at(x, y);
+          const h = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+          n++;
+          if (color.deltaE(h, hex) < 8) near++;
+        }
+      if (near / n < 0.05) out.push({ scene: f.scene, t: f.t, message: f.scene + ' (' + f.theme + '): primary covers ' + Math.round((near / n) * 100) + '%' });
+    }
+    return out;
+  },
+};
+`;
+  fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'lint', 'brand-share.ts'), code);
+  const put = await run('check_lint_rule', { id: 'brand-share', render: true });
+  const hit = (put.found.teaser as any[]).map((x) => x.scene);
+  // the end card is painted in the primary colour, the opening on a plain surface
+  assert.ok(hit.includes('intro') && !hit.includes('endcard'));
+  // without rendering, a rule that reads pixels waits for a full lint
+  assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/brand-share'));
+  await run('delete_lint_rule', { id: 'brand-share' });
+});

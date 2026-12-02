@@ -15,6 +15,7 @@ import * as MG from '../core/core.ts';
 import type { Asset, Attempt, Doc, Layer, NoteReply, Scene } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
+import { relPath, toSlashes } from './rel.ts';
 
 export type Verdict = 'good' | 'bad';
 /** What a judgement is about, from the whole video down to one element. */
@@ -269,11 +270,11 @@ export class Library {
   orphans(): string[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
-    const kept = new Set(this.examples().flatMap(filesOf));
+    const kept = new Set(this.examples().flatMap(filesOf).map(toSlashes));
     return fs
       .readdirSync(d)
       .filter((f) => !f.endsWith('.json'))
-      .map((f) => path.relative(this.project.dir, path.join(d, f)))
+      .map((f) => relPath(this.project.dir, path.join(d, f)))
       .filter((f) => !kept.has(f));
   }
 

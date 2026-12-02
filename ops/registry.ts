@@ -10,8 +10,22 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
+import {
+  codebases,
+  checkCodebaseName,
+  cloneDir,
+  cloneRepo,
+  findCode,
+  inside,
+  isGitUrl,
+  nameFor,
+  repoName,
+  splitCodeId,
+  summarize,
+  type Codebase,
+} from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
@@ -19,8 +33,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
-import { listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
+import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
@@ -35,15 +49,27 @@ import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, wri
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
+import {
+  apply as betaApply,
+  betaStatus,
+  invites as betaInvites,
+  redeem as betaRedeem,
+  signOut as betaSignOut,
+  relatedTags as betaRelatedTags,
+  tags as betaTags,
+} from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
+import * as refs from './refs.ts';
+import { relPath } from './rel.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -177,7 +203,7 @@ const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
-const rel = (ctx: Context, f: string) => path.relative(ctx.project.dir, f);
+const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
 /** A stretch of the history: from..to, or one commit (from its parent to it). */
 const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (i.commit && !i.from) {
@@ -761,6 +787,53 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'add_code',
+    fr: 'FR1',
+    description:
+      'Add a code layer: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the layer start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The layer is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any layer.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
+        file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
+        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
+        id: { type: 'string', description: 'Layer id (default: "code")' },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
+        h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: the frame height)' },
+        start: { type: 'number', minimum: 0, description: "Scene seconds where the page's time 0 falls (held on its first frame before)" },
+        drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
+        seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      if ((i.html === undefined) === (i.file === undefined)) throw new Error('give the page as html or as file, one of the two');
+      const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
+      const meta = ctx.project.compiled({ composition: i.composition }).meta;
+      const id = i.id ?? 'code';
+      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
+      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
+      mutateComposition(ctx, i.composition, (d) => {
+        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
+        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
+        s.layers = s.layers || [];
+        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
+        s.layers.push({ id, type: 'code', props: props as Layer['props'] });
+      });
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
+      const l = scene.layers.find((x) => x.id === id)!;
+      return { composition: i.composition, scene: scene.id, layer: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+    },
+  },
+  {
     name: 'add_sound',
     fr: 'FR1',
     description:
@@ -1120,7 +1193,7 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      'What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). Taste rules and cases speak in these names.',
+      "What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and its scene (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, scene: S.scene, layer: { type: 'string' } } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1128,6 +1201,59 @@ export const OPERATIONS: Operation[] = [
       return c.scenes
         .filter((s) => !i.scene || s.id === i.scene)
         .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+    },
+  },
+  {
+    name: 'list_features',
+    fr: 'FR3',
+    description:
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and scene, layer), each listed feature carries its current values there.',
+    input: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', description: "The person's feedback, in their words" },
+        composition: S.composition,
+        scene: S.scene,
+        layer: { type: 'string' },
+      },
+    },
+    positional: ['words'],
+    run: (ctx, i) => {
+      const measured: { scene: string; layer: string; features: Record<string, number | string> }[] = [];
+      if (i.composition) {
+        const c = ctx.project.compiled({ composition: i.composition });
+        for (const s of c.scenes.filter((x) => !i.scene || x.id === i.scene))
+          for (const l of s.layers.filter((x) => !i.layer || x.id === i.layer)) measured.push({ scene: s.id, layer: l.id, features: features(c, s, l) });
+      }
+      const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
+      const now = (name: string) => {
+        const at = measured.filter((m) => m.features[name] !== undefined);
+        if (!at.length) return {};
+        // a scene feature once per scene, a layer feature per layer
+        const seen = new Set<string>();
+        return {
+          now: at
+            .filter((m) => {
+              const k = name.startsWith('scene.') ? m.scene : `${m.scene}/${m.layer}`;
+              return !seen.has(k) && !!seen.add(k);
+            })
+            .map((m) => ({ scene: m.scene, ...(name.startsWith('scene.') ? {} : { layer: m.layer }), value: m.features[name] })),
+        };
+      };
+      const info = (name: string) => {
+        const f = DESIGN_FEATURES.find((x) => x.name === name);
+        if (!f) return {};
+        const { name: _, ...rest } = f;
+        return rest;
+      };
+      return {
+        ...(i.words
+          ? {
+              pointedAt: suggestFeatures(i.words, known).map((x) => ({ ...x, ...info(x.feature), ...now(x.feature) })),
+            }
+          : {}),
+        features: DESIGN_FEATURES.map((f) => ({ ...f, ...now(f.name) })),
+      };
     },
   },
   {
@@ -1169,6 +1295,157 @@ export const OPERATIONS: Operation[] = [
       if (broken.length) throw new Error(`the rule contradicts its own cases: ${broken.join('; ')}`);
       writeRule(ctx.project.dir, rule);
       return { rule, file: 'TASTE.md' };
+    },
+  },
+  {
+    name: 'check_lint_rule',
+    fr: 'FR3',
+    description:
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure). check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
+    input: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
+      },
+    },
+    positional: ['id'],
+    run: async (ctx, i) => {
+      if (!i.id)
+        return (await codeRules(ctx.project)).map((r) =>
+          'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
+        );
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}": write lint/${i.id}.ts first`);
+      try {
+        const rule = await loadRule(file);
+        const found: Record<string, unknown[]> = {};
+        for (const n of ctx.project.list('compositions')) {
+          if (n.startsWith('zz-example-')) continue;
+          const tg = { composition: n };
+          const hits = await runCodeRules(ctx, tg, ctx.project.compiled(tg), !!i.render, [rule]);
+          const broken = hits.find((h) => / failed: /.test(h.message));
+          if (broken) throw new Error(`${broken.message} (on ${n})`);
+          found[n] = hits;
+        }
+        return { id: rule.id, file: rel(ctx, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
+      } catch (e) {
+        throw new Error(`lint/${i.id}.ts does not work yet: ${(e as Error).message.split('\n')[0]}`);
+      }
+    },
+  },
+  {
+    name: 'delete_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description: 'Remove a code rule (lint/<id>.ts). Bad examples it guarded need another guard.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}"`);
+      fs.rmSync(file);
+      forget(ctx.project, { kind: 'rule', name: i.id });
+      return { removed: i.id };
+    },
+  },
+  {
+    name: 'read_item',
+    fr: 'FR1',
+    description:
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['rule', 'skill', 'code'] }, name: { type: 'string', minLength: 1 } },
+    },
+    positional: ['kind', 'name'],
+    run: async (ctx, i) => {
+      const LANG: Record<string, string> = {
+        ts: 'typescript',
+        tsx: 'tsx',
+        js: 'javascript',
+        jsx: 'jsx',
+        mjs: 'javascript',
+        json: 'json',
+        css: 'css',
+        html: 'html',
+        yml: 'yaml',
+        yaml: 'yaml',
+        py: 'python',
+        rs: 'rust',
+        swift: 'swift',
+        kt: 'kotlin',
+        go: 'go',
+        sh: 'bash',
+        toml: 'toml',
+      };
+      const langOf = (f: string) => LANG[path.extname(f).slice(1).toLowerCase()] ?? '';
+      if (i.kind === 'skill') {
+        const k = ctx.chats.skills().find((x) => x.name === i.name);
+        if (!k) throw new Error(`no skill "${i.name}"`);
+        return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'code') {
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const f = inside(codebase, rel);
+        if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
+        if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
+        const text = fs.readFileSync(f, 'utf8');
+        const md = /\.(md|markdown|mdx)$/i.test(f);
+        return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
+      }
+      const taste = ctx.project.taste();
+      const r = taste.rules.find((x) => x.id === i.name);
+      if (!r) {
+        const file = ruleFile(ctx.project, i.name);
+        if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
+        return {
+          kind: 'rule',
+          name: i.name,
+          title: i.name,
+          format: 'code',
+          language: 'typescript',
+          text: fs.readFileSync(file, 'utf8'),
+          path: rel(ctx, file),
+        };
+      }
+      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const lines = [
+        `# ${r.id}`,
+        '',
+        r.because ? `${r.because}\n` : '',
+        `- **量什么**：\`${r.feature}\``,
+        `- **边界**：${boundOf(r).slice(r.feature.length).trim()}`,
+        `- **严重程度**：${r.severity}`,
+        `- **写在**：${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : 'TASTE.md'}`,
+        `- **lint**：\`taste/${r.id}\``,
+        '',
+      ];
+      const cs = r.cases ?? [];
+      if (cs.length)
+        lines.push(
+          '## 来自这些例子',
+          '',
+          '| 例子 | 判断 | 当时的值 |',
+          '| --- | --- | --- |',
+          ...cs.map((k) => `| ${cell(k.id)} | ${k.verdict === 'good' ? '好' : '不好'} | ${cell(k.value)} |`),
+          '',
+        );
+      const hits: string[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n.startsWith('zz-example-')) continue;
+        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r]))
+          hits.push(`| ${cell(n)} | ${cell(x.scene ?? '')}${x.layer ? ' / ' + cell(x.layer) : ''} | ${cell(x.message)} |`);
+      }
+      lines.push(
+        '## 现在在哪里报问题',
+        '',
+        ...(hits.length ? ['| 合成 | 场景 / 图层 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
+        '',
+      );
+      return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   },
   {
@@ -1594,7 +1871,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, pictures, sounds and subtitles under media/, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
+      'Find anything in the project by words, in brief: compositions, assets, reference videos, pictures, sounds and subtitles under media/, feedback (comments, findings and good / bad marks, by address, note, tags, @mentions and phrases), templates, reusable feedback phrases, lint and taste rules (rule), and earlier changes in the history (commit: by message, operation, the feedback it answered and what it was based on). Each hit is a ref (feedback:<id>, rule:<id>, commit:<id>, asset:<name>…) with a title and a one-line detail: pick the few that matter and open each with lookup, as a web search is followed by opening a page. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. No words lists everything of the kinds asked (newest change first). #word (or tag) keeps hits with that tag. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
     input: {
       type: 'object',
       required: ['q'],
@@ -1604,12 +1881,17 @@ export const OPERATIONS: Operation[] = [
           anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
           description: 'One kind, or a list of kinds',
         },
+        tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
     positional: ['q'],
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
+      // #tag in the words, or tag: hits with that tag
+      const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
+      if (i.tag) tagged.push(String(i.tag).toLowerCase());
+      i.q = String(i.q).replace(/(?:^|\s)#\S+/gu, ' ');
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
@@ -1632,7 +1914,10 @@ export const OPERATIONS: Operation[] = [
         verdict?: string;
         tags?: string[];
         scores?: Record<string, number>;
+        ref?: string;
       };
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      const want = (k: string) => !kinds || kinds.has(k);
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
           const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
@@ -1653,7 +1938,8 @@ export const OPERATIONS: Operation[] = [
           detail: `${r.duration} s · ${r.width}×${r.height}`,
         })),
         ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
-        ...lib.examples().map((e) => ({
+        // every piece of feedback: comments and findings as well as marks
+        ...lib.examples({ all: true }).map((e) => ({
           kind: 'example',
           id: e.id,
           title: e.note,
@@ -1673,7 +1959,33 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+        // rules and the history only when asked for, or for words: a bare palette query is about the project's things
+        ...(want('rule') && (kinds || terms.length || tagged.length)
+          ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
+          : []),
+        ...(want('commit') && (kinds || terms.length)
+          ? history
+              .commits(ctx.project)
+              .reverse()
+              .map((c) => ({
+                kind: 'commit',
+                id: c.id,
+                title: c.message,
+                address: `commit:${c.id}`,
+                detail: [c.at.slice(0, 16).replace('T', ' '), c.op, ...(c.feedback ?? []).map((f) => `feedback:${f}`), ...(c.basis ?? [])].join(' '),
+                tags: [c.author.kind, c.op],
+              }))
+          : []),
       ];
+      // the ref a hit is opened with (lookup) and named by on a change (basis)
+      const refOf = (h: Hit) =>
+        h.kind === 'example'
+          ? `feedback:${h.id}`
+          : h.kind === 'composition'
+            ? `composition:${h.id}`
+            : h.kind === 'reference' || h.kind === 'media'
+              ? `${h.kind}:${h.id}`
+              : h.address;
       const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
@@ -1687,19 +1999,22 @@ export const OPERATIONS: Operation[] = [
           );
         return s || 1;
       };
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+      const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const found = await matching(
         ctx.project.dir,
         all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
         terms,
       );
-      return all
-        .filter((h) => found.has(keyOf(h)))
-        .filter((h) => (!kinds || kinds.has(h.kind)) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
-        .map((h) => ({ ...h, score: score(h) }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, i.limit ?? 20);
+      return (
+        all
+          .filter((h) => found.has(keyOf(h)))
+          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+          // in brief: a title and one line, so a page of hits stays small; lookup has the rest
+          .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, i.limit ?? 20)
+      );
     },
   },
   {
@@ -1871,7 +2186,7 @@ export const OPERATIONS: Operation[] = [
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', base);
-        const rel = path.relative(ctx.project.dir, f);
+        const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
           if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
           throw new Error(`${rel} exists already (replace=true to replace it)`);
@@ -1886,11 +2201,11 @@ export const OPERATIONS: Operation[] = [
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${path.relative(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
-        return path.relative(ctx.project.dir, f);
+        return relPath(ctx.project.dir, f);
       };
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {
@@ -2123,7 +2438,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -2267,6 +2582,30 @@ export const OPERATIONS: Operation[] = [
           detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
           folder: folderOf('skill', k.name),
           tags: [],
+        });
+      // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
+      const taste = ctx.project.taste();
+      for (const r of taste.rules) {
+        const cs = r.cases ?? [];
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: [r.severity, r.feature.split('.')[0]],
+          good: cs.filter((k) => k.verdict === 'good').length,
+          bad: cs.filter((k) => k.verdict === 'bad').length,
+        });
+      }
+      for (const r of describeRules(ctx.project))
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: ['code'],
         });
       for (const e of ex)
         rows.push({
@@ -2825,6 +3164,132 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
+  },
+  {
+    name: 'beta',
+    fr: 'FR13',
+    description:
+      'Whether this computer may use the MOGA beta: unlocked, the member (email, name), when the pass runs out offline (expiresAt, ms) and, when locked, why (none, revoked, expired). The pass is kept in the MOGA home and checked without the network; one older than six hours is traded for a fresh one first, which is where a revoked member is turned away. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
+    input: { type: 'object', properties: { appVersion: { type: 'string', description: 'The app version, shown to the beta admin.' } } },
+    run: (_ctx, i) => betaStatus(i.appVersion),
+  },
+  {
+    name: 'beta_redeem',
+    fr: 'FR13',
+    description:
+      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
+    input: {
+      type: 'object',
+      required: ['code', 'email'],
+      properties: {
+        code: { type: 'string' },
+        email: { type: 'string' },
+        name: { type: 'string' },
+        about: { type: 'string', description: 'Who they are.' },
+        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
+        appVersion: { type: 'string' },
+      },
+    },
+    positional: ['code', 'email'],
+    run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
+  },
+  {
+    name: 'beta_apply',
+    fr: 'FR13',
+    description:
+      "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
+    input: {
+      type: 'object',
+      required: ['email', 'name', 'useCase'],
+      properties: {
+        email: { type: 'string' },
+        name: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
+        platforms: {
+          type: 'array',
+          items: {
+            type: 'string',
+            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
+          },
+          description: 'Where they publish.',
+        },
+        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
+        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
+        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
+        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
+        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
+        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
+      },
+    },
+    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
+  },
+  {
+    name: 'beta_tags',
+    fr: 'FR13',
+    description:
+      'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
+    input: { type: 'object', properties: {} },
+    run: () => betaTags(),
+  },
+  {
+    name: 'beta_related_tags',
+    fr: 'FR13',
+    description:
+      'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
+        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
+      },
+    },
+    positional: ['id'],
+    run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
+  },
+  {
+    name: 'beta_invites',
+    fr: 'FR13',
+    description:
+      "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
+    input: { type: 'object', properties: {} },
+    run: () => betaInvites(),
+  },
+  {
+    name: 'beta_sign_out',
+    fr: 'FR13',
+    description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
+    input: { type: 'object', properties: {} },
+    run: () => betaSignOut(),
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -2914,7 +3379,22 @@ export const OPERATIONS: Operation[] = [
             required: ['kind', 'id'],
             properties: {
               kind: {
-                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+                enum: [
+                  'composition',
+                  'scene',
+                  'track',
+                  'layer',
+                  'asset',
+                  'example',
+                  'template',
+                  'note',
+                  'reference',
+                  'media',
+                  'codebase',
+                  'code',
+                  'site',
+                  'rule',
+                ],
               },
               id: { type: 'string' },
               scene: { type: 'string' },
@@ -3714,8 +4194,34 @@ export const OPERATIONS: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      return review.changes(ctx.project, r.from, r.to);
+      const c = review.changes(ctx.project, r.from, r.to);
+      // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
+      if (!c.basis) return c;
+      const said = refs.describeAll(
+        ctx,
+        c.basis.map((b) => b.ref),
+      );
+      return { ...c, basis: c.basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
+  },
+  {
+    name: 'lookup',
+    fr: 'FR1',
+    description:
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: {
+          anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
+          description:
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+        },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => (Array.isArray(i.ref) ? i.ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, i.ref)),
   },
   {
     name: 'pending_changes',
@@ -3878,7 +4384,25 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
+export const ANY_PROJECT = new Set([
+  'list_projects',
+  'open_project',
+  'new_project',
+  'indexed_folders',
+  'index_folder',
+  'logs',
+  'export_logs',
+  'analytics',
+  'set_analytics',
+  'track',
+  'beta',
+  'beta_redeem',
+  'beta_apply',
+  'beta_tags',
+  'beta_related_tags',
+  'beta_invites',
+  'beta_sign_out',
+]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
@@ -3892,6 +4416,14 @@ for (const o of OPERATIONS)
       items: { type: 'string' },
       description:
         'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
+    };
+    // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
+    o.input.properties.basis = {
+      type: 'array',
+      items: { type: 'string' },
+      maxItems: 12,
+      description:
+        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
@@ -3914,11 +4446,27 @@ function commitOf(ctx: Context, op: string, i: In) {
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
+    ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+
+// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+const LINT_AFTER = new Set([
+  'put_asset',
+  'put_composition',
+  'new_composition',
+  'set_format',
+  'nest_composition',
+  'patch_composition',
+  'move_track',
+  'set_props',
+  'set_keyframe',
+  'set_motion',
+  'stagger_layers',
+]);
 
 export const registry = {
   operations: OPERATIONS,
@@ -3967,6 +4515,15 @@ export const registry = {
       });
       if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
     }
+    // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
+    if (who.basis) {
+      const missing = refs.missing(ctx, who.basis);
+      if (missing.length) throw new Error(`nothing at ref "${missing.join('", "')}" (search finds refs; lookup opens one)`);
+      // the feedback it answers already shows beside it: the basis is what else it followed
+      const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
+      who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
+      if (!who.basis.length) delete who.basis;
+    }
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
@@ -3974,6 +4531,21 @@ export const registry = {
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
+    // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
+    // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
+    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+      const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
+      const there =
+        'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);
+      if (there)
+        try {
+          const r = await lint(ctx, { ...tg, render: false });
+          const worst = r.issues.filter((x) => x.severity !== 'review').slice(0, 12);
+          result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
+        } catch {
+          // a check that cannot run says nothing here; lint says why
+        }
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;

@@ -12,13 +12,15 @@ import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
 import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
+import { runCodeRules } from './code-rules.ts';
+import { relPath } from './rel.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
 export type Pick1 = { composition?: string; asset?: string; lang?: string };
 export type CheckResult = { target: Target; errors: number; warnings: number; reviews: number; issues: Issue[] };
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
-const rel = (ctx: VerifyContext, f: string) => path.relative(ctx.project.dir, f);
+const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
 export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme): Promise<Issue[]> {
   const p = await renderer.page(tg, theme);
@@ -91,6 +93,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   });
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
+  // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
+  issues.push(...(await runCodeRules(ctx, target(i), c, i.render !== false)));
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {

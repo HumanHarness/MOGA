@@ -171,9 +171,10 @@ async function handle(m: Msg) {
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
-    await window.MOGA.load(doc, tokens, { wait: CLIP_WAIT });
+    // its first frame decoded in the page, as when the playhead is dragged (no still is made for it)
+    await window.MOGA.load(doc, tokens, { wait: CLIP_WAIT, live: true, at: t });
+    t = Math.min(t, window.TOTAL);
     fit();
-    window.renderFrame(Math.min(t, window.TOTAL));
     const meta = window.MOGA.compiled.meta;
     reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
   } else if (m.type === 'frame' && typeof m.t === 'number') {

@@ -29,9 +29,45 @@ say what to copy, and `compare { composition, example }` measures a copy against
 
 `features { composition, scene?, layer? }` lists what can be measured about a layer: its entrance and exit (preset,
 time, time after the cut, spring stiffness, damping and bounce, overshoot, settle, peak speed, distance), text (size at 1080p,
-split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). `cases` lists every
+split, stagger, typing rate), blur peak, press, its colour and place (below), and its scene (transition in and out,
+length, palette, fill, balance, type scale). `cases` lists every
 good and bad note in the project, measured. `pick_variant` turns a choice between variants into cases: the pick is
 good, the others bad.
+
+### Colour and layout
+
+What a scene looks like is measured from the document too (`core/design-features.ts`), so feedback on the look
+becomes a rule like feedback on motion. Colours are read in the composition's theme, as OKLCH:
+
+| feature                                                                | what it measures                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `color.lightness`, `color.chroma`, `color.hue`                         | the layer's own colour (a text's `color`, a box's or shape's `fill`): L 0–1, C 0 (grey) to about 0.37, hue in degrees                                                                                                             |
+| `color.family`                                                         | the hue as a person names it: neutral, brown (a dark, weak orange or yellow: what people call 土), red, orange, yellow, green, cyan, blue, purple, pink                                                                           |
+| `color.token`                                                          | the token it is painted with, or `raw`                                                                                                                                                                                            |
+| `color.brandDistance`, `color.hueOffBrand`                             | for a colour (not a grey): ΔE in OKLab × 100 to the nearest brand colour (primary, secondary, tertiary, the project's own colour tokens), and degrees of hue from the nearest brand hue                                           |
+| `color.contrast`                                                       | a text's WCAG contrast against what is painted right behind it (the box under it, else the scene background)                                                                                                                      |
+| `scene.bgLightness`, `scene.bgChroma`, `scene.hues`, `scene.chromaMax` | the background, how many hue families the scene uses, its loudest chroma                                                                                                                                                          |
+| `layout.edge`, `layout.gap`, `layout.alignOff`, `layout.area`          | the layer's box at rest, in 1080p pixels: distance to the frame's edge, to its nearest separate element (a label on its card is not separate), to the nearest shared edge or centre line (0: aligned), and its share of the frame |
+| `scene.fill`, `scene.balance`, `scene.margin`                          | how much of the frame is covered, how far the visual weight (area × distance from the background) sits from the centre (0 centred, 1 in a corner), the closest any element comes to the edge                                      |
+| `scene.typeRatio`, `scene.typeSizes`                                   | the largest text size over the next one, and how many sizes are used                                                                                                                                                              |
+
+Text boxes are estimated from the text (CJK one em a character, Latin about half), so layout features are close, not
+exact; the render lint (`layout/collision`, `layout/crowded`, `a11y/contrast`) measures painted frames.
+
+## From words to a rule
+
+Most vague feedback on a look can be measured. `list_features { words, composition?, scene?, layer? }` says which
+features a person's words point at ("颜色有点土" → chroma, lightness, family; "太挤了" → gap, edge, fill), with what
+each means in plain Chinese, how to make variants that differ in it alone, and its value now. The agent then:
+
+1. asks which one the person means, offering the two or three likeliest (too grey? too dark? brownish?);
+2. makes two or three variants that change only that feature, and shows them side by side;
+3. records the choice with `pick_variant` (the pick is good, the rest bad);
+4. after a few picks, runs `distill` and offers the top proposal in the person's words, with its number;
+5. writes it with `accept_rule` only when they agree.
+
+The `/rule` skill walks the agent through it. What no number captures ("感觉廉价" with no feature behind it) stays a
+note.
 
 ## 3. Distill
 
@@ -59,7 +95,47 @@ rules:
 
 It refuses a rule that contradicts its own cases. A person can also write rules by hand in the same shape.
 
-## 5. Enforce and keep honest
+## 5. Rules are library items
+
+A project's rules (TASTE.md `rules:` and those of the style it extends) are 素材 of their own kind, `rule`: `browse`
+lists each with its bound, its reason and how many good and bad cases back it; they file in folders like anything else;
+and @ in a chat (`refs` kind `rule`) hands the agent the rule as data (`<mention kind="rule" bound=… lint="taste/<id>">`
+with its reason and cases). A rule travels to another project with its taste (`export_item taste`).
+
+## Rules as code
+
+Some standards are more than a bound on one feature: a share of the frame in the brand colour, a relation between
+layers or scenes, a measure taken on the painted pixels. The agent writes those as code with its own file tools:
+`lint/<id>.ts`, a module that does
+
+```ts
+export default {
+  description: '品牌主色在每个画面里至少占 5%',
+  severity: 'warn', // error | warn | review
+  frames: true, // paint each scene's middle frame; themes: ['light', 'dark'] for both
+  check({ doc, scenes, features, box, color, frames }) {
+    // features(scene, layer?) is every feature above; frames[i].at(x, y) is a pixel in composition pixels
+    return [{ scene: 'intro', message: '…', fix: '…' }];
+  },
+};
+```
+
+`check_lint_rule { id }` then loads it and runs it on every composition: it says why the file does not load or run,
+or lists what it finds on each composition now; without id it lists every code rule and whether it loads. A rule that
+does not load is an error on every lint until it is fixed. Lint reports its findings as `project/<id>` on every composition and asset, so
+`guard_example` can prove one catches a bad example; a rule that reads frames runs only when lint renders.
+`delete_lint_rule` removes one and its place in the library's folders. Code rules are library items of kind
+`rule` like taste rules (`规则 · 代码`), and @ hands the agent the file. They run with MOGA's permissions, like any
+code in the project; only the project's own `lint/` folder is loaded, and `import_item` never copies their code.
+
+## Every edit is checked
+
+Every operation that edits an asset or a composition (`put_asset`, `put_composition`, `set_props`, `set_motion`,
+`patch_composition`, …) answers with `lint`: the counts and the worst issues of the data rules, taste rules and code
+rules that need no painting, measured on the target right after the change. Whoever made the change sees what it broke
+in the same answer; a full `lint` adds the render rules.
+
+## 6. Enforce and keep honest
 
 Lint applies every rule to every layer (scene.* features once per scene) as `taste/<id>`, with the person's reason in
 the fix. CI checks each rule against the values its cases had when it was accepted: an edit that loosens or tightens

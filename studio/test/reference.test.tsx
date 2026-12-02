@@ -14,7 +14,7 @@ test('mark a part of a reference video', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:rail-library');

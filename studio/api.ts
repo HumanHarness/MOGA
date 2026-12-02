@@ -1,6 +1,8 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import { computed, signal, Storage } from 'nsh';
+import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
+import { here, scoped, scopedComputed, type Win } from './scope';
+import { outPath, urlPath } from './file-url';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin.
@@ -13,14 +15,20 @@ if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page 
 export const server = signal(DEFAULT_SERVER);
 if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
-export const projectId = signal('');
+export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
-export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
+export const base = scopedComputed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
+/** A file of the project (media/…, library/…, a path an operation returned) at its URL. */
+export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
+/** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
+export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
-export async function op<T>(name: string, input: object = {}): Promise<T> {
+/** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
+export async function op<T>(name: string, input: object = {}, s: Win = here()): Promise<T> {
   const t0 = Date.now();
+  const at = base.of(s)();
   try {
-    const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
     const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself
@@ -144,7 +152,7 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -241,7 +249,25 @@ export type Attempt = {
   /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
   fixed?: boolean;
 };
-export type Changes = { from: string; to: string; units: Unit[] };
+export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
+/**
+ * What a change was based on, as the agent named it (`basis` on its operations): a rule, the taste, a piece of
+ * feedback, an earlier change… (ops/refs.ts), in brief, with the elements it shaped and the commits that named it.
+ */
+export type Basis = {
+  ref: string;
+  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'phrase' | 'reference' | 'media' | 'skill';
+  id: string;
+  title: string;
+  summary?: string;
+  tags?: string[];
+  /** It is not there any more (a deleted asset). */
+  gone?: true;
+  units: string[];
+  commits: string[];
+};
+/** A ref in full (lookup): its brief, and what it holds. */
+export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
 /** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
 export type Batch = {
   from: string;

@@ -1,0 +1,73 @@
+// Code layers (runtime/code.ts): a page the author writes, driven by its own seek, its libraries, or virtual clocks.
+// Needs Chromium, so it runs with the render tests in local `pnpm check`.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+const ctx = createContext(tmpProject('code'));
+const { PNG } = await import('pngjs');
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+after(() => ctx.renderer.close());
+
+// pixels that differ by more than a rounding (edges a compositor smooths a little differently) between two pictures
+const differ = (a: Buffer, b: Buffer) => {
+  const A = PNG.sync.read(a),
+    B = PNG.sync.read(b);
+  let n = 0;
+  for (let i = 0; i < A.data.length; i += 4)
+    if (Math.max(Math.abs(A.data[i] - B.data[i]), Math.abs(A.data[i + 1] - B.data[i + 1]), Math.abs(A.data[i + 2] - B.data[i + 2])) > 48) n++;
+  return n / (A.width * A.height);
+};
+const same = (a: Buffer, b: Buffer) => differ(a, b) < 0.0005;
+const still = async (t: number[]) => {
+  const r = await run('still', { composition: 'code', t });
+  return Object.fromEntries(r.map((x: { t: number; file: string }) => [x.t, fs.readFileSync(path.join(ctx.project.dir, x.file))]));
+};
+
+test('each page is driven the way it offers: seek, adapter (CSS animations) or clock', async () => {
+  const p = await ctx.renderer.page({ composition: 'code' });
+  try {
+    const drive = async (t: number, layer: string) => {
+      await p.evaluate((x) => window.renderFrame(x), t);
+      return p.evaluate((l) => document.querySelector<HTMLIFrameElement>(`[data-layer="${l}"] iframe`)?.dataset.drive, layer);
+    };
+    assert.equal(await drive(1, 'knot'), 'seek');
+    assert.equal(await drive(5, 'burst'), 'clock');
+    assert.equal(await drive(9, 'dots'), 'adapter');
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+  }
+});
+
+test('a clock-driven page gives the same frame whatever order frames are asked in', async () => {
+  // 4.5 s then 6 s steps forward; 6 s then 4.5 s reloads the page and steps again; 6 s alone starts fresh
+  const a = await still([4.5, 6]);
+  const b = await still([6, 4.5]);
+  const c = await still([6]);
+  assert.ok(same(a[6], b[6]) && same(a[6], c[6]), 'frame at 6 s differs by order');
+  assert.ok(same(a[4.5], b[4.5]), 'frame at 4.5 s differs by order');
+  assert.ok(!same(a[4.5], a[6]), 'the page did not move');
+});
+
+test('seek and adapter pages give the same frame in any order', async () => {
+  const a = await still([1, 3, 9, 10.5]);
+  const b = await still([10.5, 9, 3, 1]);
+  for (const t of [1, 3, 9, 10.5]) assert.ok(same(a[t], b[t]), `frame at ${t} s differs by order`);
+  assert.ok(!same(a[1], a[3]), 'the three.js scene did not move');
+  assert.ok(!same(a[9], a[10.5]), 'the CSS animation did not move');
+});
+
+test('add_code adds a page from a file; lint names a network load and a page on its own clock', async () => {
+  const f = path.join(ctx.project.dir, 'spin.html');
+  fs.writeFileSync(f, '<script type="module">import * as T from "https://cdn.example.com/three.js"; requestAnimationFrame(() => {});</script>');
+  const r = await run('add_code', { composition: 'code', scene: 'dots', id: 'spin', file: 'spin.html', w: 400, h: 300, x: 300, y: 900 });
+  assert.deepEqual(r.box, { x: 300, y: 900, w: 400, h: 300 });
+  const issues = (await run('lint', { composition: 'code', render: false })).issues.filter((x: any) => x.layer === 'spin');
+  assert.deepEqual(issues.map((x: any) => x.rule).sort(), ['code/clock', 'code/network']);
+  await assert.rejects(run('add_code', { composition: 'code', html: '<p>x</p>', file: 'spin.html' }), /one of the two/);
+});
