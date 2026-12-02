@@ -1543,11 +1543,11 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), or a project component\'s source (component by its tag). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one layer of a composition as written (layer by id "<composition>#<scene>#<layer>": a code layer\'s page as HTML, any other layer as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
-      properties: { kind: { enum: ['rule', 'skill', 'code', 'component'] }, name: { type: 'string', minLength: 1 } },
+      properties: { kind: { enum: ['rule', 'skill', 'code', 'component', 'layer'] }, name: { type: 'string', minLength: 1 } },
     },
     positional: ['kind', 'name'],
     run: async (ctx, i) => {
@@ -1575,6 +1575,24 @@ export const OPERATIONS: Operation[] = [
         const k = ctx.chats.skills().find((x) => x.name === i.name);
         if (!k) throw new Error(`no skill "${i.name}"`);
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'layer') {
+        // the layer as the composition writes it, not compiled: what a person or an agent would change
+        const [layerId, sceneId, comp] = i.name.split('#').reverse() as [string, string | undefined, string | undefined];
+        if (!comp || !sceneId) throw new Error(`a layer is named "<composition>#<scene>#<layer>", not "${i.name}"`);
+        const doc: { scenes?: { id: string; layers?: Layer[] }[] } = ctx.project.get('compositions', comp);
+        const l = doc.scenes?.find((x) => x.id === sceneId)?.layers?.find((x) => x.id === layerId);
+        if (!l) throw new Error(`no layer "${layerId}" in scene "${sceneId}" of "${comp}"`);
+        const html = l.type === 'code' && typeof l.props?.html === 'string' ? l.props.html : null;
+        return {
+          kind: 'layer',
+          name: i.name,
+          title: layerId,
+          format: 'code',
+          language: html === null ? 'json' : 'html',
+          text: html ?? JSON.stringify(l, null, 2),
+          path: `compositions/${comp}.json · ${sceneId} / ${layerId}`,
+        };
       }
       if (i.kind === 'component') {
         const f = componentFiles(ctx.project.dir, i.name);
@@ -1801,7 +1819,7 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
+      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id; composition names the composition a nested layer shows) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1817,7 +1835,7 @@ export const OPERATIONS: Operation[] = [
           width: r.width,
           height: r.height,
           scenes: [{ id: r.name, start: 0, end: r.duration, transition: 'cut' }],
-          tracks: [{ track: r.name, asset: null, type: 'video', parts: [{ scene: r.name, layer: r.name, start: 0, end: r.duration }] }],
+          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ scene: r.name, layer: r.name, start: 0, end: r.duration }] }],
           examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
           notes: [],
         };
@@ -1827,13 +1845,14 @@ export const OPERATIONS: Operation[] = [
       const raw: { scenes?: { id: string; layers?: Layer[] }[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
       const tracks = new Map<
         string,
-        { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
+        { track: string; asset: string | null; composition: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
       >();
       for (const s of c.scenes)
         for (const l of s.layers) {
           const rawLayer = (raw.scenes || []).find((x) => x.id === s.id)?.layers?.find((x) => x.id === l.id);
           const key = rawLayer ? trackOf(rawLayer) : l.id;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, type: l.type, parts: [] };
+          const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
+          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, parts: [] };
           const first = l.anim.length ? Math.min(...l.anim.map((a) => a.at)) : 0;
           t.parts.push({ scene: s.id, layer: l.id, start: +(s.start + Math.min(first, 0)).toFixed(3), end: +s.end.toFixed(3) });
           tracks.set(key, t);

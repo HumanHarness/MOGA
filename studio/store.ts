@@ -55,7 +55,7 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 export const info = scoped<Info | null>(null);
 export type Tab = {
   kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
-  /** A doc tab: "<kind>:<name>" of the library item it shows as text (a rule, a skill, a code file). */
+  /** A doc tab: "<kind>:<name>" of what it shows as text (a rule, a skill, a code file; a layer's source, layer:<composition>#<scene>#<layer>). */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };

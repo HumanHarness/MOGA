@@ -85,6 +85,8 @@ import {
   pick,
   picked,
   pickLayer,
+  openLayer,
+  secondPress,
   looking,
   toggleLayer,
   quoteSelection,
@@ -506,8 +508,9 @@ function hover(at: { x: number; y: number }, k: number) {
 
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
- * beneath); a drag draws a marquee and picks every component it touches, with the region. Shift (or Command) adds to
- * what is picked instead, by click or by marquee, so feedback can be about several components and how they relate.
+ * beneath; a double click opens it in a tab); a drag draws a marquee and picks every component it touches, with the
+ * region. Shift (or Command) adds to what is picked instead, by click or by marquee, so feedback can be about several
+ * components and how they relate.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
@@ -521,6 +524,8 @@ function Canvas(props: { width: number; height: number }) {
     if (!a || !b) return null;
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
+  // the pick a click asked the stage for, still on its way back
+  let picking: Promise<void> = Promise.resolve();
   const click = async (x: number, y: number) => {
     const r = await pickAt(x / k(), y / k());
     w.run(() => {
@@ -561,8 +566,18 @@ function Canvas(props: { width: number; height: number }) {
       a = from();
     from.set(null);
     to.set(null);
-    if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
-    else if (a) void click(a.x, a.y);
+    if (b && (b.w >= 6 || b.h >= 6)) return void marquee(b);
+    if (!a) return;
+    // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
+    // later picks the one beneath
+    if (!adding && secondPress('canvas'))
+      return void picking.then(() =>
+        w.run(() => {
+          const s = selection();
+          if (s?.scope === 'layer' && s.scene && s.layer && !s.layers) openLayer(s.scene, s.layer);
+        }),
+      );
+    picking = click(a.x, a.y);
   };
   return (
     <View
@@ -1070,8 +1085,8 @@ const KIND_ICON: Record<Tab['kind'], IconName> = {
   media: 'image',
   doc: 'file-code',
 };
-/** A doc tab's icon, by what it shows: a rule, a skill, a code file. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code' };
+/** A doc tab's icon, by what it shows: a rule, a skill, a code file, a layer's source. */
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code', layer: 'component' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
 const tabIcon = (t: Tab): IconName =>
@@ -1399,6 +1414,7 @@ const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${St
 const docTitle = (item: string) => {
   const [kind, ...rest] = item.split(':');
   const name = rest.join(':');
+  if (kind === 'layer') return name.slice(name.lastIndexOf('#') + 1);
   return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
 };
 type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
