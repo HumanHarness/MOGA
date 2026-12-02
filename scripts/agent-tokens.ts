@@ -74,7 +74,7 @@ const project = new Project(dir);
 const chats = new Chats(project, REPO);
 const chat = chats.create('deepseek', 'teaser');
 const report = [];
-for (const m of TURNS) {
+for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   requests = [];
   answers = [];
   const t0 = Date.now();
