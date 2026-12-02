@@ -510,7 +510,12 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
 }
 
 /** The last change a reply made: its id, or null when it changed nothing. */
-const lastOf = (m: Message) => versions().find((c) => c.author.by?.message === m.id)?.id ?? null;
+export const lastOf = (m: Message) => versions().find((c) => c.author.by?.message === m.id)?.id ?? null;
+/** The elements a reply's change touched, once its change list (TurnChanges) has loaded them; none before. */
+export function unitsOf(m: Message): Unit[] {
+  const to = lastOf(m);
+  return m.checkpoint && to ? (changes()[keyOf(m.checkpoint, to)]?.units ?? []) : [];
+}
 
 /** Under a reply that changed the project: each element it touched, to keep or take back on its own. */
 export function TurnChanges(props: { m: Message }) {

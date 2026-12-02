@@ -159,11 +159,11 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
-/** How a reply shows the work it did (its thoughts, tool calls and what it said along the way): in a card that stays
- * open while it works and folds when it is done, leaving the answer out ('card'); or folded into one line above the
- * whole answer ('line'). */
-export type ReplySteps = 'card' | 'line';
-export const replySteps = signal<ReplySteps>('card');
+/** How a reply shows the work it did (its thoughts and tool calls): every call on its own row ('list', the default),
+ * or calls that look and calls that change folded into a group each ('groups'). An older setting ('card', 'line')
+ * reads as the default. */
+export type ReplySteps = 'list' | 'groups';
+export const replySteps = signal<ReplySteps>('list');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
   const s = JSON.parse(v) as {
@@ -184,7 +184,7 @@ void Storage.getItem('moga.settings').then((v) => {
   }
   defaultEngine.set(s.engine ?? null);
   if (s.send) sendKey.set(s.send);
-  if (s.steps === 'card' || s.steps === 'line') replySteps.set(s.steps);
+  if (s.steps === 'list' || s.steps === 'groups') replySteps.set(s.steps);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);

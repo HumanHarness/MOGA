@@ -104,6 +104,17 @@ import mailCheck from '../icons/mail-check.svg';
 import circleCheck from '../icons/circle-check.svg';
 import bell from '../icons/bell.svg';
 
+import scanEye from '../icons/scan-eye.svg';
+import wandSparkles from '../icons/wand-sparkles.svg';
+import filePen from '../icons/file-pen.svg';
+import combine from '../icons/combine.svg';
+import audioLines from '../icons/audio-lines.svg';
+import chartNoAxesGantt from '../icons/chart-no-axes-gantt.svg';
+import move from '../icons/move.svg';
+import pencilLine from '../icons/pencil-line.svg';
+import terminal from '../icons/terminal.svg';
+import fileText from '../icons/file-text.svg';
+import listChecks from '../icons/list-checks.svg';
 export const ICONS = {
   'message-square': messageSquare,
   hash: hash,
@@ -209,5 +220,16 @@ export const ICONS = {
   'mail-check': mailCheck,
   'circle-check': circleCheck,
   bell: bell,
+  'scan-eye': scanEye,
+  'wand-sparkles': wandSparkles,
+  'file-pen': filePen,
+  combine: combine,
+  'audio-lines': audioLines,
+  'chart-no-axes-gantt': chartNoAxesGantt,
+  move: move,
+  'pencil-line': pencilLine,
+  terminal: terminal,
+  'file-text': fileText,
+  'list-checks': listChecks,
 };
 export type IconName = keyof typeof ICONS;

@@ -25,7 +25,11 @@ node cli/moga.ts pending-changes --project $RUN/project
 
 Proof: the reply, the tools it called (`get-chat`), and the change it made (`changes`, a still before and after). For changes to the system prompt or tools, `pnpm bench:agent` gives the token numbers for the PR.
 
+In the Studio, a reply shows its work above the answer: its thoughts (set like the answer, without a label), then each tool call as a row with the tool's own icon, its name and what it looked at or changed (`studio/features/calls.tsx`); a call that changed an element says whether that change waits, was accepted or rolled back. Settings › 回复的过程 picks 清单 (a row per call, the default) or 分组 (runs of looking and of changing folded into a group each). `studio/test/chat-steps.test.tsx` drives both against the seeded project.
+
 ## Gotchas
+
+- A DeepSeek turn run from the CLI needs `NODE_USE_ENV_PROXY=1` behind an HTTPS proxy, or OpenCode answers 401.
 
 - Model ids change: read them from `list-agent-models` (or `list-models --provider opencode-go`) each time and take the newest DeepSeek.
 - Never paste a key into evidence or a PR; `export-logs` strips secrets, raw JSON may not.

@@ -13,7 +13,6 @@ import {
   untracked,
   Video,
   View,
-  type JSX,
   type ScrollRef,
   type Signal,
   type ViewRef,
@@ -69,12 +68,12 @@ import {
   listedAsNote,
   sendKey,
   replySteps,
-  type ReplySteps,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = scoped<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
@@ -87,14 +86,6 @@ import { bind, here, perScope, scoped } from '../scope';
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
-/** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
- * shell tools; one with no name there (another MCP server's) shows as it is called. */
-const toolName = (name: string) => {
-  const key = `tool.${name.replace(/^mcp__moga__/, '')}`;
-  const said = tr(key);
-  return said.endsWith(key) ? name : said;
-};
-
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
 
@@ -239,29 +230,16 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
 }
 
 // a reply's Markdown at the conversation's size: body text, small headings, compact lists and code
+// a reply's words, its thoughts and what it said along the way: one type role, body-medium
+const ANSWER = 'text-(length:--type-body-medium) leading-(--type-body-medium-line) tracking-(--type-body-medium-tracking)';
 const MD = {
-  paragraph: 'text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-  heading: 'mt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold',
+  paragraph: ANSWER,
+  heading: `mt-(--space-3) ${ANSWER} font-semibold`,
   list: 'gap-(--space-1)',
   code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
   codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
-// what a reply said along the way, inside its work card: a size down from the answer
-const MD_STEP = {
-  ...MD,
-  paragraph: 'text-(length:--type-body-small) leading-(--type-body-small-line)',
-  heading: MD.heading.replace(/body-medium/g, 'body-small'),
-};
-
-// what a call was about, to tell one call from the next: the first of these its input names
-const ABOUT = ['composition', 'asset', 'name', 'layer', 'reference', 'file_path', 'path', 'command', 'pattern', 'query', 'q', 'url'];
-const aboutOf = (input: unknown) => {
-  const i = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  const k = ABOUT.find((x) => typeof i[x] === 'string' && i[x]);
-  return k ? String(i[k]) : '';
-};
-
-type Step = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; calls: NonNullable<Message['tools']> };
+type Step = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; calls: Call[] };
 /** A reply in the order it happened: its text cut where each thought and tool call came, calls that came together
  * kept together, one row each (a reply saved before calls knew their place lists them after the text). */
 export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thinking: NonNullable<Message['thinking']> = []): Step[] {
@@ -288,21 +266,8 @@ export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thin
   return steps;
 }
 
-/** A row of a reply's steps in two columns: a small icon (or the same space left empty), then what it says, so every
- * step's words start on one edge. */
-function StepRow(props: { icon?: IconName; tone?: 'muted-foreground' | 'destructive'; children?: JSX.Element; testID?: string }) {
-  return (
-    <View class="flex-row items-start gap-(--space-3)" testID={props.testID}>
-      <View class="h-(--type-body-small-line) w-(--space-5) items-center justify-center">
-        {props.icon ? <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} /> : null}
-      </View>
-      <View class="flex-1 gap-(--space-1)">{props.children}</View>
-    </View>
-  );
-}
-
-/** What the model thought: a few lines, all of it on a press. */
-function Thought(props: { text: string }) {
+/** What the model thought, set like the answer in a quieter ink: a few lines, all of it on a press. */
+function Thought(props: { text: string; running: boolean }) {
   const open = signal(false);
   return (
     <Press
@@ -311,11 +276,9 @@ function Thought(props: { text: string }) {
       class="rounded-(--radius-sm) active:opacity-80"
       testID="thinking"
     >
-      <StepRow icon="sparkles">
-        <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>
-          {props.text}
-        </Text>
-      </StepRow>
+      <If when={open()} else={<Text class={`line-clamp-3 ${ANSWER} text-muted-foreground`}>{props.text.replace(/\s+/g, ' ')}</Text>}>
+        <TextView markdown={props.text} options={{ streaming: props.running }} class={`${ANSWER} text-muted-foreground`} classes={MD} />
+      </If>
     </Press>
   );
 }
@@ -331,47 +294,18 @@ export function statsOf(u: NonNullable<Message['usage']>) {
   return parts.join(' · ');
 }
 
-/** Tools called one after another, each on its own row in the order they ran: its name, what it was about, and a
- * failed one in the error tone. */
-function Tools(props: { calls: NonNullable<Message['tools']> }) {
+/** What a reply did along the way, in order: each thought, its tool calls (a row each, or grouped, as Settings says),
+ * and what it said between them, all in the answer's type. */
+function StepList(props: { m: Message; steps: Step[]; running: boolean }) {
   return (
-    <View class="gap-(--space-2)" testID="tool-calls">
-      {props.calls.map((c) => (
-        <StepRow icon={c.ok === false ? 'x' : 'wrench'} tone={c.ok === false ? 'destructive' : 'muted-foreground'} testID="tool-call">
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text
-              class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
-            >
-              {toolName(c.name)}
-            </Text>
-            <If when={aboutOf(c.input)}>
-              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
-            </If>
-          </View>
-        </StepRow>
-      ))}
-    </View>
-  );
-}
-
-/** What a reply did along the way, in order: each thought, each tool call, and what it said between them. */
-function StepList(props: { steps: Step[]; running: boolean }) {
-  return (
-    <View class="gap-(--space-2)" testID="reply-steps">
+    <View class="gap-(--space-3)" testID="reply-steps">
       {props.steps.map((step) =>
         step.kind === 'tools' ? (
-          <Tools calls={step.calls} />
+          <Calls calls={step.calls} m={props.m} grouped={replySteps() === 'groups'} />
         ) : step.kind === 'thinking' ? (
-          <Thought text={step.text} />
+          <Thought text={step.text} running={props.running} />
         ) : (
-          <StepRow>
-            <TextView
-              markdown={step.text}
-              options={{ streaming: props.running }}
-              class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
-              classes={MD_STEP}
-            />
-          </StepRow>
+          <TextView markdown={step.text} options={{ streaming: props.running }} class={`${ANSWER} text-foreground`} classes={MD} />
         ),
       )}
     </View>
@@ -384,10 +318,10 @@ function nowDoing(steps: Step[]): string {
   if (!last) return tr('chat.answering');
   if (last.kind === 'thinking') return tr('chat.thought');
   const c = last.calls[last.calls.length - 1]!;
-  return [toolName(c.name), aboutOf(c.input)].filter(Boolean).join(' · ');
+  return [toolName(c.name), aboutOf(c)].filter(Boolean).join(' · ');
 }
 
-/** How long a reply took and how many tools it called, for the line its work folds into. */
+/** How long a reply took and how many tools it called, for the line over its work. */
 function workSummary(m: Message, steps: Step[]): string {
   const calls = steps.reduce((n, s) => n + (s.kind === 'tools' ? s.calls.length : 0), 0);
   return [calls ? tr('chat.work_tools', { n: calls }) : '', m.usage?.ms ? tr('chat.took', { n: (m.usage.ms / 1000).toFixed(1) }) : '']
@@ -395,100 +329,66 @@ function workSummary(m: Message, steps: Step[]): string {
     .join(' · ');
 }
 
-/** The work of a reply in a card of its own: open while the reply runs, folded to its header once it is done. */
-function WorkCard(props: { m: Message; steps: Step[] }) {
-  const open = signal(false);
-  const running = () => props.m.status === 'running';
-  return (
-    <View class="rounded-(--radius-lg) bg-surface-container" testID="reply-work">
-      <Press
-        onPress={() => open.set(!open())}
-        accessibilityLabel={running() || open() ? tr('chat.work_less') : tr('chat.work_more')}
-        class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
-        testID="reply-work-toggle"
-      >
-        <View class="w-(--space-5) items-center justify-center">
-          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
-        </View>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
-          {running() ? tr('chat.work_running') : tr('chat.work_done')}
-        </Text>
-        <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {running() ? nowDoing(props.steps) : workSummary(props.m, props.steps)}
-        </Text>
-        <Icon name={running() || open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      </Press>
-      <If when={running() || open()}>
-        <View class="px-(--space-4) pb-(--space-4)">
-          <StepList steps={props.steps} running={running()} />
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/** The work of a reply folded into one line above the answer: the step it is on while it runs, what it took once it
- * is done; pressed, the thoughts and tool calls in order. */
-function WorkLine(props: { m: Message; steps: Step[] }) {
-  const open = signal(false);
+/** The work of a reply above its answer: a line that says the step it is on (or, once done, what it took), then the
+ * thoughts and calls in order; the line folds them away. */
+function Work(props: { m: Message; steps: Step[] }) {
+  const folded = signal(false);
   const running = () => props.m.status === 'running';
   return (
     <View class="gap-(--space-2)" testID="reply-work">
       <Press
-        onPress={() => open.set(!open())}
-        accessibilityLabel={open() ? tr('chat.work_less') : tr('chat.work_more')}
-        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-2) pr-(--space-3) hover:bg-accent"
+        onPress={() => folded.set(!folded())}
+        accessibilityLabel={folded() ? tr('chat.work_more') : tr('chat.work_less')}
+        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-1) pr-(--space-3) hover:bg-surface-container"
         testID="reply-work-toggle"
       >
         <View class="w-(--space-5) items-center justify-center">
           {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
         </View>
-        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) tracking-(--type-label-medium-tracking) font-medium text-muted-foreground">
           {running() ? nowDoing(props.steps) : [tr('chat.work_done'), workSummary(props.m, props.steps)].filter(Boolean).join(' · ')}
         </Text>
-        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+        <Icon name={folded() ? 'chevron-right' : 'chevron-down'} size={16} tone="muted-foreground" />
       </Press>
-      <If when={open()}>
-        <View class="rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)">
-          <StepList steps={props.steps.filter((s) => s.kind !== 'text')} running={running()} />
-        </View>
+      <If when={!folded()}>
+        <StepList m={props.m} steps={props.steps} running={running()} />
       </If>
     </View>
   );
 }
 
-/** A reply cut into its work and its answer, as `how` folds it: the card keeps what was said along the way and leaves
- * out only the answer at the end (none while it runs); the line leaves out everything it said. */
-function partsOf(m: Message, how: ReplySteps) {
+/** A reply cut into its work and its answer: the work keeps what was said along the way and leaves out only the
+ * answer at the end (none while it runs). */
+function partsOf(m: Message) {
   const steps = stepsOf(m.text, m.tools ?? [], m.thinking);
   const texts = steps.filter((s) => s.kind === 'text');
   if (!steps.some((s) => s.kind !== 'text')) return { work: [] as Step[], answer: texts };
-  if (how === 'line') return { work: steps.filter((s) => s.kind !== 'text'), answer: texts };
   const last = steps[steps.length - 1];
   const answer: Step[] = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
-  return { work: steps.filter((s) => !answer.includes(s)), answer };
+  // the call a running reply is on shows that it runs
+  const work = steps.filter((s) => !answer.includes(s));
+  const lastWork = work[work.length - 1];
+  if (m.status === 'running' && lastWork?.kind === 'tools') {
+    const calls = lastWork.calls;
+    calls[calls.length - 1] = { ...calls[calls.length - 1]!, running: true };
+  }
+  return { work, answer };
 }
 
-/** A reply on the page's ground at the panel's full width, its work folded the way Settings says. */
+/** A reply on the page's ground at the panel's full width: its work, then the answer. */
 function Reply(props: { m: Message }) {
   const m = props.m;
   return (
     <View class="gap-(--space-4)">
-      {partsOf(m, replySteps()).work.length ? (
-        replySteps() === 'card' ? (
-          <WorkCard m={m} steps={partsOf(m, 'card').work} />
-        ) : (
-          <WorkLine m={m} steps={partsOf(m, 'line').work} />
-        )
-      ) : null}
+      {partsOf(m).work.length ? <Work m={m} steps={partsOf(m).work} /> : null}
       <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
+        <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
       </If>
-      {partsOf(m, replySteps()).answer.map((step, k, all) => (
+      {partsOf(m).answer.map((step, k, all) => (
         <TextView
           markdown={step.kind === 'text' ? step.text : ''}
           options={{ streaming: m.status === 'running' && k === all.length - 1 }}
-          class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+          class={`${ANSWER} text-foreground`}
           classes={MD}
         />
       ))}
@@ -507,16 +407,27 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
     await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
   };
   const open = a.allow === undefined && props.running;
+  // set like a tool call's row (features/calls.tsx): the tool's icon and name, then what it asks; while it waits, on a
+  // tonal card with the two answers
   return (
-    <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container p-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-secondary-container">
-        {open ? tr('chat.ask') : a.allow ? tr('chat.allowed') : tr('chat.denied')}
-      </Text>
-      <Text class="font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="ask-title">
+    <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container px-(--space-2) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+      <View class={`flex-row items-center gap-(--space-3) ${open ? 'px-(--space-2)' : ''}`}>
+        <View class="w-(--space-5) items-center justify-center">
+          <Icon name={iconOf(a.tool)} size={16} tone={open ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+        <Text class={`${ANSWER} shrink-0 font-medium ${open ? 'text-on-secondary-container' : 'text-foreground'}`}>{toolName(a.tool)}</Text>
+        <Text class={`${ANSWER} min-w-0 flex-1 truncate ${open ? 'text-on-secondary-container' : a.allow ? 'text-muted-foreground' : 'text-destructive'}`}>
+          {open ? tr('chat.ask') : a.allow ? tr('chat.allowed') : tr('chat.denied')}
+        </Text>
+      </View>
+      <Text
+        class={`${open ? 'ml-(--space-9)' : 'ml-(--space-8)'} font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground`}
+        testID="ask-title"
+      >
         {a.title ?? a.tool}
       </Text>
       <If when={open}>
-        <View class="flex-row gap-(--space-2)">
+        <View class="ml-(--space-9) flex-row gap-(--space-2)">
           <Button label={tr('chat.allow')} icon="check" size="sm" onPress={() => void answer(true)} testID="ask-allow" />
           <Button label={tr('chat.deny')} icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
         </View>
