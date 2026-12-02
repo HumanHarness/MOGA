@@ -22,6 +22,7 @@ import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
+import { spot } from '../ui/spot';
 
 export const EXPORTS = 'exports';
 
@@ -66,6 +67,27 @@ let seq = 0; // entry keys: unique across windows
 const patch = (key: number, p: Partial<Entry>) => queue.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const pct = (e: Pick<Entry, 'done' | 'total'>) => (e.total ? Math.floor((e.done / e.total) * 100) : 0);
+
+/** Rows the panel's guide shows for a while (one exporting, one done), so the list has something in it: never rendered,
+ * never in the project, gone when the guide ends. Their keys are below zero, apart from real ones. */
+export function showDemoExports(rows: Pick<Entry, 'title' | 'part' | 'status' | 'done' | 'total' | 'encoding' | 'took'>[]) {
+  const base = {
+    composition: '',
+    pin: '',
+    theme: 'light' as const,
+    file: '',
+    seconds: 8,
+    frames: 240,
+    quality: 'final' as const,
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    at: new Date().toTimeString().slice(0, 5),
+    input: {},
+  };
+  queue.update((q) => [...rows.map((r, i) => ({ ...base, ...r, key: -1 - i })), ...q.filter((e) => e.key >= 0)]);
+}
+export const hideDemoExports = () => queue.update((q) => q.filter((e) => e.key >= 0));
 
 export const running = scopedComputed(() => queue().find((e) => e.status === 'running') ?? null);
 export const waiting = scopedComputed(() => queue().filter((e) => e.status === 'waiting').length);
@@ -561,6 +583,7 @@ export function ExportDialog() {
           <Segmented
             value={range()}
             onChange={range.set}
+            testID="export-range"
             items={[
               { value: 'whole' as const, label: tr('export.range_whole') },
               { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
@@ -573,6 +596,7 @@ export function ExportDialog() {
           <Segmented
             value={quality()}
             onChange={pickQuality}
+            testID="export-quality"
             items={[
               { value: 'final' as const, label: tr('export.final') },
               { value: 'draft' as const, label: tr('export.draft') },
@@ -702,6 +726,7 @@ function Row(props: { e: Entry }) {
   return (
     <View
       class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent ${e().status === 'cancelled' ? 'opacity-80' : ''}`}
+      ref={spot(`export-row-${props.e.key}`)}
       testID={`export-row-${props.e.key}`}
     >
       <Icon

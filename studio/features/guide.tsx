@@ -51,6 +51,9 @@ const ripple = createAnimatedValue(0);
 const fingers = signal<Gesture | null>(null);
 const spreadX = createAnimatedValue(12);
 const spreadY = createAnimatedValue(0);
+/** A mouse wheel: the mouse drawn beside the pointer, and how far its wheel has rolled (points, up negative). */
+const wheeling = signal(false);
+const roll = createAnimatedValue(0);
 let cx = -60;
 let cy = -60;
 /** Bumped to stop whatever is playing (skip, end, replay). */
@@ -117,6 +120,7 @@ export function endGuide() {
     carrying.set(null);
     shown.set(false);
     fingers.set(null);
+    wheeling.set(false);
   });
   if (!panel) void Storage.setItem(DONE_KEY, '1');
   playsIn.set(null);
@@ -347,6 +351,8 @@ async function beat(b: Beat, t: number) {
       spreadX.set(pinch ? 10 : 12);
       spreadY.set(pinch ? 8 : 0);
       fingers.set(b.gesture === 'wheel' ? null : b.gesture);
+      const up = b.gesture === 'wheel' && b.wheel === 'up';
+      wheeling.set(b.gesture === 'wheel');
       const run = inG(() => b.make?.() ?? null);
       // slow enough to see the panel answer, as a hand moves when it is showing someone
       await frames(reduceMotion() ? 0 : 1600, (u) => {
@@ -356,11 +362,15 @@ async function beat(b: Beat, t: number) {
           spreadX.set(10 + 42 * s);
           spreadY.set(8 + 30 * s);
         }
+        // the wheel turns notch by notch: four rolls over the gesture, each from the middle out the way it turns
+        if (b.gesture === 'wheel') roll.set(((u * 4) % 1) * WHEEL_TRAVEL * (up ? -1 : 1));
         if (run && t === token_) inG(() => run(s));
       });
       check(t);
+      roll.set(0);
       await wait(Math.max(600, reading(b.say) / 2));
       fingers.set(null);
+      wheeling.set(false);
       break;
     }
     case 'wait': {
@@ -456,6 +466,7 @@ function goTo(i: number) {
   if (!g) return;
   inG(() => g.tasks[g.i]?.reset?.());
   fingers.set(null);
+  wheeling.set(false);
   guide.set({ ...g, i });
   void playTask();
 }
@@ -464,6 +475,7 @@ const skip = () => {
   const g = guide();
   if (g) inG(() => g.tasks[g.i]?.reset?.());
   fingers.set(null);
+  wheeling.set(false);
   advance();
 };
 
@@ -479,6 +491,10 @@ const TIP_W = 240;
 /** A fingertip on the touchpad: a soft tertiary disc, as a touch shows in a screen recording. */
 const FINGER = 'absolute h-7 w-7 rounded-(--radius-full) bg-tertiary/45';
 const FINGER_R = 14;
+/** The mouse drawn left of the pointer while its wheel turns, and how far the wheel's mark rolls each notch. */
+const MOUSE_W = 22;
+const MOUSE_H = 32;
+const WHEEL_TRAVEL = 6;
 const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
@@ -684,6 +700,18 @@ function Pointer() {
           >
             <Icon name="image" size={16} tone="primary" />
             <Text class={`${body} truncate text-foreground`}>{carrying()!}</Text>
+          </View>
+        </View>
+      </If>
+      {/* a mouse wheel: a mouse beside the arrow, its wheel rolling the way it turns */}
+      <If when={wheeling()}>
+        <View
+          class="absolute items-center rounded-(--radius-full) bg-surface-container-highest pt-(--space-2) shadow-lg"
+          style={{ left: -MOUSE_W - 14, top: 6, width: MOUSE_W, height: MOUSE_H }}
+          testID="guide-mouse"
+        >
+          <View class="h-3 w-1.5 overflow-hidden rounded-(--radius-full) bg-surface-container">
+            <View class="h-3 w-1.5 rounded-(--radius-full) bg-tertiary" style={{ transform: [{ translateY: roll }] }} />
           </View>
         </View>
       </If>

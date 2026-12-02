@@ -20,6 +20,7 @@ import { FeedbackCard } from './preview';
 import { focused, NoteDetail, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
+import { spot } from '../ui/spot';
 
 type Kind = 'judge' | 'comment' | 'good' | 'bad';
 type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
@@ -50,6 +51,12 @@ const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (
 const query = scoped('');
 const state = scoped<'open' | 'done' | 'all'>('open');
 const kinds = scoped<Kind[]>([]);
+/** The panel's guide is done: its search and chips go back to showing what is open. */
+export function resetComments() {
+  query.set('');
+  state.set('open');
+  kinds.set([]);
+}
 
 const whereOf = (x: { scene?: string; layer?: string; track?: string; scope?: string }) =>
   x.layer
@@ -121,6 +128,7 @@ function Compose() {
       </If>
       <If when={!selection() && !writing() && timeline()?.composition}>
         <View
+          ref={spot('feedback-hint')}
           class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container-high px-(--space-5) py-(--space-4)"
           testID="feedback-hint"
         >
@@ -144,6 +152,9 @@ export function CommentsPane() {
       .filter((it) => !q || `${it.text} ${it.where}`.toLowerCase().includes(q))
       .sort((a, b) => a.t - b.t);
   });
+  /** The first group with rows in it, whose first row the guide points at. */
+  const firstGroup = () =>
+    (['here', 'open', 'done'] as const).find((g) => shown().some((it) => (g === 'here' ? about(it) : !about(it) && (g === 'open' ? it.open : !it.open))));
   const count = (s: 'open' | 'done') => all().filter((it) => (s === 'open' ? it.open : !it.open)).length;
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   return (
@@ -188,7 +199,7 @@ export function CommentsPane() {
                   </If>
                   <ListCard>
                     {rows.map((it, i) => (
-                      <Row it={it} fps={timeline()?.fps ?? 30} index={i} count={rows.length} />
+                      <Row it={it} fps={timeline()?.fps ?? 30} index={i} count={rows.length} first={i === 0 && g === firstGroup()} />
                     ))}
                   </ListCard>
                 </View>
@@ -219,7 +230,7 @@ const hovered = scoped<string | null>(null);
  * while it is the one picked, for touch). Resolved, it is one line, with the change that fixed it. Pressed, the
  * timeline goes there.
  */
-function Row(props: { it: Item; fps: number; index: number; count: number }) {
+function Row(props: { it: Item; fps: number; index: number; count: number; first?: boolean }) {
   const it = props.it;
   const k = ICON[it.kind];
   const e = it.example;
@@ -255,6 +266,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
         testID={`comment-row-${it.key}`}
       >
         <Press
+          ref={spot(props.first ? 'comment-first' : undefined, () => go)}
           onPress={go}
           selected={picked()}
           class="min-w-0 flex-1 flex-row items-center gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
@@ -321,6 +333,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
     >
       <View class="flex-row items-start gap-(--space-1)">
         <Press
+          ref={spot(props.first ? 'comment-first' : undefined, () => go)}
           onPress={go}
           selected={picked()}
           class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"

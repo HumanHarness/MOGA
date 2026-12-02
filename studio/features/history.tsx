@@ -18,6 +18,7 @@ import { cornersOf, ListCard } from '../ui/list';
 import { chipText } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
+import { spot } from '../ui/spot';
 
 const OPS = new Set([
   'start',
@@ -91,6 +92,14 @@ export function showVersion(id: string) {
 }
 const naming = scoped(false);
 const snapName = scoped('');
+/** Which list shows (this tab's or the whole project's), for the panel's guide to put back. */
+export const historyHere = () => onlyHere();
+/** The panel's guide is done: the list it showed and the name it typed go back. */
+export function resetHistory(here: boolean) {
+  onlyHere.set(here);
+  naming.set(false);
+  snapName.set('');
+}
 const openFile = scopedComputed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
 const shown = scopedComputed(() => {
   const h = openFile();
@@ -185,6 +194,8 @@ function Row(props: { c: Commit; latest: boolean; index: number; count: number }
             openCompare({ from: c.parent, to: c.id, title: commitTitle(c) });
           }}
           selected={opened()}
+          // the guide points at the newest step
+          ref={spot(props.latest ? 'version-latest' : undefined)}
           class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
           accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
           testID={`version-${c.id}`}

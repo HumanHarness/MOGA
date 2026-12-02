@@ -18,8 +18,8 @@ type Common = {
   /** Leave this beat out when it is true (already so, or not possible here). */
   skip?: () => boolean;
 };
-/** A touchpad or wheel move, drawn as the hand makes it: two fingertips side by side (swipe), two that spread apart
- * (pinch), or the pointer with the wheel turning (wheel). */
+/** A touchpad or mouse move, drawn as the hand makes it: two fingertips side by side (swipe), two that spread apart
+ * (pinch), or a mouse beside the pointer with its wheel rolling up or down (wheel). */
 export type Gesture = 'swipe' | 'pinch' | 'wheel';
 export type Beat = Common &
   (
@@ -42,6 +42,8 @@ export type Beat = Common &
         do: 'gesture';
         target: Target;
         gesture: Gesture;
+        /** A wheel's way: up or down (the mouse drawn beside the pointer rolls that way). */
+        wheel?: 'up' | 'down';
         from: [number, number];
         to: [number, number];
         act: () => string;

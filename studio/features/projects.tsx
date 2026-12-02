@@ -16,6 +16,7 @@ import { info, showLauncher, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
+import { spot } from '../ui/spot';
 import { moved, openProject, windowOf } from '../windows';
 
 const all = scoped<ProjectEntry[]>([]);
@@ -24,6 +25,14 @@ const opening = scoped(false);
 const openPath = scoped('');
 const newName = scoped('');
 const problem = scoped('');
+/** The panel's guide is done: what its demo opened or typed goes. */
+export function resetProjects() {
+  making.set(false);
+  opening.set(false);
+  newName.set('');
+  openPath.set('');
+  problem.set('');
+}
 
 const load = () => {
   const set = all.set;
@@ -53,6 +62,8 @@ function Row(props: { p: ProjectEntry }) {
   const current = () => info()?.id === p.id;
   return (
     <Press
+      // the guide points at the project this window works on
+      ref={spot(current() ? 'project-current' : undefined)}
       onPress={() => (p.missing || current() ? undefined : void opens(p.id))}
       selected={current()}
       disabled={p.missing}
