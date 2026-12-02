@@ -538,12 +538,25 @@ function curveSpec(name: unknown, dur: unknown): EaseSpec | null {
   if (typeof name !== 'string' || !namedEase(name) || !(d > 0)) return null;
   return { kind: 'curve', name, d, settle: d };
 }
-function easeAt(spec: EaseSpec | null, s: number): number {
+/** Progress along a parsed ease (easeSpec) s seconds in. */
+export function easeAt(spec: EaseSpec | null, s: number): number {
   if (!spec) return s >= 0 ? 1 : 0;
   if (spec.kind === 'spring') return spring(s, spec.k, spec.z);
   if (spec.kind === 'bezier') return bezier(s / spec.d, spec.p);
   if (spec.kind === 'curve') return s <= 0 ? 0 : s >= spec.d ? 1 : namedEase(spec.name)!(s / spec.d);
   return clamp(s / spec.d);
+}
+/**
+ * How far a move has gone `s` seconds after it began, on an ease as a layer's keyframe takes one (a spring token, a
+ * cubic bezier, a felt spring { bounce, dur }, a named curve): 0 at the start, 1 once settled, past 1 where a spring
+ * swings past. What a project component's renderAt moves its own parts with (ctx.ease), so they move as layers do.
+ */
+export function easeProgress(ease: Segment['ease'] | string, s: number, tokens: Tokens, dur?: number): number {
+  return easeAt(easeSpec({ ease: ease as Segment['ease'], dur }, tokens), s);
+}
+/** A value between two (numbers, or colours as hex), p of the way, tokens resolved: what a keyframe draws. */
+export function mixValue(a: Value, b: Value, p: number, tokens: Tokens, theme = 'light'): Value {
+  return lerp(a, b, p, tokens, theme);
 }
 function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Value {
   a = resolve(a, tokens, theme);

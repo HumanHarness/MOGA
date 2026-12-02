@@ -164,3 +164,45 @@ test('a TSX component draws on the stage like a plain one', async () => {
   const b = fs.readFileSync(path.join(ctx.project.dir, r.frames[2].file));
   assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
 });
+
+test('ctx gives a component M3E motion and tokens: ease, tween, token, kit and a seeded random', async () => {
+  const probe = `export default class extends HTMLElement {
+  renderAt(t, props, ctx) {
+    if (!this.shape) { this.shape = document.createElement('m3e-shape'); this.append(this.shape); }
+    ctx.kit(this.shape, { shape: 'cookie-9', size: 80 });
+    this.dataset.out = JSON.stringify({
+      spring: [0, 0.2, 3].map((s) => ctx.ease('{md.sys.motion.spring.expressive.spatial.default}', s)),
+      curve: ctx.ease('outQuart', 0.9, 1.8),
+      mid: ctx.tween(0, 100, 'linear', 0.5, 1),
+      colour: ctx.tween('#000000', '#ffffff', 'linear', 1, 1),
+      primary: ctx.token('md.sys.color.primary'),
+      braced: ctx.token('{md.sys.color.primary}'),
+      random: [ctx.random(0), ctx.random(0), ctx.random(1)],
+      theme: ctx.theme,
+      kit: this.shape.getAttribute('shape'),
+    });
+  }
+}`;
+  await run('put_component', { tag: 'ctx-probe', code: probe, schema: { properties: {} } });
+  await run('put_asset', { name: 'probe', asset: { description: 'p', type: 'component', props: { tag: 'ctx-probe', w: 100, h: 100 } } });
+  const p = await ctx.renderer.page({ asset: 'probe' });
+  try {
+    await p.evaluate(() => window.renderFrame(0.5));
+    const o = JSON.parse(await p.evaluate(() => (document.querySelector('[data-layer="probe"] > *') as HTMLElement).dataset.out!));
+    assert.equal(o.spring[0], 0);
+    assert.ok(o.spring[1] > 0.3 && o.spring[1] < 1.3, `a spring is on its way at 0.2 s: ${o.spring[1]}`);
+    assert.ok(Math.abs(o.spring[2] - 1) < 0.01, 'a spring settles');
+    assert.ok(o.curve > 0.9 && o.curve < 1, 'outQuart is past nine tenths halfway');
+    assert.equal(o.mid, 50);
+    assert.match(o.colour, /^#ffffff$/i);
+    assert.match(o.primary, /^#[0-9a-f]{6}$/i);
+    assert.equal(o.braced, o.primary);
+    assert.equal(o.random[0], o.random[1], 'the same i is the same number');
+    assert.notEqual(o.random[0], o.random[2]);
+    assert.equal(o.theme, 'light');
+    assert.equal(o.kit, 'cookie-9');
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+  }
+});

@@ -109,6 +109,10 @@
         display: block;
         border-radius: inherit;
       }
+      /* a project's own component fills its layer's box; its own styles (display: flex…) win over this */
+      :where(.layer.own) > * {
+        display: block;
+      }
       /* a frozen piece of a website: its own styles are written on every element, the stage's must not reach in */
       .layer.html {
         line-height: normal;

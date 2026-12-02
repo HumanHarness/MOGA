@@ -1543,7 +1543,7 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one layer of a composition as written (layer by id "<composition>#<scene>#<layer>": a code layer\'s page as HTML, any other layer as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB), a project component\'s source (component by its tag), or one layer of a composition as written (layer by id "<composition>#<scene>#<layer>": a code layer\'s page as HTML, a project component\'s layer as that component\'s source, any other layer as its JSON). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
@@ -1577,12 +1577,25 @@ export const OPERATIONS: Operation[] = [
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
       if (i.kind === 'layer') {
-        // the layer as the composition writes it, not compiled: what a person or an agent would change
+        // the layer as the composition writes it, not compiled: what a person or an agent would change; a project
+        // component's layer opens at the component's source
         const [layerId, sceneId, comp] = i.name.split('#').reverse() as [string, string | undefined, string | undefined];
         if (!comp || !sceneId) throw new Error(`a layer is named "<composition>#<scene>#<layer>", not "${i.name}"`);
         const doc: { scenes?: { id: string; layers?: Layer[] }[] } = ctx.project.get('compositions', comp);
         const l = doc.scenes?.find((x) => x.id === sceneId)?.layers?.find((x) => x.id === layerId);
         if (!l) throw new Error(`no layer "${layerId}" in scene "${sceneId}" of "${comp}"`);
+        // a layer that shows the project's own component opens at its source, where what it draws is written
+        const own = l.type === 'component' ? componentFiles(ctx.project.dir, String(l.props?.tag ?? '')).source : null;
+        if (own)
+          return {
+            kind: 'component',
+            name: i.name,
+            title: `<${l.props!.tag}>`,
+            format: 'code',
+            language: langOf(own),
+            text: fs.readFileSync(own, 'utf8'),
+            path: rel(ctx, own),
+          };
         const html = l.type === 'code' && typeof l.props?.html === 'string' ? l.props.html : null;
         return {
           kind: 'layer',
