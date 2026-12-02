@@ -159,11 +159,16 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
 
 const WEB = platform.os === 'web';
 
+/** On a touch screen a drag waits for a sideways move and fails on an up-or-down one; a mouse drags any way. */
+const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
+
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
 export function DragSource(props: { id: string; movable?: boolean; children?: JSX.Element }) {
   return (
     <View
+      // a finger starts a drag only by moving sideways, so a swipe up or down on the rail (or a header) scrolls it
+      panActivation={DRAG_SIDEWAYS}
       // a popped-out panel's window has no layout to drop into: it docks back from its menu
       onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && !isFloating(props.id) && Math.hypot(g.dx, g.dy) > 4}
       onResponderGrant={(e) => {
