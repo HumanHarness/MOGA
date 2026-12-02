@@ -1,5 +1,5 @@
 // Every panel's own guide: how it is used, shown by the onboarding's pointer on the real panel (guide.tsx plays them).
-// The ⓘ that fades in beside a panel's tab when the pointer is over it plays the panel's guide (ui/panel.tsx), and an
+// A panel's tab's right-click menu plays the panel's guide (ui/panel.tsx), and an
 // agent can ask for one by the panel's id (show_in_studio { guide: 'library' }). Each task is a demo only: the pointer
 // does it, the caption says how the same goes with a mouse, a touchpad or a finger, and the guide goes on.
 //
