@@ -1,0 +1,15 @@
+{
+  "name": "MOGA 样例工程",
+  "lang": "zh",
+  "forbiddenNames": [
+    "Studio",
+    "MOGA Studio"
+  ],
+  "packages": {
+    "m3e-button": {
+      "name": "@m3e/button",
+      "version": "0.0.1",
+      "hash": "sha256-ba7f81f652441a092a56b58aa2eab83182cc13674ff6aeb243049e8125079a6a"
+    }
+  }
+}

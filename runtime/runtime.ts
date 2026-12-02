@@ -1,8 +1,8 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
-// Protocol (shared with the promo render.cjs and the m3e-kit): window.ready, window.TOTAL, window.renderFrame(t).
+// Protocol (shared with the promo render.cjs): window.ready, window.TOTAL, window.renderFrame(t).
 // Frame-exact: window.FRAMES and window.renderFrameIndex(n).
-// Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit, or the
-// project's own (doc.components: a module whose default export is the element class, defined here before the build).
+// Component layers are the project's own custom elements (doc.components: a module whose default export is the element
+// class, defined here before the build); M3 Expressive's (<m3e-button>…) come into a project as packages like any other.
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import {
@@ -109,7 +109,7 @@ type Theme = 'light' | 'dark';
     sans: '',
     serif: "'Noto Serif', 'Noto Sans SC', serif",
     mono: "'JetBrains Mono', 'Noto Sans SC', monospace",
-    // M3 Expressive's own face (bundled with m3e-kit): a variable font, so fontWeight can move smoothly from 1 to 1000
+    // M3 Expressive's own face (runtime/m3e.css): a variable font, so fontWeight can move smoothly from 1 to 1000
     flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
@@ -186,7 +186,7 @@ type Theme = 'light' | 'dark';
       worldEls = new Map<string, HTMLDivElement>(),
       subs: View[] = [];
     function cssVars() {
-      // m3e-kit components read --md-sys-* from its token stylesheet, selected by mode and seed
+      // components read --md-sys-* from the token stylesheet (m3e.css), selected by mode and seed
       root.dataset.m3eMode = theme;
       root.dataset.m3eSeed = C.meta.seed || 'classic-blue';
       // expose MOGA colour tokens as CSS variables too
@@ -200,9 +200,9 @@ type Theme = 'light' | 'dark';
     let colorsFor: { theme: Theme; v: Record<string, string> } | null = null;
     // What a project component's renderAt gets besides t and props (ctx): the frame, its box, the theme, and M3E's
     // motion and tokens to move its own parts with, exactly as layers move. Built once per theme.
-    let kitFor: { theme: Theme; v: Record<string, unknown> } | null = null;
-    function componentKit() {
-      if (kitFor?.theme === theme) return kitFor.v;
+    let ctxFor: { theme: Theme; v: Record<string, unknown> } | null = null;
+    function componentCtx() {
+      if (ctxFor?.theme === theme) return ctxFor.v;
       const th = theme;
       // an ease is parsed once (a spring's settle time is worked out on the way), then only evaluated
       const specs = new Map<unknown, ReturnType<typeof easeSpec>>();
@@ -220,16 +220,8 @@ type Theme = 'light' | 'dark';
         tween: (a: unknown, b: unknown, ease: unknown, s: number, dur?: number) => mixValue(a as never, b as never, progress(ease, s, dur), C.tokens, th),
         /** a token's value in the theme shown: token('md.sys.color.primary'), token('{md.sys.shape.corner.large}') */
         token: (name: string) => resolve(name.startsWith('{') ? name : `{${name}}`, C.tokens, th),
-        /** a kit element (<m3e-button>, <m3e-shape>…) inside the component: set its props and draw it now, on this frame */
-        kit: (el: HTMLElement & { renderAt?: () => void }, props: Record<string, unknown>) => {
-          for (const [k, x] of Object.entries(props)) {
-            const sv = typeof x === 'string' ? x : Array.isArray(x) || (x && typeof x === 'object') ? JSON.stringify(x) : String(x);
-            if (el.getAttribute(k) !== sv) el.setAttribute(k, sv);
-          }
-          el.renderAt?.();
-        },
       };
-      kitFor = { theme: th, v };
+      ctxFor = { theme: th, v };
       return v;
     }
     // a number in [0, 1) from the layer's seed and i: the same every frame, every render
@@ -283,8 +275,9 @@ type Theme = 'light' | 'dark';
         const e: LayerEl = document.createElement('div');
         if (l.type === 'component') {
           const mine = own.get(String(l.props.tag));
-          e._c = document.createElement(mine?.name ?? String(l.props.tag || 'div'));
-          // the project's own element fills the layer's box (w × h) when it has one
+          // an unknown tag draws nothing (lint: component/unknown)
+          e._c = document.createElement(mine?.name ?? 'div');
+          // the element fills the layer's box (w × h) when it has one
           if (mine) {
             e._c.style.cssText = 'width:100%;height:100%';
             e.classList.add('own');
@@ -565,7 +558,7 @@ type Theme = 'light' | 'dark';
           ),
         );
       } else if (l.type === 'component' && own.has(String(p.tag))) {
-        // the project's own: renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
+        // renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
         const mine = own.get(String(p.tag))!;
         const ce = e._c!;
         if (w) e.style.width = w + 'px';
@@ -576,15 +569,10 @@ type Theme = 'light' | 'dark';
         const fps = C.meta.fps;
         try {
           const seed = Number(p.seed) || 1;
-          ce.renderAt?.(lt, props, { ...componentKit(), fps, frame: Math.round(lt * fps), width: w, height: h, seed, random: seeded(seed) });
+          ce.renderAt?.(lt, props, { ...componentCtx(), fps, frame: Math.round(lt * fps), width: w, height: h, seed, random: seeded(seed) });
         } catch (err) {
           componentError(String(p.tag), err);
         }
-      } else if (l.type === 'component') {
-        const ce = e._c!;
-        for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
-        for (const k of Object.keys(p)) if (k.startsWith('attr:')) ce.setAttribute(k.slice(5), p[k]);
-        if (ce.renderAt) ce.renderAt(lt);
       }
     }
 

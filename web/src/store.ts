@@ -12,23 +12,13 @@ export const PROJECT = `${ROOT}/project`;
 export const HOME = `${ROOT}/home`;
 const OPFS_DIR = 'moga';
 
-// What the operations read from the MOGA repo: the kit's tokens and schemas, MOGA's video tokens, the style packages,
+// What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
-const repoText = import.meta.glob(
-  [
-    '../../vendor/m3e-kit/tokens.json',
-    '../../vendor/m3e-kit/schemas.json',
-    '../../tokens/**/*.json',
-    '../../styles/**/*',
-    '../../skills/**/*.md',
-    '../../judge/*.md',
-  ],
-  {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  },
-) as Record<string, string>;
+const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*', '../../skills/**/*.md', '../../judge/*.md'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 // The sample project: the one on the onboarding tour when it is in the repo, else the Tobs teaser. It comes in two
 // languages: examples/sample for a Studio shown in Chinese, examples/sample-en for any other. Its text is loaded only

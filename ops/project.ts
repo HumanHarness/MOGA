@@ -1,5 +1,5 @@
 // A MOGA project on disk:
-//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over the kit's>",
+//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over MOGA's>",
 //                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
 //                               references?: videos linked where they already are on disk (not copied), see references.ts
 //                               codebases?: the product's source folders, linked the same way, see codebases.ts }
@@ -10,8 +10,8 @@
 //   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
 //   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
 //                             notes[] (where comments used to live) move there when it is read or written
-//   components/<tag>/         the project's own components: component.js + schema.json (components.ts)
-// Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit, or the project's own.
+//   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
+//                             own (m3e-button, m3e-shape…) come into a project the same way, as packages
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
@@ -120,11 +120,11 @@ export class Project {
     return readTaste(this.dir);
   }
   tokens(): TokenTree {
-    // m3e-kit's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
+    // M3 Expressive's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
     // (moga.json "tokens"), then the style's and TASTE.md's
     const own = this.config.tokens ? readJSON(path.resolve(this.dir, this.config.tokens)) : {};
     return MG.mergeTokens(
-      readJSON(path.join(REPO, 'vendor/m3e-kit/tokens.json')),
+      readJSON(path.join(REPO, 'tokens/m3e.json')),
       readJSON(path.join(REPO, 'tokens/tokens.json')),
       sitesTokens(this.dir),
       own,
@@ -138,10 +138,9 @@ export class Project {
     const scheme = { ...(t.seed ? { seed: t.seed } : {}), ...(t.variant ? { variant: t.variant } : {}) };
     return { ...doc, meta: { ...scheme, ...doc.meta }, motion: { ...t.motion, ...doc.motion } };
   }
-  // the components a layer can use: m3e-kit's custom elements and their prop schemas (scripts/sync-m3e.ts), then the
-  // project's own (components/<tag>/)
+  // the components a layer can use: the project's own (components/<tag>/), M3 Expressive's among them once imported
   components(): Components {
-    return { ...readJSON(path.join(REPO, 'vendor/m3e-kit/schemas.json')), ...projectSchemas(this.dir) };
+    return projectSchemas(this.dir);
   }
   /** The project's own components a stage doc uses, carried in it so the stage can load them wherever it runs. */
   withStageComponents(doc: Doc): Doc {

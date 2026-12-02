@@ -1,14 +1,15 @@
-// A project's own components (FR1.3): custom elements an agent writes for this project, beside the m3e-kit ones.
+// A project's own components (FR1.3): custom elements an agent writes for this project, or imports as a package (M3
+// Expressive's own, m3e-button, m3e-shape…, among them).
 //   components/<tag>/component.tsx | .ts | .jsx | .js
 //                                   the element: an ES module whose default export is a class extending HTMLElement,
 //                                   with renderAt(t, props, ctx): draw time t (layer seconds) from props, deterministically.
 //                                   A plain component.js with no imports goes to the stage as it is; anything else
 //                                   (TypeScript, JSX, imports of its own files or the project's node_modules) is bundled
 //                                   into one module by esbuild, JSX making DOM elements unless the file asks for React.
-//   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema in m3e-kit's form
+//   components/<tag>/schema.json    { title, description, properties }: the props, as JSON Schema
 //                                   (x-m3e-animatable: may be keyframed as "attr:<prop>"; x-m3e-text: words to translate)
-// A layer uses one as it uses a kit component: "type": "component", props.tag = <tag>. list_components lists both,
-// lint checks props against either schema, and the stage loads the module from the stage doc (doc.components), so a
+// A layer uses one by its tag: "type": "component", props.tag = <tag>. list_components lists them,
+// lint checks props against its schema, and the stage loads the module from the stage doc (doc.components), so a
 // render, a pinned export and the browser trial all draw the same code.
 import crypto from 'node:crypto';
 import fs from 'node:fs';

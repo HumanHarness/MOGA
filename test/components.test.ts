@@ -31,7 +31,7 @@ const RING_SCHEMA = {
   },
 };
 
-test('new_component starts a working component that list_components lists beside the kit', async () => {
+test('new_component starts a working component that list_components lists beside the packages the project imported', async () => {
   const made = await run('new_component', { tag: 'hello-card', description: 'A greeting' });
   assert.deepEqual(made.files, ['components/hello-card/component.js', 'components/hello-card/schema.json']);
   assert.ok(fs.existsSync(path.join(ctx.project.dir, 'components/hello-card/component.js')));
@@ -39,7 +39,7 @@ test('new_component starts a working component that list_components lists beside
   const mine = all.find((c: any) => c.tag === 'hello-card');
   assert.equal(mine.source, 'project');
   assert.deepEqual(mine.animatable, ['progress']);
-  assert.equal(all.find((c: any) => c.tag === 'm3e-button').source, 'kit');
+  assert.equal(all.find((c: any) => c.tag === 'm3e-button').source, 'project');
   const one = await run('list_components', { tag: 'hello-card' });
   assert.match(one.code, /renderAt\(t, props, ctx\)/);
   assert.equal(one.properties.label.default, 'Hello');
@@ -48,7 +48,7 @@ test('new_component starts a working component that list_components lists beside
 
 test('names, schemas and code are checked before they are written', async () => {
   await assert.rejects(run('new_component', { tag: 'card' }), /hyphen/);
-  await assert.rejects(run('new_component', { tag: 'm3e-mine' }), /reserved/);
+  await assert.rejects(run('new_component', { tag: 'moga-mine' }), /reserved/);
   await assert.rejects(run('put_component', { tag: 'x-y', code: RING }), /does not exist/);
   await assert.rejects(run('put_component', { tag: 'x-y', code: RING, schema: { properties: { a: { type: 'colour' } } } }), /type "colour"/);
   await assert.rejects(
@@ -90,7 +90,7 @@ test('a project component layer is linted against its schema and keyframes its a
   assert.equal(opened.kind, 'component');
   assert.equal(opened.text, RING);
   assert.equal(opened.path, 'components/progress-ring/component.js');
-  // the words in it are words to translate, like a kit component's
+  // the words in it are words to translate
   assert.ok((await run('list_strings', { lang: 'en' })).some((x: any) => x.source === 'Go'));
 });
 

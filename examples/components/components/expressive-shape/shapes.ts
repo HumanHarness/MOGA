@@ -283,12 +283,17 @@ export function shapePoints(from: string, to = from, morph = 0): Point[] {
 
 /** An SVG path for a shape, or a morph between two, filling a w × h box, turned `rotate` degrees about its centre. */
 export function shapePath(from: string, to = from, morph = 0, w = 100, h = w, rotate = 0): string {
+  return pointsPath(shapePoints(from, to, morph), w, h, rotate);
+}
+
+/** An SVG path through points in [-1, 1], filling a w × h box, turned `rotate` degrees about its centre. */
+export function pointsPath(points: Point[], w = 100, h = w, rotate = 0): string {
   const a = (rotate * Math.PI) / 180,
     cos = Math.cos(a),
     sin = Math.sin(a);
   return (
     'M' +
-    shapePoints(from, to, morph)
+    points
       .map(([x, y]) => [(x * cos - y * sin) * (w / 2) + w / 2, (x * sin + y * cos) * (h / 2) + h / 2])
       .map(([x, y]) => `${x!.toFixed(2)} ${y!.toFixed(2)}`)
       .join('L') +

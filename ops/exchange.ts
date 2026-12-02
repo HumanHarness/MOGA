@@ -6,7 +6,7 @@
 //           locales/<lang>.json (the translations of its strings), tokens.json (the project tokens it names),
 //           TASTE.md (the motion presets it names that MOGA's default style lacks)
 // What travels with an item: the assets its layers use, the media files it points at, the translations of its
-// readable strings and the project tokens it names ({brand.*}, {site.<name>.*}, a taste's own) that the kit does not
+// readable strings and the project tokens it names ({brand.*}, {site.<name>.*}, a taste's own) that MOGA does not
 // define, and the motion presets its taste defines (carried in a copied composition's own motion map). Translations
 // and tokens already here win; what is missing is added.
 // An asset of the same name that is already here and the same is shared; one that differs is copied under a new
@@ -105,11 +105,11 @@ const setAt = (tree: TokenTree, ref: string, v: unknown) => {
   for (const k of ks.slice(0, -1)) n = n[k] && typeof n[k] === 'object' ? n[k] : (n[k] = {});
   n[ks.at(-1)!] = v;
 };
-/** Every token MOGA itself defines (m3e-kit's and video's): these never travel. */
+/** Every token MOGA itself defines (M3 Expressive's and video's): these never travel. */
 const kitTokens = () =>
   MG.flattenTokens(
     MG.mergeTokens(
-      JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8')),
+      JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/m3e.json'), 'utf8')),
       JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/tokens.json'), 'utf8')),
     ),
   );
