@@ -7,9 +7,9 @@
 //   export default {
 //     description: '品牌主色在每个画面里至少占一成',
 //     severity: 'warn',            // error | warn | review (default warn)
-//     frames: true,                // paint each scene's middle frame (light; themes: ['light', 'dark'] for both)
-//     check({ doc, scenes, features, color, frames }) {
-//       return [{ scene: 'intro', message: '…', fix: '…' }];
+//     frames: true,                // paint each shot's middle frame (light; themes: ['light', 'dark'] for both)
+//     check({ doc, groups, features, color, frames }) {
+//       return [{ layer: 'intro', message: '…', fix: '…' }];
 //     },
 //   };
 //
@@ -22,6 +22,7 @@ import type { Issue } from '../core/lint.ts';
 import { contrastRatio, deltaE, hueFamily, layerBox, oklch } from '../core/design-features.ts';
 import { features, sceneFeatures, type Features } from '../core/taste-rules.ts';
 import type { Compiled, Severity } from '../core/types.ts';
+import { groupAtTime, groupOf, layerOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
 import { CODE_RULE_ID as ID, codeRuleDir as dirOf, describeRules, ruleFile } from './taste.ts';
 import type { Renderer, Theme } from './render.ts';
@@ -30,7 +31,8 @@ export { ruleFile as fileOf, describeRules };
 
 /** A painted frame, as the rule reads it. */
 export type Frame = {
-  scene: string;
+  /** The group on screen ("" for the composition itself). */
+  group: string;
   t: number;
   theme: Theme;
   width: number;
@@ -42,16 +44,17 @@ export type Frame = {
 };
 export type RuleInput = {
   doc: Compiled;
-  scenes: Compiled['scenes'];
-  /** Every feature of a layer (as features lists it), or of a scene with no layer. */
-  features(scene: string, layer?: string): Features;
+  /** The composition (id "") and its groups, each with its elements. */
+  groups: Compiled['groups'];
+  /** Every feature of an element (as features lists it), or of a group (or the composition, ""). */
+  features(element: string): Features;
   color: { oklch: typeof oklch; deltaE: typeof deltaE; contrast: typeof contrastRatio; family: (hex: string) => string };
   /** A layer's box at rest in composition pixels (text estimated), or null. */
-  box(scene: string, layer: string): { x: number; y: number; w: number; h: number } | null;
+  box(layer: string): { x: number; y: number; w: number; h: number } | null;
   /** The painted frames the rule asked for; empty when lint runs without rendering. */
   frames: Frame[];
 };
-export type Finding = { message: string; fix?: string; scene?: string; layer?: string; t?: number; severity?: Severity };
+export type Finding = { message: string; fix?: string; layer?: string; t?: number; severity?: Severity };
 export type CodeRule = {
   id: string;
   file: string;
@@ -104,7 +107,7 @@ export async function codeRules(p: Project): Promise<(CodeRule | { id: string; f
 
 async function paint(renderer: Renderer, tg: Target, c: Compiled, themes: Theme[], outDir: string): Promise<Frame[]> {
   const { PNG } = await import('pngjs');
-  const frames = c.scenes.map((s) => Math.round((s.startFrame + s.endFrame) / 2));
+  const frames = shots(c).map((s) => Math.round((s.startFrame + s.endFrame) / 2));
   const out: Frame[] = [];
   for (const theme of themes) {
     const files = await renderer.stills(tg, frames, { theme, outDir: path.join(outDir, 'lint-frames') });
@@ -112,10 +115,10 @@ async function paint(renderer: Renderer, tg: Target, c: Compiled, themes: Theme[
       const png = PNG.sync.read(fs.readFileSync(f.file));
       const sx = png.width / c.meta.width,
         sy = png.height / c.meta.height;
-      const scene = c.scenes.find((s) => f.frame >= s.startFrame && f.frame < s.endFrame)?.id ?? '';
+      const group = groupAtTime(c, f.frame / c.meta.fps).id;
       const data = new Uint8Array(png.data);
       out.push({
-        scene,
+        group,
         t: f.t,
         theme,
         width: png.width,
@@ -146,24 +149,19 @@ export async function runCodeRules(
   const issues: Issue[] = [];
   const wanted = new Set(rules.flatMap((r) => ('check' in r && r.frames && render ? r.frames : [])));
   const frames = wanted.size ? await paint(ctx.renderer, tg, c, [...wanted], ctx.outDir) : [];
-  const scene = (id: string) => {
-    const s = c.scenes.find((x) => x.id === id);
-    if (!s) throw new Error(`no scene "${id}"`);
-    return s;
-  };
   const base: Omit<RuleInput, 'frames'> = {
     doc: c,
-    scenes: c.scenes,
-    features: (sid, lid) => {
-      const s = scene(sid);
-      if (!lid) return sceneFeatures(c, s);
-      const l = s.layers.find((x) => x.id === lid);
-      if (!l) throw new Error(`no layer "${lid}" in scene "${sid}"`);
-      return features(c, s, l);
+    groups: c.groups,
+    features: (id) => {
+      const g = groupOf(c, id);
+      if (g) return sceneFeatures(c, g);
+      const l = layerOf(c, id);
+      if (!l) throw new Error(`no element "${id}"`);
+      return features(c, groupOf(c, l.group)!, l);
     },
     color: { oklch, deltaE, contrast: contrastRatio, family: (hex) => hueFamily(oklch(hex)) },
-    box: (sid, lid) => {
-      const l = scene(sid).layers.find((x) => x.id === lid);
+    box: (id) => {
+      const l = layerOf(c, id);
       const b = l ? layerBox(c, l) : null;
       return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null;
     },
@@ -190,7 +188,6 @@ export async function runCodeRules(
           severity: x.severity && SEVERITIES.includes(x.severity) ? x.severity : r.severity,
           message: x.message,
           fix: x.fix ?? r.description,
-          ...(x.scene ? { scene: x.scene } : {}),
           ...(x.layer ? { layer: x.layer } : {}),
           ...(typeof x.t === 'number' ? { t: x.t } : {}),
         });

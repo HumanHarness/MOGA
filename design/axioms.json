@@ -24,10 +24,11 @@
     {
       "id": "FR1",
       "fr": "Describe a video as editable data.",
-      "dp": "DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form.",
+      "dp": "DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form.",
       "level": 1,
       "modules": [
         "core/core.ts",
+        "core/migrate.ts",
         "core/eases.ts",
         "core/types.ts",
         "core/i18n.ts",

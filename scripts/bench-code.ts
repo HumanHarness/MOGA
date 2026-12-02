@@ -43,7 +43,7 @@ const port = (server.address() as { port: number }).port;
 const browser = await chromium.launch();
 try {
   for (const s of SCENES) {
-    const sc = c.scenes.find((x) => x.id === s.id)!;
+    const sc = c.groups.find((x) => x.id === s.id)!;
     const first = Math.round(sc.start * fps) + 1,
       last = Math.round(sc.end * fps) - 1;
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });

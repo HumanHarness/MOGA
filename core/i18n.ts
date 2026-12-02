@@ -3,9 +3,10 @@
 // (locales/<lang>.json: { "source": "translation" }), so a string shared by several layers or assets is
 // translated once and renaming a layer never orphans a translation.
 import type { Asset, Components, Doc, Layer, PropSchema } from './types.ts';
+import { migrate } from './migrate.ts';
 
 export type Messages = Record<string, string>;
-export type Where = { scene?: string; layer?: string; asset?: string; prop: string };
+export type Where = { layer?: string; asset?: string; prop: string };
 type Visit = (s: string, where: Where) => string;
 
 // "icon:label" and "icon|headline|supporting" items: the icon name stays, the words translate.
@@ -62,10 +63,10 @@ export function mapText(doc: Doc, components: Components, visit: Visit): Doc {
   return {
     ...doc,
     assets: Object.fromEntries(Object.entries(assets).map(([n, a]) => [n, mapLayer(a, undefined, components, { asset: n }, visit)])),
-    scenes: (doc.scenes || []).map((s) => ({
-      ...s,
-      layers: (s.layers || []).map((l) => mapLayer(l, l.use ? assets[l.use] : undefined, components, { scene: s.id, layer: l.id }, visit)),
-    })),
+    elements: migrate(doc).elements?.map(function each(l: Layer): Layer {
+      if (l.type === 'composition' && l.elements) return { ...l, elements: l.elements.map(each) };
+      return mapLayer(l, l.use ? assets[l.use] : undefined, components, { layer: l.id }, visit);
+    }),
   };
 }
 

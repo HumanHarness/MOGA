@@ -61,14 +61,14 @@ test('tool answers go in as compact JSON, and a long one is cut with how to ask 
 });
 
 test("an edit's answer leaves out the document it saved and keeps what lint found and the reminder", () => {
-  const answer = { version: 1, meta: { title: 't' }, scenes: [{ id: 'a', layers: [] }], lint: { errors: 0, warnings: 1, issues: [] }, reminder: 'r' };
+  const answer = { version: 2, meta: { title: 't' }, elements: [{ id: 'a', type: 'text' }], lint: { errors: 0, warnings: 1, issues: [] }, reminder: 'r' };
   assert.deepEqual(JSON.parse(compactResult('set_props', JSON.stringify(answer, null, 2))), {
-    saved: '1 scenes (get_composition reads it)',
+    saved: '1 elements (get_composition reads it)',
     lint: { errors: 0, warnings: 1, issues: [] },
     reminder: 'r',
   });
   // reading a composition keeps it whole
-  const doc = { version: 1, scenes: [{ id: 'a' }] };
+  const doc = { version: 2, elements: [{ id: 'a' }] };
   assert.deepEqual(JSON.parse(compactResult('get_composition', JSON.stringify(doc))), doc);
 });
 

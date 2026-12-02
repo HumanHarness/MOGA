@@ -95,17 +95,20 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
   // the composition comes as an index of what is in it now, with the assets and token values it uses
-  assert.match(prompt, /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\nintro 0–2\.667s\n  kicker \(rect\) \/scenes\/0\/layers\/0 /);
-  assert.match(prompt, /\n  cta \(ctaButton\) \/scenes\/2\/layers\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
+  assert.match(
+    prompt,
+    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  intro \(composition\) \/elements\/0 0–2\.667s[^\n]*\n    kicker \(rect\) \/elements\/0\/elements\/0 /,
+  );
+  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" scene="action" scene-time="0.867">/);
-  assert.match(prompt, /<layer id="cta" scene="action" path="\/scenes\/2\/layers\/1">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" in="action" time-in-it="0.867">/);
+  assert.match(prompt, /<layer id="cta" path="\/elements\/2\/elements\/1">\{"use":"ctaButton","props":\{"y":620\}/);
   assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
-  assert.match(prompt, /<mention kind="layer" composition="teaser">\n  <layer id="cta" scene="action" path="\/scenes\/2\/layers\/1">/);
+  assert.match(prompt, /<mention kind="layer" composition="teaser">\n  <layer id="cta" path="\/elements\/2\/elements\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
@@ -141,7 +144,7 @@ test('a second message goes on from the conversation as the model read it: same 
 
 test('a change the person made between turns reaches the agent as the lines that changed', async () => {
   const [chat] = await run('list_chats', {});
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { y: 777 } });
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: 777 } });
   seen.length = 0;
   await run('chat_send', { chat: chat.id, text: '再看看' });
   const prompt = seen[0].body.messages.at(-1).content;

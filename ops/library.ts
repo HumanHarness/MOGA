@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Attempt, Doc, Layer, NoteReply, Scene } from '../core/types.ts';
+import type { Asset, Attempt, Doc, DocV1, Layer, NoteReply, Scene } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 import { relPath, toSlashes } from './rel.ts';
@@ -178,6 +178,39 @@ const trackScenes = (parts: Part[]): Scene[] => {
   return out;
 };
 
+/**
+ * The shots of a document as the library keeps them (a snapshot's or a template's pieces): each nested composition,
+ * and the composition itself when it shows elements of its own, with its window and the elements it holds directly
+ * (the compositions nested in it are shots of their own). A nested composition comes back as one with migrate().
+ */
+export function shotScenes(doc: Doc, c: MG.Compiled): Scene[] {
+  return MG.shots(c).map((g) => shotScene(doc, c, g));
+}
+export function shotScene(doc: Doc, c: MG.Compiled, g: MG.CompiledGroup): Scene {
+  const raw = g.id ? (MG.findElement(doc, g.id)?.el ?? { id: g.id }) : undefined;
+  const own = (raw ? raw.elements : doc.elements) || [];
+  return {
+    id: g.id || 'main',
+    start: +g.start.toFixed(4),
+    end: +g.end.toFixed(4),
+    ...(raw?.transition ? { transition: raw.transition } : {}),
+    ...(raw
+      ? raw.background !== undefined
+        ? { background: raw.background }
+        : {}
+      : doc.meta?.background !== undefined
+        ? { background: doc.meta.background }
+        : {}),
+    ...((raw ? raw.camera : doc.camera) ? { camera: raw ? raw.camera : doc.camera } : {}),
+    layers: own.filter((l) => !MG.isGroup(l)),
+  };
+}
+/** The shot an element is in. */
+const shotOf = (c: MG.Compiled, id: string): MG.CompiledGroup | undefined => {
+  const l = MG.layerOf(c, id);
+  return l ? MG.groupOf(c, l.group) : undefined;
+};
+
 export class Library {
   private project: Project;
   constructor(project: Project) {
@@ -311,28 +344,26 @@ export class Library {
     if (!i.composition) throw new Error(`scope ${i.scope} needs composition`);
     const doc = this.project.get('compositions', i.composition);
     const c = MG.compile({ ...doc, assets: { ...assets, ...doc.assets } }, this.project.tokens());
-    const timed = (s: Scene) => {
-      const k = c.scenes.find((x) => x.id === s.id)!;
-      return { ...s, start: +k.start.toFixed(4), end: +k.end.toFixed(4) };
-    };
-    const scenes = doc.scenes || [];
-    const sceneById = (id?: string) => {
-      const s = scenes.find((x) => x.id === id);
-      if (!s) throw new Error(`scene "${id}" not found in ${i.composition}`);
-      return s;
+    const scene = (g: MG.CompiledGroup) => shotScene(doc, c, g);
+    const groupById = (id?: string) => {
+      const g = id === undefined ? undefined : MG.groupOf(c, id === 'main' ? '' : id);
+      if (!g) throw new Error(`composition "${id}" is not nested in ${i.composition}`);
+      return g;
     };
     const used = (ls: Layer[]) => Object.fromEntries(ls.filter((l) => l.use && assets[l.use]).map((l) => [l.use!, assets[l.use!]]));
+    const all = MG.docLayers(doc).map((x) => x.layer);
     switch (i.scope) {
       case 'composition': {
         const { notes: _n, ...rest } = doc;
-        return { ...base, snapshot: { ...rest, assets: used(scenes.flatMap((s) => s.layers || [])) } };
+        return { ...base, snapshot: { ...rest, assets: used(all) } };
       }
       case 'scene': {
-        const s = sceneById(i.scene);
+        const g = groupById(i.scene);
+        const sc = scene(g);
         return {
           ...base,
-          snapshot: { meta: doc.meta, scene: timed(s), assets: used(s.layers || []) },
-          hash: fingerprint((s.layers || []).map((l) => layerLook(l, assets))),
+          snapshot: { meta: doc.meta, scene: sc, assets: used(sc.layers || []) },
+          hash: fingerprint((sc.layers || []).map((l) => layerLook(l, assets))),
         };
       }
       case 'range':
@@ -340,42 +371,47 @@ export class Library {
         const from = i.scope === 'frame' ? (i.t ?? 0) : (i.from ?? 0);
         const to = i.scope === 'frame' ? from : (i.to ?? MG.duration(c));
         if (to < from) throw new Error('to must not be before from');
-        const live = c.scenes.filter((s) => s.end > from && s.start <= to).map((s) => sceneById(s.id));
-        const scene = i.scene ?? (i.scope === 'frame' ? live[live.length - 1]?.id : undefined);
+        const live = MG.shots(c).filter((s) => s.end > from && s.start <= to);
+        const at = i.scope === 'frame' ? MG.groupAtTime(c, from) : undefined;
+        const scene = i.scene ?? (at?.id || undefined);
+        const scs = live.map((scene_) => shotScene(doc, c, scene_));
         return {
           ...base,
           ...(scene ? { scene } : {}),
-          snapshot: { meta: doc.meta, from, to, scenes: live.map(timed), assets: used(live.flatMap((s) => s.layers || [])) },
+          snapshot: { meta: doc.meta, from, to, scenes: scs, assets: used(scs.flatMap((s) => s.layers || [])) },
         };
       }
       case 'layer': {
-        const s = sceneById(i.scene);
-        const l = (s.layers || []).find((x) => x.id === i.layer);
-        if (!l) throw new Error(`layer "${i.layer}" not found in scene "${s.id}"`);
+        const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
+        const l = kl && all.find((x) => x.id === kl.id);
+        if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
+        const g = shotOf(c, kl.id)!;
+        const sc = scene(g);
         // part of the element's time: keep it on the film's clock and on the element's own
         let local: { from: number; to: number } | undefined;
         if (i.from !== undefined) {
-          const k = c.scenes.find((x) => x.id === s.id)!;
-          const kl = k.layers.find((x) => x.id === l.id);
-          const first = kl?.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
-          const start = k.start + Math.min(first, 0);
+          const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
+          const start = kl.start + Math.min(first, 0);
           const to = i.to ?? i.from;
-          if (i.from < start - 1e-3 || to > k.end + 1e-3 || to < i.from)
-            throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+k.end.toFixed(3)} s)`);
+          if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
+            throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
           local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
         }
         return {
           ...base,
+          ...(g.id ? { scene: g.id } : {}),
           ...(local ? { local } : {}),
           track: trackOf(l),
-          snapshot: { meta: doc.meta, scene: s.id, layer: l, context: timed(s), assets: used(s.layers || []) },
+          snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
           hash: fingerprint(layerLook(l, assets)),
         };
       }
       case 'track': {
-        if (!i.track) throw new Error('scope track needs track (an asset name, or a layer id for inline layers)');
-        const parts = scenes.flatMap((s) => (s.layers || []).filter((l) => trackOf(l) === i.track).map((l) => ({ scene: timed(s), layer: l })));
-        if (!parts.length) throw new Error(`no layer in ${i.composition} is on track "${i.track}"`);
+        if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
+        const parts = MG.layersOf(c)
+          .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
+          .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
+        if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
         const ls = parts.map((p) => p.layer);
         return {
           ...base,
@@ -442,8 +478,8 @@ export class Library {
     let scenes: Scene[];
     if (e.scope === 'composition') {
       kind = 'composition';
-      const c = MG.compile(s as Doc, this.project.tokens());
-      scenes = c.scenes.map((k) => ({ ...(s.scenes as Scene[]).find((x) => x.id === k.id)!, start: +k.start.toFixed(4), end: +k.end.toFixed(4) }));
+      const doc = MG.migrate(s as Doc);
+      scenes = shotScenes(doc, MG.compile(doc, this.project.tokens()));
     } else if (e.scope === 'scene') {
       kind = 'clip';
       scenes = [shift(s.scene, s.scene.start)];
@@ -470,45 +506,58 @@ export class Library {
   }
 }
 
-/** Put a template into a document at a time. A clip or composition inserts its scenes and pushes later ones back;
- *  a track lays its layers onto the scenes already there. Returns the new document. */
+/** Put a template into a document at a time. A clip or composition comes in as compositions nested from that time,
+ *  and the elements and compositions that started at or after it move back by its length; a track lays its elements
+ *  into the composition on screen there. Returns the new document. */
 export function applyTemplate(doc: Doc, t: Template, at: number, fps: number): Doc {
-  const d = structuredClone(doc);
-  const scenes = d.scenes || [];
-  const ids = new Set(scenes.flatMap((s) => [s.id, ...(s.layers || []).map((l) => s.id + '/' + l.id)]));
-  const fresh = (id: string, taken: (x: string) => boolean) => {
+  const d = MG.migrate(structuredClone(doc));
+  d.elements ??= [];
+  const ids = new Set(MG.elementIds(d));
+  const fresh = (id: string) => {
     let n = id,
       k = 2;
-    while (taken(n)) n = `${id}-${k++}`;
+    while (ids.has(n)) n = `${id}-${k++}`;
+    ids.add(n);
     return n;
   };
-  const sec = (v: Scene['start']) => MG.toFrames(v, fps, doc.meta?.bpm) / fps;
+  const sec = (v: Scene['start']) => MG.toFrames(v, fps, d.meta?.bpm) / fps;
+  // written in whole frames, so nothing lands between frames
+  const f = (x: number) => `${Math.round(x * fps)}f`;
+  // a template's own elements may share ids with this document's: renamed, with the elements that name them
+  const take = (ls: Layer[]): Layer[] => {
+    const names = new Map(ls.map((l) => [l.id, fresh(l.id)]));
+    return ls.map((l) => ({
+      ...structuredClone(l),
+      id: names.get(l.id)!,
+      ...(l.clicks ? { clicks: names.get(l.clicks) ?? l.clicks } : {}),
+      ...(l.on ? { on: names.get(l.on) ?? l.on } : {}),
+    }));
+  };
+  const c = MG.compile(d, {});
   if (t.kind === 'track') {
     for (const part of t.scenes) {
       const when = at + (part.start as number);
-      const host = scenes.find((s) => sec(s.start) <= when + 1e-6 && when < sec(s.end) - 1e-6);
-      if (!host) throw new Error(`no scene covers ${when.toFixed(2)} s for the track's part from "${part.id}"`);
-      for (const l of part.layers || []) {
-        const id = fresh(l.id, (x) => ids.has(host.id + '/' + x));
-        ids.add(host.id + '/' + id);
-        host.layers = [...(host.layers || []), { ...l, id }];
-      }
+      const host = MG.groupAtTime(c, when);
+      const list = host.id ? MG.findElement(d, host.id)!.el.elements! : d.elements;
+      const from = when - host.start;
+      list.push(...take(part.layers || []).map((l) => ({ ...l, start: f(from), end: f(from + (part.end as number) - (part.start as number)) })));
     }
     return d;
   }
-  // scenes at or after the insertion point move back by the template's length
-  const cut = scenes.findIndex((s) => sec(s.start) >= at - 1e-6);
-  const where = cut < 0 ? scenes.length : cut;
-  const start = where < scenes.length ? sec(scenes[where].start) : scenes.length ? sec(scenes[scenes.length - 1].end) : 0;
-  // written in whole frames, so nothing lands between frames
-  const f = (sec: number) => `${Math.round(sec * fps)}f`;
-  const moved = scenes.slice(where).map((s) => ({ ...s, start: f(sec(s.start) + t.duration), end: f(sec(s.end) + t.duration) }));
-  const added = t.scenes.map((s) => {
-    const id = fresh(s.id, (x) => ids.has(x));
-    ids.add(id);
-    return { ...structuredClone(s), id, start: f(start + (s.start as number)), end: f(start + (s.end as number)) };
+  // what starts at or after the insertion point moves back by the template's length
+  for (const l of d.elements)
+    if (l.start !== undefined && sec(l.start) >= at - 1e-6) {
+      l.start = f(sec(l.start) + t.duration);
+      if (l.end !== undefined) l.end = f(sec(l.end) + t.duration);
+    }
+  const added = t.scenes.map((s): Layer => {
+    const { id, start, end, layers, ...rest } = structuredClone(s);
+    return { id: fresh(id), type: 'composition', ...rest, start: f(at + (start as number)), end: f(at + (end as number)), elements: take(layers || []) };
   });
-  d.scenes = [...scenes.slice(0, where), ...added, ...moved];
+  // in place in the timeline: before the first that starts after it, on top of what starts earlier
+  const k = d.elements.findIndex((l) => l.start !== undefined && sec(l.start) >= at + t.duration - 1e-6);
+  d.elements.splice(k < 0 ? d.elements.length : k, 0, ...added);
+  d.meta = { ...d.meta, duration: f(Math.max(MG.duration(c), at) + t.duration) };
   return d;
 }
 
@@ -525,15 +574,21 @@ export function repeats(doc: Doc, assets: Record<string, Asset>, bad: Example[])
     out.push({ example: e, scene, layer });
   };
   const tracks = new Map<string, Layer[]>();
-  for (const s of doc.scenes || []) {
-    const ls = s.layers || [];
-    hit(fingerprint(ls.map((l) => layerLook(l, assets))), s.id);
+  const walk = (ls: Layer[], scene?: string) => {
+    const own = ls.filter((l) => !MG.isGroup(l));
+    if (scene !== undefined) hit(fingerprint(own.map((l) => layerLook(l, assets))), scene);
     for (const l of ls) {
-      hit(fingerprint(layerLook(l, assets)), s.id, l.id);
+      if (MG.isGroup(l)) {
+        walk(l.elements!, l.id);
+        continue;
+      }
+      hit(fingerprint(layerLook(l, assets)), scene, l.id);
       tracks.set(trackOf(l), [...(tracks.get(trackOf(l)) || []), l]);
-      if (l.use && assets[l.use]) hit(fingerprint(assets[l.use]), s.id, l.id);
+      if (l.use && assets[l.use]) hit(fingerprint(assets[l.use]), scene, l.id);
     }
-  }
+  };
+  const d = MG.migrate(doc);
+  walk(d.elements || [], (d.elements || []).some((l) => MG.isGroup(l)) ? undefined : 'main');
   for (const ls of tracks.values()) hit(fingerprint(ls.map((l) => layerLook(l, assets))));
   return out;
 }
@@ -545,12 +600,12 @@ export function regressionDoc(e: Example): Doc | null {
   const shift = (sc: Scene, by: number): Scene => ({ ...sc, start: +((sc.start as number) - by).toFixed(4), end: +((sc.end as number) - by).toFixed(4) });
   const first = (scs: Scene[]) => scs.map((x, k) => (k === 0 && x.transition ? (({ transition: _t, ...r }) => r)(x) : x));
   let scenes: Scene[];
-  if (e.scope === 'composition') return { ...s, notes: [] };
+  if (e.scope === 'composition') return MG.migrate({ ...s, notes: [] });
   if (e.scope === 'scene') scenes = [shift(s.scene, s.scene.start)];
   else if (e.scope === 'layer') scenes = [shift(s.context, s.context.start)];
   else if (e.scope === 'range' || e.scope === 'frame') scenes = (s.scenes as Scene[]).map((x) => shift(x, (s.scenes as Scene[])[0].start as number));
   else {
     scenes = trackScenes(s.parts);
   }
-  return { meta: s.meta, scenes: first(scenes), assets: s.assets, notes: [] };
+  return MG.migrate({ meta: s.meta, scenes: first(scenes), assets: s.assets, notes: [] } as DocV1);
 }

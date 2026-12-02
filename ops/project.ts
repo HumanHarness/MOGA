@@ -167,7 +167,9 @@ export class Project {
   get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(`${kind === 'assets' ? 'asset' : 'composition'} "${name}" not found`);
-    const v = readJSON(f);
+    let v = readJSON(f);
+    // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
+    if (kind === 'compositions') v = MG.migrate(v);
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
@@ -280,9 +282,9 @@ export class Project {
   }
   assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile(this.withTaste({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }), this.tokens());
+    const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
-    for (const seg of c.scenes[0].layers[0].anim) {
+    for (const seg of c.groups[0].layers[0].anim) {
       const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
       const t = tokens[String(ref).slice(1, -1)];
       settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
@@ -290,9 +292,10 @@ export class Project {
     const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
     return this.withTaste({
-      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
+      version: MG.DOC_VERSION,
+      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
-      scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
+      elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
     });
   }
   compiled(target: Target): Compiled {

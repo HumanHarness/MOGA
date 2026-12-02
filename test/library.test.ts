@@ -13,29 +13,29 @@ const run = (name: string, input: Record<string, unknown>): Promise<any> => regi
 test('timeline groups layers into tracks by the asset they show', async () => {
   const t = await run('timeline', { composition: 'teaser' });
   assert.deepEqual(
-    t.scenes.map((s: any) => s.id),
+    t.compositions.map((s: any) => s.id),
     ['intro', 'team', 'action', 'endcard'],
   );
   const title = t.tracks.find((x: any) => x.track === 'title');
   assert.deepEqual(
-    title.parts.map((p: any) => p.layer),
+    title.parts.map((p: any) => p.element),
     ['headline', 'ask', 'logo'],
   );
   assert.equal(t.tracks.find((x: any) => x.track === 'botCard').parts.length, 3);
 });
 
 test('a layer reads as it is written: an inline one as JSON, a code layer as its page', async () => {
-  const kicker = await run('read_item', { kind: 'layer', name: 'teaser#intro#kicker' });
+  const kicker = await run('read_item', { kind: 'layer', name: 'teaser#kicker' });
   assert.equal(kicker.language, 'json');
   assert.equal(JSON.parse(kicker.text).id, 'kicker');
   assert.equal(kicker.title, 'kicker');
   const html = '<canvas id="c"></canvas><script>window.seek = () => {};</script>';
-  const added = await run('add_code', { composition: 'teaser', scene: 'intro', html });
-  const code = await run('read_item', { kind: 'layer', name: `teaser#intro#${added.layer}` });
+  const added = await run('add_code', { composition: 'teaser', into: 'intro', html });
+  const code = await run('read_item', { kind: 'layer', name: `teaser#${added.element}` });
   assert.equal(code.language, 'html');
   assert.equal(code.text, html);
-  await assert.rejects(run('read_item', { kind: 'layer', name: 'teaser#intro#nope' }), /no layer "nope"/);
-  await assert.rejects(run('read_item', { kind: 'layer', name: 'kicker' }), /<composition>#<scene>#<layer>/);
+  await assert.rejects(run('read_item', { kind: 'layer', name: 'teaser#nope' }), /no element "nope"/);
+  await assert.rejects(run('read_item', { kind: 'layer', name: 'kicker' }), /<composition>#<element>/);
 });
 
 test('a track of a nested composition names it, so the Studio can open it', async () => {
@@ -46,7 +46,7 @@ test('a track of a nested composition names it, so the Studio can open it', asyn
     patch: [
       {
         op: 'add',
-        path: '/scenes/0/layers/-',
+        path: '/elements/0/elements/-',
         value: { id: 'slash', type: 'composition', props: { composition: 'teaser-slash', x: 960, y: 540, w: 480, h: 270 } },
       },
     ],
@@ -55,20 +55,21 @@ test('a track of a nested composition names it, so the Studio can open it', asyn
   assert.equal(nested.composition, 'teaser-slash');
 });
 
-test('a track moves among the layers of every scene it is in: forward, back, front, back of all', async () => {
-  const order = async (scene: string) =>
-    (await run('get_composition', { name: 'teaser' })).scenes.find((s: any) => s.id === scene).layers.map((l: any) => l.use ?? l.id);
-  const before = await order('intro');
-  const k = before.indexOf('title');
-  await run('move_track', { composition: 'teaser', track: 'title', to: 'front' });
-  assert.equal((await order('intro')).at(-1), 'title');
-  assert.equal((await order('endcard')).at(-1), 'title');
-  await run('move_track', { composition: 'teaser', track: 'title', to: 'backward' });
-  assert.equal((await order('intro')).at(-2), 'title');
-  await run('move_track', { composition: 'teaser', track: 'title', to: 'back' });
-  assert.equal((await order('intro'))[0], 'title');
-  await assert.rejects(run('move_track', { composition: 'teaser', track: 'nope', to: 'front' }), /not in teaser/);
-  assert.ok(k >= 0);
+test('an element moves among the elements of the composition it is in, or into another nested one', async () => {
+  const order = async (into: string) =>
+    (await run('get_composition', { name: 'teaser' })).elements.find((s: any) => s.id === into).elements.map((l: any) => l.id);
+  assert.ok((await order('intro')).includes('headline'));
+  await run('move_element', { composition: 'teaser', element: 'headline', to: 'front' });
+  assert.equal((await order('intro')).at(-1), 'headline');
+  await run('move_element', { composition: 'teaser', element: 'headline', to: 'backward' });
+  assert.equal((await order('intro')).at(-2), 'headline');
+  await run('move_element', { composition: 'teaser', element: 'headline', to: 'back' });
+  assert.equal((await order('intro'))[0], 'headline');
+  await run('move_element', { composition: 'teaser', element: 'headline', into: 'team' });
+  assert.equal((await order('team')).at(-1), 'headline');
+  await run('move_element', { composition: 'teaser', element: 'headline', into: 'intro' });
+  await assert.rejects(run('move_element', { composition: 'teaser', element: 'intro', into: 'intro' }), /into itself/);
+  await assert.rejects(run('move_element', { composition: 'teaser', element: 'nope', to: 'front' }), /not in teaser/);
 });
 
 test('every scope can be judged, and the snapshot keeps exactly what was judged', async () => {
@@ -116,11 +117,14 @@ test('a bad element that comes back unchanged fails lint; changing it clears the
   );
   // the same element in another composition is caught too
   const doc = await run('get_composition', { name: 'teaser' });
-  const action = doc.scenes.find((s: any) => s.id === 'action');
-  await run('put_composition', { name: 'copy', composition: { ...doc, notes: [], scenes: [{ ...action, start: 0, end: 2 }] } });
+  const action = doc.elements.find((s: any) => s.id === 'action');
+  await run('put_composition', {
+    name: 'copy',
+    composition: { ...doc, notes: [], meta: { ...doc.meta, duration: 2 }, elements: [{ ...action, start: 0, end: 2 }] },
+  });
   assert.ok((await run('lint', { composition: 'copy', render: false })).issues.some((x: any) => x.rule === 'example/repeat'));
-  const cta = action.layers.findIndex((l: any) => l.id === 'cta');
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { y: action.layers[cta].props.y + 40 } });
+  const cta = action.elements.findIndex((l: any) => l.id === 'cta');
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { y: action.elements[cta].props.y + 40 } });
   assert.deepEqual(await repeat(), []);
   const open = await run('check_examples', { composition: 'teaser' });
   assert.ok(open.open.some((x: any) => x.id === e.id));
@@ -153,7 +157,7 @@ test('a good layer becomes an asset; a good scene becomes a clip template that i
   );
   const out = await run('use_template', { template: 'cardTrio', composition: 'teaser', at: 8 });
   assert.deepEqual(
-    out.scenes.map((s: any) => [s.id, s.start, s.end]),
+    out.elements.map((s: any) => [s.id, s.start, s.end]),
     [
       ['intro', 0, 2.667],
       ['team', 2.667, 5.333],
@@ -175,7 +179,7 @@ test('a good track becomes a track template laid onto existing scenes', async ()
     composition: { meta: { width: 1920, height: 1080, fps: 30 }, scenes: [{ id: 'a', start: 0, end: 12, layers: [] }] },
   });
   await run('use_template', { template: 'subs', composition: 'blank', at: 0 });
-  const layers = (await run('get_composition', { name: 'blank' })).scenes[0].layers;
+  const layers = (await run('get_composition', { name: 'blank' })).elements;
   assert.deepEqual(
     layers.map((l: any) => [l.id, l.use]),
     [
@@ -286,7 +290,7 @@ test('marks are scored on the library dimensions, and feedback phrases are linke
 
 test('part of an element is judged on both clocks: the film and the element itself', async () => {
   const t = await run('timeline', { composition: 'teaser' });
-  const p = t.tracks.flatMap((x: any) => x.parts).find((x: any) => x.scene === 'team');
+  const p = t.tracks.flatMap((x: any) => x.parts).find((x: any) => x.in === 'team');
   const from = +(p.start + 0.5).toFixed(3),
     to = +(p.start + 1).toFixed(3);
   const e = await run('mark_example', {
@@ -294,21 +298,21 @@ test('part of an element is judged on both clocks: the film and the element itse
     scope: 'layer',
     composition: 'teaser',
     scene: 'team',
-    layer: p.layer,
+    layer: p.element,
     from,
     to,
     note: '这半秒抖',
     still: false,
   });
   assert.deepEqual(e.local, { from: 0.5, to: 1 });
-  assert.match((await run('list_examples', {})).find((x: any) => x.id === e.id).address, new RegExp(`/team/${p.layer}@`));
+  assert.match((await run('list_examples', {})).find((x: any) => x.id === e.id).address, new RegExp(`/team/${p.element}@`));
   await assert.rejects(
     run('mark_example', {
       verdict: 'bad',
       scope: 'layer',
       composition: 'teaser',
       scene: 'team',
-      layer: p.layer,
+      layer: p.element,
       from: p.end + 1,
       to: p.end + 2,
       note: 'x',

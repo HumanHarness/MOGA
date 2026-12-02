@@ -29,6 +29,8 @@ import {
   type Skill,
   type Template,
   type Timeline,
+  type TimelineAnswer,
+  timelineOf,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
@@ -274,7 +276,7 @@ export async function refresh() {
   // the library's lists are the project's, open tab or not: a video imported into a project with no composition yet is
   // in the @ list at once
   const [tl, ex, tp, rf, dm, ph, md] = await Promise.all([
-    target ? op<Timeline>('timeline', target, s) : Promise.resolve(null),
+    target ? op<TimelineAnswer>('timeline', target, s).then(timelineOf) : Promise.resolve(null),
     op<Example[]>('list_examples', {}, s),
     op<Template[]>('list_templates', {}, s),
     op<Reference[]>('list_references', {}, s).catch(() => [] as Reference[]),

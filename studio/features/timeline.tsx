@@ -1225,7 +1225,16 @@ async function moveTrack(track: string, to: string) {
   const c = composition();
   if (!c) return;
   const w = here();
-  await op('move_track', { composition: c, track, to });
+  // every element of the track, each among the elements of the composition it is in, in one change
+  const elements = [
+    ...new Set(
+      timeline()
+        ?.tracks.find((x) => x.track === track)
+        ?.parts.map((p) => p.layer) ?? [],
+    ),
+  ];
+  if (!elements.length) return;
+  await op('move_element', { composition: c, elements, to });
   await w.run(refresh);
 }
 

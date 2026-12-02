@@ -7,6 +7,7 @@ import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
 import { checkRules, regressions } from '../core/taste-rules.ts';
 import { translate } from '../core/i18n.ts';
 import type { Compiled, Note } from '../core/types.ts';
+import { layersOf, shots } from '../core/core.ts';
 import type { Project, Target } from './project.ts';
 import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
@@ -38,35 +39,33 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
   }
 }
 
-/** What is on screen at time t: the scene, and every visible layer with its box in composition pixels (topmost
- * last), optionally only those overlapping a region. The agent's way to find "which element is that, there". */
+/** What is on screen at time t: every visible element with its box in composition pixels (topmost last) and the
+ * group it is in, optionally only those overlapping a region. The agent's way to find "which element is that, there". */
 export async function layersAt(
   renderer: Renderer,
   tg: Target,
   t: number,
   region?: { x: number; y: number; w: number; h: number },
-): Promise<{ scene: string; layers: { layer: string; scene: string; box: { x: number; y: number; w: number; h: number } }[] }> {
+): Promise<{ layers: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] }> {
   const p = await renderer.page(tg, 'light');
   try {
     return await p.evaluate(
       ({ t, r }) => {
         window.renderFrame(t);
         const stage = document.getElementById('stage')!.getBoundingClientRect();
-        const out: { layer: string; scene: string; box: { x: number; y: number; w: number; h: number } }[] = [];
-        let scene = '';
-        for (const s of document.querySelectorAll<HTMLElement>('.scene')) {
+        const out: { layer: string; group?: string; box: { x: number; y: number; w: number; h: number } }[] = [];
+        for (const s of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
           if (s.style.display === 'none') continue;
-          scene = s.dataset.scene || scene;
-          for (const l of s.querySelectorAll<HTMLElement>('.layer')) {
+          for (const l of [...s.querySelectorAll<HTMLElement>('.layer')].filter((x) => x.closest('.scene') === s)) {
             const b = l.getBoundingClientRect();
             const cs = getComputedStyle(l);
             if (!l.dataset.layer || !b.width || !b.height || cs.opacity === '0' || cs.visibility === 'hidden') continue;
             const box = { x: Math.round(b.left - stage.left), y: Math.round(b.top - stage.top), w: Math.round(b.width), h: Math.round(b.height) };
             if (r && !(box.x < r.x + r.w && box.x + box.w > r.x && box.y < r.y + r.h && box.y + box.h > r.y)) continue;
-            out.push({ layer: l.dataset.layer, scene: s.dataset.scene || '', box });
+            out.push({ layer: l.dataset.layer, ...(s.dataset.group ? { group: s.dataset.group } : {}), box });
           }
         }
-        return { scene, layers: out };
+        return { layers: out };
       },
       { t, r: region ?? null },
     );
@@ -75,10 +74,11 @@ export async function layersAt(
   }
 }
 
-// frames worth looking at: `per` points through each scene, the last one on the scene's final frame
+// frames worth looking at: `per` points through each shot (each group, and the composition when it has elements of its
+// own or no groups), the last one on its final frame
 export function keyFrames(c: Compiled, per = 2): number[] {
   const fs_: number[] = [];
-  for (const s of c.scenes)
+  for (const s of shots(c))
     for (let i = 1; i <= per; i++) fs_.push(i === per ? s.endFrame - 1 : Math.round(s.startFrame + ((s.endFrame - s.startFrame) * i) / per));
   return [...new Set(fs_)].sort((a, b) => a - b);
 }
@@ -94,21 +94,19 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
     product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
   });
   // a project component the stage could not be given: its source does not build
-  for (const s of c.scenes)
-    for (const l of s.layers) {
-      const tag = String(l.props.tag ?? '');
-      if (l.type !== 'component' || c.doc.components?.[tag] || components[tag]?.['x-moga-source'] !== 'project') continue;
-      const why = buildError(ctx.project.dir, tag);
-      if (why)
-        issues.push({
-          rule: 'component/build',
-          severity: RULES['component/build'].sev,
-          message: why,
-          fix: `Fix components/${tag}/ (put_component), then preview_component ${tag}.`,
-          scene: s.id,
-          layer: l.id,
-        });
-    }
+  for (const l of layersOf(c)) {
+    const tag = String(l.props.tag ?? '');
+    if (l.type !== 'component' || c.doc.components?.[tag] || components[tag]?.['x-moga-source'] !== 'project') continue;
+    const why = buildError(ctx.project.dir, tag);
+    if (why)
+      issues.push({
+        rule: 'component/build',
+        severity: RULES['component/build'].sev,
+        message: why,
+        fix: `Fix components/${tag}/ (put_component), then preview_component ${tag}.`,
+        layer: l.id,
+      });
+  }
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
@@ -118,11 +116,10 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   if (i.lang && i.lang !== ctx.project.sourceLang) {
     const source = i.asset ? ctx.project.assetDocSource(i.asset) : ctx.project.stageDoc(i.composition || '');
     for (const [s, where] of translate(source, ctx.project.components(), ctx.project.messages(i.lang)).missing)
-      for (const w of where.filter((x) => x.scene || i.asset))
+      for (const w of where.filter((x) => x.layer || i.asset))
         issues.push({
           rule: 'i18n/missing',
           severity: RULES['i18n/missing'].sev,
-          scene: w.scene,
           layer: w.layer,
           message: `${w.prop}: "${s.slice(0, 32)}" has no ${i.lang} translation, so it shows in ${ctx.project.sourceLang}`,
           fix: `put_strings { lang: "${i.lang}", strings: { ${JSON.stringify(s)}: "…" } }`,
@@ -131,18 +128,18 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   issues.push(...badExamples(ctx, i));
   if (i.render !== false) {
     const fps = c.meta.fps;
-    const ts = c.scenes.flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
+    const ts = shots(c).flatMap((s) => [Math.round((s.startFrame + s.endFrame) / 2) / fps, (s.endFrame - 1) / fps]);
     // the frame a pointer presses its target, where interaction/cursor-target looks at the hotspot
-    for (const s of c.scenes)
+    for (const s of c.groups)
       for (const l of s.layers) {
         const t = l.clicks ? s.layers.find((x) => x.id === l.clicks) : undefined;
         const at = t ? pressAt(t) : null;
-        if (at !== null) ts.push(s.start + at);
+        if (at !== null) ts.push(t!.start + at);
       }
-    const seen = new Set(issues.map((x) => x.rule + x.scene + x.layer));
+    const seen = new Set(issues.map((x) => x.rule + x.layer));
     for (const theme of ['light', 'dark'] as const)
       for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
-        const k = x.rule + x.scene + x.layer;
+        const k = x.rule + x.layer;
         if (!seen.has(k)) {
           seen.add(k);
           issues.push({ ...x, theme });

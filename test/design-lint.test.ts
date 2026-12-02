@@ -30,8 +30,8 @@ test('colour is measured in OKLCH, with families a person would name', () => {
 });
 
 test('every layer carries its colour and place, every scene its palette, fill and type scale', async () => {
-  const team = await run('features', { composition: 'teaser', scene: 'team' });
-  const card = team.find((x: any) => x.layer === 'card1').features;
+  const team = await run('features', { composition: 'teaser', element: 'team' });
+  const card = team.find((x: any) => x.element === 'card1').features;
   assert.equal(card['color.token'], 'md.sys.color.primary');
   assert.equal(card['color.family'], 'blue');
   assert.equal(card['color.brandDistance'], 0);
@@ -39,20 +39,20 @@ test('every layer carries its colour and place, every scene its palette, fill an
   assert.ok(card['layout.edge'] > 200 && card['layout.gap'] > 0);
   assert.ok(card['scene.fill'] > 0.2 && card['scene.fill'] < 0.5);
   // a label on its card is read against the card, not the page
-  const label = team.find((x: any) => x.layer === 'label1').features;
+  const label = team.find((x: any) => x.element === 'label1').features;
   assert.ok(label['color.contrast'] > 4.5);
   assert.equal(label['color.brandDistance'], undefined); // a neutral text is never "off-brand"
-  const intro = await run('features', { composition: 'teaser', scene: 'intro', layer: 'headline' });
+  const intro = await run('features', { composition: 'teaser', element: 'headline' });
   assert.ok(intro[0].features['scene.typeRatio'] > 2);
 });
 
 test('vague words point at the features to ask about: 土 at chroma, 挤 at spacing', async () => {
-  const r = await run('list_features', { words: '颜色有点土', composition: 'teaser', scene: 'team' });
+  const r = await run('list_features', { words: '颜色有点土', composition: 'teaser', element: 'team' });
   const named = r.pointedAt.map((x: any) => x.feature);
   assert.ok(named.includes('color.chroma') && named.includes('color.lightness') && named.includes('color.family'));
   const chroma = r.pointedAt.find((x: any) => x.feature === 'color.chroma');
   assert.match(chroma.zh, /彩度/);
-  assert.ok(chroma.vary && chroma.now.some((x: any) => x.layer === 'card1'));
+  assert.ok(chroma.vary && chroma.now.some((x: any) => x.element === 'card1'));
   const crowded = (await run('list_features', { words: 'too crowded, 太挤了' })).pointedAt.map((x: any) => x.feature);
   assert.ok(crowded.includes('layout.gap') && crowded.includes('scene.fill'));
   assert.ok(r.features.length >= 15);
@@ -78,7 +78,7 @@ test('picks between colour variants distill into a chroma rule that lint applies
       await run('put_composition', { name: `${id}-muddy`, composition: card(muddy) });
       await run('put_composition', { name: `${id}-clear`, composition: card(clear) });
       made.push(`${id}-muddy`, `${id}-clear`);
-      await run('pick_variant', { variants: [`${id}-muddy`, `${id}-clear`], pick: `${id}-clear`, scene: 'one', layer: 'card', note: '这个不土' });
+      await run('pick_variant', { variants: [`${id}-muddy`, `${id}-clear`], pick: `${id}-clear`, layer: 'card', note: '这个不土' });
     }
     const { proposals } = await run('distill', {});
     const p = proposals.find((x: any) => x.rule.feature === 'color.chroma');
@@ -120,14 +120,14 @@ test('picks between colour variants distill into a chroma rule that lint applies
 });
 
 test('a rule written as code runs on every lint, is checked before it is trusted, and edits answer with what lint finds', async () => {
-  // at most two hue families in a scene: a relation over layers, more than a bound on one feature says
+  // at most two hue families in a composition: a relation over layers, more than a bound on one feature says
   const code = `export default {
   description: '一个画面最多两种色相',
   severity: 'warn',
-  check({ scenes, features }) {
-    return scenes
-      .filter((s) => features(s.id)['scene.hues'] > 2)
-      .map((s) => ({ scene: s.id, message: s.id + ' uses ' + features(s.id)['scene.hues'] + ' hue families', fix: 'Recolour the extra ones to the brand colour.' }));
+  check({ groups, features }) {
+    return groups
+      .filter((s) => s.id && features(s.id)['scene.hues'] > 2)
+      .map((s) => ({ layer: s.id, message: s.id + ' uses ' + features(s.id)['scene.hues'] + ' hue families', fix: 'Recolour the extra ones to the brand colour.' }));
   },
 };
 `;
@@ -137,8 +137,8 @@ test('a rule written as code runs on every lint, is checked before it is trusted
   assert.equal(put.description, '一个画面最多两种色相');
   assert.deepEqual(put.found.teaser, []);
   // a third hue in the team scene: the edit itself answers with the new issue
-  const edit = await run('set_props', { composition: 'teaser', scene: 'team', layer: 'card3', props: { fill: '#e0a000' } });
-  assert.ok(edit.lint.issues.some((x: any) => x.rule === 'project/two-hues' && x.scene === 'team'));
+  const edit = await run('set_props', { composition: 'teaser', layer: 'card3', props: { fill: '#e0a000' } });
+  assert.ok(edit.lint.issues.some((x: any) => x.rule === 'project/two-hues' && x.layer === 'team'));
   const full = await run('lint', { composition: 'teaser', render: false });
   assert.ok(full.issues.some((x: any) => x.rule === 'project/two-hues'));
 
@@ -188,7 +188,7 @@ test('rules, skills and code files read as text for a document tab', async () =>
     assert.match(page.text, /^# calm-cards\n\n卡片别太艳/);
     assert.match(page.text, /- \*\*量什么\*\*：`color\.chroma`/);
     // where it fires now: the coloured cards of the teaser
-    assert.match(page.text, /\| teaser \| team \/ card1 \| color\.chroma is [\d.]+, above 0\.05 \|/);
+    assert.match(page.text, /\| teaser \| card1 \| color\.chroma is [\d.]+, above 0\.05 \|/);
     const skill = await run('read_item', { kind: 'skill', name: 'rule' });
     assert.equal(skill.format, 'markdown');
     assert.match(skill.text, /list_features/);

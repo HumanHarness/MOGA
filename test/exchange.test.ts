@@ -36,21 +36,15 @@ test('a composition copied from another project brings its assets, says where it
   assert.equal(dst.project.get('assets', 'title').props?.text, '我们自己的标题');
   const doc = dst.project.get('compositions', 'teaser');
   assert.equal(doc.meta?.from?.project, a.id);
-  assert.ok(doc.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title-2')));
-  assert.ok(!doc.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title')));
+  assert.ok(MG.docLayers(doc).some(({ layer: l }) => l.use === 'title-2'));
+  assert.ok(!MG.docLayers(doc).some(({ layer: l }) => l.use === 'title'));
   assert.deepEqual(await run('list_notes', { composition: 'teaser' }), []);
   // it compiles and checks here
   assert.equal((await run('lint', { composition: 'teaser', render: false })).errors, 0);
 
   // editing the copy leaves the original alone
-  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 240 } });
-  assert.notEqual(
-    source.project
-      .get('compositions', 'teaser')
-      .scenes!.find((s) => s.id === 'endcard')!
-      .layers!.find((l) => l.id === 'logo')!.props?.fontSize,
-    240,
-  );
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 240 } });
+  assert.notEqual(MG.findElement(source.project.get('compositions', 'teaser'), 'logo')!.el.props?.fontSize, 240);
 
   // the person asks to change the original too: it is written back there as a version of that project's own,
   // with the original's asset names and its own notes
@@ -58,9 +52,9 @@ test('a composition copied from another project brings its assets, says where it
   const back = await run('update_original', { kind: 'composition', name: 'teaser' });
   assert.equal(back.project, a.id);
   const orig = source.project.get('compositions', 'teaser');
-  assert.equal(orig.scenes!.find((s) => s.id === 'endcard')!.layers!.find((l) => l.id === 'logo')!.props?.fontSize, 240);
-  assert.ok(orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title')));
-  assert.ok(!orig.scenes!.some((s) => (s.layers ?? []).some((l) => l.use === 'title-2')));
+  assert.equal(MG.findElement(orig, 'logo')!.el.props?.fontSize, 240);
+  assert.ok(MG.docLayers(orig).some(({ layer: l }) => l.use === 'title'));
+  assert.ok(!MG.docLayers(orig).some(({ layer: l }) => l.use === 'title-2'));
   assert.equal(orig.meta?.from, undefined);
   assert.deepEqual(await src('list_notes', { composition: 'teaser' }), notes);
   const h = await src('history', {});

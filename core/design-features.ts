@@ -12,7 +12,7 @@
 // Text boxes are estimated from the text (CJK one em a character, Latin about half), so they are close, not exact;
 // the render-time layout rules (layout/collision, layout/crowded) measure real boxes.
 import { isColor, resolve } from './core.ts';
-import type { Compiled, CompiledLayer, CompiledScene } from './types.ts';
+import type { Compiled, CompiledLayer, CompiledGroup } from './types.ts';
 
 export type Oklch = { l: number; c: number; h: number };
 
@@ -106,7 +106,7 @@ export function layerColor(c: Compiled, l: CompiledLayer): string | undefined {
   if (l.type === 'rect' || l.type === 'shape') return color(l.props.fill, c) ?? color(l.props.stroke, c);
   return undefined;
 }
-export function sceneBackground(c: Compiled, s: CompiledScene): string | undefined {
+export function sceneBackground(c: Compiled, s: CompiledGroup): string | undefined {
   return color(s.background ?? c.meta.background ?? '{md.sys.color.surface}', c);
 }
 /** The brand's key colours: the scheme's primary, secondary and tertiary, and the project's own colour tokens. */
@@ -154,7 +154,7 @@ const contains = (a: Box, b: Box) => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.
 const gapBetween = (a: Box, b: Box) => Math.hypot(Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w)), Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h)));
 
 /** The colour painted right behind a layer: the topmost box below it that covers its centre, else the scene's background. */
-export function behind(c: Compiled, s: CompiledScene, l: CompiledLayer, boxes: Box[]): string | undefined {
+export function behind(c: Compiled, s: CompiledGroup, l: CompiledLayer, boxes: Box[]): string | undefined {
   const me = boxes.find((b) => b.layer === l);
   const i = s.layers.indexOf(l);
   const z = (x: CompiledLayer) => Number(x.props.z) || 0;
@@ -176,10 +176,10 @@ export function behind(c: Compiled, s: CompiledScene, l: CompiledLayer, boxes: B
 const round = (v: number, d = 3) => +v.toFixed(d);
 
 type SceneDesign = { boxes: Box[]; scene: Record<string, number | string> };
-const cache = new WeakMap<CompiledScene, SceneDesign>();
+const cache = new WeakMap<CompiledGroup, SceneDesign>();
 
 /** Colour and layout features of a scene, and the boxes its layers' features are measured against. */
-export function sceneDesign(c: Compiled, s: CompiledScene): SceneDesign {
+export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
   const hit = cache.get(s);
   if (hit) return hit;
   const px = c.meta.height / 1080;
@@ -244,7 +244,7 @@ export function sceneDesign(c: Compiled, s: CompiledScene): SceneDesign {
 }
 
 /** Colour and layout features of one layer. */
-export function layerDesign(c: Compiled, s: CompiledScene, l: CompiledLayer): Record<string, number | string> {
+export function layerDesign(c: Compiled, s: CompiledGroup, l: CompiledLayer): Record<string, number | string> {
   const f: Record<string, number | string> = {};
   const px = c.meta.height / 1080;
   const { boxes } = sceneDesign(c, s);

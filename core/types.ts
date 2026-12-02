@@ -36,18 +36,20 @@ export type MotionLimits = {
 export type MotionUse = { use: string; at?: Time; by?: number };
 /** Where a stagger starts: the first or last unit, the centre, the edges (outside in), a seeded random order, a unit's index, or a point [x, y] as fractions of the group's box. */
 export type StaggerFrom = 'first' | 'last' | 'center' | 'edges' | 'random' | number | [number, number];
-/** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
+/** How a group replaces the group before it. blur: the outgoing group defocuses while the next one comes into focus over it. iris: the next group opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
-/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
+/** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
  * cover or fill when the box's shape differs from the composition's; in = its seconds at the layer's start, start =
- * scene seconds it begins, rate = playback speed, loop = start over at its end (else it is gone after its end);
- * radius rounds the box. The nested composition keeps its own size, frame rate, scenes, camera and seed; it paints
+ * seconds into the element it begins, rate = playback speed, loop = start over at its end (else it is gone after its end);
+ * radius rounds the box. The nested composition keeps its own size, frame rate, groups, camera and seed; it paints
  * its own background, unless its meta.background is "transparent".
+ * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and
+ * frame rate, with its own time window, camera, background and the transition that brings it in.
  */
 export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition' | 'code' | 'html';
 
@@ -71,7 +73,7 @@ export type Asset = {
  * A layer. Besides x, y, w, h, opacity, scale and rotate, every layer takes z (depth: stacking order and, with a camera
  * aperture, depth-of-field blur) and blur (px, screen space). Text layers also take font (sans | serif | mono | flex: Google Sans Flex, variable, so fontWeight animates smoothly),
  * typed (0–1, the share of the text typed so far; hold: true keeps the untyped rest's space) and caret (true: a blinking caret after the text).
- * fixed: the layer stays put when the scene camera moves (a frame-locked overlay).
+ * fixed: the layer stays put when the camera moves (a frame-locked overlay).
  * motionBlur: the layer streaks along the way it moves, like a camera shutter open for that many degrees of a frame
  * (true: 180°, as After Effects); the faster it moves the longer the streak, and at rest it is sharp.
  * clipX, clipY, clipW, clipH, clipR (props): the layer shows only inside that rounded box (world px), e.g. a ripple inside its button.
@@ -90,6 +92,10 @@ export type Layer = {
   id: string;
   use?: string;
   type?: LayerType;
+  /** When it appears, in seconds ("12f", "4b") from its parent's start (default 0). Its own times (anim, motion, typing, path) count from here. */
+  start?: Time;
+  /** When it is gone, from its parent's start (default: when its parent ends). */
+  end?: Time;
   props?: Props;
   anim?: Segment[];
   motion?: MotionUse[];
@@ -103,23 +109,33 @@ export type Layer = {
   hotspot?: [number, number];
   on?: string;
   path?: PathStop[];
+  /** A group (type composition): the elements it holds, drawn in order (the last on top). */
+  elements?: Layer[];
+  /** A group's ground, painted under its elements (default: none, what is under it shows). */
+  background?: string;
+  /** A group's camera. */
+  camera?: Camera;
+  /** How a group replaces the group before it among its siblings (the one before keeps playing under it for dur). */
+  transition?: Transition;
 };
+
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
- * time (scene-local). The pointer rests at a stop until it is time to go, then glides to the next on an ease-in-out
+ * time (element-local). The pointer rests at a stop until it is time to go, then glides to the next on an ease-in-out
  * curve (slow, fast, slow), 0.4 to 0.8 s by distance and never more than 80 % of the gap, arriving at the stop's time.
  * x and y then come from the path, not from props or anim. Give a stop for every press, and none in between: each stop
  * is a place the pointer pauses.
  */
 export type PathStop = { at: Time; x: number; y: number };
-/** Cadenced typing: start time (scene-local) and characters per second (default 14). */
+/** Cadenced typing: start time (element-local) and characters per second (default 14). */
 export type Typing = { at?: Time; cps?: number };
 /**
- * The scene camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
+ * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
  * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
  * Keyframed like a layer (anim, motion).
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
+/** A scene of a version 1 document: read once by migrate() (core/migrate.ts) into an element or a group, never written. */
 export type Scene = { id: string; start: Time; end: Time; transition?: Transition; background?: string; camera?: Camera; layers?: Layer[] };
 /**
  * A review comment on a moment, or on a stretch from t to `to`, optionally on one layer. verdict marks it as a case of
@@ -213,6 +229,8 @@ export type Meta = {
   width: number;
   height: number;
   fps: number;
+  /** Seconds (or "300f", "64b") the composition lasts. */
+  duration?: Time;
   bpm?: number;
   theme: 'light' | 'dark';
   background?: string;
@@ -234,7 +252,10 @@ export type Sound = { src: string; at?: number; in?: number; dur?: number; volum
 export type Doc = {
   version?: number;
   meta?: Partial<Meta>;
-  scenes?: Scene[];
+  /** The composition's camera: moves everything not fixed, groups included. */
+  camera?: Camera;
+  /** What it shows, drawn in order (the last on top): elements, and groups of elements. */
+  elements?: Layer[];
   /** Where comments used to live: read once into the library (ops/project.ts) and gone from the file after. */
   notes?: Note[];
   assets?: Record<string, Asset>;
@@ -252,6 +273,9 @@ export type Doc = {
   components?: Record<string, StageComponent>;
 };
 
+/** A version 1 document: scenes, which migrate() (core/migrate.ts) turns into elements and groups. */
+export type DocV1 = Doc & { scenes?: Scene[] };
+
 /** A project component as the stage loads it: the module's code, a version of it, and each prop's type and default. */
 export type StageComponent = { code: string; v: string; props: Record<string, { type: string; default?: unknown }> };
 
@@ -262,31 +286,48 @@ export type TokenTree = { [k: string]: unknown };
 /** A segment carries the preset it came from, so the rules can audit it by role; hand-keyed segments have none. */
 export type CompiledSegment = Segment & { at: number; preset?: string; role?: MotionRole };
 export type CompiledTransition = { type: TransitionType; dur?: number };
-export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing' | 'path'> & {
+export type CompiledLayer = Omit<Layer, 'props' | 'anim' | 'typing' | 'path' | 'start' | 'end' | 'elements' | 'camera' | 'transition'> & {
   type: LayerType;
   path?: { at: number; x: number; y: number }[];
   props: Props;
   anim: CompiledSegment[];
   description?: string;
   typing?: { at: number; cps: number };
-};
-export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers' | 'camera'> & {
-  index: number;
-  startFrame: number;
-  endFrame: number;
+  /** The group it is in ("" for the composition itself). */
+  group: string;
+  /** Its window in the composition's time (absolute), on whole frames. It shows from start; past end it is gone, unless it ends with its group (then it plays on under a transition out). */
   start: number;
   end: number;
-  transition?: CompiledTransition;
-  layers: CompiledLayer[];
-  /** The scene camera as a layer with id "@camera" (type rect, never painted); absent when the scene has none. */
-  camera?: CompiledLayer;
+  startFrame: number;
+  endFrame: number;
 };
-export type OffFrame = { scene: string; layer?: string; field: string; value: Time; frame: number; off: number };
-export type UnknownMotion = { scene: string; layer: string; use: string };
+/**
+ * The composition itself (id "") or one of its groups, with the elements it holds directly. Groups are listed parent
+ * first, in document order; `children` gives the order elements and groups are drawn in (the last on top).
+ */
+export type CompiledGroup = {
+  id: string;
+  /** Its place in Compiled.groups. */
+  index: number;
+  parent: string | null;
+  start: number;
+  end: number;
+  startFrame: number;
+  endFrame: number;
+  transition?: CompiledTransition;
+  background?: string;
+  /** Its camera as a layer with id "@camera" (type rect, never painted); absent when it has none. */
+  camera?: CompiledLayer;
+  layers: CompiledLayer[];
+  children: { group?: string; layer?: string }[];
+};
+export type OffFrame = { group?: string; layer?: string; field: string; value: Time; frame: number; off: number };
+export type UnknownMotion = { layer: string; use: string };
 export type Compiled = {
   doc: Doc;
   tokens: Tokens;
-  scenes: CompiledScene[];
+  /** The composition (groups[0], id "") and its groups. */
+  groups: CompiledGroup[];
   meta: Meta;
   frames: number;
   offFrame: OffFrame[];
@@ -296,7 +337,7 @@ export type Compiled = {
 };
 
 export type Range = { fromFrame: number; toFrame: number; from: number; to: number; frames: number };
-export type Live = { scene: CompiledScene; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };
+export type Live = { group: CompiledGroup; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };
 export type EaseSpec =
   | { kind: 'spring'; k: number; z: number; settle: number }
   | { kind: 'linear'; d: number; settle: number }
@@ -306,7 +347,7 @@ export type EaseSpec =
 /** A lint finding: rule id, severity, where, and a fix an agent can act on. */
 /** error: fix before handoff. warn: fix, or leave a note saying why. review: a departure to confirm, not a defect. */
 export type Severity = 'error' | 'warn' | 'review';
-export type Issue = { rule: string; severity: Severity; message: string; fix: string; scene?: string; layer?: string; t?: number; [k: string]: unknown };
+export type Issue = { rule: string; severity: Severity; message: string; fix: string; layer?: string; t?: number; [k: string]: unknown };
 
 /** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json); a project's own components use the same form. */
 export type PropSchema = {
