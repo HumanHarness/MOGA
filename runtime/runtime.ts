@@ -9,6 +9,7 @@ import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage } from './footage.ts';
+import * as diag from './diag.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View };
@@ -352,7 +353,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(cv);
         }
         cv.style.objectFit = img.style.objectFit;
-        const got = dec.frame(n);
+        const got = diag.span('footage.frame', () => dec.frame(n));
         // a layer whose frame is late keeps the latest one decoded before it, and says how late it is
         const painted = !!got && cv.dataset.n !== String(got.n);
         if (got && painted) {
@@ -362,7 +363,7 @@ type Theme = 'light' | 'dark';
           const w = Math.max(1, Math.round(f.displayWidth * k)),
             h = Math.max(1, Math.round(f.displayHeight * k));
           if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
-          cv.getContext('2d')!.drawImage(f, 0, 0, w, h);
+          diag.span('footage.draw', () => cv!.getContext('2d')!.drawImage(f, 0, 0, w, h));
           cv.dataset.n = String(got.n);
           cv.style.display = '';
           img.style.display = 'none';
@@ -491,6 +492,7 @@ type Theme = 'light' | 'dark';
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
   async function play(from: number, onFrame?: (t: number | null) => void) {
     pause();
+    clearTimeout(idle);
     const gen = ++playGen;
     const fps = C.meta.fps;
     const n0 = Math.round(from * fps);
@@ -545,6 +547,8 @@ type Theme = 'light' | 'dark';
   function pause() {
     playGen++;
     stopSounds();
+    clearTimeout(idle);
+    if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
     if (!playing) return lastT;
     playing = false;
     renderFrame(lastT);
@@ -648,16 +652,26 @@ type Theme = 'light' | 'dark';
     lastT = t;
     pending = [];
     held = 0;
-    view!.paint(t);
+    diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
+  }
+
+  // Decoders, their frames and their bytes held after playing stops: a stage paused for a while lets them go (a
+  // hardware decoder is the system's, and 4K frames are about 12 MB each); playing again opens them from the key frame.
+  const IDLE = 2000;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  function release() {
+    clearTimeout(idle);
+    for (const f of decoded.values()) f.close();
+    decoded.clear();
+    opening.clear();
   }
 
   async function load(doc: Doc, tokens: TokenTree) {
     pause();
-    // a clip may have changed on disk since it was opened
-    for (const f of decoded.values()) f.close();
-    decoded.clear();
-    opening.clear();
+    // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
+    release();
+    sounds.clear();
     C = compile(doc, tokens);
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
@@ -691,6 +705,8 @@ type Theme = 'light' | 'dark';
   window.renderFrame = renderFrame;
   // frame-exact entry point for renders: frame n is always t = n / fps
   window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);
+  // ?diag=1: the spans kept while it ran (runtime/diag.ts)
+  if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
     setTheme,

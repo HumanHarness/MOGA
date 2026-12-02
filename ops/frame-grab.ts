@@ -8,6 +8,7 @@
 // be put under begin-frame control.
 import net from 'node:net';
 import type { Browser } from 'playwright';
+import * as diag from '../runtime/diag.ts';
 
 export type Grabber = {
   /** Paints frame n and returns its picture (JPEG at quality). */
@@ -84,10 +85,12 @@ export async function openGrabber(url: string, width: number, height: number): P
     return {
       errors,
       async frame(n, quality) {
-        await evaluate(`window.renderFrameIndex(${Math.floor(n)})`);
+        await diag.span('render.paint', () => evaluate(`window.renderFrameIndex(${Math.floor(n)})`));
         // a frame that changed nothing on screen comes back without a picture: it is the picture before it
         for (let k = 0; k < 5; k++) {
-          const r = await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: { format: 'jpeg', quality } });
+          const r = await diag.span('render.grab', () =>
+            call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: { format: 'jpeg', quality } }),
+          );
           if (r.screenshotData) return (last = Buffer.from(r.screenshotData, 'base64'));
           if (last) return last;
         }

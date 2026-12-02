@@ -14,8 +14,10 @@ type Index = {
   frames: number[];
 };
 
-/** Frames decoded ahead of the one on screen. */
+/** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
 const AHEAD = 8;
+/** Bytes of decoded frames ahead of the playhead, per clip (4:2:0, 1.5 bytes a pixel): about 5 frames of 2160p. */
+const BUDGET = 64 << 20;
 /** Bytes fetched at a time: a run of samples from a key frame, so one request feeds about a second of decoding. */
 const RUN = 4 << 20;
 
@@ -34,6 +36,7 @@ export class Footage {
   private gen = 0;
   private runs: { from: number; to: number; bytes: Promise<{ at: number; buf: ArrayBuffer }> }[] = [];
   private config: VideoDecoderConfig;
+  private ahead: number;
   closed = false;
 
   /**
@@ -62,6 +65,7 @@ export class Footage {
     this.ix = ix;
     this.config = config;
     this.url = url;
+    this.ahead = Math.max(3, Math.min(AHEAD, Math.floor(BUDGET / (ix.width * ix.height * 1.5))));
     this.byShown = ix.samples.map((_, i) => i).sort((a, b) => ix.samples[a].t - ix.samples[b].t);
     this.shownOf = new Map(this.byShown.map((d, p) => [Math.round(ix.samples[d].t * 1e6), p]));
   }
@@ -78,7 +82,7 @@ export class Footage {
     let late = -1;
     for (const k of this.frames.keys()) if (k < p && k > late) late = k;
     for (const [k, f] of this.frames)
-      if ((k < p && k !== late) || k > p + AHEAD * 2) {
+      if ((k < p && k !== late) || k > p + this.ahead * 2) {
         f.close();
         this.frames.delete(k);
       }
@@ -130,7 +134,7 @@ export class Footage {
         if (gen !== this.gen || p === undefined) return f.close();
         this.out = Math.max(this.out, p);
         // late frames still come in: the latest of them is what shows until the playhead's frame is there
-        if (p > this.want + AHEAD * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
+        if (p > this.want + this.ahead * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
         for (const [k, g] of this.frames)
           if (k < p && k < this.want) {
             g.close();
@@ -163,7 +167,7 @@ export class Footage {
           break;
         }
         // decode order runs ahead of presentation by the reorder depth: a few samples past the last frame wanted
-        if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + AHEAD)] + 4) break;
+        if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + this.ahead)] + 4) break;
         const gen = this.gen;
         const s = S[this.fed];
         const { at, buf } = await this.run(this.fed);
