@@ -30,6 +30,7 @@ import {
   timeline,
   duration,
   versions,
+  type ElementPick,
   type Selection,
 } from '../store';
 import { openSide } from '../panels';
@@ -53,6 +54,7 @@ import {
   span,
   toggleHidden,
   toggleLayer,
+  picksOf,
   toggleSolo,
   writing,
 } from './feedback';
@@ -428,6 +430,8 @@ type Brush = {
   part?: Part;
   moved: boolean;
   adding: boolean;
+  /** What was picked when the press went down: a brush with Shift (or Command) adds what it touches to it. */
+  before: ElementPick[];
 };
 /** A window's timeline as drawn and held: each track row (y and height), the brush in progress, the tracks' scroll view
  * and its sizes, the edge scroll's frame, and where a scrub went down. */
@@ -514,6 +518,7 @@ function brushStart(
     part,
     moved: false,
     adding,
+    before: adding ? picksOf(untracked(selection)) : [],
   };
 }
 function brushMove(e: At, fromEdge = false) {
@@ -536,16 +541,21 @@ function brushMove(e: At, fromEdge = false) {
       g = Math.min(to, p.end);
     selection.set({ scope: 'layer', scene: p.scene, layer: p.layer, track: p.track, from: f, to: Math.max(f, g), label: tr('pick.layer', { name: p.layer }) });
   } else if (to > from) {
-    // a stretch of the film, and the layers in it on the tracks the drag covers
+    // a stretch of the film, and every element the brush touches: on the tracks it covers, on screen for any of it
     const lo = Math.min(b.track ?? -1, r1 ?? -1),
       hi = Math.max(b.track ?? -1, r1 ?? -1);
-    const layers =
-      lo < 0 ? [] : [...new Set(tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => p.layer)))];
+    const touched: ElementPick[] =
+      lo < 0
+        ? []
+        : tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => ({ scene: p.scene, layer: p.layer })));
+    const picks = [...b.before];
+    for (const k of touched) if (!picks.some((x) => x.scene === k.scene && x.layer === k.layer)) picks.push(k);
+    const layers = [...new Set(picks.map((k) => k.layer))];
     selection.set({
       scope: 'range',
       from,
       to,
-      ...(layers.length ? { layers } : {}),
+      ...(layers.length ? { layers, picks, scene: picks[0]!.scene } : {}),
       label: layers.length ? `${tr('pick.range')} · ${layers.join(' ')}` : tr('pick.range'),
     });
   }
@@ -979,6 +989,8 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 /** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
+  // several elements (Shift, or a brush across tracks): each of them, in its own scene
+  if (s?.picks && (s.scope === 'range' || (s.scope === 'layer' && s.picks.length > 1))) return s.picks.some((k) => k.scene === p.scene && k.layer === p.layer);
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
   // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
   if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {

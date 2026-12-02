@@ -65,6 +65,7 @@ import {
   revision,
   refresh,
   tell,
+  type ElementPick,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
@@ -99,6 +100,7 @@ import {
   tagged,
   writing,
   AFTER,
+  picksOf,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
@@ -239,6 +241,24 @@ scopeEffect(() => {
 });
 const hovered = scoped<{ layer: string; box: Region } | null>(null);
 
+/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
+ * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
+type FollowedBox = { scene: string; layer: string; box: Region };
+const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
+const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+scopeEffect(() => {
+  const picks = picksOf(selection());
+  // a stage started again follows nothing: tell it once it is ready
+  if (!ready()) return followed.set(null);
+  const key = picksKey(picks);
+  if (key === untracked(followed)?.key) return;
+  followed.set(null);
+  post({ type: 'follow', picks });
+});
+function onBoxes(boxes: FollowedBox[]) {
+  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+}
+
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 // only the answer for the server the window uses now counts: an older one (the server it started with, before the
 // one in Storage was read) can land later, and would blank the stage
@@ -276,7 +296,11 @@ function onMessage(data: string) {
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
-  } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
+  } else if (m.type === 'time' && playing()) {
+    playhead.set((m as unknown as { t: number }).t);
+    const b = (m as { boxes?: FollowedBox[] }).boxes;
+    if (b) onBoxes(b);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
@@ -597,20 +621,30 @@ function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?
   );
 }
 
-/** The component under the pointer (dashed) and the picked one (solid), each with its name on a tab. */
+/** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
+ * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
+ * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
 function Outlines(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const picked = computed(() => selection()?.box ?? null);
+  const picks = computed(() => picksOf(selection()));
+  const live = computed(() => {
+    const f = followed();
+    return f && f.key === picksKey(picks()) ? f.boxes : null;
+  });
+  const still = computed(() => {
+    const s = selection();
+    if (!s) return [];
+    if (s.boxes) return Object.entries(s.boxes).map(([layer, box]) => ({ layer, box }));
+    return s.box && s.layer ? [{ layer: s.layer, box: s.box }] : [];
+  });
+  const shown = computed(() => (picks().length ? (live() ?? still()) : still()));
   return (
     <>
-      <If when={hovered() && hovered()!.layer !== selection()?.layer}>
+      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
         <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
       </If>
-      <If when={picked() && !selection()!.boxes}>
-        <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
-      </If>
-      {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
-        <Box box={b} name={name} strong k={k()} />
+      {shown().map((b) => (
+        <Box box={b.box} name={b.layer} strong k={k()} testID={`picked-box-${b.layer}`} />
       ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
