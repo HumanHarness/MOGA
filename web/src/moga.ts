@@ -14,13 +14,16 @@ import { boot, flush, HOME, PROJECT } from './store.ts';
 let ctx: Context | null = null;
 const listeners = new Set<() => void>();
 
-export async function start(): Promise<{ fresh: boolean }> {
+/** Starts MOGA in the tab; `step` hears each part begin, for the loading tile's progress line. */
+export async function start(step: (s: 'worker' | 'project') => void = () => {}): Promise<{ fresh: boolean }> {
+  step('worker');
   if ('serviceWorker' in navigator) {
     await navigator.serviceWorker.register(import.meta.env.DEV ? '/src/sw.ts' : '/sw.js', { type: 'module', scope: '/' });
     await navigator.serviceWorker.ready;
   }
   // projects, provider settings and the library index live in the tab's MOGA home, kept with the project
   process.env.MOGA_HOME = HOME;
+  step('project');
   const r = await boot();
   // writes that no operation reports (a conversation's turn as it streams) reach browser storage within a second
   setInterval(() => void flush(), 1000);
