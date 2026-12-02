@@ -113,7 +113,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       json(res, 404, { error: (e as Error).message });
       return true;
     }
-    json(res, 200, { doc, tokens: project.tokens() });
+    json(res, 200, { doc, tokens: version || asset ? project.tokens() : project.tokensFor(composition) });
     return true;
   }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)

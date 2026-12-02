@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, type Project, type Target } from './project.ts';
+import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -15,7 +15,7 @@ import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, 
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
@@ -2884,10 +2884,27 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'pin',
+    fr: 'FR4',
+    description:
+      'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: { composition: S.composition, lang: S.lang, release: { type: 'boolean', default: false } },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      if (i.release) return { released: ctx.project.unpin(i.composition) };
+      ctx.project.get('compositions', i.composition); // fails when there is no such composition
+      return { pin: ctx.project.pin(i.composition, i.lang) };
+    },
+  },
+  {
     name: 'render',
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). For a quick look use preview.',
+      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
@@ -2898,6 +2915,8 @@ export const OPERATIONS: Operation[] = [
         to: S.time,
         theme: S.theme,
         lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
+        quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+        scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
         background: S.background,
@@ -2907,18 +2926,46 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const all = i.lang === 'all';
       if (all && i.out) throw new Error('out names one file; with lang "all" the videos go to out/<name>-<lang>.mp4');
+      const pinned = ctx.project.isPinned(i.composition);
+      if (all && pinned) throw new Error('a pin is in one language: pin each language and render each pin');
+      const name = Project.unpinned(i.composition);
       const langs: (string | undefined)[] = all ? ctx.project.langs() : [i.lang];
+      // the composition as it is now: edits made while it renders do not change it
+      const pins: string[] = [];
       const items = langs.map((lang) => {
-        const one = { ...i, lang };
+        const composition = pinned ? i.composition : ctx.project.pin(i.composition, lang);
+        pins.push(composition);
+        // a pin is already in its language
+        const one = { ...i, composition, lang: undefined };
         const rg = range(ctx, one);
         const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-        const suffix = all ? '-' + lang : langSuffix(one);
-        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
-        return { rg, target: target(one), options: { out, workers: i.workers || 3, theme: i.theme, range: rg } };
+        const pinLang = Project.pinLang(composition);
+        const suffix = pinLang ? '-' + pinLang : '';
+        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+        return {
+          rg,
+          target: target(one),
+          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft' },
+        };
       });
+      const release = () => pins.forEach((p) => ctx.project.unpin(p));
       const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
-      if (background(ctx, i)) return ctx.renderer.start('render', i, program);
-      const rs = await ctx.renderer.run(program());
+      if (background(ctx, i)) {
+        const job = ctx.renderer.start('render', i, program);
+        const done = (j: { id: string; status: string }) => {
+          if (j.id !== job.id || j.status === 'running') return;
+          ctx.renderer.off('job', done);
+          release();
+        };
+        ctx.renderer.on('job', done);
+        return job;
+      }
+      let rs;
+      try {
+        rs = await ctx.renderer.run(program());
+      } finally {
+        release();
+      }
       const out = rs.map((r, k) => ({
         ...r,
         ...(all ? { lang: langs[k] } : {}),
@@ -3111,6 +3158,55 @@ export const OPERATIONS: Operation[] = [
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where list_projects finds it on any computer that indexes that folder. Returns where it went.',
     input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
+  },
+  {
+    name: 'pack_project',
+    fr: 'FR1',
+    description:
+      'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const bytes = projects.packProject(ctx.project.dir);
+      const file = path.join(ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
+      fs.mkdirSync(ctx.outDir, { recursive: true });
+      fs.writeFileSync(file, bytes);
+      return { file, bytes: bytes.length };
+    },
+  },
+  {
+    name: 'reveal',
+    fr: 'FR4',
+    description:
+      "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
+    run: (ctx, i) => {
+      const f = path.resolve(ctx.project.dir, i.path);
+      if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
+      const [cmd, args] =
+        process.platform === 'darwin'
+          ? ['open', ['-R', f]]
+          : process.platform === 'win32'
+            ? ['explorer.exe', [`/select,${f}`]]
+            : ['xdg-open', [path.dirname(f)]];
+      spawn(cmd, args, { detached: true, stdio: 'ignore' })
+        .on('error', () => {})
+        .unref();
+      return { path: f };
+    },
+  },
+  {
+    name: 'open_pack',
+    fr: 'FR1',
+    description:
+      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
+    input: {
+      type: 'object',
+      properties: { data: { type: 'string', description: 'The file, base64' }, path: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
+    },
+    run: (_ctx, i) => {
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      return projects.openPack(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path), i.name);
+    },
   },
   {
     name: 'new_project',
