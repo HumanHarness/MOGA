@@ -47,7 +47,7 @@ await run('mark_example', {
 // a complaint that speaks to a dimension: picking it scores that dimension low
 const [late] = await run('list_phrases', { q: L('停太久', 'holds too long') });
 await run('set_phrase', { id: late.id, dimension: L('节奏', 'Pacing') });
-await run('mark_example', {
+const logoGood = await run('mark_example', {
   composition: 'teaser',
   scope: 'layer',
   scene: 'endcard',
@@ -137,6 +137,8 @@ await registry.run(
     patch: [{ op: 'replace', path: '/scenes/2/layers/1/motion/1', value: { use: 'press', at: 1.4, scale: 0.96 } }],
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
     feedback: [press.id],
+    // and what it followed: the rule against a morphing shape, the bad mark on this press, the project's taste
+    basis: ['rule:motion/shape-morph', `feedback:${bad.id}`, 'taste'],
   },
   agent,
 );
@@ -149,6 +151,7 @@ await registry.run(
     props: { fontSize: 200 },
     message: L('结尾 logo 放大到 200，看得清', 'End logo up to 200, readable now'),
     feedback: [small.id],
+    basis: ['rule:text/too-small', 'rule:layout/collision', `feedback:${logoGood.id}`],
   },
   agent,
 );
