@@ -77,6 +77,7 @@ import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
@@ -85,7 +86,6 @@ import download from '../icons/download.svg';
 import info from '../icons/info.svg';
 import externalLink from '../icons/external-link.svg';
 import ticket from '../icons/ticket.svg';
-import copy from '../icons/copy.svg';
 import logOut from '../icons/log-out.svg';
 import mailCheck from '../icons/mail-check.svg';
 
@@ -168,6 +168,7 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  copy: copy,
   star: star,
   server: server,
   'sliders-horizontal': slidersHorizontal,
@@ -176,7 +177,6 @@ export const ICONS = {
   info: info,
   'external-link': externalLink,
   ticket: ticket,
-  copy: copy,
   'log-out': logOut,
   'mail-check': mailCheck,
 };

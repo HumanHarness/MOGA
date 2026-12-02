@@ -18,7 +18,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // the reply's card: the press was kept and its comment marked resolved, the logo waits and says which comment it is for

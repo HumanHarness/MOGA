@@ -12,7 +12,7 @@ test('held with Shift, an end moves by whole seconds', async () => {
     network: 'live',
     platform: 'macos',
     locale: 'zh-CN',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   // headless draws no stage (it is a web view): the clock is enough to work the card
   await app.waitFor('id:clock', { timeout: 20000 });

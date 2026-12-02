@@ -32,6 +32,7 @@
         "core/types.ts",
         "core/i18n.ts",
         "ops/project.ts",
+        "ops/rel.ts",
         "ops/taste.ts",
         "tokens/",
         "styles/",
@@ -110,6 +111,7 @@
         "runtime/stage.html",
         "runtime/runtime.ts",
         "runtime/footage.ts",
+        "runtime/code.ts",
         "runtime/diag.ts",
         "runtime/protocol.ts",
         "runtime/host.ts",
@@ -222,8 +224,15 @@
       "fr": "Let any actor perform every action through one contract.",
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
-      "modules": ["ops/registry.ts", "ops/context.ts", "cli/", "mcp/", "server/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13"]
+      "modules": ["ops/registry.ts", "ops/context.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13"],
+      "children": [
+        {
+          "id": "FR6.1",
+          "fr": "Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.",
+          "dp": "DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review."
+        }
+      ]
     },
     {
       "id": "FR7",

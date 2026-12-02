@@ -17,7 +17,7 @@ type Msg = {
   reasoning_content?: string;
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
-const STEPS = 24;
+const STEPS = 48;
 
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {

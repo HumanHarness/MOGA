@@ -117,6 +117,14 @@ test('jumping and dragging the playhead shows decoded frames, each the frame its
         postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*');
       }),
   );
+  // the preview's first frame is decoded in the page too, not a still
+  assert.ok(
+    await page.evaluate(() => {
+      const cv = document.querySelector<HTMLCanvasElement>('[data-layer=clip] canvas.footage');
+      return !!cv && cv.style.display !== 'none';
+    }),
+    'first frame decoded',
+  );
   // jumps back and forth across key frames, then a drag: one move a frame, as fast as the page paints
   const asked = [40, 7, 52, 13, 14, 30, 3];
   const seen = await page.evaluate(

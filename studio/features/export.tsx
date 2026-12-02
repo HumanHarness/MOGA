@@ -6,7 +6,7 @@
 // panel: waiting, exporting with progress, done, failed or stopped. Because every entry renders its pin, the
 // composition stays editable the whole time. When the queue is done, the desktop shows the file in the system's file
 // manager; the web version downloads each video as it is done.
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -16,10 +16,11 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, op, WEB, type Timeline } from '../api';
+import { fileUrl, op, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
+import { here, perScope, scoped, scopedComputed } from '../scope';
 
 export const EXPORTS = 'exports';
 
@@ -59,31 +60,31 @@ export type Entry = {
 type Result = { out: string; frames?: number; seconds?: number };
 type Job = { id: string; status: Status; done: number; total: number; result?: Result[] | Result; error?: string };
 
-export const queue = signal<Entry[]>([]);
-let seq = 0;
+export const queue = scoped<Entry[]>([]);
+let seq = 0; // entry keys: unique across windows
 const patch = (key: number, p: Partial<Entry>) => queue.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const pct = (e: Pick<Entry, 'done' | 'total'>) => (e.total ? Math.floor((e.done / e.total) * 100) : 0);
 
-export const running = computed(() => queue().find((e) => e.status === 'running') ?? null);
-export const waiting = computed(() => queue().filter((e) => e.status === 'waiting').length);
+export const running = scopedComputed(() => queue().find((e) => e.status === 'running') ?? null);
+export const waiting = scopedComputed(() => queue().filter((e) => e.status === 'waiting').length);
 
 // ---------------------------------------------------------------- the dialog
 
-export const exportDialog = signal(false);
+export const exportDialog = scoped(false);
 /** The compositions the dialog exports: the open one, every one open in a tab, or the ones picked in the library. */
-const targets = signal<string[]>([]);
+const targets = scoped<string[]>([]);
 /** Opened from the preview: this tab, or every composition tab. Opened from the library: what was picked. */
-const scope = signal<'this' | 'tabs' | 'picked'>('this');
+const scope = scoped<'this' | 'tabs' | 'picked'>('this');
 /** Each target's size, frame rate and length, read as the dialog opens. */
-const dims = signal<Record<string, Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'>>>({});
-const file = signal('');
-const range = signal<'whole' | 'scene' | 'selection'>('whole');
+const dims = scoped<Record<string, Pick<Timeline, 'width' | 'height' | 'fps' | 'duration'>>>({});
+const file = scoped('');
+const range = scoped<'whole' | 'scene' | 'selection'>('whole');
 /** Light or dark: the preview's, as the dialog opens. A video has one look; the tokens' light and dark values are not an export choice. */
-const theme = signal<Theme>('light');
+const theme = scoped<Theme>('light');
 /** The languages to export, '' for the source language; at least one. */
-const langs = signal<string[]>(['']);
-const quality = signal<'final' | 'draft'>('final');
+const langs = scoped<string[]>(['']);
+const quality = scoped<'final' | 'draft'>('final');
 
 // ---- encoding: what final and draft are (ops/render.ts ENCODE_DEFAULTS), and the advanced settings that start from them
 type Codec = 'h264' | 'h265';
@@ -93,10 +94,10 @@ const DEFAULTS: Record<'final' | 'draft', Enc> = {
   draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
 };
 const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
-const enc = signal<Enc>({ ...DEFAULTS.final });
-const advanced = signal(false);
+const enc = scoped<Enc>({ ...DEFAULTS.final });
+const advanced = scoped(false);
 /** Text fields of the advanced settings, as typed (a number is read from them when it is one). */
-const typed = signal({ crf: '18', mbps: '8', keyframe: '2' });
+const typed = scoped({ crf: '18', mbps: '8', keyframe: '2' });
 const setEnc = (p: Partial<Enc>) => enc.update((e) => ({ ...e, ...p }));
 const pickQuality = (q: 'final' | 'draft') => {
   quality.set(q);
@@ -130,8 +131,8 @@ const encLine = (e: Enc) =>
     tr('export.keyframe_every', { secs: e.keyframe }),
     tr('export.audio_kbps', { kbps: e.audio }),
   ].join(' · ');
-const size = signal<'full' | 'half'>('full');
-const problem = signal('');
+const size = scoped<'full' | 'half'>('full');
+const problem = scoped('');
 
 const sourceLang = () => info()?.langs?.[0];
 /** The scene under the playhead. */
@@ -157,7 +158,10 @@ function setTargets(names: string[]) {
   for (const n of names)
     if (!dims()[n])
       void op<Timeline>('timeline', { composition: n }).then(
-        (t) => dims.update((d) => ({ ...d, [n]: { width: t.width, height: t.height, fps: t.fps, duration: t.duration } })),
+        (
+          (update) => (t: Timeline) =>
+            update((d) => ({ ...d, [n]: { width: t.width, height: t.height, fps: t.fps, duration: t.duration } }))
+        )(dims.update),
         () => {},
       );
 }
@@ -188,7 +192,7 @@ const secondsOf = (name: string) => {
   if (single() && range() === 'selection' && stretch()) return stretch()!.to - stretch()!.from;
   return d.duration;
 };
-const seconds = computed(() => targets().reduce((a, n) => a + secondsOf(n), 0));
+const seconds = scopedComputed(() => targets().reduce((a, n) => a + secondsOf(n), 0));
 /** The pixels at a scale, when every target is the same size; null when they differ. */
 const sizeOf = (k: number) => {
   const all = [
@@ -210,6 +214,7 @@ const clock = () => {
 };
 
 async function addToQueue() {
+  const w = here();
   const names = targets();
   const many = names.length > 1;
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
@@ -221,7 +226,7 @@ async function addToQueue() {
   try {
     const added: Entry[] = [];
     for (const name of names) {
-      const d = dimOf(name) ?? (await op<Timeline>('timeline', { composition: name }));
+      const d = w.run(() => dimOf(name)) ?? (await op<Timeline>('timeline', { composition: name }, w));
       const secs = secondsOf(name) || d.duration;
       // one file per composition: the name typed for one, the composition's own name for several
       const stem = many ? name : file().trim();
@@ -229,12 +234,12 @@ async function addToQueue() {
       for (const l of ls) {
         // one pin per video, taken now (a render releases its pin when it ends): what is edited from here on does not
         // reach these videos
-        const pin = (await op<{ pin: string }>('pin', { composition: name, ...(l ? { lang: l } : {}) })).pin;
+        const pin = (await op<{ pin: string }>('pin', { composition: name, ...(l ? { lang: l } : {}) }, w)).pin;
         const out = `out/${stem}${split && l ? '-' + l : ''}.mp4`;
         added.push({
           key: ++seq,
           composition: name,
-          title: titleOf(name),
+          title: w.run(() => titleOf(name)),
           pin,
           theme: theme(),
           lang: l,
@@ -255,61 +260,75 @@ async function addToQueue() {
         });
       }
     }
-    queue.update((q) => [...q, ...added]);
-    exportDialog.set(false);
-    openPanel(EXPORTS);
-    void drain();
+    w.run(() => {
+      queue.update((q) => [...q, ...added]);
+      exportDialog.set(false);
+      openPanel(EXPORTS);
+      void drain();
+    });
   } catch (e) {
-    problem.set((e as Error).message);
+    w.run(() => problem.set((e as Error).message));
   }
 }
 
 // ---------------------------------------------------------------- the queue
 
-let draining = false;
-/** Renders the waiting entries one after another. */
+const draining = perScope(() => ({ on: false }));
+/** Renders the waiting entries one after another (each window its own project's). */
 async function drain() {
-  if (draining) return;
-  draining = true;
+  const w = here();
+  if (draining().on) return;
+  draining().on = true;
+  const next = () =>
+    queue
+      .of(w)()
+      .find((x) => x.status === 'waiting');
   let last: Entry | null = null;
   try {
-    for (let e = queue().find((x) => x.status === 'waiting'); e; e = queue().find((x) => x.status === 'waiting')) last = await runEntry(e);
+    for (let e = next(); e; e = next()) last = await w.run(() => runEntry(e!));
   } finally {
-    draining = false;
+    w.run(() => (draining().on = false));
   }
   // the desktop shows the last file once the queue is done, not a window per video
-  if (last?.status === 'done' && last.out && !WEB) await op('reveal', { path: last.out }).catch(() => {});
+  if (last?.status === 'done' && last.out && !WEB) await op('reveal', { path: last.out }, w).catch(() => {});
 }
 
 async function runEntry(e: Entry): Promise<Entry> {
+  const w = here();
+  const p = (x: Partial<Entry>) => w.run(() => patch(e.key, x));
   try {
-    patch(e.key, { status: 'running' });
-    const started = await op<Job>('render', e.input);
-    patch(e.key, { job: started.id });
+    p({ status: 'running' });
+    const started = await op<Job>('render', e.input, w);
+    p({ job: started.id });
     let j = started;
     while (j.status === 'running') {
       await sleep(400);
-      j = await op<Job>('jobs', { job: started.id });
-      patch(e.key, { done: j.done, total: j.total });
+      j = await op<Job>('jobs', { job: started.id }, w);
+      p({ done: j.done, total: j.total });
     }
-    if (j.status !== 'done') patch(e.key, { status: j.status, error: j.error });
+    if (j.status !== 'done') p({ status: j.status, error: j.error });
     else {
       const r = Array.isArray(j.result) ? j.result[0] : j.result;
       const out = r?.out;
-      patch(e.key, { status: 'done', done: j.total, out, took: r?.seconds, ...(r?.frames ? { frames: r.frames } : {}) });
-      if (out) await delivered(e, out);
+      p({ status: 'done', done: j.total, out, took: r?.seconds, ...(r?.frames ? { frames: r.frames } : {}) });
+      if (out) await w.run(() => delivered(e, out));
     }
   } catch (err) {
-    patch(e.key, { status: 'failed', error: (err as Error).message });
+    p({ status: 'failed', error: (err as Error).message });
   }
-  return queue().find((x) => x.key === e.key) ?? e;
+  return (
+    queue
+      .of(w)()
+      .find((x) => x.key === e.key) ?? e
+  );
 }
 
 async function delivered(e: Entry, out: string) {
+  const w = here();
   const name = out.split(/[\\/]/).pop()!;
   if (WEB) {
-    await download(out, name).catch((err: Error) => patch(e.key, { error: err.message }));
-    return tell(tr('export.downloaded', { file: name }));
+    await download(out, name).catch((err: Error) => w.run(() => patch(e.key, { error: err.message })));
+    return w.run(() => tell(tr('export.downloaded', { file: name })));
   }
   tell(tr('export.done', { file: name }), { label: tr('export.show'), run: () => void reveal(out) });
 }
@@ -336,7 +355,10 @@ const clearFinished = () => queue.update((q) => q.filter((e) => e.status === 'wa
 
 /** Finder, Explorer or the file manager, with the file selected where the system can: MOGA's own `reveal` runs it
  * (the Studio's sandbox runs no programs), and says where the file is if that fails. */
-export const reveal = (out: string) => op('reveal', { path: out }).catch(() => tell(tr('export.saved_at', { path: out })));
+export const reveal = (out: string) => {
+  const w = here();
+  return op('reveal', { path: out }, w).catch(() => w.run(() => tell(tr('export.saved_at', { path: out }))));
+};
 
 /** A video MOGA in the page wrote, saved as a download: the Studio runs in a frame of trymoga.app, so the page's own
  * document holds the link, to the file's bytes (a plain link to /files/ is a navigation the service worker does not see). */
@@ -351,7 +373,7 @@ export async function download(out: string, name: string) {
   };
   const g = globalThis as unknown as { top?: Win | null } & Win;
   const win = g.top ?? g;
-  const res = await fetch(`${base()}/files/${rel.split(/[\\/]/).map(encodeURIComponent).join('/')}`);
+  const res = await fetch(fileUrl(`files/${rel}`));
   if (!res.ok) throw new Error(`${res.status}`);
   const url = win.URL.createObjectURL(await res.blob());
   const a = win.document.createElement('a');

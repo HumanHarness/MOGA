@@ -1,6 +1,6 @@
 // Code rules (DP5): a project's own lint rules written as code, for what a bound on one feature cannot say ("the
 // brand colour covers at least a tenth of every frame", "no two headlines in a row share a size"). Each is a module
-// <project>/lint/<id>.ts the agent writes with put_lint_rule. It gets the compiled document, every feature taste
+// <project>/lint/<id>.ts the agent writes with its own file tools and proves with check_lint_rule. It gets the compiled document, every feature taste
 // rules use, colour helpers and, when it asks for them, the painted frames as RGBA pixels; it returns issues, which
 // check reports as project/<id> like any rule (guard_example proves them, the library lists them, @ hands them over).
 //
@@ -171,7 +171,12 @@ export async function runCodeRules(
   for (const r of rules) {
     const rule = `project/${r.id}`;
     if (!('check' in r)) {
-      issues.push({ rule, severity: 'error', message: `lint/${r.id}.ts does not load: ${r.error}`, fix: `Fix it with put_lint_rule { id: "${r.id}" }.` });
+      issues.push({
+        rule,
+        severity: 'error',
+        message: `lint/${r.id}.ts does not load: ${r.error}`,
+        fix: `Fix lint/${r.id}.ts, then check_lint_rule { id: "${r.id}" }.`,
+      });
       continue;
     }
     if (r.frames && !render) continue;
@@ -195,7 +200,7 @@ export async function runCodeRules(
         rule,
         severity: 'error',
         message: `lint/${r.id}.ts failed: ${(e as Error).message.split('\n')[0]}`,
-        fix: `Fix it with put_lint_rule { id: "${r.id}" }.`,
+        fix: `Fix lint/${r.id}.ts, then check_lint_rule { id: "${r.id}" }.`,
       });
     }
   }

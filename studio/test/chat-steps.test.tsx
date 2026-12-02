@@ -24,7 +24,7 @@ const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900
     height,
     colorScheme,
     network: 'live',
-    storage: { 'moga.settings': settings, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': settings, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:messages', { timeout: 20000 });
   await app.press('id:sessions');

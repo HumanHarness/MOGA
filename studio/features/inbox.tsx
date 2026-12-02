@@ -3,7 +3,7 @@
 // MCP or the CLI), each element a row to keep or take back on its own. A row opens that element before and after in the
 // compare tab; the panel stays beside it, with how the two are looked at, so the frames keep the height. A chip in the
 // preview's toolbar counts what waits and shows or hides the panel.
-import { computed, effect, Scroll, signal, Storage, Text, View } from 'nsh';
+import { computed, effect, Scroll, Storage, Text, View } from 'nsh';
 import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
@@ -31,23 +31,25 @@ import {
 import { chipText, CompareControls, comparing, target, units } from './compare';
 import { when } from './history';
 import { t as tr } from 'nsh/i18n';
+import { onScope, perScope, scoped, scopeEffect } from '../scope';
 
 /** Whether the panel shows. It opens by itself when something new waits, once per batch; a person closes it. */
-export const reviewOpen = signal(false);
-void Storage.getItem('moga.review-side').then((v) => v === 'open' && reviewOpen.set(true));
+export const reviewOpen = scoped(false);
+onScope((w) => void Storage.getItem('moga.review-side').then((v) => v === 'open' && reviewOpen.of(w).set(true)));
 export function toggleReview(on = !reviewOpen()) {
   reviewOpen.set(on);
   void Storage.setItem('moga.review-side', on ? 'open' : 'closed');
 }
-let seen: Set<string> | null = null;
-effect(() => {
+const seen = perScope(() => ({ keys: null as Set<string> | null }));
+scopeEffect(() => {
   if (!pendingLoaded()) return;
   const keys = batches()
     .filter((b) => b.pending.length)
     .map((b) => `${b.from}..${b.to}`);
   // the first answer is what already waited at launch: only a batch that arrives after it opens the panel
-  if (seen && keys.some((k) => !seen!.has(k))) reviewOpen.set(true);
-  seen = new Set(keys);
+  const was = seen().keys;
+  if (was && keys.some((k) => !was.has(k))) reviewOpen.set(true);
+  seen().keys = new Set(keys);
 });
 
 export function openBatch(b: Batch) {

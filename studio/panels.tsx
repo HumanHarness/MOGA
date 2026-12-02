@@ -13,9 +13,10 @@
 // window owns, so it stays above it and closes with it. It leaves the layout as hidden does, remembering where it
 // was, and docks back there when its window closes or its menu says so. The preview stays in the layout: its page is
 // drawn once and kept.
-import { computed, signal, Storage, type JSX } from 'nsh';
+import { signal, Storage, type JSX } from 'nsh';
 import { Window } from 'nsh/desktop';
-import { WEB } from './api';
+import { projectId, WEB } from './api';
+import { here, onScope, scoped, scopedComputed } from './scope';
 import type { IconName } from './ui/icon';
 import { t as tr } from 'nsh/i18n';
 
@@ -36,7 +37,8 @@ export type PanelDef = {
   chrome?: boolean;
 };
 
-export const panels = signal<PanelDef[]>([]);
+/** The panels of a window: MOGA's own and its project's plugins. */
+export const panels = scoped<PanelDef[]>([]);
 
 /** Adds a panel, or replaces the one with the same id. */
 export function registerPanel(def: PanelDef) {
@@ -113,18 +115,31 @@ export const PRESETS: { id: Preset; title: string; body: string; make: () => Nod
   },
 ];
 
-export const layout = signal<Node | null>(DEFAULT());
+export const layout = scoped<Node | null>(DEFAULT());
 /** The tab showing in each place: place id → panel id. */
-const fronts = signal<Record<string, string>>({});
+const fronts = scoped<Record<string, string>>({});
 /** The sizes a person dragged a split's handles to: split id → one per part. */
-export const sizes = signal<Record<string, number[]>>({});
+export const sizes = scoped<Record<string, number[]>>({});
 /** Where a hidden panel was, to come back there. */
-const homes = signal<Record<string, Target>>({});
+const homes = scoped<Record<string, Target>>({});
 /** Panels popped out into windows of their own, in the order they popped out. */
-export const floating = signal<string[]>([]);
+export const floating = scoped<string[]>([]);
 
 const KEY = 'moga.layout.v2';
-void Storage.getItem(KEY).then((v) => {
+/** Where a window keeps its layout: the first window as it always has, a project's own window under its project. */
+const keyOf = (w = here()) => (w.win === 'main' ? KEY : `${KEY}@${projectId.of(w)()}`);
+/** Reads the window's layout: its own, else the one last saved in the first window (a project's window starts as the
+ * person laid MOGA out). */
+export async function loadLayout() {
+  const w = here();
+  const own = await Storage.getItem(keyOf(w)).catch(() => null);
+  const v = own ?? (w.win === 'main' ? null : await Storage.getItem(KEY).catch(() => null));
+  w.run(() => restore(v, !own));
+}
+onScope((w) => {
+  if (w.win === 'main') void w.run(loadLayout);
+});
+function restore(v: string | null, borrowed = false) {
   if (!v) return;
   try {
     const l = JSON.parse(v) as {
@@ -138,12 +153,13 @@ void Storage.getItem(KEY).then((v) => {
     if (l.fronts) fronts.set(l.fronts);
     if (l.sizes) sizes.set(l.sizes);
     if (l.homes) homes.set(l.homes);
-    if (l.floating && !WEB) floating.set(l.floating.filter((id) => id !== PREVIEW));
+    // the panels another window popped out stay with it
+    if (l.floating && !WEB && !borrowed) floating.set(l.floating.filter((id) => id !== PREVIEW));
   } catch {
     /* an older layout: the default */
   }
-});
-const save = () => void Storage.setItem(KEY, JSON.stringify({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes(), floating: floating() }));
+}
+const save = () => void Storage.setItem(keyOf(), JSON.stringify({ layout: layout(), fronts: fronts(), sizes: sizes(), homes: homes(), floating: floating() }));
 /** The preset last picked (null once the layout was laid out by hand from one, it is still the one it started as). */
 export const preset = signal<Preset>(WEB ? 'simple' : 'default');
 void Storage.getItem('moga.preset').then((v) => {
@@ -357,8 +373,8 @@ export const bringToFront = open;
 
 // ---------------------------------------------------------------- windows of their own
 export const isFloating = (id: string) => floating().includes(id);
-/** The window a popped-out panel shows in: one per panel, owned by the project's window. */
-export const windowId = (id: string) => `panel-${id}`;
+/** The window a popped-out panel shows in: one per panel and project window, owned by that window. */
+export const windowId = (id: string, w = here()) => (w.win === 'main' ? `panel-${id}` : `panel-${id}@${w.win}`);
 const windowOf = (id: string) => Window.get(windowId(id));
 /** Whether a panel can pop out: on the desktop, and not the preview (its page is drawn once and kept). */
 export const canPopOut = (id: string) => !WEB && id !== PREVIEW && !!def(id);
@@ -385,11 +401,11 @@ export function dockBack(id: string, show = true) {
 export const toggleSide = toggle;
 export const toggleSub = toggle;
 export const openSide = open;
-export const subs = computed(() => Object.fromEntries(panels().map((p) => [p.id, isShown(p.id) || isFloating(p.id)])) as Record<string, boolean>);
+export const subs = scopedComputed(() => Object.fromEntries(panels().map((p) => [p.id, isShown(p.id) || isFloating(p.id)])) as Record<string, boolean>);
 
 /** A panel being dragged by its handle, where the pointer is, and where it would land (drawn, with what happens). */
-export const draggingPanel = signal<string | null>(null);
-export const dragAt = signal<{ x: number; y: number } | null>(null);
+export const draggingPanel = scoped<string | null>(null);
+export const dragAt = scoped<{ x: number; y: number } | null>(null);
 export type Drop = {
   to: Target;
   x: number;
@@ -400,4 +416,4 @@ export type Drop = {
   bar?: { x: number; y: number; w: number; h: number };
   header?: string;
 };
-export const dropAt = signal<Drop | null>(null);
+export const dropAt = scoped<Drop | null>(null);

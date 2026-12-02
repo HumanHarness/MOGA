@@ -83,6 +83,7 @@ export const ICONS = [
   'keyboard',
   'chart-column-stacked',
   'refresh-cw',
+  'copy',
   'star',
   'server',
   'sliders-horizontal',
@@ -91,7 +92,6 @@ export const ICONS = [
   'info',
   'external-link',
   'ticket',
-  'copy',
   'log-out',
   'mail-check',
 ];

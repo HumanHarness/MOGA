@@ -35,7 +35,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.launcher': 'off', 'moga.settings': JSON.stringify({ lang: null, ui: 'zh-CN', engine: 'claude' }) },
+      storage: { 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.settings': JSON.stringify({ lang: null, ui: 'zh-CN', engine: 'claude' }) },
     });
     await app.waitFor('id:rail-projects', { timeout: 20000 });
     // the tallest even content a 13-inch Mac's screen has room for under the window's title bar

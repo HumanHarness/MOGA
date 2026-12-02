@@ -1,7 +1,7 @@
 // One sound at a time, wherever it is started: a row in the library or a sound's own tab. Starting another stops the
-// one before; the tab and the row show the same play state and position because they read the same player.
+// one before, in any window; the tab and the row show the same play state and position because they read the same player.
 import { AudioPlayer, signal } from 'nsh';
-import { base } from '../api';
+import { fileUrl } from '../api';
 
 /** The sound playing (its path under media/), or null. */
 export const sounding = signal<string | null>(null);
@@ -17,7 +17,7 @@ function load(path: string) {
   player?.dispose();
   held.set(path);
   heard.set({ t: 0, d: NaN });
-  const p = new AudioPlayer(`${base()}/${path}`);
+  const p = new AudioPlayer(fileUrl(path));
   p.on('load', ({ duration }) => heard.set({ t: heard().t, d: duration }));
   p.on('progress', ({ currentTime, duration }) => heard.set({ t: currentTime, d: duration }));
   p.on('end', () => {

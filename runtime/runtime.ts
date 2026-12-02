@@ -10,6 +10,7 @@ import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
+import { CodeFrame } from './code.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -19,7 +20,7 @@ const SVG = 'http://www.w3.org/2000/svg';
  */
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
-type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still };
+type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still; _code?: CodeFrame };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
@@ -86,6 +87,16 @@ type Theme = 'light' | 'dark';
       }
     }
 
+    // the colour tokens a code layer's page gets (MOGA_CODE.colors), in the theme shown
+    let colorsFor: { theme: Theme; v: Record<string, string> } | null = null;
+    function colorTokens() {
+      if (colorsFor?.theme === theme) return colorsFor.v;
+      const v: Record<string, string> = {};
+      for (const [path, tok] of Object.entries(C.tokens)) if (tok.type === 'color') v[path] = String(theme === 'dark' && tok.dark ? tok.dark : tok.value);
+      colorsFor = { theme, v };
+      return v;
+    }
+
     function build() {
       root.innerHTML = '';
       const { width, height } = C.meta;
@@ -124,6 +135,8 @@ type Theme = 'light' | 'dark';
               subs.push(e._v);
             }
           }
+          // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
+          if (l.type === 'code') e._code = new CodeFrame(e);
           if (l.type === 'shape') {
             const svg = document.createElementNS(SVG, 'svg');
             const path = document.createElementNS(SVG, 'path');
@@ -243,7 +256,10 @@ type Theme = 'light' | 'dark';
           bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
         e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
       } else e.style.clipPath = '';
-      e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
+      const gone = p.opacity <= 0.001 || p.scale <= 0.001;
+      // a code layer stays in layout while it is invisible (see hideScene)
+      if (l.type === 'code') e.style.visibility = gone ? 'hidden' : '';
+      else e.style.display = gone ? 'none' : '';
       // depth: z orders layers; blur is screen pixels, plus depth-of-field blur away from the camera's focus
       const z = Number(p.z) || 0;
       e.style.zIndex = z ? String(Math.round(z * 100)) : '';
@@ -332,6 +348,23 @@ type Theme = 'light' | 'dark';
           inner.style.transform = `translate(${(w - W * sx) / 2}px,${(h - H * sy) / 2}px) scale(${sx},${sy})`;
           sub.paint(ct);
         }
+      } else if (l.type === 'code') {
+        e.style.width = w + 'px';
+        e.style.height = h + 'px';
+        e.style.borderRadius = (p.radius || 0) + 'px';
+        e.style.overflow = 'hidden';
+        // its own time: from `start` (scene seconds), on whole frames
+        const fps = C.meta.fps;
+        const ms = (Math.round(Math.max(0, lt - (Number(p.start) || 0)) * fps) * 1000) / fps;
+        const drive = ['seek', 'adapter', 'clock'].includes(String(p.drive)) ? (String(p.drive) as 'seek') : 'auto';
+        pending.push(
+          e._code!.show(
+            String(p.html ?? ''),
+            { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
+            new URL('..', location.href).href,
+            ms,
+          ),
+        );
       } else if (l.type === 'component') {
         const ce = e._c!;
         for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
@@ -354,7 +387,10 @@ type Theme = 'light' | 'dark';
       img.style.objectFit = String(p.fit || 'cover');
       let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
       // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-      const dec = playing || scrubbing ? decoded.get(clip + '@' + fps) : undefined;
+      const key = clip + '@' + fps;
+      const dec = playing || scrubbing ? decoded.get(key) : undefined;
+      // scrubbing, a clip whose decoder is still opening waits for it rather than asking for a still it will not need
+      if (!dec && scrubbing && opening.has(key) && !stillsOnly.has(key)) return;
       if (dec) {
         if (!cv) {
           cv = document.createElement('canvas');
@@ -423,13 +459,22 @@ type Theme = 'light' | 'dark';
 
     const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
+    // a scene with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
+    // that is taken out (display: none) and shows it blank for a while when it comes back
+    const coded = new Set(C.scenes.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
+    function hideScene(id: string, se: HTMLDivElement) {
+      if (coded.has(id)) se.style.visibility = 'hidden';
+      else se.style.display = 'none';
+    }
+
     function paint(t: number) {
       const live = scenesAt(C, t);
       const ids = new Set(live.map((x) => x.scene.id));
-      for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
+      for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       live.forEach(({ scene, lt, pin, inType, pout, outType }) => {
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
+        se.style.visibility = '';
         se.style.zIndex = String(scene.index);
         const W = C.meta.width;
         let tr = '',
@@ -607,6 +652,29 @@ type Theme = 'light' | 'dark';
     });
   }
   /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
+  /** clips the page cannot decode (another codec, no hardware decoder): their layers show stills, scrubbing too */
+  const stillsOnly = new Set<string>();
+  /**
+   * Paints t from decoded frames, as scrub does, and resolves when every video layer shows its own frame (or its
+   * still, for a clip the page cannot decode), or after `wait` ms: the preview's first frame of a composition, with
+   * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
+   */
+  async function show(t: number, wait: number) {
+    const keys = [...new Set(view!.clips())];
+    scrub(t);
+    const end = performance.now() + wait;
+    const until = (ok: () => boolean) =>
+      new Promise<void>((done) => {
+        const tick = () => (ok() || performance.now() > end ? done() : setTimeout(tick, 8));
+        tick();
+      });
+    await until(() => keys.every((k) => decoded.has(k) || stillsOnly.has(k)));
+    if (keys.some((k) => stillsOnly.has(k))) {
+      const first = renderFrame(lastT);
+      if (first) await Promise.race([first, until(() => false)]);
+    }
+    await until(() => !repainting && held === 0);
+  }
   function scrub(t: number) {
     if (playing) pause();
     scrubbing = true;
@@ -615,11 +683,12 @@ type Theme = 'light' | 'dark';
       if (decoded.has(key)) continue;
       const at = key.lastIndexOf('@');
       openClip(key, at).then((f) => {
-        if (f && scrubbing && !f.closed && opening.get(key)) {
-          decoded.set(key, f);
-          keep();
-          repaintSoon();
-        }
+        if (!scrubbing || !opening.get(key)) return;
+        // a clip the page cannot decode shows its stills
+        if (!f) stillsOnly.add(key);
+        else if (!f.closed) decoded.set(key, f);
+        keep();
+        repaintSoon();
       });
     }
     renderFrame(t);
@@ -759,13 +828,15 @@ type Theme = 'light' | 'dark';
     for (const f of decoded.values()) f.close();
     decoded.clear();
     opening.clear();
+    stillsOnly.clear();
   }
 
   /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
    * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
    * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
-  async function load(doc: Doc, tokens: TokenTree, { wait }: { wait?: number } = {}) {
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at }: { wait?: number; live?: boolean; at?: number } = {}) {
     pause();
+    const loading = playGen;
     // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
     release();
     sounds.clear();
@@ -791,6 +862,10 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+    if (at !== undefined) lastT = Math.min(at, window.TOTAL);
+    // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
+    // playing began while the document loaded, which paints it
+    if (live) return playGen === loading ? show(lastT, wait ?? 3000) : undefined;
     const first = renderFrame(lastT);
     if (first) await (wait === undefined ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
   }
