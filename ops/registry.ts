@@ -49,6 +49,7 @@ import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, wri
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -3092,6 +3093,35 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -4160,7 +4190,18 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
+export const ANY_PROJECT = new Set([
+  'list_projects',
+  'open_project',
+  'new_project',
+  'indexed_folders',
+  'index_folder',
+  'logs',
+  'export_logs',
+  'analytics',
+  'set_analytics',
+  'track',
+]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
