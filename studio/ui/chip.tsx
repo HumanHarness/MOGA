@@ -1,5 +1,5 @@
 // M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter. A chip never
-// grows past the line it is in: a long label takes a line of its own in a wrapping row and ends in … there.
+// grows past the line it is in: in a wrapping row a long one takes a line of its own, and its label wraps inside it.
 import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
@@ -44,7 +44,7 @@ export function Chip(props: {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
   const body = (
     <View
-      class={`min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'h-6 gap-(--space-1) px-(--space-3)' : 'h-7 gap-(--space-2) px-(--space-3)'} ${BOX[tone()]}`}
+      class={`min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 gap-(--space-1) px-(--space-3) py-(--space-1)' : 'min-h-7 gap-(--space-2) px-(--space-3) py-(--space-1)'} ${BOX[tone()]}`}
     >
       {props.icon ? (
         <View class="shrink-0">
@@ -52,7 +52,7 @@ export function Chip(props: {
         </View>
       ) : null}
       <Text
-        class={`min-w-0 shrink truncate ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
+        class={`min-w-0 shrink line-clamp-3 ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
       >
         {props.label}
       </Text>
