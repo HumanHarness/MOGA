@@ -229,12 +229,12 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
     add('style/radius', m.index, `${m[0]} is a raw corner`, 'Use an M3 corner token: rounded-(--radius-sm) … rounded-(--radius-xl), rounded-(--radius-full).');
   // a dialog fits any window: its box is a share of the window at most (studio/ui/dialog.ts), never a fixed height
   for (const m of code.matchAll(/<Dialog\b/g))
-    if (!/\bstyle=\{dialogBox\(/.test(openingTag(code, m.index)))
+    if (!/\bstyle=\{(?:\{\s*\.\.\.)?dialogBox\(/.test(openingTag(code, m.index)))
       add(
         'style/dialog-fit',
         m.index,
         'this Dialog is sized without dialogBox',
-        'Use style={dialogBox(width)} from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
+        'Use style={dialogBox(width)} (or style={{ ...dialogBox(width), … }}) from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
       );
   // a number that changes (a time, a frame, a count, a score) keeps its width as it changes, so nothing beside it moves
   for (const m of code.matchAll(/<(Text|Input)\b[\s\S]*?(?:<\/Text>|\/>)/g))
