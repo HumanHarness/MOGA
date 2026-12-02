@@ -13,7 +13,7 @@ import { createContext, type Context } from '../ops/context.ts';
 import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
-import { APP_ONLY } from '../agent/toolset.ts';
+import { APP_ONLY, REPLACED } from '../agent/toolset.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -45,7 +45,7 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
     tools: [
       ...(by ? [] : [USE_PROJECT]),
       ...registry.operations
-        .filter((o) => !by || !APP_ONLY.has(o.name))
+        .filter((o) => !by || !(APP_ONLY.has(o.name) || o.name in REPLACED))
         .map((o) => ({
           name: o.name,
           description: o.description,

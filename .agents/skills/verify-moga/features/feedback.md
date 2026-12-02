@@ -1,0 +1,28 @@
+# Feedback: notes, trail, fixes and verdicts
+
+## Sub-features
+
+- `add-note`: a comment at a moment or over a stretch (`t`, `to`), optionally on an element.
+- `trail`: every note as a thread, what each fix changed, the verdicts, and the values accepted fixes set.
+- `resolve-note` (agent says what it changed), `review-note` (the person's verdict), `reply-note`, `set-note-status`.
+- Good / bad marks (`mark-example`, `rate-example`, dimensions and phrases) and `answer-finding` for a judge's findings.
+
+## How to get to it (user POV)
+
+In the Studio, pick something in the preview or a stretch on the ruler; the feedback card takes the comment or the good/bad judgement. An agent reads `trail` before it changes a composition and answers with `resolve-note`.
+
+## Driving it with verify-moga
+
+```bash
+curl -s -X POST http://127.0.0.1:$PORT/api/ops/add_note -H 'content-type: application/json' \
+  -d '{"composition":"teaser","t":1,"text":"verify: the title holds too long"}' | tee $RUN/evidence/add_note.json
+node cli/moga.ts trail teaser --project $RUN/project | tee $RUN/evidence/trail.txt
+grep -rl <note id> $RUN/project      # → library/examples/<id>.json
+```
+
+Proof: the note written over HTTP comes back through the CLI `trail` and MCP `list_notes`, and its file is in the project. Studio: `studio/test/feedback-card.test.tsx` drives the card (against `node scripts/studio-seed.ts`).
+
+## Gotchas
+
+- Notes are anchored to a version (`anchor.version`); after an edit the trail says whether kept values still hold.
+- Notes today carry `scene`; with the document-model change they carry `elements` (element ids). Update this file when it lands.

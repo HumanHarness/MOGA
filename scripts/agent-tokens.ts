@@ -32,6 +32,9 @@ const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = pr
         quotes: [{ kind: 'moment', composition: 'teaser', t: 5.9, layers: ['cta'] }],
         done: (d) => JSON.stringify(layer(d, 'cta')?.motion?.[0]) !== JSON.stringify({ use: 'pop', at: 0.5 }),
       },
+      // the project itself, through browse and remove rather than its files
+      { text: '项目里有哪些合成和模板？列一下' },
+      { text: '把 teaser-slash 这个合成删掉', done: () => !project.list('compositions').includes('teaser-slash') },
     ];
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');
@@ -43,7 +46,14 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
   for (let k = 0; ; k++) {
-    const r = await realFetch(url, init);
+    // a request that hangs is cut after two minutes and sent again
+    const r = await realFetch(url, { ...init, signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(120_000)]) }).catch(
+      (e: Error) => {
+        if (k >= 2 || init?.signal?.aborted) throw e;
+        return undefined;
+      },
+    );
+    if (!r) continue;
     if (r.status !== 429 || k >= 5) return r;
     await new Promise((ok) => setTimeout(ok, 15_000));
   }
@@ -71,7 +81,7 @@ const project = new Project(dir);
 const chats = new Chats(project, REPO);
 const chat = chats.create('deepseek', 'teaser');
 const report = [];
-for (const m of TURNS) {
+for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   requests = [];
   answers = [];
   const t0 = Date.now();
@@ -97,5 +107,6 @@ for (const m of TURNS) {
 const out = path.join(REPO, 'out/bench/agent-tokens.json');
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify({ model: DEEPSEEK.model, turns: report }, null, 2));
-fs.rmSync(dir, { recursive: true, force: true });
+if (!process.env.BENCH_KEEP) fs.rmSync(dir, { recursive: true, force: true });
+else console.log('kept', dir);
 process.exit(0);

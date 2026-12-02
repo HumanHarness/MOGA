@@ -439,7 +439,7 @@ export function mcpTools(i: TurnInput): Tools {
     close: () => mcp.close(),
   };
 }
-// A DeepSeek conversation has no server-side session: its history is the chat itself, which the caller passes in the prompt.
+// A DeepSeek conversation has no server-side session: Chats keeps it (chats/<id>.context) and passes it whole each turn.
 const deepseek: Engine = {
   id: 'deepseek',
   label: `DeepSeek (${DEEPSEEK.model})`,

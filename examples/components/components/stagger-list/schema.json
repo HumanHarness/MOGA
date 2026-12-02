@@ -1,0 +1,21 @@
+{
+  "title": "Stagger list",
+  "description": "Rows that enter one after another on the expressive spring, with a selection pill that moves between them",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "The rows' text",
+      "default": ["Write a component", "Keyframe its props", "Lint and preview", "Render the video"],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "start": { "type": "number", "description": "Seconds into the scene the first row enters", "default": 0.4, "minimum": 0 },
+    "each": { "type": "number", "description": "Seconds between one row and the next", "default": 0.08, "minimum": 0 },
+    "selected": {
+      "type": "number",
+      "description": "The selected row (0 is the first); keyframe it to move the selection",
+      "default": 0,
+      "minimum": 0,
+      "x-m3e-animatable": true
+    }
+  }
+}

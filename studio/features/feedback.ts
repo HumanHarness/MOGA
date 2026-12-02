@@ -13,6 +13,7 @@ import {
   examples,
   followUp,
   markExample,
+  openTab,
   phrases,
   playhead,
   playing,
@@ -54,6 +55,27 @@ export function pickLayer(scene: string, layer: string, box?: Region) {
     picks: [{ scene, layer }],
     label: tr('pick.layer', { name: layer }),
   });
+}
+/**
+ * A double click on a component, on the timeline or on the preview, opens what it is in a tab of its own: the asset it
+ * shows (played on its own), the composition it nests, or else the layer as the composition writes it (a code layer's
+ * page, any other layer's JSON), to read.
+ */
+export function openLayer(scene: string, layer: string) {
+  const tl = timeline();
+  const track = tl?.tracks.find((x) => x.parts.some((p) => p.scene === scene && p.layer === layer));
+  if (track?.asset) return openTab({ kind: 'asset', name: track.asset });
+  if (track?.composition) return openTab({ kind: 'composition', name: track.composition });
+  const c = composition();
+  if (c) openTab({ kind: 'doc', name: `layer:${c}#${scene}#${layer}` });
+}
+/** Whether this press is the second of a double click on the same thing (a responder has no click count of its own). */
+let lastPress = { on: '', at: 0 };
+export function secondPress(on: string) {
+  const now = Date.now();
+  const twice = lastPress.on === on && now - lastPress.at < 500;
+  lastPress = twice ? { on: '', at: 0 } : { on, at: now };
+  return twice;
 }
 const samePick = (a: ElementPick, b: ElementPick) => a.scene === b.scene && a.layer === b.layer;
 /** The elements a selection picks: its own list, or its layers in its scene. */

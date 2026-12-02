@@ -175,11 +175,27 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
   fs.appendFileSync(reviewsFile(p), JSON.stringify({ at: new Date().toISOString(), ...d }) + '\n');
 }
 
+/** Compositions compiled as they were in a version, kept for one request: every unit of a change, and every change of
+ * a list of them, asks where it sits in the same few, and compiling one reads the project's taste and assets again. */
+type Compiled = Map<string, ReturnType<typeof MG.compile> | null>;
+function compiledAt(p: Project, version: Version, composition: string, cache: Compiled) {
+  const key = `${version}\0${composition}`;
+  if (!cache.has(key)) {
+    try {
+      cache.set(key, MG.compile(stageDocAt(p, version, { composition }), p.tokens()));
+    } catch {
+      cache.set(key, null);
+    }
+  }
+  return cache.get(key) ?? undefined;
+}
+
 /** Where a layer or scene is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit, scene = u.scene): Place | undefined {
+function placeOf(p: Project, version: Version, u: Unit, scene = u.scene, cache: Compiled = new Map()): Place | undefined {
   if (!u.composition || !scene) return undefined;
   try {
-    const c = MG.compile(stageDocAt(p, version, { composition: u.composition }), p.tokens());
+    const c = compiledAt(p, version, u.composition, cache);
+    if (!c) return undefined;
     const s = c.scenes.find((x) => x.id === scene);
     if (!s) return undefined;
     const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
@@ -243,7 +259,7 @@ function pairMoves(units: Map<string, Unit>) {
 }
 
 /** What changed from one version to another, element by element, with what a person decided about each. */
-export function changes(p: Project, from: string, to: Version = 'now') {
+export function changes(p: Project, from: string, to: Version = 'now', compiled: Compiled = new Map()) {
   const fromId = history.get(p, from).id;
   const toId = to === 'now' ? 'now' : history.get(p, to).id;
   const d = history.diff(p, fromId, toId === 'now' ? undefined : toId);
@@ -290,8 +306,8 @@ export function changes(p: Project, from: string, to: Version = 'now') {
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene);
-        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u);
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene, compiled);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, u.scene, compiled);
         const shown = after ?? before;
         return {
           ...u,
@@ -477,11 +493,12 @@ export function batches(p: Project, o: { limit?: number; pending?: boolean } = {
     else runs.push([c]);
   }
   const out: Batch[] = [];
+  const compiled: Compiled = new Map();
   for (const run of runs.filter((r) => r.length && r[0]!.parent).reverse()) {
     if (out.length >= (o.limit ?? 20)) break;
     const first = run[0]!,
       last = run.at(-1)!;
-    const c = changes(p, first.parent!, last.id);
+    const c = changes(p, first.parent!, last.id, compiled);
     const pending = c.units.filter((u) => !u.decision && u.now === 'after');
     if (o.pending && !pending.length) continue;
     out.push({

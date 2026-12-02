@@ -111,6 +111,16 @@ timeline.clip:
   de: 'Clip %{name}'
   fr: 'Clip %{name}'
   pt: 'Clipe %{name}'
+timeline.open_clip:
+  en: 'Open'
+  zh: '打开'
+  zh-Hant: '開啟'
+  ja: '開く'
+  ko: '열기'
+  es: 'Abrir'
+  de: 'Öffnen'
+  fr: 'Ouvrir'
+  pt: 'Abrir'
 timeline.cluster:
   en: '%{n} pieces of feedback, zoom in'
   zh: '%{n} 条反馈，放大看'

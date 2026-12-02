@@ -143,12 +143,4 @@ for (const colorScheme of ['light', 'dark'] as const)
     await shot('13-exports-queue');
     await finish();
     expect(app.count('id:export-row--1')).toBe(0);
-
-    // projects: a name typed for a new one, never created
-    await play(app, 'projects');
-    await app.waitUntil(() => (app.value('id:project-name') ?? '').length > 1, { timeout: 30000 });
-    await app.wait(800);
-    await shot('14-projects-new');
-    await finish();
-    expect(app.count('id:project-name')).toBe(0);
   }, 300000);

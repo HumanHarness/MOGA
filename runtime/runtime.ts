@@ -5,7 +5,22 @@
 // project's own (doc.components: a module whose default export is the element class, defined here before the build).
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
-import { compile, layerProps, scenesAt, duration, clamp, resolve, unitDelays, MOTION_DEFAULTS, typeTimes, TYPE_FADE_FRAMES, nestedTime } from '../core/core.ts';
+import {
+  compile,
+  layerProps,
+  scenesAt,
+  duration,
+  clamp,
+  resolve,
+  easeAt,
+  easeSpec,
+  mixValue,
+  unitDelays,
+  MOTION_DEFAULTS,
+  typeTimes,
+  TYPE_FADE_FRAMES,
+  nestedTime,
+} from '../core/core.ts';
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
@@ -178,6 +193,48 @@ type Theme = 'light' | 'dark';
 
     // the colour tokens a code layer's page gets (MOGA_CODE.colors), in the theme shown
     let colorsFor: { theme: Theme; v: Record<string, string> } | null = null;
+    // What a project component's renderAt gets besides t and props (ctx): the frame, its box, the theme, and M3E's
+    // motion and tokens to move its own parts with, exactly as layers move. Built once per theme.
+    let kitFor: { theme: Theme; v: Record<string, unknown> } | null = null;
+    function componentKit() {
+      if (kitFor?.theme === theme) return kitFor.v;
+      const th = theme;
+      // an ease is parsed once (a spring's settle time is worked out on the way), then only evaluated
+      const specs = new Map<unknown, ReturnType<typeof easeSpec>>();
+      const progress = (ease: unknown, s: number, dur?: number) => {
+        const key = typeof ease === 'string' && dur === undefined ? ease : JSON.stringify([ease, dur]);
+        if (!specs.has(key)) specs.set(key, easeSpec({ ease: ease as never, dur }, C.tokens));
+        return easeAt(specs.get(key)!, s);
+      };
+      const v = {
+        theme: th,
+        colors: colorTokens(),
+        /** progress (0 → 1, past 1 where a spring swings) of a move s seconds in, on any ease a keyframe takes */
+        ease: progress,
+        /** a number or colour from a to b along an ease, s seconds into the move */
+        tween: (a: unknown, b: unknown, ease: unknown, s: number, dur?: number) => mixValue(a as never, b as never, progress(ease, s, dur), C.tokens, th),
+        /** a token's value in the theme shown: token('md.sys.color.primary'), token('{md.sys.shape.corner.large}') */
+        token: (name: string) => resolve(name.startsWith('{') ? name : `{${name}}`, C.tokens, th),
+        /** a kit element (<m3e-button>, <m3e-shape>…) inside the component: set its props and draw it now, on this frame */
+        kit: (el: HTMLElement & { renderAt?: () => void }, props: Record<string, unknown>) => {
+          for (const [k, x] of Object.entries(props)) {
+            const sv = typeof x === 'string' ? x : Array.isArray(x) || (x && typeof x === 'object') ? JSON.stringify(x) : String(x);
+            if (el.getAttribute(k) !== sv) el.setAttribute(k, sv);
+          }
+          el.renderAt?.();
+        },
+      };
+      kitFor = { theme: th, v };
+      return v;
+    }
+    // a number in [0, 1) from the layer's seed and i: the same every frame, every render
+    const seeded = (seed: number) => (i: number) => {
+      let h = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul((i | 0) + 0x632be5ab, 0x85ebca6b)) >>> 0;
+      h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+      h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+      return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+    };
+
     function colorTokens() {
       if (colorsFor?.theme === theme) return colorsFor.v;
       const v: Record<string, string> = {};
@@ -211,7 +268,10 @@ type Theme = 'light' | 'dark';
             const mine = own.get(String(l.props.tag));
             e._c = document.createElement(mine?.name ?? String(l.props.tag || 'div'));
             // the project's own element fills the layer's box (w × h) when it has one
-            if (mine) e._c.style.cssText = 'display:block;width:100%;height:100%';
+            if (mine) {
+              e._c.style.cssText = 'width:100%;height:100%';
+              e.classList.add('own');
+            }
             e.appendChild(e._c);
           }
           e.classList.add('layer', l.type);
@@ -500,7 +560,8 @@ type Theme = 'light' | 'dark';
         for (const k in props) props[k] = propValue(props[k], mine.props[k]?.type, C);
         const fps = C.meta.fps;
         try {
-          ce.renderAt?.(lt, props, { fps, frame: Math.round(lt * fps), width: w, height: h, theme, seed: Number(p.seed) || 1, colors: colorTokens() });
+          const seed = Number(p.seed) || 1;
+          ce.renderAt?.(lt, props, { ...componentKit(), fps, frame: Math.round(lt * fps), width: w, height: h, seed, random: seeded(seed) });
         } catch (err) {
           componentError(String(p.tag), err);
         }

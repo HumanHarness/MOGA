@@ -291,6 +291,26 @@ launcher.starting:
   de: 'Projekt wird erstellt…'
   fr: 'Création du projet…'
   pt: 'Criando o projeto…'
+launcher.pack:
+  en: 'Open a project file'
+  zh: '打开工程包'
+  zh-Hant: '開啟專案包'
+  ja: 'プロジェクトファイルを開く'
+  ko: '프로젝트 파일 열기'
+  es: 'Abrir un archivo de proyecto'
+  de: 'Projektdatei öffnen'
+  fr: 'Ouvrir un fichier de projet'
+  pt: 'Abrir um arquivo de projeto'
+launcher.pack_body:
+  en: 'A .moga file from another computer or the web version.'
+  zh: '从别的电脑或网页版带来的 .moga 文件。'
+  zh-Hant: '從別的電腦或網頁版帶來的 .moga 檔案。'
+  ja: '別のパソコンやウェブ版の .moga ファイル。'
+  ko: '다른 컴퓨터나 웹 버전에서 가져온 .moga 파일.'
+  es: 'Un archivo .moga de otro ordenador o de la versión web.'
+  de: 'Eine .moga-Datei von einem anderen Rechner oder der Webversion.'
+  fr: "Un fichier .moga d'un autre ordinateur ou de la version web."
+  pt: 'Um arquivo .moga de outro computador ou da versão web.'
 launcher.back:
   en: 'Back to %{name}'
   zh: '回到 %{name}'

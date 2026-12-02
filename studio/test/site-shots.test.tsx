@@ -30,7 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:browser', { timeout: 10000 });
     await app.press('id:kind-asset');
     await app.press('id:media-web');
-    await app.press('id:link-codebase');
+    await app.press('id:import-more');
+    await app.press('label:添加文件夹引用（代码仓库）…');
     await app.type('id:codebase-path', 'https://deepseekbot.app');
     await app.wait(1000);
     await app.screenshot(out(`site-library-${colorScheme}`));

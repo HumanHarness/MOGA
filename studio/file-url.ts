@@ -12,3 +12,10 @@ export const urlPath = (p: string) =>
 
 /** A rendered file under out/ as the server hands it out: at /files/, out/ taken off. */
 export const outPath = (p: string) => `files/${urlPath(p.replace(/^[\\/]*out(?=[\\/])/, ''))}`;
+
+/** A file's bytes as base64, for an operation that takes a file's data (a dropped or picked file, a .moga). */
+export function base64(bytes: Uint8Array) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
