@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.launcher': 'off', 'moga.settings': JSON.stringify({ lang: null, ui: 'zh-CN', engine: 'claude' }) },
     });
-    await app.waitFor('id:rail-projects', { timeout: 20000 });
+    await app.waitFor('id:rail-home', { timeout: 20000 });
     // the tallest even content a 13-inch Mac's screen has room for under the window's title bar
     await app.setViewport(1440, 880);
     await app.waitUntil(() => app.requests().some((r) => r.url.endsWith('/list_engines')));

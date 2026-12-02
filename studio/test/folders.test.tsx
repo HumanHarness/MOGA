@@ -24,9 +24,10 @@ test('index a folder and export the project into it', async () => {
   await app.waitFor('label:不再索引 /tmp/moga-shared-test', { timeout: 5000 });
   await app.wait(300);
   await app.screenshot(out('settings-folders-light'));
-  await app.press('id:rail-projects');
-  await app.press('id:project-export');
+  // the library's 导出 copies the project there
+  await app.press('id:rail-library');
+  await app.press('id:library-export');
+  await app.press('label:复制到索引文件夹');
   await app.waitFor('id:notice >> text:导出到 /tmp/moga-shared-test/Tobs', { timeout: 10000 });
-  await app.waitFor('text:在索引的文件夹里 · /tmp/moga-shared-test/Tobs', { timeout: 5000 });
   await app.screenshot(out('projects-exported-light'));
 }, 60000);

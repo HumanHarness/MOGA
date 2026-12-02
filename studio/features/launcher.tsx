@@ -17,14 +17,26 @@ import { defaultEngine, engines, info, launching, leftProject, nextEngine, saveS
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
-import { goTo } from './projects';
+import { goTo, openPackFile } from './projects';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped } from '../scope';
+import { here, scoped, type Win } from '../scope';
+import { openProject } from '../windows';
 
 const leave = () => launching.set(false);
+/** Goes into a project from the start screen. Left from a project on the desktop, the project this window works on
+ * stays here and the other opens in a window of its own (every project is a window); otherwise this window moves to
+ * it. The window the project is in. */
+async function enter(id: string): Promise<Win> {
+  const w = here();
+  const stay = leftProject() && !WEB && info()?.id !== id;
+  leave();
+  if (stay) return openProject(id);
+  if (info()?.id !== id) await goTo(id);
+  return w;
+}
 
 const all = scoped<ProjectEntry[]>([]);
 const asking = scoped<'new' | 'open' | 'ai' | null>(null);
@@ -97,8 +109,7 @@ function Recent(props: { p: ProjectEntry }) {
     <Press
       onPress={() => {
         if (p.missing) return;
-        leave();
-        if (!here()) void goTo(p.id);
+        void enter(p.id);
       }}
       disabled={p.missing}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-surface-container-highest"
@@ -173,13 +184,12 @@ function Ask() {
       w.run(() => {
         saveSettings({ engine: engine });
         changing.set(false);
-        leave();
+        wish.set('');
       });
-      await w.run(() => goTo(p!.id));
-      await w.run(() => {
+      const to = await w.run(() => enter(p!.id));
+      await to.run(() => {
         openSide('chat');
         nextEngine.set(engine);
-        wish.set('');
         return send(text);
       });
     } catch (e) {
@@ -260,8 +270,7 @@ function Page() {
         asking.set(null);
         text.set('');
         problem.set('');
-        leave();
-        return goTo(p.id);
+        return enter(p.id);
       });
     } catch (e) {
       w.run(() => problem.set((e as Error).message));
@@ -349,8 +358,19 @@ function Page() {
                 open={asking() === 'ai'}
                 onPress={() => ask('ai')}
               />
-              {/* the web version has no folders of the person's to open */}
-              {WEB ? null : (
+              {/* the web version has no folders of the person's to open: a project comes in as its .moga file */}
+              {WEB ? (
+                <Way
+                  id="pack"
+                  icon="box"
+                  title={tr('launcher.pack')}
+                  body={tr('launcher.pack_body')}
+                  onPress={() => {
+                    const w = here();
+                    void openPackFile().then((done) => done && w.run(leave));
+                  }}
+                />
+              ) : (
                 <Way
                   id="open"
                   icon="folder-input"
@@ -380,6 +400,20 @@ function Page() {
                   </View>
                   <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
                 </View>
+                {/* a project can also come as one .moga file */}
+                <If when={asking() === 'open'}>
+                  <View class="flex-row">
+                    <Button
+                      variant="text"
+                      size="sm"
+                      icon="box"
+                      label={tr('launcher.pack')}
+                      // on the desktop it opens in a window of its own; this one stays on the start screen
+                      onPress={() => void openPackFile()}
+                      testID="launch-pack"
+                    />
+                  </View>
+                </If>
                 <If when={problem()}>
                   <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
                 </If>

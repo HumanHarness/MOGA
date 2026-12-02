@@ -96,6 +96,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`library-${colorScheme}`));
 
     // a video brought in to learn from, as a tab, a part of its frame circled
+    // a double click opens a card
+    await app.press('label:打开素材 reference');
     await app.press('label:打开素材 reference');
     await app.waitFor('label:视频 reference', { timeout: 10000 });
     await app.type('id:clock', '12');

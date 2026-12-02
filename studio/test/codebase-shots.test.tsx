@@ -47,7 +47,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     if (AFTER) {
       await app.press('id:media-code');
       await app.wait(1000);
-      await app.press('id:link-codebase');
+      await app.press('id:import-more');
+      await app.press('label:添加文件夹引用（代码仓库）…');
       await app.wait(600);
       await app.screenshot(out(`library-code-${colorScheme}`));
     }

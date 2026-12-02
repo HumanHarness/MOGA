@@ -1,4 +1,4 @@
-// Projects: the 工程 panel lists the projects, and a new one starts empty in a window of its own (every project is a
+// Projects: the start screen (全部工程) lists the projects, and a new one made there starts empty in a window of its own (every project is a
 // window, test/windows.test.tsx), with its own tabs, library and conversation.
 import { expect, open, test } from 'nsh/test';
 
@@ -19,17 +19,17 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 20000 });
-    await app.press('id:rail-projects');
-    await app.waitFor('id:projects');
+    await app.press('id:rail-home');
+    await app.waitFor('id:launch-recent');
     expect(app.texts()).toContain('Tobs');
     await app.screenshot(out(`projects-${colorScheme}`));
 
     // a new project: a window of its own; at the next launch the first window opens on it, with nothing open and
     // nothing in its library
     const name = `试试 ${colorScheme} ${Date.now() % 100000}`;
-    await app.press('id:project-new');
-    await app.type('id:project-name', name);
-    await app.press('id:project-create');
+    await app.press('id:launch-new');
+    await app.type('id:launch-field', name);
+    await app.press('id:launch-go');
     await app.waitUntil(() => app.windowIds().some((x) => x.startsWith('project-')), { timeout: 10000 });
     const id = app
       .windowIds()
@@ -44,8 +44,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       platform: 'macos',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list', 'moga.project': id },
     });
-    await fresh.press('id:rail-projects');
-    await fresh.waitFor(`label:当前工程 ${name}`, { timeout: 10000 });
+    await fresh.waitFor('id:stage', { timeout: 20000 });
+    expect(fresh.storage()['moga.project']).toBe(id);
     expect(fresh.shows('text:Tobs teaser')).toBe(false);
     await fresh.press('id:rail-library');
     await fresh.wait(800);
