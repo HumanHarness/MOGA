@@ -94,6 +94,7 @@ export const ICONS = [
   'ticket',
   'log-out',
   'mail-check',
+  'bell',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

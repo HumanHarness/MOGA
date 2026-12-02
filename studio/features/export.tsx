@@ -297,7 +297,7 @@ async function drain() {
   }
   // one notification for the queue, not one per video (a failure has said so on its own)
   if (finished.length)
-    void notify({
+    void notify('exportDone', {
       id: 'export',
       title: tr('notify.export_done'),
       body: finished.length === 1 ? (finished[0].out ?? finished[0].file).split(/[\\/]/).pop()! : tr('notify.export_done_many', { n: finished.length }),
@@ -340,7 +340,7 @@ async function runEntry(e: Entry): Promise<Entry> {
 }
 
 const failed = (e: Entry, error?: string) =>
-  void notify({ id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
+  void notify('exportFailed', { id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
 
 async function delivered(e: Entry, out: string) {
   const w = here();

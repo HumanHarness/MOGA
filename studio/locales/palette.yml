@@ -321,3 +321,13 @@ palette.kw.usage:
   de: 'Nutzung Tokens Kosten Ausgaben usage'
   fr: 'utilisation tokens coût dépenses usage'
   pt: 'uso tokens custo gastos usage'
+palette.kw.notifications:
+  en: 'notifications notify alert toast system test'
+  zh: '通知 系统通知 提醒 弹窗 测试'
+  zh-Hant: '通知 系統通知 提醒 彈窗 測試'
+  ja: '通知 システム通知 アラート テスト notification'
+  ko: '알림 시스템 알림 테스트 notification'
+  es: 'notificaciones avisos sistema prueba notification'
+  de: 'Benachrichtigungen Mitteilungen System Test notification'
+  fr: 'notifications alertes système test'
+  pt: 'notificações alertas sistema teste notification'

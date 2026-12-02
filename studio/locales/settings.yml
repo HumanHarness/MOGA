@@ -931,3 +931,13 @@ settings.how.deepseek_ok:
   de: 'API-Schlüssel · OpenCode Go'
   fr: 'Clé API · OpenCode Go'
   pt: 'Chave de API · OpenCode Go'
+settings.section.notifications:
+  en: 'Notifications'
+  zh: '通知'
+  zh-Hant: '通知'
+  ja: '通知'
+  ko: '알림'
+  es: 'Notificaciones'
+  de: 'Mitteilungen'
+  fr: 'Notifications'
+  pt: 'Notificações'

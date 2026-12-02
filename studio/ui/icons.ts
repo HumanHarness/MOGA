@@ -88,6 +88,7 @@ import externalLink from '../icons/external-link.svg';
 import ticket from '../icons/ticket.svg';
 import logOut from '../icons/log-out.svg';
 import mailCheck from '../icons/mail-check.svg';
+import bell from '../icons/bell.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -179,5 +180,6 @@ export const ICONS = {
   ticket: ticket,
   'log-out': logOut,
   'mail-check': mailCheck,
+  bell: bell,
 };
 export type IconName = keyof typeof ICONS;
