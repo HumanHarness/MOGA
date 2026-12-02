@@ -1,9 +1,8 @@
 // The beta (FR13): the app MOGA ships opens only for people who were invited. A person redeems an invite code with their
 // email once; trymoga.app answers with a signed pass, which is kept in the MOGA home (beta.json) beside the key that
-// signed it, so the app, the command line and agents' tool servers all see the same answer. The pass is checked here
-// without the network until it expires, and traded for a fresh one when it is older than REFRESH_MS, which is where a
-// revoked member is turned away. People without a code join the waitlist from here too, through the same robot check
-// the website uses (ALTCHA, solved on this computer).
+// signed it, so the app, the command line and agents' tool servers all see the same answer. Unlocking is once: the pass
+// is checked here, never with the network, and never runs out; only signing out forgets it. People without a code join
+// the waitlist from here too, through the same robot check the website uses (ALTCHA, solved on this computer).
 //
 // Whether a build asks at all is the Studio's business (studio/features/beta.tsx): the released app and the web
 // version at app.trymoga.app do, a build from source does not. These operations work everywhere.
@@ -16,8 +15,6 @@ import { home } from './projects.ts';
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 /** Where the beta answers: trymoga.app, or MOGA_BETA_URL (a local copy of the site while testing). */
 export const betaServer = () => (env().MOGA_BETA_URL ?? 'https://trymoga.app').replace(/\/$/, '');
-/** A pass is traded for a fresh one when it is older than this, so a revoked member is locked out within hours. */
-export const REFRESH_MS = 6 * 60 * 60 * 1000;
 
 type Saved = { token: string; key: string; checked: number };
 type Pass = { v: 1; m: string; email: string; name: string; iat: number; exp: number };
@@ -25,10 +22,8 @@ export type BetaStatus = {
   /** A valid pass is kept on this computer. */
   unlocked: boolean;
   member?: { email: string; name: string };
-  /** When the pass runs out without the network (ms). */
-  expiresAt?: number;
-  /** Why it is locked: no pass yet, the member was revoked, or the pass ran out while offline. */
-  reason?: 'none' | 'revoked' | 'expired';
+  /** Why it is locked: no pass on this computer yet. */
+  reason?: 'none';
   server: string;
 };
 
@@ -98,31 +93,15 @@ async function keep(a: Answer, key?: string): Promise<BetaStatus> {
   const k = key ?? (await signingKey());
   if (!(await readPass(k, a.token))) throw new BetaError('bad_pass');
   save({ token: a.token, key: k, checked: Date.now() });
-  return { unlocked: true, member: a.member, expiresAt: a.expiresAt, server: betaServer() };
+  return { unlocked: true, member: a.member, server: betaServer() };
 }
 
-/**
- * Whether this computer may use the beta. A kept pass is checked offline; one older than REFRESH_MS is traded in
- * first, and a refusal (the member was revoked) removes it. Without the network the pass holds until it expires.
- */
-export async function betaStatus(appVersion?: string): Promise<BetaStatus> {
+/** Whether this computer may use the beta: a pass signed by the beta key is kept here. Checked on this computer only. */
+export async function betaStatus(): Promise<BetaStatus> {
   const s = load();
   const pass = s ? await readPass(s.key, s.token) : null;
   if (!s || !pass) return { unlocked: false, reason: 'none', server: betaServer() };
-  if (Date.now() - s.checked > REFRESH_MS || pass.exp * 1000 < Date.now()) {
-    try {
-      return await keep(await call<Answer>('POST', '/api/beta/refresh', { token: s.token, ...(appVersion ? { appVersion } : {}) }), s.key);
-    } catch (e) {
-      const code = (e as BetaError).code;
-      if (code === 'revoked' || code === 'bad_pass') {
-        save(null);
-        return { unlocked: false, reason: 'revoked', server: betaServer() };
-      }
-      // offline, or trymoga.app is down: the pass holds until it runs out
-    }
-  }
-  if (pass.exp * 1000 < Date.now()) return { unlocked: false, reason: 'expired', member: { email: pass.email, name: pass.name }, server: betaServer() };
-  return { unlocked: true, member: { email: pass.email, name: pass.name }, expiresAt: pass.exp * 1000, server: betaServer() };
+  return { unlocked: true, member: { email: pass.email, name: pass.name }, server: betaServer() };
 }
 
 /** Unlocks with an invite code and an email. A new member without a waitlist profile is asked for one (need_profile). */

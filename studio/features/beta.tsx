@@ -20,8 +20,7 @@ import { VERSION } from './changelog';
 export type BetaStatus = {
   unlocked: boolean;
   member?: { email: string; name: string };
-  expiresAt?: number;
-  reason?: 'none' | 'revoked' | 'expired';
+  reason?: 'none';
 };
 export type Invite = { code: string; link: string; state: 'available' | 'used'; usedBy: string | null; usedAt: number | null };
 
@@ -35,15 +34,14 @@ const forced = Storage.getItem('moga.beta')
   .catch(() => {});
 
 export const beta = signal<BetaStatus | null>(null);
-/** Asks MOGA whether this computer may use the beta (it trades an old pass in on the way). */
+/** Asks MOGA whether this computer may use the beta (checked on this computer only). */
 export const loadBeta = () =>
-  op<BetaStatus>('beta', { appVersion: VERSION }).then(
+  op<BetaStatus>('beta').then(
     (s) => (beta.set(s), s),
     () => null,
   );
-// checked on launch, then every few hours: a member revoked meanwhile is locked out without a restart
+// checked once on launch: unlocking is once, so there is nothing to check again
 const first = Promise.all([forced, loadBeta()]);
-setInterval(() => void loadBeta(), 3 * 60 * 60 * 1000);
 
 /** The lock shows: a build that asks, and MOGA said this computer has no valid pass. */
 export const locked = () => betaBuild() && beta() !== null && !beta()!.unlocked;
@@ -284,9 +282,6 @@ function Problem() {
 function CodeForm() {
   return (
     <View class="gap-(--space-5)" testID="beta-code-form">
-      <If when={beta()?.reason === 'revoked'}>
-        <Text class={`${BODY} text-muted-foreground`}>{tr('beta.revoked')}</Text>
-      </If>
       <Field label={tr('beta.code')} value={form.code} onChange={form.code.set} hint="MOGA-XXXX-XXXX" testID="beta-code" />
       <Field label={tr('beta.email')} value={form.email} onChange={form.email.set} hint={tr('beta.email_hint')} testID="beta-email" />
       <If when={needProfile()}>
@@ -517,8 +512,6 @@ function Card(props: { title: string; body: string; action?: JSX.Element; childr
   );
 }
 
-const day = (ms: number) => new Date(ms).toLocaleDateString(uiLocale());
-
 async function copy(i: Invite) {
   await Clipboard.writeText(tr('beta.invite_message', { code: i.code, link: i.link })).catch(() => {});
   copied.set(i.code);
@@ -568,7 +561,7 @@ export function BetaPage() {
       >
         <Card
           title={tr('beta.member', { name: beta()?.member?.name || beta()?.member?.email || '' })}
-          body={tr('beta.member_body', { email: beta()?.member?.email ?? '', date: beta()?.expiresAt ? day(beta()!.expiresAt!) : '—' })}
+          body={tr('beta.member_body', { email: beta()?.member?.email ?? '' })}
           action={
             <Button
               label={tr('beta.sign_out')}

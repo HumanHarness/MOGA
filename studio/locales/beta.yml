@@ -312,15 +312,15 @@ beta.member:
   fr: 'Déverrouillé : %{name}'
   pt: 'Desbloqueado: %{name}'
 beta.member_body:
-  en: '%{email} · pass valid until %{date}, renewed when online'
-  zh: '%{email} · 通行证有效到 %{date}，联网时自动续期'
-  zh-Hant: '%{email} · 通行證有效到 %{date}，連網時自動續期'
-  ja: '%{email} · パスの有効期限 %{date}（オンライン時に自動更新）'
-  ko: '%{email} · 패스 유효 기간 %{date}, 온라인일 때 자동 갱신'
-  es: '%{email} · pase válido hasta %{date}, se renueva con conexión'
-  de: '%{email} · Pass gültig bis %{date}, online automatisch verlängert'
-  fr: "%{email} · pass valable jusqu'au %{date}, renouvelé en ligne"
-  pt: '%{email} · passe válido até %{date}, renovado quando online'
+  en: '%{email} · this device stays unlocked, online or offline'
+  zh: '%{email} · 这台设备已解锁，联网或离线都能用'
+  zh-Hant: '%{email} · 這台裝置已解鎖，連網或離線都能用'
+  ja: '%{email} · この端末は解除済み。オフラインでも使えます'
+  ko: '%{email} · 이 기기는 잠금 해제됨, 오프라인에서도 사용 가능'
+  es: '%{email} · este dispositivo queda desbloqueado, con o sin conexión'
+  de: '%{email} · dieses Gerät bleibt freigeschaltet, online wie offline'
+  fr: '%{email} · cet appareil reste déverrouillé, en ligne ou hors ligne'
+  pt: '%{email} · este dispositivo fica desbloqueado, online ou offline'
 beta.more:
   en: 'Anything else'
   zh: '还想说点什么'
@@ -791,16 +791,6 @@ beta.reach_tip.xiaohongshu:
   de: 'Die ID unter deinem Namen im Profil'
   fr: 'L’ID sous ton nom sur ton profil'
   pt: 'O ID abaixo do seu nome no perfil'
-beta.revoked:
-  en: "This email's beta access was withdrawn. If that's a mistake, reply to your invite email."
-  zh: '这个邮箱的内测资格已被收回。如果是误会，回复邀请邮件告诉我们。'
-  zh-Hant: '這個電子郵件的內測資格已被收回。如果是誤會，回覆邀請信告訴我們。'
-  ja: 'このメールのベータ参加は取り消されました。誤りだと思う場合は招待メールに返信してください。'
-  ko: '이 이메일의 베타 이용이 취소되었습니다. 착오라면 초대 이메일에 회신해 주세요.'
-  es: 'Se retiró el acceso beta de este correo. Si es un error, responde al correo de invitación.'
-  de: 'Der Beta-Zugang dieser E-Mail wurde entzogen. Falls das ein Irrtum ist, antworte auf die Einladung.'
-  fr: "L'accès bêta de cet e-mail a été retiré. S'il s'agit d'une erreur, répondez à l'e-mail d'invitation."
-  pt: 'O acesso beta deste e-mail foi retirado. Se for um engano, responda ao e-mail de convite.'
 beta.send:
   en: 'Send'
   zh: '提交申请'
