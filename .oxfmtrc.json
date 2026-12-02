@@ -12,6 +12,9 @@
     "examples/sample/compositions/**",
     "examples/sample/history/**",
     "examples/sample-en/compositions/**",
-    "examples/sample-en/history/**"
+    "examples/sample-en/history/**",
+    ".agents/**",
+    ".claude/**",
+    "skills-lock.json"
   ]
 }

@@ -1,0 +1,32 @@
+# Agent conversation in the Studio
+
+## Sub-features
+
+- `new-chat`, `chat-send`, `stop-chat`, `get-chat`, `list-chats`: a conversation about a composition, with quotes, @ mentions and `/skill`.
+- Engines (`list-engines`): `api` (a model service set with `set-provider`), `claude` (Claude Code), `codex`.
+- `answer-agent`: allow or refuse what the agent asked to do.
+- `usage`: what the model calls used and cost.
+
+## How to get to it (user POV)
+
+The conversation panel in the Studio; type a message, the agent edits the composition with its tools, and its changes wait in `pending-changes` for the person to keep or take back.
+
+## Driving it with verify-moga
+
+Needs a model. Use the latest DeepSeek model on OpenCode Go with `OPENCODE_GO_API_KEY`, set inside the run's home:
+
+```bash
+node cli/moga.ts set-provider --provider opencode-go --key "$OPENCODE_GO_API_KEY" --project $RUN/project   # answers the models the key can use
+node cli/moga.ts new-chat --engine deepseek --model <latest DeepSeek id from list-agent-models> --composition teaser --project $RUN/project
+node cli/moga.ts chat-send --chat <id> --text '把标题提前 0.5 秒出现' --project $RUN/project
+node cli/moga.ts get-chat <id> --project $RUN/project
+node cli/moga.ts pending-changes --project $RUN/project
+```
+
+Proof: the reply, the tools it called (`get-chat`), and the change it made (`changes`, a still before and after). For changes to the system prompt or tools, `pnpm bench:agent` gives the token numbers for the PR.
+
+## Gotchas
+
+- Model ids change: read them from `list-agent-models` (or `list-models --provider opencode-go`) each time and take the newest DeepSeek.
+- Never paste a key into evidence or a PR; `export-logs` strips secrets, raw JSON may not.
+- Without a key this journey reports a failure; it is never replaced by a stubbed reply.

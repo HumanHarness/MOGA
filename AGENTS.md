@@ -54,6 +54,26 @@ Layout: a Control Rail at the left edge starts with 全部工程 (the start scre
 - Run it: `pnpm serve`, then `pnpm studio` (`nsh run`). Type check: `nsh check studio` (or `node_modules/.bin/tsc -p studio` once `.nsh/` types exist). Light and dark pictures: `pnpm studio:shots` (`nsh test --target web`, against a running `moga serve` with a project that has a chat, examples and a template); they land in `out/studio-nsh/`. The README's pictures, one per feature in English and Chinese: seed both (`node scripts/studio-seed.ts --lang en` served on 8791, the Chinese one on 8790), run `nsh test --target web test/readme.test.tsx` in `studio/`, and convert `out/readme/*.png` to `docs/readme/studio/*.webp`.
 - Words: every text Studio shows is a key in `studio/locales/*.yml` with every language together (`en`, `zh`, `zh-Hant`, `ja`, `ko`, `es`, `de`, `fr`, `pt`; `test/locales.test.ts` fails on a missing one, a different `%{arg}`, or a rail or Settings label too long to stay on one line), read with `import { t as tr } from 'nsh/i18n'`. The language follows the device (the browser's `navigator.languages`, the system's preferred languages) unless Settings picks one; `uiLocale()` in `studio/store.ts` says which shows. `studio/languages.ts` lists the languages (`UI_LANGUAGES`) and picks one from a person's list (`pickLanguage`: zh-TW/HK/MO go to `zh-Hant`, unknown ones to `en`). A new language is a key in every file plus an entry there. Keep labels short (rail labels one word), avoid gluing sentences from pieces, and say counts as `Label: %{n}` so no plural forms are needed. The web build's own messages (`web/src`) read the same files through `web/src/words.ts`; tests pin the language with `locale: 'zh-CN'` and, on the web target, `storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN' }) }`. Every Studio test also sets `'moga.ask-analytics': 'off'` in its storage, so the first-launch analytics question never takes its first press on a machine whose MOGA home has not answered it (only `consent.test.tsx` leaves it out, to see the question).
 
+## Agent skills
+
+Agent skills live in `.agents/skills/` (linked into `.claude/skills/`): Matt Pocock's engineering skills and poteto's pstack, vendored and locked in `skills-lock.json`, plus our own. Follow [vendored skills](docs/agents/vendored-skills.md) before adding, editing or syncing one. In Claude Code, read [the pstack adapter](.agents/docs/harness/claude-code.md) once per session before following a pstack skill.
+
+### Issue tracker
+
+GitHub Issues on `humanharness/moga`, through `gh`. See [issue tracker](docs/agents/issue-tracker.md).
+
+### Triage labels
+
+The five default roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See [triage labels](docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single context: `GLOSSARY.md` owns the product's words and `docs/decisions/` the decisions. Use `/domain-modeling` to add a term or record a decision. See [domain docs](docs/agents/domain.md).
+
+### Verification and the feature map
+
+Prove a change with [`verify-moga`](.agents/skills/verify-moga/SKILL.md): it launches an isolated instance, drives the CLI, HTTP API, MCP server and Studio, and keeps the evidence. Its [feature map](.agents/skills/verify-moga/features/README.md) lists every user-facing feature with its journey: a change to a feature updates its file and runs it, and a new feature adds one. Keep the map current with `/maintain-verification-skill`. Before reporting a number you measured (`pnpm bench`, `pnpm bench:agent`), vet it with `/benchmark-checklist`.
+
 ## Pull requests
 
 - Write the body with [visual-pr](.agents/skills/visual-pr/SKILL.md) and the template in `.github/pull_request_template.md`: why in one sentence, 1–3 things to note (merge risk, verification, design review), then a change outline of small structural views, not prose.

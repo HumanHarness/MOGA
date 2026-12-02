@@ -1,0 +1,11 @@
+# MOGA feature map
+
+One file per user-facing feature. Each has four sections: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify-moga`, and `Gotchas`. Name things with the words in `GLOSSARY.md`.
+
+| Feature | Surfaces | Needs a model | File |
+| --- | --- | --- | --- |
+| Look at a composition: still, sheet, preview, render | CLI, HTTP, MCP, Studio | no | [look-and-render.md](look-and-render.md) |
+| Lint and project CI with golden frames | CLI, HTTP, MCP | no | [lint-and-ci.md](lint-and-ci.md) |
+| Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
+| One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
+| Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
