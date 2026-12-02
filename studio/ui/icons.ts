@@ -14,6 +14,7 @@ import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
+import users from '../icons/users.svg';
 import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
 import gitCompare from '../icons/git-compare.svg';
@@ -110,6 +111,7 @@ export const ICONS = {
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
+  users: users,
   bookmark: bookmark,
   'undo-2': undo2,
   'git-compare': gitCompare,

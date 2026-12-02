@@ -331,3 +331,13 @@ palette.kw.notifications:
   de: 'Benachrichtigungen Mitteilungen System Test notification'
   fr: 'notifications alertes système test'
   pt: 'notificações alertas sistema teste notification'
+palette.kw.community:
+  en: 'community social discord x twitter bilibili qq group follow'
+  zh: '社区 社交 社群 Discord X 推特 B站 哔哩哔哩 QQ群 关注'
+  zh-Hant: '社群 社交 Discord X 推特 B站 嗶哩嗶哩 QQ群 關注'
+  ja: 'コミュニティ ソーシャル Discord X ツイッター ビリビリ QQ フォロー'
+  ko: '커뮤니티 소셜 Discord X 트위터 빌리빌리 QQ 팔로우'
+  es: 'comunidad redes discord x twitter bilibili qq grupo seguir'
+  de: 'community sozial discord x twitter bilibili qq gruppe folgen'
+  fr: 'communauté réseaux discord x twitter bilibili qq groupe suivre'
+  pt: 'comunidade redes discord x twitter bilibili qq grupo seguir'

@@ -48,6 +48,7 @@ import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
+import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
 
@@ -268,7 +269,8 @@ export type Section =
   | 'panels'
   | 'beta'
   | 'diagnostics'
-  | 'about';
+  | 'about'
+  | 'community';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -282,6 +284,8 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['beta', 'ticket'],
   ['diagnostics', 'wrench'],
   ['about', 'info'],
+  // not in the list: the stack of marks at its foot opens it
+  ['community', 'users'],
 ];
 export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
   id,
@@ -445,6 +449,13 @@ function Page(props: { id: Section }) {
       return <BetaPage />;
     case 'diagnostics':
       return <DiagnosticsPage />;
+    case 'community':
+      return (
+        <>
+          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('settings.community.body')}</Text>
+          <SocialPage />
+        </>
+      );
     case 'about':
       return (
         <>
@@ -590,7 +601,7 @@ export function SettingsScreen() {
         </View>
         {/* the sections scroll when the window is too short for all of them, the title and back arrow stay */}
         <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-3)" testID="settings-nav">
-          {SECTIONS.map((x) => (
+          {SECTIONS.filter((x) => x.id !== 'community').map((x) => (
             <Press
               ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
               onPress={() => section.set(x.id)}
@@ -606,6 +617,10 @@ export function SettingsScreen() {
             </Press>
           ))}
         </Scroll>
+        {/* where MOGA's people are: their marks stacked at the foot, under the sections, always in view */}
+        <View class="pb-(--space-3)">
+          <SocialStack selected={section() === 'community'} onPress={() => section.set('community')} />
+        </View>
       </View>
       <View class="min-h-0 flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest my-(--space-3) mr-(--space-3)">
         <View class="h-(--panel-header) shrink-0 flex-row items-center px-(--space-6)">
