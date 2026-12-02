@@ -153,7 +153,7 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition', 'code', 'html'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'audio', 'component', 'shape', 'composition', 'code', 'html'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
@@ -166,6 +166,8 @@ export function checkRule(r: any): TasteRule | string {
   if (r.max === undefined && r.min === undefined && !r.not && !r.only) return 'needs max, min, not or only';
   if (r.severity !== undefined && !SEVERITIES.includes(r.severity)) return `severity: ${SEVERITIES.join(', ')}`;
   if (r.where?.type !== undefined && !LAYER_TYPES.includes(r.where.type)) return `where.type: ${LAYER_TYPES.join(', ')}`;
+  // rect is the old name of a shape with no path
+  if (r.where?.type === 'rect') r = { ...r, where: { ...r.where, type: 'shape' } };
   return {
     id: r.id,
     feature: r.feature,

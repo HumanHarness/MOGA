@@ -9,6 +9,7 @@ import type {
   DocV1,
   EaseSpec,
   Layer,
+  LayerType,
   Live,
   MotionLimits,
   MotionPreset,
@@ -18,6 +19,7 @@ import type {
   UnknownMotion,
   Range,
   Segment,
+  Sound,
   StaggerFrom,
   Time,
   Tokens,
@@ -401,7 +403,7 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
       (t, field) => at(t, where(field)),
       (use) => unknownMotion.push({ layer: CAMERA_ID, use }),
     ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
-    return { id: CAMERA_ID, type: 'rect', group, props, anim: [...moved, ...keyed], start: startFrame / fps, end: endFrame / fps, startFrame, endFrame };
+    return { id: CAMERA_ID, type: 'shape', group, props, anim: [...moved, ...keyed], start: startFrame / fps, end: endFrame / fps, startFrame, endFrame };
   }
 
   function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
@@ -447,7 +449,8 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
       ...rest,
       ...(typing ? { typing } : {}),
       ...(path ? { path } : {}),
-      type: (l.type || (a && a.type))!,
+      // a rectangle is a shape with no path (an asset may still say rect)
+      type: shapeOf((l.type || (a && a.type))!),
       group,
       props,
       anim: [...moved, ...keyed],
@@ -459,6 +462,8 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   }
 
   const groups: CompiledGroup[] = [];
+  // the sound track: every audio element, on the composition's clock (it is heard, not drawn, so it is no layer)
+  const sounds: Sound[] = [];
   // a group and everything in it, its window [startFrame, endFrame) on the composition's clock
   function place(
     id: string,
@@ -495,6 +500,11 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
           ...(l.background !== undefined ? { background: l.background } : {}),
           ...(l.camera ? { camera: camera(l.camera, l.id, s, e) } : {}),
         });
+      } else if ((l.type || (l.use && assets[l.use]?.type)) === 'audio') {
+        const p = { ...(l.use ? assets[l.use]?.props : {}), ...l.props };
+        const sound: Sound = { src: String(p.src ?? ''), at: s / fps, dur: Math.max(0, e - s) / fps };
+        for (const k of ['in', 'volume', 'fadeIn', 'fadeOut'] as const) if (typeof p[k] === 'number') sound[k] = p[k];
+        if (sound.src) sounds.push(sound);
       } else {
         g.children.push({ layer: l.id });
         g.layers.push(layer(l, id, s, e));
@@ -511,8 +521,12 @@ export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<stri
   const endFrame = meta.duration !== undefined ? at(meta.duration, { field: 'meta.duration' }) : Math.round(Math.max(0, ...ends(elements, 0)) + 1e-9);
   place('', null, elements, 0, endFrame, doc.camera ? { camera: camera(doc.camera, '', 0, endFrame) } : {});
   const frames = Math.max(0, ...groups.map((g) => g.endFrame));
+  if (sounds.length) meta.sounds = sounds;
   return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
 }
+
+/** The type an element draws as: rect is the old name of a shape with no path. */
+export const shapeOf = (t: LayerType): LayerType => (t === 'rect' ? 'shape' : t);
 
 /** A group: an element of type composition that holds its own elements (one that names a composition file is not). */
 export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type === 'composition' && Array.isArray(l.elements);
