@@ -85,7 +85,7 @@ function registryTools(projectDir: string): Tools {
     async call(name, input) {
       if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
       try {
-        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp' })) };
+        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp', lintAtEnd: true })) };
       } catch (e) {
         return { ok: false, text: (e as Error).message };
       }
@@ -132,7 +132,7 @@ const api: Engine = {
 
 // what is different in a tab, so the agent does not reach for what is not there
 const WEB_NOTE = `
-This is MOGA's web version: everything runs in the person's browser. Rendering video (render, preview, sheet), references and the judge are not available here; look at frames with still and check with lint, motion and layers_at (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. When the person gives a website address, take it first with add_site (it opens on this site's browsers and keeps its screens and design values under sites/), then build in its style from those values and its own words. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, start from new_composition, look at list_components, list_motion and taste, then build scenes with put_composition or patch_composition.`;
+This is MOGA's web version: everything runs in the person's browser. Rendering video (render, preview, sheet), references and the judge are not available here; look at frames with still and check with lint, motion and layers_at (t, a list of times, or t and to for a stretch such as a transition: which layer ids are on screen and where). There is no shell and MOGA's own source is not here: what a transition type does is in taste, and a code rule (lint/<id>.ts) is plain JavaScript. The person exports the video themselves with the Export button. When the person gives a website address, take it first with add_site (it opens on this site's browsers and keeps its screens and design values under sites/), then build in its style from those values and its own words. When a <repository> block is given, it is the project the video is about: tell its story truthfully, use its own words and the pictures imported into media/ (image layers, src "/media/<file>"), and never invent features. To make a new video, start from new_composition, look at list_components, list_motion and taste, then build it (nesting a composition for each stretch with its own background, camera or transition) with put_composition or patch_composition.`;
 
 export const ENGINES: Record<EngineId, Engine> = {
   api,

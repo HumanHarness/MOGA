@@ -19,14 +19,19 @@ import { MG, type Project } from './project.ts';
 export type Version = string;
 export type Place = { start: number; end: number; enter: number; at: number };
 export type Unit = {
-  /** Stable within a from..to range: c:<composition>/<scene>/<layer>, c:<composition>/<scene>, c:<composition>, a:<asset>, f:<file>. */
+  /** Stable within a from..to range: c:<composition>/[<nested composition>/]<element>, c:<composition>, a:<asset>, f:<file>. */
   id: string;
   file: string;
-  kind: 'layer' | 'scene' | 'composition' | 'asset' | 'file';
+  /** layer: an element (or a composition nested inline, which is one too). */
+  kind: 'layer' | 'composition' | 'asset' | 'file';
   composition?: string;
   asset?: string;
+  /** The nested composition the element is in (none: the composition itself). */
   scene?: string;
+  /** The element's id. */
   layer?: string;
+  /** Where the element is in the document (a JSON Pointer through ids). */
+  path?: string;
   /** Added or removed by the change (a whole layer, scene, asset or file), or changed in place. */
   status: 'added' | 'removed' | 'changed';
   fields: FieldChange[];
@@ -49,10 +54,12 @@ export type Unit = {
   decision?: 'accepted' | 'rolled_back';
   /** The feedback a person gave when taking it back: the note it became. */
   note?: string;
-  /** A layer that went from one scene to another (like a renamed file in a code diff): the scene it was in. */
+  /** An element that went from one nested composition to another (like a renamed file in a code diff): the one it was in. */
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** How sure the agent said it was, the least sure of the commits that changed it; none when no commit said. */
+  confidence?: history.Confidence;
 };
 /** A piece of feedback a change answers, with enough to show it beside the change. */
 export type FeedbackLink = {
@@ -74,7 +81,7 @@ export function fileAt(p: Project, version: Version, file: string): unknown {
     const abs = path.join(p.dir, file);
     if (!fs.existsSync(abs)) return undefined;
     const text = fs.readFileSync(abs, 'utf8');
-    return file.endsWith('.json') ? JSON.parse(text) : text;
+    return file.endsWith('.json') ? history.current(file, JSON.parse(text)) : text;
   }
   return history.get(p, version).tree[file] ? history.show(p, version, file) : undefined;
 }
@@ -135,23 +142,31 @@ function stageDocOnly(p: Project, from: Version, on: Version, id: string, target
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** Which element a field of a document belongs to. */
+/** Which element a field of a document belongs to: an element (or a composition nested in it) by its id, under the
+ * composition it is in, the composition itself, an asset or a file. */
 function unitOf(file: string, field: string): Omit<Unit, 'status' | 'fields' | 'now' | 'change'> | null {
   const comp = /^compositions\/(.+)\.json$/.exec(file)?.[1];
   if (comp !== undefined) {
     if (field.startsWith('/notes')) return null; // comments are not the change, they outlive versions
-    const m = /^\/scenes\/([^/]+)(?:\/layers\/([^/]+))?/.exec(field);
-    if (m?.[2]) return { id: `c:${comp}/${m[1]}/${m[2]}`, file, kind: 'layer', composition: comp, scene: m[1], layer: m[2] };
-    if (m) return { id: `c:${comp}/${m[1]}`, file, kind: 'scene', composition: comp, scene: m[1] };
-    return { id: `c:${comp}`, file, kind: 'composition', composition: comp };
+    const seg = field.split('/').slice(1);
+    const chain: string[] = [];
+    let i = 0;
+    while (seg[i] === 'elements' && seg[i + 1] !== undefined) {
+      chain.push(seg[i + 1]);
+      i += 2;
+    }
+    if (!chain.length) return { id: `c:${comp}`, file, kind: 'composition', composition: comp };
+    const layer = chain[chain.length - 1],
+      scene = chain[chain.length - 2];
+    const at = '/' + seg.slice(0, i).join('/');
+    return { id: `c:${comp}/${scene ? scene + '/' : ''}${layer}`, file, kind: 'layer', composition: comp, ...(scene ? { scene } : {}), layer, path: at };
   }
   const asset = /^assets\/(.+)\.json$/.exec(file)?.[1];
   if (asset !== undefined) return { id: `a:${asset}`, file, kind: 'asset', asset };
   return { id: `f:${file}`, file, kind: 'file' };
 }
 /** The path of the element itself: a field at exactly this path is the whole element coming or going. */
-const elementPath = (u: Pick<Unit, 'kind' | 'scene' | 'layer'>) =>
-  u.kind === 'layer' ? `/scenes/${u.scene}/layers/${u.layer}` : u.kind === 'scene' ? `/scenes/${u.scene}` : '/';
+const elementPath = (u: Pick<Unit, 'kind' | 'path'>) => (u.kind === 'layer' ? (u.path ?? '/') : '/');
 
 type Decision = { at: string; from: string; to: string; unit: string; decision: 'accepted' | 'rolled_back'; note?: string };
 const reviewsFile = (p: Project) => path.join(p.dir, 'history', 'reviews.jsonl');
@@ -190,20 +205,42 @@ function compiledAt(p: Project, version: Version, composition: string, cache: Co
   return cache.get(key) ?? undefined;
 }
 
-/** Where a layer or scene is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit, scene = u.scene, cache: Compiled = new Map()): Place | undefined {
-  if (!u.composition || !scene) return undefined;
+/** A change to a nested composition that only touched how it comes in (its transition): looked at, it is the cut, not
+ * the whole of it. */
+const onlyTransition = (u: Unit) =>
+  u.kind === 'layer' && u.status === 'changed' && u.fields.length > 0 && u.fields.every((f) => f.path.startsWith(`${u.path}/transition`));
+/** How long the transition into a nested composition runs on one side (a cut, or none: 0). */
+const transitionDur = (s: { transition?: { type: string; dur?: number } }) => (s.transition && s.transition.type !== 'cut' ? (s.transition.dur ?? 0) : 0);
+/** How long the transition into the unit's nested composition runs in a version, compiled (its `dur` in frames or beats too). */
+function transitionAt(p: Project, version: Version, u: Unit, cache: Compiled): number {
+  const c = compiledAt(p, version, u.composition!, cache);
+  const g = c && u.layer ? MG.groupOf(c, u.layer) : undefined;
+  return g ? transitionDur(g) : 0;
+}
+/** Where an element (or a nested composition) is on the timeline of a composition in a version. A nested composition
+ * whose transition alone changed is placed on the cut into it, the transition and a little either side, as long as the
+ * longer of the two sides' (`dur`): the rest of it is the same on both. */
+function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Map(), dur?: number): Place | undefined {
+  if (!u.composition || !u.layer) return undefined;
   try {
     const c = compiledAt(p, version, u.composition, cache);
     if (!c) return undefined;
-    const s = c.scenes.find((x) => x.id === scene);
+    const g = MG.groupOf(c, u.layer);
+    const l = g ? undefined : MG.layerOf(c, u.layer);
+    const s = g ?? l;
     if (!s) return undefined;
-    const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
-    if (u.layer && !l) return undefined;
+    if (g && onlyTransition(u)) {
+      const d = Math.max(dur ?? 0, transitionDur(g));
+      const pad = Math.max(0.25, d / 2);
+      const r = (x: number) => +x.toFixed(3);
+      // stop halfway through the transition, where the two ways in differ most (on a cut both ways: just after it)
+      const mid = Math.min(g.end - 1 / c.meta.fps, g.start + (d > 0 ? d / 2 : 2 / c.meta.fps));
+      return { start: r(Math.max(0, g.start - pad)), end: r(Math.min(g.end, g.start + d + pad)), enter: r(g.start), at: r(mid) };
+    }
     const steps = (l?.anim ?? []).map((a) => a.at);
-    // when it comes in: its first step (never before its scene)
+    // when it comes in: its first step (never before it starts)
     const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
-    // where its entrance has landed: the latest step that starts in the first part of the scene, plus a beat
+    // where its entrance has landed: the latest step that starts in the first part of it, plus a beat
     const early = steps.filter((t) => t < (s.end - s.start) * 0.6);
     const landed = Math.min(s.end - 1 / c.meta.fps, s.start + (early.length ? Math.max(...early) : 0) + 0.8);
     const r = (x: number) => +x.toFixed(3);
@@ -254,7 +291,7 @@ function pairMoves(units: Map<string, Unit>) {
     if (i < 0) continue;
     const g = gone.splice(i, 1)[0];
     units.delete(g.id);
-    units.set(u.id, { ...u, status: 'changed', was: { scene: g.scene! }, fields: [...g.fields, ...u.fields] });
+    units.set(u.id, { ...u, status: 'changed', was: { scene: g.scene ?? '' }, fields: [...g.fields, ...u.fields] });
   }
 }
 
@@ -289,6 +326,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
   }
   pairMoves(units);
   const links = linksOf(p, fromId, toId, units);
+  const sure = confidenceOf(p, fromId, toId, units);
   const basis = basisOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
@@ -296,7 +334,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
     if (!nowFiles.has(file)) nowFiles.set(file, fileAt(p, 'now', file));
     return nowFiles.get(file);
   };
-  const order = { composition: 0, scene: 1, layer: 2, asset: 3, file: 4 };
+  const order = { composition: 0, layer: 2, asset: 3, file: 4 };
   return {
     from: fromId,
     to: toId,
@@ -306,8 +344,10 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene, compiled);
-        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, u.scene, compiled);
+        // a transition changed: both sides placed on the stretch of the longer one
+        const dur = onlyTransition(u) ? Math.max(transitionAt(p, fromId, u, compiled), transitionAt(p, toId, u, compiled)) : undefined;
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, compiled, dur);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, compiled, dur);
         const shown = after ?? before;
         return {
           ...u,
@@ -317,6 +357,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+          ...(sure.has(u.id) ? { confidence: sure.get(u.id) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
       })
@@ -336,7 +377,8 @@ function basisOf(p: Project, from: string, to: string, units: Map<string, Unit>)
   const all = history.commits(p);
   const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
   // an element moved to another scene is one unit under its new id
-  const unitFor = (id: string) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene}/${u.layer}`);
+  const unitFor = (id: string) =>
+    units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene ? u.was.scene + '/' : ''}${u.layer}`);
   const out = new Map<string, Basis>();
   for (const c of all.slice(ix(from) + 1, ix(to) + 1)) {
     if (!c.basis?.length) continue;
@@ -452,8 +494,7 @@ export function record(p: Project, from: string, to: string, ids: string[], deci
 
 /** Words for an element, for messages and the Studio. */
 export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer' | 'file' | 'was'>) {
-  if (u.kind === 'layer') return `${u.was ? `${u.was.scene} → ` : ''}${u.scene} › ${u.layer}`;
-  if (u.kind === 'scene') return `场景 ${u.scene}`;
+  if (u.kind === 'layer') return `${u.was ? `${u.was.scene || '·'} → ` : ''}${u.scene ? `${u.scene} › ` : ''}${u.layer}`;
   if (u.kind === 'composition') return `${u.composition} 整体`;
   if (u.kind === 'asset') return `素材 ${u.asset}`;
   return u.file;
@@ -539,8 +580,9 @@ function touched(p: Project, c: history.Commit): string[] {
 function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer'>): boolean {
   if (e.asset && !e.composition) return u.asset === e.asset;
   if (e.composition !== u.composition) return false;
-  if (e.layer) return u.layer === e.layer && (!e.scene || u.scene === e.scene);
-  if (e.scene) return u.scene === e.scene;
+  // element ids are unique in a composition: feedback on a nested composition is about it and what it holds
+  if (e.layer) return u.layer === e.layer || u.scene === e.layer;
+  if (e.scene) return u.layer === e.scene || u.scene === e.scene;
   return true;
 }
 const linkOf = (e: Example | undefined): FeedbackLink[] =>
@@ -556,6 +598,23 @@ const linkOf = (e: Example | undefined): FeedbackLink[] =>
         },
       ]
     : [];
+
+/** How sure the agent was of each element of from..to: the least sure of the commits that touched it and said. */
+function confidenceOf(p: Project, from: string, to: string, units: Map<string, Unit>) {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  const out = new Map<string, history.Confidence>();
+  for (const c of all.slice(ix(from) + 1, ix(to) + 1)) {
+    if (!c.confidence) continue;
+    for (const id of touched(p, c)) {
+      const u = units.get(id) ?? [...units.values()].find((x) => x.was && id === `c:${x.composition}/${x.was.scene}/${x.layer}`);
+      if (!u) continue;
+      const was = out.get(u.id);
+      if (!was || history.CONFIDENCE.indexOf(c.confidence) > history.CONFIDENCE.indexOf(was)) out.set(u.id, c.confidence);
+    }
+  }
+  return out;
+}
 
 /**
  * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit
@@ -577,7 +636,7 @@ function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>)
     if (!ids.length) continue;
     // an element moved to another scene is one unit under its new id
     const hit = touched(p, c)
-      .map((id) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene}/${u.layer}`))
+      .map((id) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene ? u.was.scene + '/' : ''}${u.layer}`))
       .filter((u): u is Unit => !!u);
     for (const id of ids) {
       const e = examples.get(id)!;

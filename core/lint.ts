@@ -1,10 +1,24 @@
 // MOGA rules, data level (DP3). Reads a compiled document from core.ts; never renders.
 // Render-level rules that need real layout live in runtime/inspect.ts.
-import { isRef, isColor, easeSpec, curveStats, springFeel, unitDelays, resolve, typeTimes, BASE_LIMITS } from './core.ts';
+import {
+  isRef,
+  isColor,
+  easeSpec,
+  curveStats,
+  springFeel,
+  unitDelays,
+  resolve,
+  typeTimes,
+  BASE_LIMITS,
+  CAMERA_ID,
+  groupOf,
+  inGroupTime,
+  siblingGroups,
+} from './core.ts';
 import type { Compiled, CompiledLayer, Components, Issue, MotionLimits, MotionRole, PropSchema, Severity } from './types.ts';
 
 export type { Issue, Severity };
-type Where = { scene?: string; layer?: string; t?: number };
+type Where = { layer?: string; t?: number };
 // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
@@ -19,9 +33,9 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'timeline/beat': { sev: 'warn', doc: 'Scene boundary is not on the beat grid (meta.bpm).' },
   'continuity/hard-cut': {
     sev: 'review',
-    doc: 'Hard cut with no transition. Fine when the taste wants it; otherwise give the scene a transition (fade, push, zoom).',
+    doc: 'Hard cut with no transition. Fine when the taste wants it; otherwise give the group a transition (fade, push, zoom).',
   },
-  'motion/unsettled': { sev: 'error', doc: 'A spring is still moving when its scene ends; the cut will clip the motion.' },
+  'motion/unsettled': { sev: 'error', doc: 'A spring is still moving when its group (or the composition) ends; the cut will clip the motion.' },
   'motion/dead-hold': {
     sev: 'review',
     doc: "Nothing moves for longer than the taste's maxHold (3 s by default). Add a moving hold or cut sooner, or confirm the stillness is meant.",
@@ -39,10 +53,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'review',
     doc: 'A headline (48 px or more, 4 characters or more) enters as one block. Text in the reference enters letter by letter; split it and use chars-in, chars-rise or chars-focus.',
   },
-  'motion/early': { sev: 'warn', doc: 'A layer starts moving in the first half of the transition into its scene, before the eye has landed on the new shot.' },
+  'motion/early': { sev: 'warn', doc: 'A layer starts moving in the first half of the transition into its group, before the eye has landed on the new shot.' },
   'continuity/early-transition': {
     sev: 'warn',
-    doc: 'The transition out of a scene starts while its last entrance is still landing (less than 0.4 s after it settles), so the cut shows up before the shot has been seen.',
+    doc: 'The transition out of a group starts while its last entrance is still landing (less than 0.4 s after it settles), so the cut shows up before the shot has been seen.',
   },
   'copy/product-name': {
     sev: 'error',
@@ -54,15 +68,15 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   },
   'interaction/cursor-target': {
     sev: 'error',
-    doc: "A pointer (clicks) must press a layer in its scene that presses (attr:pressed or a press preset), with its hotspot inside that layer's box at the press.",
+    doc: "A pointer (clicks) must press an element of its group that presses (attr:pressed or a press preset), with its hotspot inside that layer's box at the press.",
   },
   'layout/badge': {
     sev: 'warn',
-    doc: 'A layer pinned to another (on) hangs off it by more than half its own size, or names a layer that is not in the scene.',
+    doc: 'A layer pinned to another (on) hangs off it by more than half its own size, or names an element that is not in its group.',
   },
   'token/surface': {
     sev: 'warn',
-    doc: "A scene background is not one of the product's fill colours ({md.sys.color.surface*}, containers, key colours), e.g. a raw hex that nearly matches one.",
+    doc: "A background is not one of the product's fill colours ({md.sys.color.surface*}, containers, key colours), e.g. a raw hex that nearly matches one.",
   },
   'motion/weak-blur': {
     sev: 'review',
@@ -216,13 +230,13 @@ export function layerMoves(c: Compiled, l: CompiledLayer, sceneStart: number): M
     });
 }
 
-/** When a layer that a pointer clicks is pressed: its first press segment's start (scene-local), or null. */
+/** When a layer that a pointer clicks is pressed: its first press segment's start (group-local), or null. */
 export function pressAt(l: CompiledLayer): number | null {
   // a component's pressed state, or any preset named for a press (press, squish, a project's own press-*)
   const ps = l.anim.filter((g) => (g.prop === 'attr:pressed' && Number(g.to) > 0) || /press|squish/.test(g.preset || '')).map((g) => g.at);
   return ps.length ? Math.min(...ps) : null;
 }
-// fill roles a scene can sit on: surfaces, containers and the key colours themselves (not on-*, outline or shadow)
+// fill roles a shot can sit on: surfaces, containers and the key colours themselves (not on-*, outline or shadow)
 const SURFACE = /^md\.sys\.color\.(?!on-|outline|shadow|scrim)[a-z-]+$/;
 const rgb = (h: string) => {
   const x = h.length === 4 ? h.replace(/[0-9a-f]/gi, '$&$&').slice(1) : h.slice(1);
@@ -259,7 +273,7 @@ export function lintDoc(
   for (const o of c.offFrame || [])
     add(
       'timeline/off-frame',
-      { scene: o.scene, ...(o.layer ? { layer: o.layer } : {}) },
+      o.layer ? { layer: o.layer } : o.group ? { layer: o.group } : {},
       `${o.field} ${JSON.stringify(o.value)} is ${(Math.abs(o.off) * 1000).toFixed(1)} ms off a frame (${c.meta.fps} fps)`,
       `Use "${o.frame}f" or ${(o.frame / c.meta.fps).toFixed(3)}.`,
     );
@@ -321,16 +335,27 @@ export function lintDoc(
   for (const u of c.unknownMotion || [])
     add(
       'motion/unknown-preset',
-      { scene: u.scene, layer: u.layer },
+      { layer: u.layer },
       `motion preset "${u.use}" is not defined`,
       'Use one from list_motion, or define it under motion.presets in TASTE.md.',
     );
-  let cursor = 0; // frames
-  c.scenes.forEach((s, i) => {
-    const W = { scene: s.id };
-    if (s.startFrame !== cursor)
-      add('timeline/gap', W, `scene starts at frame ${s.startFrame}, previous ended at frame ${cursor}`, `Set start to "${cursor}f".`);
-    cursor = s.endFrame;
+  // the composition and each group: its own clock (times from its start), its background, its camera, its elements
+  c.groups.forEach((s) => {
+    const W: Where = s.id ? { layer: s.id } : {};
+    const sibs = siblingGroups(c, s);
+    const i = sibs.indexOf(s);
+    // groups that follow one another (as scenes did) leave no gap between them
+    const parent = s.parent === null ? undefined : groupOf(c, s.parent);
+    if (parent && !parent.layers.length) {
+      const cursor = i > 0 ? sibs[i - 1].endFrame : parent.startFrame;
+      if (s.startFrame !== cursor)
+        add(
+          'timeline/gap',
+          W,
+          `group starts at frame ${s.startFrame}, the one before ended at frame ${cursor}`,
+          `Set start to "${cursor - parent.startFrame}f".`,
+        );
+    }
     if (c.meta.bpm) {
       const beat = 60 / c.meta.bpm;
       for (const edge of [s.start, s.end]) {
@@ -340,11 +365,16 @@ export function lintDoc(
       }
     }
     if (i > 0 && (!s.transition || s.transition.type === 'cut'))
-      add('continuity/hard-cut', W, 'hard cut into this scene', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
+      add('continuity/hard-cut', W, 'hard cut into this group', 'Add transition: { type: "fade", dur: 0.4 } or a push/zoom.');
     const len = s.end - s.start;
-    const busy: [number, number][] = [];
+    // its groups are checked on their own: here they count as motion
+    const busy: [number, number][] = s.children
+      .filter((x) => x.group !== undefined)
+      .map((x) => groupOf(c, x.group!)!)
+      .map((g) => [g.start - s.start, g.end - s.start]);
+    const layers = s.layers.map((l) => inGroupTime(l, s));
     // the product's own surfaces, not a near miss (L-7)
-    const bgv = s.background ?? c.meta.background;
+    const bgv = s.parent === null ? (s.background ?? c.meta.background) : s.background;
     walk(bgv, W, 'background');
     if (bgv !== undefined) {
       const ref = isRef(bgv) ? String(bgv).slice(1, -1) : null;
@@ -375,12 +405,12 @@ export function lintDoc(
           );
       }
     }
-    // the transition out of this scene: the shot's last entrance must have landed first (L-14)
-    const next = c.scenes[i + 1];
+    // the transition out of this group: the shot's last entrance must have landed first (L-14)
+    const next = sibs[i + 1];
     if (next?.transition && next.transition.type !== 'cut') {
       let land = -Infinity,
         who = '';
-      for (const l of s.layers)
+      for (const l of layers)
         for (const g of l.anim) {
           if (g.role !== 'enter') continue;
           const e = easeSpec(g, c.tokens);
@@ -390,15 +420,15 @@ export function lintDoc(
       if (land > len - 0.4 + 1e-3)
         add(
           'continuity/early-transition',
-          { scene: s.id, layer: who, t: +(s.start + Math.min(land, len)).toFixed(3) },
+          { layer: who, t: +(s.start + Math.min(land, len)).toFixed(3) },
           `${who} lands at ${land.toFixed(2)}s, ${Math.max(0, len - land).toFixed(2)}s before the ${next.transition.type} out at ${len.toFixed(2)}s`,
-          `Start ${who} earlier, or end the scene at ${(land + 0.4).toFixed(2)}s or later.`,
+          `Start ${who} earlier, or end the group at ${(land + 0.4).toFixed(2)}s or later.`,
         );
     }
     const ids = new Set(s.layers.map((l) => l.id));
     // the camera's moves are audited like a layer's (speed of the frame edge, settle, hand-keyed)
-    [...s.layers, ...(s.camera ? [s.camera] : [])].forEach((l) => {
-      const L = { scene: s.id, layer: l.id };
+    [...layers, ...(s.camera ? [s.camera] : [])].forEach((l) => {
+      const L: Where = { layer: l.id === CAMERA_ID && s.id ? s.id + '/' + CAMERA_ID : l.id };
       for (const [k, v] of Object.entries(l.props)) walk(v, L, k);
       l.anim.forEach((seg, j) => {
         walk(seg.to, L, `anim[${j}].${seg.prop}`);
@@ -416,12 +446,12 @@ export function lintDoc(
           add(
             'motion/unsettled',
             { ...L, t: +(s.start + seg.at).toFixed(3) },
-            `${seg.prop} settles at ${(seg.at + settle).toFixed(2)}s, scene is ${len.toFixed(2)}s`,
+            `${seg.prop} settles at ${(seg.at + settle).toFixed(2)}s, ${s.id ? 'its group' : 'the composition'} is ${len.toFixed(2)}s`,
             `Start it by ${(len - settle).toFixed(2)}s or use a faster spring.`,
           );
         busy.push([seg.at, seg.at + settle]);
       });
-      // idle layers, footage (a video layer plays) and code layers keep the scene moving all the way through
+      // idle layers, footage (a video layer plays) and code layers keep the group moving all the way through
       if (l.idle || l.type === 'video' || l.type === 'code') busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
@@ -484,8 +514,8 @@ export function lintDoc(
             add(
               'motion/unsettled',
               { ...L, t: +(s.start + l.typing.at).toFixed(3) },
-              `typing ends at ${end.toFixed(2)}s, scene is ${len.toFixed(2)}s`,
-              `Start it by ${(len - (end - l.typing.at)).toFixed(2)}s, raise cps, or lengthen the scene.`,
+              `typing ends at ${end.toFixed(2)}s, ${s.id ? 'its group' : 'the composition'} is ${len.toFixed(2)}s`,
+              `Start it by ${(len - (end - l.typing.at)).toFixed(2)}s, raise cps, or make it longer.`,
             );
         }
         for (const g of l.anim.filter((g) => g.prop === 'typed')) {
@@ -504,8 +534,8 @@ export function lintDoc(
       }
       // a pointer presses a layer that presses (L-2); the hotspot is checked on the rendered frame
       if (l.clicks) {
-        const t = s.layers.find((x) => x.id === l.clicks);
-        if (!t) add('interaction/cursor-target', L, `clicks "${l.clicks}", which is not in this scene`, 'Name a layer of this scene.');
+        const t = layers.find((x) => x.id === l.clicks);
+        if (!t) add('interaction/cursor-target', L, `clicks "${l.clicks}", which is not in its group`, 'Name an element of the same group.');
         else if (pressAt(t) === null)
           add(
             'interaction/cursor-target',
@@ -514,7 +544,7 @@ export function lintDoc(
             `Give ${l.clicks} a press (motion: [{ use: "press", at }]) when the pointer lands on it.`,
           );
       }
-      if (l.on && !ids.has(l.on)) add('layout/badge', L, `is pinned on "${l.on}", which is not in this scene`, 'Name a layer of this scene.');
+      if (l.on && !ids.has(l.on)) add('layout/badge', L, `is pinned on "${l.on}", which is not in its group`, 'Name an element of the same group.');
       // a headline entering as one block (L-11): the eye reads a line that arrives letter by letter, not one that slides
       const enters = l.anim.filter((g) => g.role === 'enter' && /^(opacity|y|scale)$/.test(g.prop));
       const text = l.type === 'text' ? String(resolve(l.props.text, c.tokens) ?? '') : '';
@@ -531,7 +561,7 @@ export function lintDoc(
           `"${text.slice(0, 24)}" enters as one block (${[...new Set(enters.map((g) => g.preset || 'hand-keyed'))].join(', ')})`,
           'Split it ("split": "char", or "word" for Latin) and use chars-in, chars-rise or chars-focus.',
         );
-      // moving while the cut into the scene is still happening (L-12): the eye has not landed yet
+      // moving while the cut into the group is still happening (L-12): the eye has not landed yet
       const tin = i > 0 && s.transition && s.transition.type !== 'cut' ? s.transition.dur || 0 : 0;
       // overlapping the second half of a transition is fine; starting in its first half is not
       const early = l.anim.filter((g) => g.at < tin / 2 - 1e-3 && g.role !== 'hold' && g.role !== 'progress');
@@ -539,7 +569,7 @@ export function lintDoc(
         add(
           'motion/early',
           { ...L, t: +(s.start + early[0].at).toFixed(3) },
-          `${early[0].preset || early[0].prop} starts at ${early[0].at.toFixed(2)}s, in the first half of the ${s.transition!.type} into the scene`,
+          `${early[0].preset || early[0].prop} starts at ${early[0].at.toFixed(2)}s, in the first half of the ${s.transition!.type} into the group`,
           `Start it at ${(tin / 2).toFixed(2)}s or later, once the new shot is mostly in.`,
         );
       if (l.type === 'composition') {
@@ -617,18 +647,18 @@ export function lintDoc(
           .filter(Boolean).length;
         const need = 0.6 + cjk / 7 + words / 3.5;
         const inAt = Math.min(...l.anim.filter((a) => a.prop === 'opacity').map((a) => a.at), 0) || 0;
-        const shown = len - Math.max(0, inAt) + (c.scenes[i + 1]?.transition?.dur || 0) / 2;
+        const shown = Math.min(len, l.end - s.start) - Math.max(0, inAt) + (sibs[i + 1]?.transition?.dur || 0) / 2;
         if (shown < need)
           add(
             'text/reading-time',
             L,
             `"${txt.slice(0, 24)}" is on screen ${shown.toFixed(1)}s, needs ~${need.toFixed(1)}s`,
-            'Lengthen the scene or shorten the copy.',
+            'Show it longer or shorten the copy.',
           );
       }
     });
     // overlapping action: entrances of different layers start apart
-    const starts = s.layers
+    const starts = layers
       .map((l) => ({ l, at: Math.min(...l.anim.filter((a) => a.role === 'enter').map((a) => a.at)) }))
       .filter((x) => Number.isFinite(x.at))
       .sort((a, b) => a.at - b.at);
@@ -636,11 +666,11 @@ export function lintDoc(
       if (starts[k].at - starts[k - 1].at < lim.minStagger - 1e-6 && !(starts[k].l.allow?.together && starts[k - 1].l.allow?.together))
         add(
           'motion/stagger',
-          { scene: s.id, layer: starts[k].l.id, t: s.start + starts[k].at },
+          { layer: starts[k].l.id, t: s.start + starts[k].at },
           `enters with ${starts[k - 1].l.id} at ${starts[k].at.toFixed(2)}s`,
           `Start it ${Math.max(lim.minStagger, 0.067).toFixed(2)}s or more after ${starts[k - 1].l.id}.`,
         );
-    // dead holds: longest gap with no motion in the scene
+    // dead holds: longest gap with no motion in the group
     busy.sort((a, b) => a[0] - b[0]);
     let edge = s.transition && s.transition.dur ? s.transition.dur : 0,
       worst: [number, number] = [0, 0];
@@ -652,9 +682,9 @@ export function lintDoc(
     if (worst[1] - worst[0] > maxHold)
       add(
         'motion/dead-hold',
-        { scene: s.id, t: s.start + worst[0] },
+        { ...W, t: s.start + worst[0] },
         `static for ${(worst[1] - worst[0]).toFixed(1)}s (${worst[0].toFixed(1)}–${worst[1].toFixed(1)}s)`,
-        'Add an idle drift ("idle": true) or a slow push, or shorten the scene.',
+        'Add an idle drift ("idle": true) or a slow push, or shorten it.',
       );
   });
   return issues;

@@ -12,8 +12,16 @@ import { apiTurn, type Tools } from '../agent/api-chat.ts';
 import { Project } from '../ops/project.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-type Doc = { scenes: { id: string; layers: { id: string; props?: Record<string, unknown>; motion?: unknown[] }[] }[] };
-const layer = (d: Doc, id: string) => d.scenes.flatMap((s) => s.layers).find((l) => l.id === id);
+type El = { id: string; props?: Record<string, unknown>; motion?: unknown[]; elements?: El[] };
+type Doc = { elements: El[] };
+/** The element with this id, in the composition or one nested in it. */
+const find = (ls: El[], id: string): El | undefined => {
+  for (const l of ls) {
+    const hit = l.id === id ? l : find(l.elements || [], id);
+    if (hit) return hit;
+  }
+};
+const layer = (d: Doc, id: string) => find(d.elements, id);
 /** Each turn, and (for the default ones) whether the composition afterwards does what was asked. */
 const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = process.argv[2]
   ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
@@ -60,14 +68,15 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
 }) as typeof fetch;
 
 let requests: { input: number; cached: number }[] = [];
-let answers: { tool: string; chars: number; ok: boolean }[] = [];
+let answers: { tool: string; chars: number; ok: boolean; ms: number }[] = [];
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
   const measured: Tools = {
     ...tools,
     async call(name, input) {
+      const t0 = performance.now();
       const r = await tools.call(name, input);
-      answers.push({ tool: name, chars: r.text.length, ok: r.ok });
+      answers.push({ tool: name, chars: r.text.length, ok: r.ok, ms: Math.round(performance.now() - t0) });
       return r;
     },
   };
@@ -101,7 +110,7 @@ for (const m of TURNS.slice(0, Number(process.env.BENCH_TURNS) || undefined)) {
   });
   console.log(
     `${m.text.slice(0, 24).padEnd(26)} ${String(requests.length).padStart(2)} requests  ${String(input).padStart(7)} input  ` +
-      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => a.tool).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
+      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools (${answers.map((a) => `${a.tool} ${a.ms}ms`).join(' ')})  ${report.at(-1)!.s}s  ${reply.status}${done === undefined ? '' : done ? '  done' : '  NOT DONE'}`,
   );
 }
 const out = path.join(REPO, 'out/bench/agent-tokens.json');

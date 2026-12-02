@@ -510,7 +510,9 @@ function brushStart(
   track?: number,
   part?: Part,
 ) {
-  const adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+  // picking adds by default (no Shift): a brush or a tap adds to what is picked, so one selection can gather elements
+  // from anywhere in the film while the timeline scrolls; a tap on nothing (or Escape) lets it all go
+  const adding = true;
   // a press on an element's block is measured from its row's top, as one on the row itself
   const dy0 = e.locationY + (part ? PART_TOP : 0);
   drawn().brush = {
@@ -576,12 +578,11 @@ function brushEnd() {
   if (raf !== undefined) stopFrame(raf);
   drawn().edgeRaf = undefined;
   if (!b || b.moved) return;
-  // a tap: on an element, pick it (with Shift or Command, add it to what is picked; twice, open it in a tab); anywhere
-  // else, let the selection go; either way, see that frame
-  if (b.part && b.adding) toggleLayer(b.part.scene, b.part.layer);
-  else if (b.part && secondPress(`part:${b.part.scene}/${b.part.layer}`)) return openLayer(b.part.scene, b.part.layer);
-  else if (b.part) pickLayer(b.part.scene, b.part.layer);
-  else if (!b.adding) selection.set(null);
+  // a tap: on an element, add it to what is picked or take it out (twice, open it in a tab); anywhere else, let the
+  // selection go; either way, see that frame
+  if (b.part && secondPress(`part:${b.part.scene}/${b.part.layer}`)) return openLayer(b.part.scene, b.part.layer);
+  else if (b.part) toggleLayer(b.part.scene, b.part.layer);
+  else selection.set(null);
   seek(b.t0);
 }
 
@@ -845,7 +846,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
       <Press
         onPress={() => {
           focused.set(n.id);
-          openSide('comments');
+          openSide('history');
           seek(n.t);
         }}
         selected={focused() === n.id}
@@ -867,7 +868,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         // a mark is a note too (the same record): its row in the feedback panel opens, and says when it is handled
         if (timeline()?.notes.some((n) => n.id === e.id)) {
           focused.set(e.id);
-          openSide('comments');
+          openSide('history');
         }
         seek(props.it.t);
       }}
@@ -896,7 +897,7 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
     return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top: 4, height: FEED - 12 }} />;
   };
   return (
-    <Lane row={ROW.lane} testID="comments-lane" label={tr('panel.comments')}>
+    <Lane row={ROW.lane} testID="comments-lane" label={tr('timeline.feedback_lane')}>
       {groups().map((g, i) => {
         if (g.items.length === 1) return chip(g.items[0], i);
         const from = g.t;
@@ -928,7 +929,7 @@ function Chooser() {
     seek(it.t);
     if (it.note) {
       focused.set(it.note.id);
-      openSide('comments');
+      openSide('history');
     }
   };
   return (
@@ -1068,6 +1069,10 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
 const hoverPart = scoped<Block | null>(null);
 
 /** Quote and note on one block, at its right end over its content: icons, with their words where the block is wide. */
+// a hovered block's buttons (打开, 引用, 批注) sit at its right end: shown from this width (points), they take less than
+// half of it, icons only; their words too from ACTIONS_WIDE
+const ACTIONS_MIN = 300;
+const ACTIONS_WIDE = 600;
 function ClipActions(props: { p: Block; wide: boolean }) {
   const take = () => {
     pickLayer(props.p.scene, props.p.layer);
@@ -1161,8 +1166,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
             {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
-            <If when={hoverPart() === p && !!composition()}>
-              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 220} />
+            {/* only on a block wide enough that they leave its middle free: a click there adds the block to what is
+                picked, and must not land on 打开 (a narrow block opens with a double click instead) */}
+            <If when={hoverPart() === p && !!composition() && (p.end - p.start) * props.pps >= ACTIONS_MIN}>
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= ACTIONS_WIDE} />
             </If>
           </View>
         );
@@ -1225,7 +1232,16 @@ async function moveTrack(track: string, to: string) {
   const c = composition();
   if (!c) return;
   const w = here();
-  await op('move_track', { composition: c, track, to });
+  // every element of the track, each among the elements of the composition it is in, in one change
+  const elements = [
+    ...new Set(
+      timeline()
+        ?.tracks.find((x) => x.track === track)
+        ?.parts.map((p) => p.layer) ?? [],
+    ),
+  ];
+  if (!elements.length) return;
+  await op('move_element', { composition: c, elements, to });
   await w.run(refresh);
 }
 
@@ -1347,7 +1363,7 @@ export function TimelinePanel() {
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${tr('pick.composition_word')} · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell
-                title={`${tr('panel.comments')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
+                title={`${tr('timeline.feedback_lane')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
                 icon="message-square"
                 row={ROW.lane}
                 onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}

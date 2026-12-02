@@ -1,6 +1,7 @@
 // Fast operation tests: no browser, no ffmpeg. Rendering lives in render.test.ts (local only).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -27,12 +28,11 @@ test('inputs are validated against the schema', async () => {
 });
 
 test('a preset late in a scene trips motion/unsettled; moving it back clears it', async () => {
-  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] });
+  await run('set_motion', { composition: 'teaser', layer: 'headline', motion: [{ use: 'chars-rise', at: 2.5 }] });
   let r = await run('lint', { composition: 'teaser', render: false });
   assert.ok(r.issues.some((x: any) => x.rule === 'motion/unsettled' && x.layer === 'headline'));
   await run('set_motion', {
     composition: 'teaser',
-    scene: 'intro',
     layer: 'headline',
     motion: [
       { use: 'chars-rise', at: 0.3 },
@@ -44,12 +44,12 @@ test('a preset late in a scene trips motion/unsettled; moving it back clears it'
 });
 
 test('set_props with a raw colour is flagged by the data rules, a token is not', async () => {
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '#C9822B' } });
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '#C9822B' } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/raw-color'));
   // a { light, dark } object is not drawn by the stage, so it is an error, not a silent no-op
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: { light: '#3b2414', dark: '#f3e6c8' } } });
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: { light: '#3b2414', dark: '#f3e6c8' } } });
   assert.ok((await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'token/theme-object'));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
+  await run('set_props', { composition: 'teaser', layer: 'ask', props: { color: '{md.sys.color.on-surface}' } });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
@@ -58,13 +58,13 @@ test('component layers are checked against the m3e-kit schemas', async () => {
   assert.ok(comps.find((c: any) => c.tag === 'm3e-button').animatable.includes('pressed'));
   assert.ok((await run('list_components', { tag: 'm3e-switch' })).properties.checked);
   const rules = async () => (await run('lint', { composition: 'teaser', render: false })).issues.map((x: any) => `${x.rule} ${x.message}`);
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { attrs: { label: 'Go', variant: 'glossy', colour: 'red' } } });
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { attrs: { label: 'Go', variant: 'glossy', colour: 'red' } } });
   const bad = await rules();
   assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('glossy')));
   assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('no prop "colour"')));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { tag: 'm3e-buton', attrs: { label: 'Go' } } });
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { tag: 'm3e-buton', attrs: { label: 'Go' } } });
   assert.ok((await rules()).some((m: string) => m.startsWith('component/unknown')));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { tag: 'm3e-button', attrs: { label: 'Go', variant: 'tonal' } } });
+  await run('set_props', { composition: 'teaser', layer: 'cta', props: { tag: 'm3e-button', attrs: { label: 'Go', variant: 'tonal' } } });
   assert.deepEqual(await rules(), []);
 });
 
@@ -73,22 +73,22 @@ test('a composition shows in another language from locales/<lang>.json, and gaps
   const strings = await run('list_strings', { lang: 'en' });
   assert.ok(strings.some((x: any) => x.source === '建一个技术小队' && x.translation === 'Build a tech squad'));
   const en = ctx.project.compiled({ composition: 'teaser', lang: 'en' });
-  const layer = (sc: string, l: string) => en.scenes.find((s) => s.id === sc)!.layers.find((x) => x.id === l)!;
+  const layer = (_in: string, l: string) => MG.layerOf(en, l)!;
   assert.equal(layer('action', 'ask').props.text, 'One sentence, one squad');
-  const cta = ctx.project.compiled({ asset: 'ctaButton', lang: 'en' }).scenes[0].layers[0];
+  const cta = MG.layersOf(ctx.project.compiled({ asset: 'ctaButton', lang: 'en' }))[0];
   assert.equal((cta.props.attrs as any).label, 'Build a tech squad');
   await run('put_strings', { lang: 'en', strings: { Go: 'Go' } }); // an earlier test relabelled the CTA
   assert.equal((await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues.length, 0);
   await run('put_strings', { lang: 'en', strings: { '一句话，组一支小队': null } });
   const issues = (await run('lint', { composition: 'teaser', lang: 'en', render: false })).issues;
   assert.ok(issues.some((x: any) => x.rule === 'i18n/missing' && x.layer === 'ask'));
-  assert.equal(ctx.project.compiled({ composition: 'teaser', lang: 'en' }).scenes[2].layers[0].props.text, '一句话，组一支小队');
+  assert.equal(MG.layerOf(ctx.project.compiled({ composition: 'teaser', lang: 'en' }), 'ask')!.props.text, '一句话，组一支小队');
   await assert.rejects(run('still', { composition: 'teaser', t: [1], lang: 'fr' }), /no translations for "fr"/);
 });
 
 test('patch_composition applies JSON Patch and refuses a broken result', async () => {
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/2/transition/type', value: 'push' }] });
-  assert.equal((await run('get_composition', { name: 'teaser' })).scenes[2].transition.type, 'push');
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/2/transition/type', value: 'push' }] });
+  assert.equal((await run('get_composition', { name: 'teaser' })).elements[2].transition.type, 'push');
   await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/nope/x', value: 1 }] }), /does not exist/);
 });
 
@@ -123,17 +123,17 @@ test('times snap to whole frames; seconds, frames and beats agree', async () => 
   const c = ctx.project.compiled({ composition: 'teaser' });
   assert.equal(c.frames, 320);
   assert.equal(MG.duration(c), 320 / 30);
-  for (const s of c.scenes) assert.equal(s.start, s.startFrame / 30);
-  assert.deepEqual(MG.frameRange(c, { scene: 'team' }), MG.frameRange(c, { from: '4b', to: '160f' }));
+  for (const s of c.groups) assert.equal(s.start, s.startFrame / 30);
+  assert.deepEqual(MG.frameRange(c, { element: 'team' }), MG.frameRange(c, { from: '4b', to: '160f' }));
   assert.equal(MG.frameRange(c, { from: 2.667, to: 5.333 }).frames, 80);
 });
 
 test('a keyframe between frames is reported as timeline/off-frame with the frame to use', async () => {
-  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: 0.15 }] });
+  await run('set_motion', { composition: 'teaser', layer: 'kicker', motion: [{ use: 'draw', at: 0.15 }] });
   const r = await run('lint', { composition: 'teaser', render: false });
   const x = r.issues.find((i: any) => i.rule === 'timeline/off-frame');
   assert.match(x.fix, /"5f"/);
-  await run('set_motion', { composition: 'teaser', scene: 'intro', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
+  await run('set_motion', { composition: 'teaser', layer: 'kicker', motion: [{ use: 'draw', at: '5f' }] });
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
@@ -177,7 +177,7 @@ test('TASTE.md extends a style; bad fields are dropped with a diagnostic and the
 });
 
 test('motion presets expand into keyframes that remember their preset; the motion table measures them', async () => {
-  const rows = await run('motion', { composition: 'teaser', scene: 'intro' });
+  const rows = await run('motion', { composition: 'teaser', element: 'intro' });
   // the headline enters letter by letter: each letter rises 24 px
   const y = rows.find((r: any) => r.layer === 'headline' && r.prop === 'char:y');
   assert.deepEqual([y.preset, y.role, y.from, y.to], ['chars-rise', 'enter', 24, 0]);
@@ -189,9 +189,9 @@ test('motion presets expand into keyframes that remember their preset; the motio
 
 test('motion rules audit curves by role: overshoot, speed, stagger, exits, linear, hand-keyed, unknown presets', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
-  const team = doc.scenes.find((s: any) => s.id === 'team');
+  const team = doc.elements.find((s: any) => s.id === 'team');
   const keep = structuredClone(doc);
-  const card = (id: string) => team.layers.find((l: any) => l.id === id);
+  const card = (id: string) => team.elements.find((l: any) => l.id === id);
   card('label2').motion = [{ use: 'fade', at: 0.5 }]; // enters with card2
   card('label1').motion = [
     { use: 'fade', at: 0.567 },
@@ -224,7 +224,7 @@ test('motion rules audit curves by role: overshoot, speed, stagger, exits, linea
 test('label lists in components (m3e-list rows) are translated, keeping their icons', async () => {
   const s = await run('list_strings', { lang: 'en', composition: 'teaser-slash' });
   assert.equal(s.find((x: any) => x.source === '周报').translation, 'Weekly report');
-  const c = await run('motion', { composition: 'teaser-slash', scene: 'slash' });
+  const c = await run('motion', { composition: 'teaser-slash' });
   assert.ok(c.some((m: any) => m.layer === 'field' && m.preset === 'type-on' && m.role === 'progress'));
 });
 
@@ -334,13 +334,13 @@ test('stagger like Anime.js: from the centre, the edges or at random, on a split
     composition: { meta: { width: 1920, height: 1080, fps: 30 }, scenes: [{ id: 'grid', start: 0, end: 3, layers: cards }] },
   });
   try {
-    const out = await run('stagger_layers', { composition: 'stagger-grid', scene: 'grid', layers: cards.map((c) => c.id), each: 0.06, from: 'center' });
+    const out = await run('stagger_layers', { composition: 'stagger-grid', layers: cards.map((c) => c.id), each: 0.06, from: 'center' });
     const at = Object.fromEntries(out.map((o: any) => [o.layer, o.at]));
     assert.equal(at.c4, 0.5);
     assert.ok(at.c1 > at.c4 && at.c0 > at.c1 && at.c0 === at.c8, JSON.stringify(at));
     const doc = await run('get_composition', { name: 'stagger-grid' });
-    assert.equal(doc.scenes[0].layers[0].motion[0].at, Math.round(at.c0 * 30) + 'f', 'starts land on whole frames');
-    await assert.rejects(run('stagger_layers', { composition: 'stagger-grid', scene: 'grid', layers: ['c0', 'nope'], each: 0.1 }));
+    assert.equal(doc.elements[0].motion[0].at, Math.round(at.c0 * 30) + 'f', 'starts land on whole frames');
+    await assert.rejects(run('stagger_layers', { composition: 'stagger-grid', layers: ['c0', 'nope'], each: 0.1 }));
   } finally {
     await run('delete_composition', { name: 'stagger-grid' });
   }
@@ -369,7 +369,7 @@ test('a shape layer draws its stroke on with draw-on, measured like any entrance
   try {
     const MG = await import('../core/core.ts');
     const c = ctx.project.compiled({ composition: 'draw-tick' } as any);
-    const l = c.scenes[0].layers[0];
+    const l = MG.layersOf(c)[0];
     const at = (t: number) => Number(MG.layerProps(l, t, c).draw);
     assert.equal(at(0.1), 0);
     assert.ok(at(0.65) > 0.3 && at(0.65) < 0.7, String(at(0.65)));
@@ -412,7 +412,7 @@ test('picking one variant marks it good and the others bad, as cases distill rea
   await run('put_composition', { name: 'pick-bouncy', composition: card({ bounce: 0.5, dur: 0.5 }) });
   try {
     await assert.rejects(run('pick_variant', { variants: ['pick-calm', 'pick-bouncy'], pick: 'nope' }));
-    const marks = await run('pick_variant', { variants: ['pick-calm', 'pick-bouncy'], pick: 'pick-calm', scene: 'one', layer: 'card', note: '更稳' });
+    const marks = await run('pick_variant', { variants: ['pick-calm', 'pick-bouncy'], pick: 'pick-calm', layer: 'card', note: '更稳' });
     assert.equal(marks.length, 2);
     const cases = (await run('cases', {})).filter((c: any) => /pick-(calm|bouncy)/.test(c.id + c.text));
     const by = (v: string) => cases.find((c: any) => c.verdict === v);
@@ -439,8 +439,8 @@ test('measured curves: a bezier ease token, letter-by-letter entrances, and the 
 
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const action = doc.scenes.find((s: any) => s.id === 'action');
-  const ask = action.layers.find((l: any) => l.id === 'ask');
+  const action = doc.elements.find((s: any) => s.id === 'action');
+  const ask = action.elements.find((l: any) => l.id === 'ask');
   ask.props.split = undefined;
   ask.motion = [{ use: 'rise', at: 0 }]; // one block, and in the first half of the fade in
   await run('put_composition', { name: 'teaser', composition: doc });
@@ -464,18 +464,18 @@ test('measured curves: a bezier ease token, letter-by-letter entrances, and the 
   }
 });
 
-test('a scene camera compiles like a layer: defaults, keyframes, and the motion rules audit its moves', async () => {
+test('a camera compiles like an element: defaults, keyframes, and the motion rules audit its moves', async () => {
   const keep = await run('get_composition', { name: 'teaser' });
   const doc = structuredClone(keep);
-  doc.scenes[0].camera = { anim: [{ prop: 'zoom', at: 0.5, to: 3, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }] };
+  doc.elements[0].camera = { anim: [{ prop: 'zoom', at: 0.5, to: 3, ease: '{md.sys.motion.spring.expressive.spatial.fast}' }] };
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
-    const moves = await run('motion', { composition: 'teaser', scene: doc.scenes[0].id });
+    const moves = await run('motion', { composition: 'teaser', element: doc.elements[0].id });
     const zoom = moves.find((m: any) => m.layer === '@camera' && m.prop === 'zoom');
     assert.equal(zoom.from, 1, 'the camera rests at zoom 1');
     assert.ok(zoom.peakSpeed > 0, 'a zoom moves the frame edge');
     const r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((i: any) => i.layer === '@camera' && i.rule === 'motion/too-fast'));
+    assert.ok(r.issues.some((i: any) => i.layer === doc.elements[0].id + '/@camera' && i.rule === 'motion/too-fast'));
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }
@@ -494,8 +494,8 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
   ctx.project.config.forbiddenNames = ['Poke'];
-  const action = doc.scenes.find((s: any) => s.id === 'action');
-  const ask = action.layers.find((l: any) => l.id === 'ask');
+  const action = doc.elements.find((s: any) => s.id === 'action');
+  const ask = action.elements.find((l: any) => l.id === 'ask');
   const lint = async () => {
     await run('put_composition', { name: 'teaser', composition: doc });
     return (await run('lint', { composition: 'teaser', render: false })).issues as any[];
@@ -535,12 +535,12 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
     action.background = '{md.sys.color.surface-container}';
     assert.ok(!has(await lint(), 'token/surface'));
     // a pointer must click something in its scene that presses
-    action.layers.push({ id: 'pointer', type: 'rect', props: { x: 972, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'ask' });
+    action.elements.push({ id: 'pointer', type: 'rect', props: { x: 972, y: 632, w: 24, h: 24, fill: '{md.sys.color.on-surface}' }, clicks: 'ask' });
     assert.ok((await lint()).some((x) => x.rule === 'interaction/cursor-target' && /never presses/.test(x.message)));
-    action.layers.at(-1).clicks = 'cta';
+    action.elements.at(-1).clicks = 'cta';
     assert.ok(!has(await lint(), 'interaction/cursor-target'));
     // a hand-pressed control (squish) counts as a press too
-    action.layers.at(-1).clicks = 'ask';
+    action.elements.at(-1).clicks = 'ask';
     ask.motion = [
       { use: 'chars-rise', at: 0.2 },
       { use: 'squish', at: 1.4 },
@@ -555,7 +555,7 @@ test('benchmark lessons as rules: product name, typing cadence, early transition
 test('a blur too faint to see is flagged for review', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  const ask = doc.elements.find((s: any) => s.id === 'action').elements.find((l: any) => l.id === 'ask');
   ask.anim = [{ prop: 'blur', from: 2, to: 0, at: 0.6, ease: '{md.sys.motion.spring.standard.effects.default}' }];
   try {
     await run('put_composition', { name: 'teaser', composition: doc });
@@ -573,7 +573,7 @@ test('a blur too faint to see is flagged for review', async () => {
 test('a press that morphs the shape back and forth is flagged (L-5)', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const ask = doc.scenes.find((s: any) => s.id === 'action').layers.find((l: any) => l.id === 'ask');
+  const ask = doc.elements.find((s: any) => s.id === 'action').elements.find((l: any) => l.id === 'ask');
   const ease = '{md.sys.motion.spring.standard.spatial.fast}';
   ask.anim = [
     { prop: 'radius', from: 28, to: 12, at: 0.6, ease },
@@ -609,7 +609,7 @@ test('taste from feedback: good and bad notes become a proposed rule, accepted i
       ['logo', 8.6, 'good', 'clean'],
     ] as const)
       await run('add_note', { composition: 'teaser', t, layer, text, verdict });
-    const measured = await run('features', { composition: 'teaser', scene: 'action', layer: 'cta' });
+    const measured = await run('features', { composition: 'teaser', element: 'cta' });
     assert.equal(measured[0].features['enter.preset'], 'pop');
     const cases = await run('cases', {});
     assert.equal(cases.filter((x: any) => x.verdict === 'bad').length, 2);
@@ -683,8 +683,8 @@ test('a project adds Studio panels as plugins, and a refining note names what it
 test('fast-forwarding footage (its in keyed linearly) is not linear motion', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const s = doc.scenes[0];
-  s.layers.unshift({
+  const s = doc.elements[0];
+  s.elements.unshift({
     id: 'clip',
     type: 'video',
     props: { src: '/media/clip.mp4', in: 0, x: 960, y: 540, w: 1920, h: 1080 },
@@ -700,17 +700,18 @@ test('fast-forwarding footage (its in keyed linearly) is not linear motion', asy
   }
 });
 
-test('a scene held on footage is not a dead hold: the clip keeps playing', async () => {
+test('a composition held on footage is not a dead hold: the clip keeps playing', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const s = doc.scenes[0];
-  s.end = s.start + 9; // long enough that the still layers leave a dead hold
-  doc.scenes = [s];
+  const s = doc.elements[0];
+  s.end = s.start + 9; // long enough that the still elements leave a dead hold
+  doc.elements = [s];
+  doc.meta.duration = s.end;
   await run('put_composition', { name: 'teaser', composition: doc });
   try {
     const dead = async () => (await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'motion/dead-hold');
     assert.ok(await dead());
-    s.layers.unshift({ id: 'clip', type: 'video', props: { src: '/media/clip.mp4', x: 960, y: 540, w: 1920, h: 1080 }, bleed: true });
+    s.elements.unshift({ id: 'clip', type: 'video', props: { src: '/media/clip.mp4', x: 960, y: 540, w: 1920, h: 1080 }, bleed: true });
     await run('put_composition', { name: 'teaser', composition: doc });
     assert.ok(!(await dead()));
   } finally {
@@ -723,7 +724,6 @@ test('marks in the library count as taste cases next to review notes', async () 
     verdict: 'bad',
     scope: 'layer',
     composition: 'teaser',
-    scene: 'intro',
     layer: 'headline',
     note: 'bounces too much',
     still: false,
@@ -759,9 +759,9 @@ test('add_sound puts an imported file under the video and refuses one that is no
 test('pin freezes a composition: edits after it do not reach the pin, and release drops it', async () => {
   const { pin } = await run('pin', { composition: 'teaser' });
   assert.match(pin, /^teaser@\d+$/);
-  const text = (d: any) => d.scenes[0].layers.find((l: any) => l.props?.text !== undefined)?.props.text;
+  const text = (d: any) => d.elements[0].elements.find((l: any) => l.props?.text !== undefined)?.props.text;
   const before = text(ctx.project.stageDoc(pin));
-  const path = `/scenes/0/layers/${(ctx.project.stageDoc('teaser') as any).scenes[0].layers.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
+  const path = `/elements/0/elements/${(ctx.project.stageDoc('teaser') as any).elements[0].elements.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path, value: 'edited after the pin' }] });
   assert.equal(text(ctx.project.stageDoc('teaser')), 'edited after the pin');
   assert.equal(text(ctx.project.stageDoc(pin)), before);
@@ -774,42 +774,42 @@ test('set_props sets several layers in one change, finding a layer by its id alo
     composition: 'teaser',
     layers: [
       { layer: 'card1', props: { fill: '{md.sys.color.primary-container}' } },
-      { scene: 'team', layer: 'card2', props: { fill: '{md.sys.color.tertiary-container}' } },
+      { layer: 'card2', props: { fill: '{md.sys.color.tertiary-container}' } },
     ],
   });
-  const team = r.scenes.find((s: any) => s.id === 'team');
+  const team = r.elements.find((s: any) => s.id === 'team');
   assert.deepEqual(
-    ['card1', 'card2'].map((id) => team.layers.find((l: any) => l.id === id).props.fill),
+    ['card1', 'card2'].map((id) => team.elements.find((l: any) => l.id === id).props.fill),
     ['{md.sys.color.primary-container}', '{md.sys.color.tertiary-container}'],
   );
-  await assert.rejects(run('set_props', { composition: 'teaser', layers: [{ layer: 'nope', props: {} }] }), /layer "nope" not found/);
+  await assert.rejects(run('set_props', { composition: 'teaser', layers: [{ layer: 'nope', props: {} }] }), /element "nope" not found/);
   await assert.rejects(run('set_props', { composition: 'teaser' }), /takes layer and props, or layers/);
   // a JSON Patch replace stays RFC 6902: the value must be there
   await assert.rejects(
-    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/0/layers/1/props/fontSize', value: 150 }] }),
+    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/0/elements/1/props/fontSize', value: 150 }] }),
     /"replace" needs a value already there; "add" sets one/,
   );
 });
 
-test('get_composition reads one scene or one layer with its patch path', async () => {
-  const l = await run('get_composition', { name: 'teaser', layer: 'cta' });
-  assert.equal(l.path, '/scenes/2/layers/1');
-  assert.equal(l.layer.id, 'cta');
-  assert.equal((await run('get_composition', { name: 'teaser', scene: 'team' })).path, '/scenes/1');
-  await assert.rejects(run('get_composition', { name: 'teaser', layer: 'nope' }), /no layer "nope" in teaser \(scenes: intro/);
+test('get_composition reads one element or nested composition with its patch path', async () => {
+  const l = await run('get_composition', { name: 'teaser', element: 'cta' });
+  assert.equal(l.path, '/elements/2/elements/1');
+  assert.equal(l.element.id, 'cta');
+  assert.equal((await run('get_composition', { name: 'teaser', element: 'team' })).path, '/elements/1');
+  await assert.rejects(run('get_composition', { name: 'teaser', element: 'nope' }), /no element "nope" in teaser \(elements: intro/);
 });
 
-test('set_motion sets several layers in one change, finding a layer by its id alone', async () => {
+test('set_motion sets several elements in one change, each by its id', async () => {
   const r = await run('set_motion', {
     composition: 'teaser',
     layers: [
       { layer: 'card1', motion: [{ use: 'grow', at: 0.2 }] },
-      { scene: 'team', layer: 'card2', motion: null },
+      { layer: 'card2', motion: null },
     ],
   });
-  const team = r.scenes.find((s: any) => s.id === 'team');
-  assert.deepEqual(team.layers.find((l: any) => l.id === 'card1').motion, [{ use: 'grow', at: 0.2 }]);
-  assert.equal(team.layers.find((l: any) => l.id === 'card2').motion, undefined);
+  const team = r.elements.find((s: any) => s.id === 'team');
+  assert.deepEqual(team.elements.find((l: any) => l.id === 'card1').motion, [{ use: 'grow', at: 0.2 }]);
+  assert.equal(team.elements.find((l: any) => l.id === 'card2').motion, undefined);
   await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes layer and motion, or layers/);
 });
 

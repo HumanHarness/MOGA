@@ -21,7 +21,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.wait(3000);
-    await app.press('label:历史');
+    await app.press('id:rail-history');
+    await app.press('id:history-filter-all');
     await app.waitFor('id:history', { timeout: 10000 });
     await app.press(`text:${STEP}`);
     await app.press('id:version-compare');

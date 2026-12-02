@@ -10,7 +10,7 @@ import { notesOf } from './feedback.ts';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** A value in a document by a history path (/scenes/endcard/layers/logo/props/fontSize: items with ids by id). */
+/** A value in a document by a history path (/elements/endcard/elements/logo/props/fontSize: items with ids by id). */
 export function valueAt(doc: unknown, path: string): unknown {
   let at: any = doc;
   for (const seg of path.split('/').slice(1)) {

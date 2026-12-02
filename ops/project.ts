@@ -207,7 +207,9 @@ export class Project {
   get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
     if (!fs.existsSync(f)) throw new Error(this.missing(kind, name));
-    const v = readJSON(f);
+    let v = readJSON(f);
+    // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
+    if (kind === 'compositions') v = MG.migrate(v);
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
@@ -216,21 +218,22 @@ export class Project {
     }
     return v;
   }
-  /** Why there is no such asset or composition, with what there is: a model often names a scene, or a layer, instead. */
+  /** Why there is no such asset or composition, with what there is: a model often names an element (a nested composition
+   * or a layer) instead. */
   private missing(kind: Kind, name: string): string {
     const what = kind === 'assets' ? 'asset' : 'composition';
     const there = this.list(kind);
-    const scene =
+    const holder =
       kind === 'compositions'
         ? there.find((c) => {
             try {
-              return (readJSON(this.file(kind, c)) as Doc).scenes?.some((s) => s.id === name);
+              return !!MG.findElement(MG.migrate(readJSON(this.file(kind, c))), name);
             } catch {
               return false;
             }
           })
         : undefined;
-    return `${what} "${name}" not found${scene ? `; "${name}" is a scene of composition "${scene}" (pass composition "${scene}", scene "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
+    return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
@@ -336,9 +339,9 @@ export class Project {
   }
   assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());
-    const c = MG.compile(this.withTaste({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: name, use: name }] }], assets: { [name]: a } }), this.tokens());
+    const c = MG.compile(this.withTaste({ meta: { duration: 1 }, elements: [{ id: name, use: name }], assets: { [name]: a } }), this.tokens());
     let settle = 0;
-    for (const seg of c.scenes[0].layers[0].anim) {
+    for (const seg of c.groups[0].layers[0].anim) {
       const ref = seg.ease || '{md.sys.motion.spring.standard.spatial.default}';
       const t = tokens[String(ref).slice(1, -1)];
       settle = Math.max(settle, seg.at + (t ? MG.settleTime(t.value.stiffness, t.value.damping) : 0.5));
@@ -346,9 +349,10 @@ export class Project {
     const end = Math.max(2, Math.ceil((settle + 1.2) * 30) / 30);
     const preview = a.preview || {};
     return this.withTaste({
-      meta: { title: name, width: 1920, height: 1080, fps: 30, background: preview.background || '{md.sys.color.surface}' },
+      version: MG.DOC_VERSION,
+      meta: { title: name, width: 1920, height: 1080, fps: 30, duration: end, background: preview.background || '{md.sys.color.surface}' },
       assets: { [name]: a },
-      scenes: [{ id: 'preview', start: 0, end, layers: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }] }],
+      elements: [{ id: name, use: name, props: { x: 960, y: 540, ...preview.props } }],
     });
   }
   /** A composition or an asset compiled, kept until a file it can be made from changes (shared: never change it). */
@@ -364,7 +368,7 @@ export class Project {
 }
 
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
-// its id instead of its index (/scenes/team/layers/card1/props/x): what a person points at, and what layers_at answers.
+// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what layers_at answers.
 export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
 const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
 /** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */

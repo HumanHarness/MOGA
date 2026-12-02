@@ -11,7 +11,7 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene, layers, boxes } (composition pixels):
+//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene (the group on screen, "" for none), layers, boxes } (composition pixels):
 //                                                            the layers drawn in the region at t, and where each is; with
 //                                                            `to`, every layer in it on any frame from t to to (no boxes),
 //                                                            the stage left on the frame it showed
@@ -139,9 +139,9 @@ function followed() {
   const k = scale();
   const out: { scene: string; layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
   for (const p of follow) {
-    const sc = document.querySelector<HTMLElement>(`[data-scene="${CSS.escape(p.scene)}"]`);
-    if (!sc || sc.style.display === 'none') continue;
-    const l = sc.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
+    // element ids are unique in a composition; p.scene (its group) is kept for the caller
+    const l = document.querySelector<HTMLElement>(`[data-layer="${CSS.escape(p.layer)}"]`);
+    if (l?.closest<HTMLElement>('.scene')?.style.display === 'none') continue;
     if (!l || !visible(l)) continue;
     const b = l.getBoundingClientRect();
     out.push({ ...p, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
@@ -231,7 +231,7 @@ async function handle(m: Msg) {
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
       const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
-      scene ||= l.closest<HTMLElement>('[data-scene]')?.dataset.scene ?? '';
+      scene ||= l.closest<HTMLElement>('[data-group]')?.dataset.group ?? '';
       const b = l.getBoundingClientRect();
       layers.push({ layer: l.dataset.layer, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
     }
@@ -244,10 +244,11 @@ async function handle(m: Msg) {
     const inRegion = () => {
       const boxes: Record<string, Box> = {};
       let scene = '';
-      for (const el of document.querySelectorAll<HTMLElement>('[data-scene]')) {
+      for (const el of document.querySelectorAll<HTMLElement>('#stage > .scene, [data-group]')) {
         if (el.style.display === 'none') continue;
-        scene = el.dataset.scene || scene;
-        for (const l of el.querySelectorAll<HTMLElement>('[data-layer]')) {
+        scene = el.dataset.group || scene;
+        // the elements of this group itself, not of a group inside it (that one is visited on its own)
+        for (const l of [...el.querySelectorAll<HTMLElement>('[data-layer]')].filter((x) => x.closest('.scene') === el)) {
           const b = l.getBoundingClientRect();
           if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
           const x = b.left / k,

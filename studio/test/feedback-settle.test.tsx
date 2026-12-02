@@ -6,7 +6,7 @@ import { expect, open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 const TEXT = '按钮按下的时候形状来回变形，看着很晃。';
-const ROW = `id:comments >> label:不好：${TEXT}`;
+const ROW = `id:history >> label:不好：${TEXT}`;
 const CHIP = `label:反例：${TEXT}`;
 
 for (const colorScheme of ['light', 'dark'] as const)
@@ -20,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.press('id:rail-comments');
+    await app.press('id:rail-history');
     await app.waitFor(ROW, { timeout: 5000 });
     expect(app.shows(CHIP)).toBe(true);
     // from its row: handled, it leaves the open list and the timeline's lane

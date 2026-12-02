@@ -29,21 +29,21 @@ const BEFORE = arg('--compare');
 type Case = { name: string; tool: string; input: (i: number) => Record<string, unknown>; browser?: boolean; edit?: boolean };
 type Project = { key: string; src: string; composition: string; cases: (c: Context) => Case[] };
 
-/** The first element of a composition that is not a nested one, with the part it is in. */
-function firstElement(ctx: Context, composition: string): { scene: string; layer: string; t: number } {
-  const doc = ctx.project.get('compositions', composition) as any;
-  for (const s of doc.scenes ?? []) for (const l of s.layers ?? []) if (l.type !== 'composition') return { scene: s.id, layer: l.id, t: (s.start + s.end) / 2 };
-  const s = doc.scenes[0];
-  return { scene: s.id, layer: s.layers[0].id, t: (s.start + s.end) / 2 };
+/** The first element of a composition that is not a nested composition, and a time it shows at. */
+function firstElement(ctx: Context, composition: string): { layer: string; t: number } {
+  const c = ctx.project.compiled({ composition });
+  const all = c.groups.flatMap((g) => g.layers);
+  const l = all.find((x) => x.type !== 'composition') ?? all[0];
+  return { layer: l.id, t: (l.start + l.end) / 2 };
 }
 
 function cases(ctx: Context, composition: string): Case[] {
-  const { scene, layer, t } = firstElement(ctx, composition);
-  edits.set(ctx, (i) => registry.run('set_props', { composition, scene, layer, props: { opacity: i % 2 ? 0.97 : 0.99 } }, ctx));
+  const { layer, t } = firstElement(ctx, composition);
+  edits.set(ctx, (i) => registry.run('set_props', { composition, layer, props: { opacity: i % 2 ? 0.97 : 0.99 } }, ctx));
   const c = { composition };
   return [
     { name: 'get_composition', tool: 'get_composition', input: () => ({ name: composition }) },
-    { name: 'get_composition layer', tool: 'get_composition', input: () => ({ name: composition, layer }) },
+    { name: 'get_composition layer', tool: 'get_composition', input: () => ({ name: composition, element: layer }) },
     { name: 'layers_at', tool: 'layers_at', input: () => ({ ...c, t }) },
     { name: 'timeline', tool: 'timeline', input: () => c },
     { name: 'motion', tool: 'motion', input: () => c },
@@ -66,8 +66,8 @@ function cases(ctx: Context, composition: string): Case[] {
     { name: 'edit → lint static', tool: 'lint', input: () => ({ ...c, render: false }), edit: true },
     { name: 'edit → lint', tool: 'lint', input: () => c, browser: true, edit: true },
     { name: 'edit → still', tool: 'still', input: () => ({ ...c, t: [t] }), browser: true, edit: true },
-    { name: 'set_props', tool: 'set_props', input: (i) => ({ ...c, scene, layer, props: { opacity: i % 2 ? 0.98 : 1 } }) },
-    { name: 'set_motion', tool: 'set_motion', input: (i) => ({ ...c, scene, layer, motion: [{ use: 'rise', at: i % 2 ? 0.2 : 0.3 }] }) },
+    { name: 'set_props', tool: 'set_props', input: (i) => ({ ...c, layer, props: { opacity: i % 2 ? 0.98 : 1 } }) },
+    { name: 'set_motion', tool: 'set_motion', input: (i) => ({ ...c, layer, motion: [{ use: 'rise', at: i % 2 ? 0.2 : 0.3 }] }) },
     {
       name: 'patch_composition',
       tool: 'patch_composition',

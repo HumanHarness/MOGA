@@ -152,7 +152,7 @@ test('dropped where two places meet, a panel takes a new column (or row) right t
   // the gap between the preview and the timeline: a row between them, in that column
   const p = box(app, 'id:panel-preview'),
     t = box(app, 'id:timeline');
-  await dragTo(app, 'id:rail-comments', { x: p.x + p.width / 2, y: (p.y + p.height + t.y) / 2 });
+  await dragTo(app, 'id:rail-history', { x: p.x + p.width / 2, y: (p.y + p.height + t.y) / 2 });
   await app.waitFor('id:panel-comments');
   await app.wait(300);
   const c = box(app, 'id:panel-comments');

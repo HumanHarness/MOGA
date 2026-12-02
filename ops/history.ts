@@ -10,6 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
 import { fileMemo, kept } from './memo.ts';
+import { migrate } from '../core/migrate.ts';
+
+/** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
+export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
 
 /** Who made a commit: a person or an agent, through which surface; an agent in a MOGA conversation names its turn (by),
  * one outside it the program it runs in (client, e.g. claude-code) and its connection (session), so its run of commits
@@ -33,7 +37,12 @@ export type Commit = {
   feedback?: string[];
   /** What the agent read and followed to make it (ops/refs.ts: rule:…, feedback:…, commit:…), as it named them. */
   basis?: string[];
+  /** How sure the agent said it was of this change (high, medium, low): the person's threshold keeps it or not. */
+  confidence?: Confidence;
 };
+/** How sure an agent is of a change, surest first. */
+export const CONFIDENCE = ['high', 'medium', 'low'] as const;
+export type Confidence = (typeof CONFIDENCE)[number];
 
 const dirOf = (p: Project) => path.join(p.dir, 'history');
 const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
@@ -134,7 +143,17 @@ const diffTrees = (a: Record<string, string>, b: Record<string, string>): Change
  */
 export function record(
   p: Project,
-  c: { author: Author; op: string; message: string; snapshot?: string; undoes?: string; redoes?: string; feedback?: string[]; basis?: string[] },
+  c: {
+    author: Author;
+    op: string;
+    message: string;
+    snapshot?: string;
+    undoes?: string;
+    redoes?: string;
+    feedback?: string[];
+    basis?: string[];
+    confidence?: Confidence;
+  },
   base?: Record<string, string>,
 ): Commit | null {
   let last = head(p);
@@ -170,7 +189,7 @@ function write(p: Project, c: Commit): Commit {
  */
 export async function around<T>(
   p: Project,
-  c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[] },
+  c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[]; confidence?: Confidence },
   run: () => T | Promise<T>,
 ): Promise<T> {
   const base = treeNow(p);
@@ -211,15 +230,16 @@ export function checkpoint(p: Project): string {
 export function show(p: Project, id: string, file: string): unknown {
   const h = get(p, id).tree[file];
   if (!h) throw new Error(`"${file}" is not in commit ${id}`);
-  return object(p, h, file.endsWith('.json'));
+  return object(p, h, file);
 }
 // Objects are named by their content's hash, so one read never goes stale: parsed once, then shared (never change one).
 const objects = new Map<string, unknown>();
-function object(p: Project, h: string, json: boolean): unknown {
-  const key = `${objFile(p, h)}:${json}`;
+function object(p: Project, h: string, file: string): unknown {
+  // the same bytes read as a composition are migrated, as anything else not
+  const key = `${objFile(p, h)}:${file.endsWith('.json') ? (/^compositions\//.test(file) ? 'composition' : 'json') : 'text'}`;
   if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  const v = kept(json ? JSON.parse(text) : text);
+  const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
   if (objects.size > 4000) objects.clear();
   objects.set(key, v);
   return v;
@@ -325,7 +345,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
   const read = (h: string | undefined, f: string) => {
     if (!h) return undefined;
     const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? JSON.parse(text) : text;
+    return f.endsWith('.json') ? current(f, JSON.parse(text)) : text;
   };
   return {
     from,

@@ -97,7 +97,7 @@ import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
 import { FormatChip } from './format';
 import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
-import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
+import { ReviewChip } from './inbox';
 import { t as tr } from 'nsh/i18n';
 import { note, noteError } from '../log';
 import { bind, here, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
@@ -498,8 +498,9 @@ function hover(at: { x: number; y: number }, k: number) {
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
  * beneath; a double click opens it in a tab); a drag draws a marquee and picks every component it touches, with the
- * region. Shift (or Command) adds to what is picked instead, by click or by marquee, so feedback can be about several
- * components and how they relate.
+ * region. Picking adds by default, by click or by marquee, so feedback can be about several components and how they
+ * relate: a click on a picked component takes it out, a click on nothing lets everything go. Option (Alt) picks the
+ * one component alone instead, and again the one beneath it.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
@@ -515,10 +516,13 @@ function Canvas(props: { width: number; height: number }) {
   });
   // the pick a click asked the stage for, still on its way back
   let picking: Promise<void> = Promise.resolve();
+  // the component the last click landed on, which a double click opens
+  let clicked: { scene: string; layer: string } | null = null;
   const click = async (x: number, y: number) => {
     const r = await pickAt(x / k(), y / k());
+    clicked = r.layers.length ? { scene: r.scene, layer: r.layers[0]!.layer } : null;
     w.run(() => {
-      if (!r.layers.length) return adding ? undefined : selection.set(null);
+      if (!r.layers.length) return selection.set(null);
       const s = selection();
       if (adding) return toggleLayer(r.scene, r.layers[0]!.layer, r.layers[0]!.box);
       const at = s?.scope === 'layer' ? r.layers.findIndex((l) => l.layer === s.layer) : -1;
@@ -545,7 +549,7 @@ function Canvas(props: { width: number; height: number }) {
   };
   const grant = (e: Point) => {
     playing.set(false);
-    adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
+    adding = !e.modifiers?.alt;
     from.set({ x: e.locationX, y: e.locationY });
     to.set({ x: e.locationX, y: e.locationY });
   };
@@ -559,13 +563,7 @@ function Canvas(props: { width: number; height: number }) {
     if (!a) return;
     // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
     // later picks the one beneath
-    if (!adding && secondPress('canvas'))
-      return void picking.then(() =>
-        w.run(() => {
-          const s = selection();
-          if (s?.scope === 'layer' && s.scene && s.layer && !s.layers) openLayer(s.scene, s.layer);
-        }),
-      );
+    if (secondPress('canvas')) return void picking.then(() => w.run(() => clicked && openLayer(clicked.scene, clicked.layer)));
     picking = click(a.x, a.y);
   };
   return (
@@ -889,7 +887,7 @@ export function FeedbackCard() {
         <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
           <CreateChip />
           {tagged().map((t) => (
-            <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+            <Chip label={t} icon="hash" tone="primary" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
           ))}
           {dimensions().map((d) => (
             <DimensionChip id={d.id} name={d.name} />
@@ -1132,8 +1130,8 @@ function Toolbar() {
       <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
         <OpenTabs />
       </If>
-      {/* a reference is pixels: nothing to check */}
-      <If when={composition()}>
+      {/* a reference is pixels: nothing to check; a format to show once the composition has loaded */}
+      <If when={composition() && timeline()}>
         <FormatChip />
       </If>
       <ReviewChip />
@@ -1519,11 +1517,6 @@ export function PreviewPane() {
               </View>
             </If>
           </View>
-        </If>
-        {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
-            always in a compare tab, where it holds how the two are looked at and the verdicts */}
-        <If when={showing() && !still() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
-          <ReviewSide />
         </If>
       </View>
     </Panel>

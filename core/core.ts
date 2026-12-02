@@ -2,10 +2,11 @@
 // Runs unchanged in Node and in the stage page (the stage server strips the types on the way out).
 import type {
   Compiled,
-  CompiledScene,
+  CompiledGroup,
   CompiledLayer,
   CompiledSegment,
   Doc,
+  DocV1,
   EaseSpec,
   Layer,
   Live,
@@ -25,6 +26,8 @@ import type {
 } from './types.ts';
 export type * from './types.ts';
 import { namedEase } from './eases.ts';
+import { migrate } from './migrate.ts';
+export { migrate, migrateDoc, migrateNote, DOC_VERSION, isV1 } from './migrate.ts';
 export { namedEase } from './eases.ts';
 export const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 
@@ -318,14 +321,14 @@ function snap(v: Time, fps: number, bpm: number | undefined, where: Omit<OffFram
   if (Math.abs(raw - f) / fps > FRAME_TOL) offFrame.push({ ...where, value: v, frame: f, off: (raw - f) / fps });
   return f;
 }
-// [fromFrame, toFrame) of a selection: a scene id, from/to times, or the whole timeline.
-export function frameRange(c: Compiled, sel: { scene?: string; from?: Time; to?: Time } = {}): Range {
+// [fromFrame, toFrame) of a selection: an element's or group's window, from/to times, or the whole timeline.
+export function frameRange(c: Compiled, sel: { element?: string; from?: Time; to?: Time } = {}): Range {
   const fps = c.meta.fps;
   let a = 0,
     b = c.frames;
-  if (sel.scene) {
-    const s = c.scenes.find((x) => x.id === sel.scene);
-    if (!s) throw new Error(`scene "${sel.scene}" not found`);
+  if (sel.element) {
+    const s = groupOf(c, sel.element) ?? layerOf(c, sel.element);
+    if (!s) throw new Error(`element "${sel.element}" not found`);
     a = s.startFrame;
     b = s.endFrame;
   }
@@ -378,8 +381,10 @@ function expandMotion(
   });
 }
 
-// Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc.
-export function compile(doc: Doc, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
+// Load: flatten tokens, expand asset references and motion presets, snap times to frames. Returns a "compiled" doc:
+// the composition and each of its groups, with the elements each holds placed on the composition's own clock.
+export function compile(input: DocV1, tokenTree: TokenTree, nested?: Record<string, Compiled>): Compiled {
+  const doc = migrate(input);
   // nested compositions first (one shared map, so a composition nested twice compiles once and every depth sees it)
   if (!nested && doc.precomps) {
     nested = {};
@@ -393,87 +398,243 @@ export function compile(doc: Doc, tokenTree: TokenTree, nested?: Record<string, 
   const offFrame: OffFrame[] = [];
   const unknownMotion: UnknownMotion[] = [];
   const presets = doc.motion || {};
-  const scenes = (doc.scenes || []).map((s, i): CompiledScene => {
-    const startFrame = snap(s.start, fps, bpm, { scene: s.id, field: 'start' }, offFrame);
-    const endFrame = snap(s.end, fps, bpm, { scene: s.id, field: 'end' }, offFrame);
-    const transition = s.transition && {
-      type: s.transition.type,
-      dur: s.transition.dur === undefined ? undefined : snap(s.transition.dur, fps, bpm, { scene: s.id, field: 'transition.dur' }, offFrame) / fps,
-    };
-    const { camera: _camera, ...plain } = s;
+  const at = (t: Time, where: Omit<OffFrame, 'value' | 'frame' | 'off'>) => snap(t, fps, bpm, where, offFrame);
+
+  function camera(cam: NonNullable<Doc['camera']>, group: string, startFrame: number, endFrame: number): CompiledLayer {
+    const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
+    const where = (field: string) => ({ group, layer: CAMERA_ID, field });
+    const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({ ...seg, at: at(seg.at || 0, where(`anim[${j}].at`)) / fps }));
+    const moved = expandMotion(
+      cam.motion || [],
+      presets,
+      props,
+      tokens,
+      (t, field) => at(t, where(field)),
+      (use) => unknownMotion.push({ layer: CAMERA_ID, use }),
+    ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
+    return { id: CAMERA_ID, type: 'rect', group, props, anim: [...moved, ...keyed], start: startFrame / fps, end: endFrame / fps, startFrame, endFrame };
+  }
+
+  function layer(l: Layer, group: string, startFrame: number, endFrame: number): CompiledLayer {
+    const a = l.use ? assets[l.use] : null;
+    const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
+    // a nested composition is drawn at its own size unless the layer gives a box
+    const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
+    if (child && !props.w) props.w = child.meta.width;
+    if (child && !props.h) props.h = child.meta.height;
+    const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
+      ...seg,
+      at: at(seg.at || 0, { layer: l.id, field: `anim[${j}].at` }) / fps,
+    }));
+    const moved = expandMotion(
+      l.motion || (a && a.motion) || [],
+      presets,
+      props,
+      tokens,
+      (t, field) => at(t, { layer: l.id, field }),
+      (use) => unknownMotion.push({ layer: l.id, use }),
+    ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
+    const {
+      motion: _m,
+      typing: ty,
+      path: pa,
+      start: _s,
+      end: _e,
+      elements: _el,
+      camera: _c,
+      transition: _t,
+      background: _b,
+      ...rest
+    } = {
+      ...a,
+      ...l,
+    } as Layer & { motion?: unknown; preview?: unknown };
+    delete (rest as { preview?: unknown }).preview;
+    const typing = ty && { at: at(ty.at || 0, { layer: l.id, field: 'typing.at' }) / fps, cps: Number(ty.cps) || TYPING_CPS };
+    const path = pa?.length
+      ? pa.map((p, i) => ({ at: at(p.at, { layer: l.id, field: `path[${i}].at` }) / fps, x: Number(p.x), y: Number(p.y) })).sort((p, q) => p.at - q.at)
+      : undefined;
     return {
-      ...plain,
-      index: i,
-      startFrame,
-      endFrame,
+      ...rest,
+      ...(typing ? { typing } : {}),
+      ...(path ? { path } : {}),
+      type: (l.type || (a && a.type))!,
+      group,
+      props,
+      anim: [...moved, ...keyed],
       start: startFrame / fps,
       end: endFrame / fps,
-      transition,
-      ...(s.camera
-        ? {
-            camera: ((): CompiledLayer => {
-              const cam = s.camera!;
-              const props = { ...cameraDefaults(meta.width, meta.height), ...cam.props };
-              const where = (field: string) => ({ scene: s.id, layer: CAMERA_ID, field });
-              const keyed = (cam.anim || []).map((seg, j): CompiledSegment => ({
-                ...seg,
-                at: snap(seg.at || 0, fps, bpm, where(`anim[${j}].at`), offFrame) / fps,
-              }));
-              const moved = expandMotion(
-                cam.motion || [],
-                presets,
-                props,
-                tokens,
-                (t, field) => snap(t, fps, bpm, where(field), offFrame),
-                (use) => unknownMotion.push({ scene: s.id, layer: CAMERA_ID, use }),
-              ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
-              return { id: CAMERA_ID, type: 'rect', props, anim: [...moved, ...keyed] };
-            })(),
-          }
-        : {}),
-      layers: (s.layers || []).map((l): CompiledLayer => {
-        const a = l.use ? assets[l.use] : null;
-        const props: Props = { ...LAYER_DEFAULTS, ...(a && a.props), ...l.props };
-        // a nested composition is drawn at its own size unless the layer gives a box
-        const child = (l.type || (a && a.type)) === 'composition' ? nested?.[String(props.composition)] : undefined;
-        if (child && !props.w) props.w = child.meta.width;
-        if (child && !props.h) props.h = child.meta.height;
-        const keyed = [...((a && a.anim) || []), ...(l.anim || [])].map((seg, j): CompiledSegment => ({
-          ...seg,
-          at: snap(seg.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: `anim[${j}].at` }, offFrame) / fps,
-        }));
-        const moved = expandMotion(
-          l.motion || (a && a.motion) || [],
-          presets,
-          props,
-          tokens,
-          (t, field) => snap(t, fps, bpm, { scene: s.id, layer: l.id, field }, offFrame),
-          (use) => unknownMotion.push({ scene: s.id, layer: l.id, use }),
-        ).map(({ atFrame, ...seg }): CompiledSegment => ({ ...seg, at: atFrame / fps }));
-        const { motion: _m, typing: ty, path: pa, ...rest } = { ...a, ...l } as Layer & { motion?: unknown };
-        const typing = ty && {
-          at: snap(ty.at || 0, fps, bpm, { scene: s.id, layer: l.id, field: 'typing.at' }, offFrame) / fps,
-          cps: Number(ty.cps) || TYPING_CPS,
-        };
-        const path = pa?.length
-          ? pa
-              .map((p, i) => ({
-                at: snap(p.at, fps, bpm, { scene: s.id, layer: l.id, field: `path[${i}].at` }, offFrame) / fps,
-                x: Number(p.x),
-                y: Number(p.y),
-              }))
-              .sort((p, q) => p.at - q.at)
-          : undefined;
-        return { ...rest, ...(typing ? { typing } : {}), ...(path ? { path } : {}), type: (l.type || (a && a.type))!, props, anim: [...moved, ...keyed] };
-      }),
+      startFrame,
+      endFrame,
     };
-  });
-  const frames = Math.max(0, ...scenes.map((s) => s.endFrame));
-  return { doc, tokens, scenes, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
+  }
+
+  const groups: CompiledGroup[] = [];
+  // a group and everything in it, its window [startFrame, endFrame) on the composition's clock
+  function place(
+    id: string,
+    parent: string | null,
+    elements: Layer[],
+    startFrame: number,
+    endFrame: number,
+    extra: Pick<CompiledGroup, 'transition' | 'background' | 'camera'>,
+  ): void {
+    const g: CompiledGroup = {
+      id,
+      index: groups.length,
+      parent,
+      start: startFrame / fps,
+      end: endFrame / fps,
+      startFrame,
+      endFrame,
+      ...extra,
+      layers: [],
+      children: [],
+    };
+    groups.push(g);
+    for (const l of elements) {
+      const s = startFrame + (l.start === undefined ? 0 : at(l.start, { layer: l.id, field: 'start' }));
+      const e = l.end === undefined ? endFrame : startFrame + at(l.end, { layer: l.id, field: 'end' });
+      if (isGroup(l)) {
+        const transition = l.transition && {
+          type: l.transition.type,
+          dur: l.transition.dur === undefined ? undefined : at(l.transition.dur, { layer: l.id, field: 'transition.dur' }) / fps,
+        };
+        g.children.push({ group: l.id });
+        place(l.id, id, l.elements || [], s, e, {
+          ...(transition ? { transition } : {}),
+          ...(l.background !== undefined ? { background: l.background } : {}),
+          ...(l.camera ? { camera: camera(l.camera, l.id, s, e) } : {}),
+        });
+      } else {
+        g.children.push({ layer: l.id });
+        g.layers.push(layer(l, id, s, e));
+      }
+    }
+  }
+  const elements = doc.elements || [];
+  // how long it lasts: meta.duration, or as long as its elements and groups say they last
+  const ends = (ls: Layer[], from: number): number[] =>
+    ls.flatMap((l) => {
+      const s = from + (l.start === undefined ? 0 : toFrames(l.start, fps, bpm));
+      return [...(l.end !== undefined ? [from + toFrames(l.end, fps, bpm)] : []), ...ends(l.elements || [], s)];
+    });
+  const endFrame = meta.duration !== undefined ? at(meta.duration, { field: 'meta.duration' }) : Math.round(Math.max(0, ...ends(elements, 0)) + 1e-9);
+  place('', null, elements, 0, endFrame, doc.camera ? { camera: camera(doc.camera, '', 0, endFrame) } : {});
+  const frames = Math.max(0, ...groups.map((g) => g.endFrame));
+  return { doc, tokens, groups, meta, frames, offFrame, unknownMotion, ...(nested ? { nested } : {}) };
+}
+
+/** A group: an element of type composition that holds its own elements (one that names a composition file is not). */
+export const isGroup = (l: Pick<Layer, 'type' | 'elements'>): boolean => l.type === 'composition' && Array.isArray(l.elements);
+
+/** Every element of a compiled composition that is not a group, in every group, in order. */
+export const layersOf = (c: Compiled): CompiledLayer[] => c.groups.flatMap((g) => g.layers);
+
+/**
+ * Every element of a document that is not a group, at any depth, with the group it is in ("" for none). A version 1
+ * document is read as version 2 (a copy) unless migrated is false: then its own elements are walked, so they can be edited in place.
+ */
+export function docLayers(doc: DocV1, migrated = true): { layer: Layer; group: string }[] {
+  const out: { layer: Layer; group: string }[] = [];
+  const walk = (ls: Layer[], group: string) => {
+    for (const l of ls) {
+      if (isGroup(l)) walk(l.elements || [], l.id);
+      else out.push({ layer: l, group });
+    }
+  };
+  walk((migrated ? migrate(doc) : doc).elements || [], '');
+  return out;
 }
 
 /**
- * The time inside a nested composition (a composition layer) at scene-local time lt: in + (lt − start) × rate, held on
+ * An element (or nested composition) of a document by id: the element, its JSON Pointer by index (for JSON Patch), its
+ * pointer by ids (as history diffs name fields), and the list it is in; null when there is none.
+ */
+export function findElement(doc: Doc, id: string): { el: Layer; path: string; key: string; list: Layer[]; index: number } | null {
+  const walk = (ls: Layer[], base: string, keyBase: string): ReturnType<typeof findElement> => {
+    for (const [i, l] of ls.entries()) {
+      if (l.id === id) return { el: l, path: `${base}/${i}`, key: `${keyBase}/${l.id}`, list: ls, index: i };
+      if (isGroup(l)) {
+        const f = walk(l.elements!, `${base}/${i}/elements`, `${keyBase}/${l.id}/elements`);
+        if (f) return f;
+      }
+    }
+    return null;
+  };
+  return walk(doc.elements || [], '/elements', '/elements');
+}
+
+/** Every element id in a document, groups included. */
+export function elementIds(doc: Doc): string[] {
+  const out: string[] = [];
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      out.push(l.id);
+      if (isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(migrate(doc).elements || []);
+  return out;
+}
+
+/** A group of a compiled composition by id ("" is the composition itself). */
+export const groupOf = (c: Compiled, id: string): CompiledGroup | undefined => c.groups.find((g) => g.id === id);
+
+/** A compiled element (not a group) by id. */
+export const layerOf = (c: Compiled, id: string): CompiledLayer | undefined => {
+  for (const g of c.groups) {
+    const l = g.layers.find((x) => x.id === id);
+    if (l) return l;
+  }
+  return undefined;
+};
+
+/** The groups that share a group's parent, in order (the composition itself has none). */
+export const siblingGroups = (c: Compiled, g: CompiledGroup): CompiledGroup[] => {
+  if (g.parent === null) return [];
+  const p = groupOf(c, g.parent)!;
+  return p.children.filter((x) => x.group !== undefined).map((x) => groupOf(c, x.group!)!);
+};
+/** The group a group's transition replaces (the sibling before it), and the one that replaces it. */
+export const prevGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
+  const s = siblingGroups(c, g);
+  return s[s.indexOf(g) - 1];
+};
+export const nextGroup = (c: Compiled, g: CompiledGroup): CompiledGroup | undefined => {
+  const s = siblingGroups(c, g);
+  const i = s.indexOf(g);
+  return i < 0 ? undefined : s[i + 1];
+};
+/**
+ * An element with its own times (anim, typing, path) counted from its group's start instead of its own, for checks
+ * that compare elements of one group on one clock.
+ */
+export function inGroupTime(l: CompiledLayer, g: CompiledGroup): CompiledLayer {
+  const off = l.start - g.start;
+  if (Math.abs(off) < 1e-9) return l;
+  return {
+    ...l,
+    anim: l.anim.map((a) => ({ ...a, at: a.at + off })),
+    ...(l.typing ? { typing: { ...l.typing, at: l.typing.at + off } } : {}),
+    ...(l.path ? { path: l.path.map((p) => ({ ...p, at: p.at + off })) } : {}),
+  };
+}
+
+/** The stretches a person sees as shots: every group, and the composition itself when it shows elements of its own or holds no group. */
+export const shots = (c: Compiled): CompiledGroup[] => c.groups.filter((g) => g.parent !== null || g.layers.length || c.groups.length === 1);
+
+/** The innermost group on screen at absolute time t (the composition itself when no group is). */
+export function groupAtTime(c: Compiled, t: number): CompiledGroup {
+  const live = groupsAt(c, t);
+  return live.length ? live[live.length - 1].group : c.groups[0];
+}
+
+/** Whether an element shows at absolute time t: inside its window, or past it when it ends with its group (which plays on under a transition out). */
+export const layerLive = (l: CompiledLayer, g: CompiledGroup, t: number): boolean => t >= l.start && (t < l.end || l.endFrame >= g.endFrame);
+
+/**
+ * The time inside a nested composition (a composition layer) at element-local time lt: in + (lt − start) × rate, held on
  * its first frame before start; past its end it starts over (loop) or is gone (null).
  */
 export function nestedTime(p: Record<string, any>, lt: number, child: Compiled): number | null {
@@ -504,13 +665,12 @@ export const FORMATS: Record<string, { width: number; height: number; label: str
 /** Names of the compositions a document nests directly (its composition layers, through assets too). */
 export function nestedNames(doc: Doc): string[] {
   const out = new Set<string>();
-  for (const s of doc.scenes || [])
-    for (const l of s.layers || []) {
-      const a = l.use ? doc.assets?.[l.use] : undefined;
-      if ((l.type || a?.type) !== 'composition') continue;
-      const name = l.props?.composition ?? a?.props?.composition;
-      if (typeof name === 'string' && name) out.add(name);
-    }
+  for (const { layer: l } of docLayers(doc)) {
+    const a = l.use ? doc.assets?.[l.use] : undefined;
+    if ((l.type || a?.type) !== 'composition') continue;
+    const name = l.props?.composition ?? a?.props?.composition;
+    if (typeof name === 'string' && name) out.add(name);
+  }
   return [...out];
 }
 
@@ -581,7 +741,7 @@ function lerp(a: Value, b: Value, p: number, tokens: Tokens, theme: string): Val
   return p < 0.5 ? a : b;
 }
 
-// Props of one layer at scene-local time `lt` (seconds since scene start), tokens resolved.
+// Props of one element at element-local time `lt` (seconds since it started), tokens resolved.
 export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?: string): Record<string, any> {
   theme = theme || c.meta.theme;
   const out: Record<string, any> = {};
@@ -625,24 +785,37 @@ export function pathAt(path: { at: number; x: number; y: number }[], t: number):
   return { x: last.x, y: last.y };
 }
 
-// Which scenes are on screen at absolute time t, with their transition progress.
-export function scenesAt(c: Compiled, t: number): Live[] {
+// Which groups are on screen at absolute time t (the composition itself, groups[0], whenever t is in it), with their
+// transition progress. A group with a transition comes in over the group before it among its siblings, which plays on
+// under it for the transition's length past its own end. lt is the time since the group started.
+export function groupsAt(c: Compiled, t: number): Live[] {
   const out: Live[] = [];
-  c.scenes.forEach((s, i) => {
-    const next = c.scenes[i + 1];
-    const tailEnd = next && next.transition && next.transition.type !== 'cut' ? next.start + (next.transition.dur || 0) : s.end;
-    if (t >= s.start && t < tailEnd) {
-      const tr = s.transition && s.transition.type !== 'cut' && i > 0 ? s.transition : null;
-      const pin = tr ? clamp((t - s.start) / (tr.dur || 0.001)) : 1;
-      let pout = 0,
-        outType: Live['outType'] = null;
-      if (next && next.transition && next.transition.type !== 'cut' && t >= next.start) {
-        pout = clamp((t - next.start) / (next.transition.dur || 0.001));
-        outType = next.transition.type;
+  const live = new Set<string>();
+  for (const g of c.groups) {
+    if (g.parent === null) {
+      if (t >= 0 && t < Math.max(g.end, c.frames / c.meta.fps)) {
+        live.add(g.id);
+        out.push({ group: g, lt: t - g.start, pin: 1, inType: null, pout: 0, outType: null });
       }
-      out.push({ scene: s, lt: t - s.start, pin, inType: tr ? tr.type : null, pout, outType });
+      continue;
     }
-  });
+    if (!live.has(g.parent)) continue;
+    const sibs = c.groups[c.groups.findIndex((x) => x.id === g.parent)].children.filter((x) => x.group !== undefined).map((x) => x.group!);
+    const i = sibs.indexOf(g.id);
+    const next = i + 1 < sibs.length ? groupOf(c, sibs[i + 1]) : undefined;
+    const tailEnd = next && next.transition && next.transition.type !== 'cut' ? next.start + (next.transition.dur || 0) : g.end;
+    if (!(t >= g.start && t < tailEnd)) continue;
+    const tr = g.transition && g.transition.type !== 'cut' && i > 0 ? g.transition : null;
+    const pin = tr ? clamp((t - g.start) / (tr.dur || 0.001)) : 1;
+    let pout = 0,
+      outType: Live['outType'] = null;
+    if (next && next.transition && next.transition.type !== 'cut' && t >= next.start) {
+      pout = clamp((t - next.start) / (next.transition.dur || 0.001));
+      outType = next.transition.type;
+    }
+    live.add(g.id);
+    out.push({ group: g, lt: t - g.start, pin, inType: tr ? tr.type : null, pout, outType });
+  }
   return out;
 }
 
