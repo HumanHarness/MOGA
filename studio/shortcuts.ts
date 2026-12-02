@@ -3,7 +3,7 @@
 // (an editor's cut, trim and move keys have nothing to do here). Defaults follow common editors: Space plays, the
 // arrows step a frame, Shift and an arrow a second, I and O set where a stretch starts and ends, M comments.
 import { effect, keymap, signal, Storage } from 'nsh';
-import { composition, loadProject, playhead, playing, selection, tell, timeline } from './store';
+import { composition, loadProject, paletteOpen, playhead, playing, selection, tell, timeline } from './store';
 import { op } from './api';
 import { opName } from './features/history';
 import { pickFrame, seek, setEnd, writing } from './features/feedback';
@@ -35,6 +35,15 @@ async function step(name: 'undo' | 'redo') {
 }
 
 export const ACTIONS: Action[] = [
+  {
+    id: 'palette',
+    always: true,
+    get label() {
+      return tr('shortcut.palette');
+    },
+    keys: 'mod+k',
+    run: () => paletteOpen.set(!paletteOpen()),
+  },
   {
     id: 'undo',
     get label() {

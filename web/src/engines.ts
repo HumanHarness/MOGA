@@ -34,6 +34,7 @@ route.via = (p) => (p.browser ? null : `${location.origin}/relay/${p.id}`);
 /** Operations a tab cannot run, or that are about the person's machine rather than this project. */
 export const DESKTOP_ONLY = new Set([
   'render',
+  'reveal',
   'preview',
   'jobs',
   'cancel',

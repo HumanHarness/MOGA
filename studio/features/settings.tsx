@@ -195,7 +195,7 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
-type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -206,7 +206,7 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
 ];
-const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
+export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
   id,
   icon,
   get title() {

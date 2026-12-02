@@ -7,6 +7,9 @@ panel.chat:
 panel.comments:
   en: 'Feedback'
   zh: '反馈'
+panel.exports:
+  en: 'Exports'
+  zh: '导出'
 panel.history:
   en: 'History'
   zh: '历史'

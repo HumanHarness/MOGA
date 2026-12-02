@@ -1,7 +1,7 @@
 // The Control Rail: one full-height column at the window's left edge. Its switches show and hide the panels (pressing
 // the one already shown hides it, so the preview gets the room), and dragged out they put one where it is dropped: a
 // side, or another panel's header as a tab. Settings sit at the bottom; on the web the desktop app's download above them.
-import { signal, Text, View } from 'nsh';
+import { keymap, signal, Text, View } from 'nsh';
 import { LogoMark } from '../ui/logo';
 import { Button as Press } from 'nsh/base';
 import { Icon } from '../ui/icon';
@@ -10,8 +10,17 @@ import { spot } from '../ui/spot';
 import { settingsOpen } from './settings';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
+import { paletteOpen } from '../store';
 import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
 import { t as tr } from 'nsh/i18n';
+
+const keyLabel = (k: string) => {
+  try {
+    return keymap.label(k);
+  } catch {
+    return k;
+  }
+};
 
 function Switch(props: { p: PanelDef }) {
   const on = () => isOpen(props.p.id);
@@ -60,6 +69,23 @@ export function Rail() {
       >
         <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
       </View>
+      {/* the palette (Ctrl/⌘+K): find an asset, a composition, a panel or a Settings page */}
+      <Press
+        ref={spot('rail-search', () => () => paletteOpen.set(true))}
+        onPress={() => paletteOpen.set(true)}
+        selected={paletteOpen()}
+        accessibilityLabel={tr('rail.search')}
+        tooltip={`${tr('rail.search')} · ${keyLabel('mod+k')}`}
+        class="group items-center gap-(--space-1) py-(--space-2)"
+        testID="rail-search"
+      >
+        <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+          <Icon name="search" size={20} tone={paletteOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
+          {tr('rail.search')}
+        </Text>
+      </Press>
       {top().map((p) => (
         <Switch p={p} />
       ))}

@@ -49,3 +49,24 @@ projects.open_folder:
 projects.open_one:
   en: 'Open project %{name}'
   zh: '打开工程 %{name}'
+projects.open_pack:
+  en: 'Open a .moga project file'
+  zh: '打开 .moga 工程文件'
+projects.pack:
+  en: 'Save this project as a .moga file (opens in the desktop app and on the web)'
+  zh: '把这个工程存成 .moga 文件（桌面版和网页版都能打开）'
+projects.pack_filter:
+  en: 'MOGA project'
+  zh: 'MOGA 工程'
+projects.pack_opened:
+  en: 'Opened %{name}'
+  zh: '已打开 %{name}'
+projects.pack_too_large:
+  en: '%{name} is too large to open here'
+  zh: '%{name} 太大，这里打不开'
+projects.packed:
+  en: 'Saved %{file}'
+  zh: '已存成 %{file}'
+projects.packed_web:
+  en: 'Downloaded %{file}'
+  zh: '已下载 %{file}'

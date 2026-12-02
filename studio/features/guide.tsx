@@ -399,6 +399,8 @@ const skip = () => {
 const PAD = 6;
 const CAPTION_W = 680;
 const CARD_W = 440;
+/** The most of a narrow window the card takes across (a dialog's share, ui/dialog.ts). */
+const CARD_SHARE = 0.92;
 /** Room for the tooltip beside the pointer (it hugs its words inside). */
 const TIP_W = 240;
 const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
@@ -540,7 +542,11 @@ function Card(props: { last: boolean }) {
   return (
     <View class="absolute inset-0 items-center justify-center bg-scrim/30">
       <Enter from="grow">
-        <View style={{ width: CARD_W }} class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-7) shadow-lg" testID="guide-intro">
+        <View
+          style={{ width: Math.min(CARD_W, windowSize().width * CARD_SHARE) }}
+          class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-7) shadow-lg"
+          testID="guide-intro"
+        >
           <View class="h-14 w-14 items-center justify-center">
             <Image src={cookie} style={{ position: 'absolute', width: 56, height: 56, tintColor: token('tertiary') }} />
             <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
