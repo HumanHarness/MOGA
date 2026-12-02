@@ -7,6 +7,8 @@ import { flush, PROJECT } from './store.ts';
 import { setSource } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
 import type { BootStep } from './boot-tile.ts';
+import theme from '../../studio/theme.json';
+import themes from '../../studio/themes.json';
 
 /** The loading tile's progress line (src/boot-tile.ts, run before this script). */
 const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
@@ -54,6 +56,7 @@ async function run() {
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
   handOver();
+  followGround();
 }
 
 /** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn
@@ -93,6 +96,43 @@ function handOver() {
   const late = setTimeout(done, 6000);
   if (splash()) done();
   else obs.observe(document.body, { childList: true, subtree: true });
+}
+
+/**
+ * The browser's bar and an installed app's status bar (iPad, iPhone, Android) take the Studio's ground, as the Studio
+ * shows it: dark when it is dark, whether the system is or Settings picked it, in the colour scheme Settings picked.
+ * The page's theme-color tags (vite.config.ts) follow only the system, so the bar stayed light over a dark Studio. NSH
+ * marks the effective look on its root (`nsh-dark`); the scheme is in the Studio's settings.
+ */
+function followGround() {
+  const root = document.querySelector('.nsh-root');
+  if (!root) {
+    const wait = new MutationObserver(() => document.querySelector('.nsh-root') && (wait.disconnect(), followGround()));
+    return wait.observe(document.body, { childList: true, subtree: true });
+  }
+  const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  const meta = metas[0] ?? document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
+  metas.slice(1).forEach((m) => m.remove());
+  meta.removeAttribute('media');
+  const schemes = themes.schemes as Record<string, Record<'light' | 'dark', Record<string, string>>>;
+  const ground = () => {
+    const dark = root.classList.contains('nsh-dark') ? 'dark' : 'light';
+    let id = '';
+    try {
+      id = (JSON.parse(localStorage.getItem('nsh:app.moga.studio:moga.settings') || '{}') as { scheme?: string }).scheme ?? '';
+    } catch {
+      /* no storage: the default scheme */
+    }
+    const bg = schemes[id]?.[dark]?.background ?? theme.cssVars[dark].background!;
+    if (meta.content !== bg) meta.content = bg;
+    // what shows round the Studio (the safe areas, an overscroll) is the same ground
+    document.documentElement.style.background = bg;
+  };
+  ground();
+  // a look picked in Settings changes NSH's root; a scheme picked there is written to the settings
+  new MutationObserver(ground).observe(root, { attributes: true, attributeFilter: ['class'] });
+  addEventListener('storage', ground);
+  setInterval(ground, 2000);
 }
 
 run().catch((e: Error) => {
