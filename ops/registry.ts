@@ -1289,50 +1289,17 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
-    name: 'put_lint_rule',
+    name: 'check_lint_rule',
     fr: 'FR3',
-    mutates: true,
     description:
-      "Write a lint rule as code, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure): lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`. check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. The module must load and check must run on every composition, or nothing is written. Returns what it finds on each composition now (with render, also the rules that read frames).",
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure). check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
     input: {
       type: 'object',
-      required: ['id', 'code'],
       properties: {
         id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
-        code: { type: 'string', minLength: 1, description: 'The TypeScript module (erasable syntax only)' },
         render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
       },
     },
-    run: async (ctx, i) => {
-      const file = ruleFile(ctx.project, i.id);
-      const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, i.code);
-      const undo = () => (before === null ? fs.rmSync(file, { force: true }) : fs.writeFileSync(file, before));
-      try {
-        const rule = await loadRule(file);
-        const found: Record<string, unknown[]> = {};
-        for (const n of ctx.project.list('compositions')) {
-          if (n.startsWith('zz-example-')) continue;
-          const tg = { composition: n };
-          const c = ctx.project.compiled(tg);
-          const hits = await runCodeRules(ctx, tg, c, !!i.render, [rule]);
-          const broken = hits.find((h) => / failed: /.test(h.message));
-          if (broken) throw new Error(`${broken.message} (on ${n})`);
-          found[n] = hits;
-        }
-        return { id: rule.id, file: rel(ctx, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
-      } catch (e) {
-        undo();
-        throw new Error(`lint/${i.id}.ts not written: ${(e as Error).message.split('\n')[0]}`);
-      }
-    },
-  },
-  {
-    name: 'get_lint_rule',
-    fr: 'FR3',
-    description: 'A code rule (lint/<id>.ts): its source, description and severity; or, without id, every code rule and whether it loads.',
-    input: { type: 'object', properties: { id: { type: 'string' } } },
     positional: ['id'],
     run: async (ctx, i) => {
       if (!i.id)
@@ -1340,13 +1307,21 @@ export const OPERATIONS: Operation[] = [
           'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
         );
       const file = ruleFile(ctx.project, i.id);
-      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}" (lint/${i.id}.ts)`);
-      const code = fs.readFileSync(file, 'utf8');
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}": write lint/${i.id}.ts first`);
       try {
-        const r = await loadRule(file);
-        return { id: r.id, file: rel(ctx, file), description: r.description, severity: r.severity, frames: r.frames, code };
+        const rule = await loadRule(file);
+        const found: Record<string, unknown[]> = {};
+        for (const n of ctx.project.list('compositions')) {
+          if (n.startsWith('zz-example-')) continue;
+          const tg = { composition: n };
+          const hits = await runCodeRules(ctx, tg, ctx.project.compiled(tg), !!i.render, [rule]);
+          const broken = hits.find((h) => / failed: /.test(h.message));
+          if (broken) throw new Error(`${broken.message} (on ${n})`);
+          found[n] = hits;
+        }
+        return { id: rule.id, file: rel(ctx, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
       } catch (e) {
-        return { id: i.id, file: rel(ctx, file), error: (e as Error).message.split('\n')[0], code };
+        throw new Error(`lint/${i.id}.ts does not work yet: ${(e as Error).message.split('\n')[0]}`);
       }
     },
   },
@@ -1369,7 +1344,7 @@ export const OPERATIONS: Operation[] = [
     name: 'read_item',
     fr: 'FR1',
     description:
-      'A library item that is text, as the Studio shows it in a document tab (an agent with file tools reads the files themselves): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+      'A library item that is text, as the Studio shows it in a document tab (an agent reads the files with its own file tools instead): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
     input: {
       type: 'object',
       required: ['kind', 'name'],
