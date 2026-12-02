@@ -16,8 +16,9 @@ const LANGS = {
     asset: 'Asset · ctaButton',
     composition: 'Composition Tobs teaser',
     feedback: 'Squashes its shape when pressed',
-    version: 'End logo up to 200, readable now',
+    version: 'End logo up to 260, readable now',
     reason: 'Too big, it covers the tagline under it',
+    step: 'Live footage, textures and glows instead of flat colour, with a slow push in',
     deselect: 'Clear selection',
   },
   zh: {
@@ -29,8 +30,9 @@ const LANGS = {
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
     feedback: '按下时形状来回变形',
-    version: '结尾 logo 放大到 200，看得清',
+    version: '结尾 logo 放大到 260，看得清',
     reason: '太大了，压住了下面的标语',
+    step: '换成实拍素材、纹理和光效，镜头慢推',
     deselect: '取消选中',
   },
 } as const;
@@ -52,12 +54,16 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     },
   });
   await app.waitFor('id:stage-ready', { timeout: 30000 });
+  // in a headless browser the page's first click only wakes it: spend it on the logo
+  await app.drag('id:rail-logo', { x: 0, y: 0 });
   return app;
 };
 const shot = (app: App, feature: string, lang: Lang, scheme: string, settle = 800) =>
   app.wait(settle).then(() => app.screenshot(`../out/readme/${feature}-${lang}-${scheme}.png`));
 /** The conversation that has the agent's reply and its changes. */
 const openChat = async (app: App, lang: Lang) => {
+  // the Studio opens on the last conversation
+  if (app.shows('id:messages')) return;
   if (!app.shows('id:sessions')) await app.press('id:rail-chat');
   await app.press('id:sessions');
   await app.press(`label:${lang === 'en' ? 'Open chat' : '打开对话'} ${LANGS[lang].chat}`);
@@ -75,6 +81,8 @@ for (const lang of ['en', 'zh'] as const)
         const app = await start(lang, scheme);
         await openChat(app, lang);
         await app.waitFor('id:turn-changes-mdemo02', { timeout: 15000 });
+        // the conversation from its start: the circled moment, the agent's steps, then its changes
+        await app.scroll('id:messages', -20000);
         await shot(app, 'workspace', lang, scheme, 2500);
 
         // every conversation, and back
@@ -93,6 +101,11 @@ for (const lang of ['en', 'zh'] as const)
         await app.press('id:new-chat');
         await app.waitFor('id:starters', { timeout: 5000 });
         await shot(app, 'starters', lang, scheme, 600);
+
+        // the composer's model menu: a model, not a product
+        await app.press('id:engine-pick');
+        await shot(app, 'models', lang, scheme, 3000);
+        await app.keyboard.press('escape');
       },
       120000,
     );
@@ -113,6 +126,14 @@ for (const lang of ['en', 'zh'] as const)
         await app.press('id:focus-reject-c:teaser/endcard/logo');
         await app.type('id:reject-reason', L.reason);
         await shot(app, 'review', lang, scheme, 800);
+
+        // a whole step from the history: the flat teaser and the live-footage remake, side by side
+        await app.press('id:rail-history');
+        await app.waitFor('id:history', { timeout: 10000 });
+        await app.press(`text:${L.step}`);
+        await app.press('id:version-compare');
+        await app.waitFor('id:compare-span-after', { timeout: 10000 });
+        await shot(app, 'compare-step', lang, scheme, 3000);
       },
       120000,
     );
@@ -209,6 +230,9 @@ for (const lang of ['en', 'zh'] as const)
         await shot(app, 'settings-rating', lang, scheme, 600);
         await app.press('id:settings-nav-panels');
         await shot(app, 'settings-panels', lang, scheme, 600);
+        await app.press('id:settings-nav-diagnostics');
+        await app.waitFor('id:diagnostics-errors', { timeout: 10000 });
+        await shot(app, 'diagnostics', lang, scheme, 600);
 
         // the onboarding, offered from Settings
         await app.press('id:settings-nav-general');

@@ -188,6 +188,15 @@ Studio 是人看片和评判的地方。播放视频，在画面上圈一块或�
   <img src="docs/readme/studio/compare-wipe-zh-light.webp" alt="滑杆和叠影" width="100%">
 </picture>
 
+### 对比一整步
+
+从历史里打开 agent 的一整步改动：前后两个版本完整播放，各按各的时长，改动落在哪里在时间线上标出来。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-step-zh-dark.webp">
+  <img src="docs/readme/studio/compare-step-zh-light.webp" alt="对比一整步" width="100%">
+</picture>
+
 ### 素材库
 
 合成、素材、参考视频和技能，带着各自的好坏标记，跨所有工程。
@@ -260,6 +269,15 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
   <img src="docs/readme/studio/settings-agent-zh-light.webp" alt="Agent" width="100%">
 </picture>
 
+### 模型
+
+选的是模型而不是产品：Claude Code 和 Codex 按你的登录方式列出，每个填了 key 的服务列出它的全部模型。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/models-zh-dark.webp">
+  <img src="docs/readme/studio/models-zh-light.webp" alt="模型" width="100%">
+</picture>
+
 ### 快捷键
 
 所有快捷键，每个都能改成自己的。
@@ -285,6 +303,15 @@ Claude Code 和 Codex 用你自己的订阅，DeepSeek 用 OpenCode Go 的 API k
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-panels-zh-dark.webp">
   <img src="docs/readme/studio/settings-panels-zh-light.webp" alt="面板" width="100%">
+</picture>
+
+### 诊断
+
+每个操作和 agent 步骤都有日志；出错时带一个编号，一键导出日志附到问题报告里。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/diagnostics-zh-dark.webp">
+  <img src="docs/readme/studio/diagnostics-zh-light.webp" alt="诊断" width="100%">
 </picture>
 
 ### 新手引导
