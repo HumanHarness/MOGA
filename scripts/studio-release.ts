@@ -244,7 +244,17 @@ if (command === 'keys') {
   const written = fs.readdirSync(OUT).filter((f) => f === 'latest.json' || f === 'latest.json.sig' || /^notes\..+\.md$/.test(f));
   toR2(a.version, flag('bucket') ?? BUCKET, files, written);
   run('gh', ['release', 'upload', tag, '-R', repo, '--clobber', ...written.map((f) => path.join(OUT, f))]);
-  run('gh', ['release', 'edit', tag, '-R', repo, '--draft=false', '--latest', '--notes-file', body ?? path.resolve(notes.find((n) => !n.includes('=')) ?? notes[0])]);
+  run('gh', [
+    'release',
+    'edit',
+    tag,
+    '-R',
+    repo,
+    '--draft=false',
+    '--latest',
+    '--notes-file',
+    body ?? path.resolve(notes.find((n) => !n.includes('=')) ?? notes[0]),
+  ]);
   console.log(`published ${tag}: installed copies find it at their next check`);
 } else if (command === 'release-notes') {
   process.stdout.write(releaseBody(changelogEntry(rest[0] ?? app().version)));
