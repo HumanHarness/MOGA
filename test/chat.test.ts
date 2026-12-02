@@ -92,10 +92,13 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" layers="cta"\/>/);
+  // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset
+  assert.match(prompt, /<moment composition="teaser" t="6.200" region="x 760, y 620, w 400, h 160 \(composition pixels\)" scene="action" scene-time="0.867">/);
+  assert.match(prompt, /<layer id="cta" scene="action" path="\/scenes\/2\/layers\/1">\{"use":"ctaButton","props":\{"y":620\}/);
+  assert.match(prompt, /<asset name="ctaButton" type="component">\{"props":\{"tag":"m3e-button"/);
   // the open tab and each mention arrive with what is known about them
   assert.match(prompt, /<looking-at kind="composition" name="teaser" title="[^"]+" open-notes="\d+"\/>/);
-  assert.match(prompt, /<mention kind="layer" id="action\/cta"\/>/);
+  assert.match(prompt, /<mention kind="layer" composition="teaser">\n  <layer id="cta" scene="action" path="\/scenes\/2\/layers\/1">/);
   assert.match(prompt, /<mention kind="asset" name="ctaButton" type="component" description="[^"]*">/);
   const bad = await run('list_examples', { verdict: 'bad' });
   assert.deepEqual(
@@ -118,6 +121,14 @@ test('a second message carries the conversation so far, quoting the agent', asyn
   const prompt = seen[0].body.messages[1].content;
   assert.match(prompt, /<user>[\s\S]*这里按钮按下时形状来回变形[\s\S]*<\/user>/);
   assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
+  // what the first message brought in full (the skill, the layer's fields) is only named when it is replayed
+  assert.match(prompt, /<user>\n<skill name="mark"\/>/);
+  assert.match(prompt, /<moment composition="teaser" t="6.200" region="[^"]+" layers="cta"\/>/);
+  assert.doesNotMatch(prompt, /One `mark_example` per judgement/);
+  assert.doesNotMatch(prompt, /path="\/scenes\/2\/layers\/1"/);
+  // a turn sends the operations editing needs and load_tools, not all of them
+  const names = seen[0].body.tools.map((t: any) => t.function.name);
+  assert.ok(names.includes('set_props') && names.includes('load_tools') && !names.includes('chat_send') && !names.includes('distill'), names.join(' '));
 });
 
 test('switching the model mid-conversation drops the old session and hands the new one the conversation so far', async () => {

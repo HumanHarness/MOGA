@@ -1,0 +1,75 @@
+// What an agent turn reads (DP8), measured live: a few conversation turns on a fresh copy of examples/tobs with the
+// newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), each model request's input tokens and each tool answer's size.
+//   pnpm bench:agent [turns.json]     prints a table, writes out/bench/agent-tokens.json (behind a proxy: NODE_USE_ENV_PROXY=1)
+// turns.json is a list of messages ({ text, quotes? }); without it, three everyday requests on the teaser. A turn's
+// input is what the chat shows under the reply: every request of the turn summed, cached tokens included.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Chats } from '../agent/chat.ts';
+import { ENGINES, desktopTools, DEEPSEEK } from '../agent/engines.ts';
+import { apiTurn, type Tools } from '../agent/api-chat.ts';
+import { Project } from '../ops/project.ts';
+
+const REPO = path.resolve(import.meta.dirname, '..');
+const TURNS: { text: string; quotes?: any[] }[] = process.argv[2]
+  ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+  : [
+      { text: '开头的标题 Team of Bots 太小了，放大一点' },
+      { text: '第二幕三张卡片的颜色再亮一点' },
+      { text: '这个按钮出现得太突然了，柔和一点', quotes: [{ kind: 'moment', composition: 'teaser', t: 5.9, layers: ['cta'] }] },
+    ];
+const key = process.env.OPENCODE_GO_API_KEY;
+if (!key) throw new Error('set OPENCODE_GO_API_KEY');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-agent-tokens-'));
+fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) => !s.includes(`${path.sep}out`) });
+
+// a rate-limited request waits and goes again, so a busy plan does not end a measurement half-way
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  for (let k = 0; ; k++) {
+    const r = await realFetch(url, init);
+    if (r.status !== 429 || k >= 5) return r;
+    await new Promise((ok) => setTimeout(ok, 15_000));
+  }
+}) as typeof fetch;
+
+let requests: { input: number; cached: number }[] = [];
+let answers: { tool: string; chars: number; ok: boolean }[] = [];
+ENGINES.deepseek.turn = (i, on) => {
+  const tools = desktopTools(i);
+  const measured: Tools = {
+    ...tools,
+    async call(name, input) {
+      const r = await tools.call(name, input);
+      answers.push({ tool: name, chars: r.text.length, ok: r.ok });
+      return r;
+    },
+  };
+  return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, measured, i, (e) => {
+    if (e.kind === 'usage') requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead });
+    on(e);
+  });
+};
+
+const chats = new Chats(new Project(dir), REPO);
+const chat = chats.create('deepseek', 'teaser');
+const report = [];
+for (const m of TURNS) {
+  requests = [];
+  answers = [];
+  const t0 = Date.now();
+  const { reply } = await chats.send({ chat: chat.id, text: m.text, quotes: m.quotes });
+  const input = requests.reduce((a, r) => a + r.input, 0);
+  report.push({ text: m.text, status: reply.status, error: reply.error, s: Math.round((Date.now() - t0) / 1000), input, requests, answers, reply: reply.text });
+  console.log(
+    `${m.text.slice(0, 24).padEnd(26)} ${String(requests.length).padStart(2)} requests  ${String(input).padStart(7)} input  ` +
+      `${String(requests.reduce((a, r) => a + r.cached, 0)).padStart(7)} cached  ${answers.length} tools  ${report.at(-1)!.s}s  ${reply.status}`,
+  );
+}
+const out = path.join(REPO, 'out/bench/agent-tokens.json');
+fs.mkdirSync(path.dirname(out), { recursive: true });
+fs.writeFileSync(out, JSON.stringify({ model: DEEPSEEK.model, turns: report }, null, 2));
+fs.rmSync(dir, { recursive: true, force: true });
+process.exit(0);
