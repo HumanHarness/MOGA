@@ -208,6 +208,22 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
   );
 }
 
+/** How many stage pages stay open between calls, and for how long (each holds a page's memory in Chromium). */
+const WARM_PAGES = 2;
+const WARM_MS = 60_000;
+/** The media folder as it is now (names, sizes, times): a picture or clip changed there is reloaded. */
+function mediaStamp(dir: string): string {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    const s = fs.statSync(d, { bigint: true, throwIfNoEntry: false });
+    out.push(`${d}=${s ? `${s.size}:${s.mtimeNs}` : '-'}`);
+    if (!s?.isDirectory()) return;
+    for (const n of fs.readdirSync(d)) walk(path.join(d, n));
+  };
+  walk(path.join(dir, 'media'));
+  return out.join('\n');
+}
+
 export class Renderer extends EventEmitter<{ job: [Job] }> {
   project: Project;
   baseUrl: string | null;
@@ -232,6 +248,9 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         if (this.launched === b) {
           this.launched = null;
           this.starting = null;
+          // its kept pages went with it
+          for (const w of this.warm.values()) clearTimeout(w.timer);
+          this.warm.clear();
         }
       });
       this.launched = b;
@@ -257,8 +276,31 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     return path.join(this.project.dir, 'out', 'cache', 'frames');
   }
 
+  // Stage pages kept open after use (WARM_PAGES at most, each for WARM_MS): the next still, layers_at or lint of the
+  // same target, look and version paints on a page that has it loaded instead of loading it again. A page is reused
+  // only while the compiled composition it was opened for is the one kept now (none of its files changed), the media
+  // folder is as it was, and it reported no script error.
+  private warm = new Map<string, { page: StagePage; timer: ReturnType<typeof setTimeout> }>();
+  private shown = new WeakMap<Page, { key: string; compiled: Compiled; media: string }>();
+
   async page(target: Target, theme?: Theme, { scale = 1 }: { scale?: number } = {}): Promise<StagePage> {
     const c = this.project.compiled(target);
+    const key = JSON.stringify([target.asset ?? null, target.composition ?? null, target.lang ?? null, theme ?? null, scale]);
+    const media = mediaStamp(this.project.dir);
+    const kept = this.warm.get(key);
+    if (kept) {
+      this.warm.delete(key);
+      clearTimeout(kept.timer);
+      const was = this.shown.get(kept.page);
+      const ok = was?.media === media && !kept.page.errors.length && !kept.page.isClosed();
+      if (ok && was.compiled === c) return kept.page;
+      // changed since: the page loads the new version itself, as the preview does after every edit
+      if (ok && (await this.reload(kept.page, target, theme, c))) {
+        this.shown.set(kept.page, { key, compiled: c, media });
+        return kept.page;
+      }
+      await kept.page.close().catch(() => {});
+    }
     const open = async () => (await this.browser()).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
     const p = (await open().catch(async (e: Error) => {
       if (!/has been closed|disconnected/i.test(e.message)) throw e;
@@ -274,7 +316,58 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     if (target.lang) q.set('lang', target.lang);
     await p.goto(`${this.baseUrl}/runtime/stage.html?${q}`);
     await p.evaluate(() => window.ready);
+    // a pin (an export's frozen version) is never asked for again: its page closes after use
+    if (!this.project.isPinned(target.composition)) this.shown.set(p, { key, compiled: c, media });
     return p;
+  }
+  // Loads the target as it is now into a stage page that showed an earlier version of it; false when it could not.
+  private async reload(p: StagePage, target: Target, theme: Theme | undefined, c: Compiled): Promise<boolean> {
+    try {
+      const v = p.viewportSize();
+      if (v?.width !== c.meta.width || v?.height !== c.meta.height) await p.setViewportSize({ width: c.meta.width, height: c.meta.height });
+      const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
+      if (target.lang) q.set('lang', target.lang);
+      await p.evaluate(
+        async ({ q, theme }) => {
+          const { doc, tokens } = await fetch('../api/stage?' + q).then((r) => r.json());
+          if (theme) doc.meta = { ...doc.meta, theme };
+          await window.MOGA.load(doc, tokens);
+        },
+        { q: q.toString(), theme: theme ?? null },
+      );
+      return !p.errors.length;
+    } catch {
+      return false;
+    }
+  }
+  /** How many stage pages are open, kept for the next call. */
+  get keptPages(): number {
+    return this.warm.size;
+  }
+  /** Done with a page from page(): kept warm for the next call on the same target, or closed. */
+  async release(p: StagePage): Promise<void> {
+    const was = this.shown.get(p);
+    if (!was || p.errors.length || p.isClosed() || !this.launched) return p.close().catch(() => {});
+    const old = this.warm.get(was.key);
+    if (old) {
+      clearTimeout(old.timer);
+      await old.page.close().catch(() => {});
+    }
+    const timer = setTimeout(() => {
+      if (this.warm.get(was.key)?.page !== p) return;
+      this.warm.delete(was.key);
+      void p.close().catch(() => {});
+    }, WARM_MS);
+    timer.unref();
+    this.warm.delete(was.key);
+    this.warm.set(was.key, { page: p, timer });
+    // the oldest kept page goes first
+    for (const [k, w] of this.warm) {
+      if (this.warm.size <= WARM_PAGES) break;
+      this.warm.delete(k);
+      clearTimeout(w.timer);
+      await w.page.close().catch(() => {});
+    }
   }
 
   // ---------------------------------------------------------------- resources (Effect)
@@ -282,7 +375,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   pageR(target: Target, theme?: Theme, scale = 1): Effect.Effect<StagePage, RenderError, Scope.Scope> {
     return Effect.acquireRelease(
       attempt('open stage page', () => this.page(target, theme, { scale })),
-      (p) => Effect.promise(() => p.close().catch(() => {})),
+      (p) => Effect.promise(() => this.release(p)),
     );
   }
   // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
@@ -737,6 +830,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   }
 
   async close(): Promise<void> {
+    for (const w of this.warm.values()) clearTimeout(w.timer);
+    this.warm.clear();
     for (const job of this.jobs.values()) if (job.status === 'running') await Effect.runPromise(Fiber.interrupt(job.fiber));
     if (this.launched) await this.launched.close();
     if (this.server) {

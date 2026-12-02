@@ -190,8 +190,19 @@ function normalise(type: string | undefined, v: any): any {
     };
   return v;
 }
+// Flattened once per token tree and scheme: a tree is not changed after it is made (mergeTokens makes a new one), and
+// the flat form is shared, never changed in place.
+const flatOf = new WeakMap<TokenTree, Map<string, Tokens>>();
 export function flattenTokens(tree: TokenTree, scheme: { seed?: string; variant?: string } = {}): Tokens {
   const key = `${scheme.seed || DEFAULT_SEED}/${scheme.variant || DEFAULT_VARIANT}`;
+  if (!tree || typeof tree !== 'object') return flatten(tree, key);
+  let byScheme = flatOf.get(tree);
+  if (!byScheme) flatOf.set(tree, (byScheme = new Map()));
+  let out = byScheme.get(key);
+  if (!out) byScheme.set(key, (out = flatten(tree, key)));
+  return out;
+}
+function flatten(tree: TokenTree, key: string): Tokens {
   const out: Tokens = {};
   const walk = (node: TokenTree, prefix: string) => {
     for (const [k, v] of Object.entries(node || {})) {
