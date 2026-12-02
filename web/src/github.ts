@@ -3,6 +3,7 @@
 // call, raw.githubusercontent.com (also CORS) the README, the manifest, a few docs and the pictures. The pictures go
 // into media/ so the agent can put them in the video; the text goes into the message as context.
 import { addMedia } from './store.ts';
+import { say } from './words.ts';
 
 export type RepoContext = { name: string; text: string; media: string[] };
 
@@ -16,17 +17,17 @@ export function parseRepo(url: string): { owner: string; repo: string; branch?: 
 
 async function json<T>(url: string): Promise<T> {
   const r = await fetch(url, { headers: { accept: 'application/vnd.github+json' } });
-  if (r.status === 404) throw new Error('找不到这个仓库：它可能是私有的，或者链接有误。网页版目前只能读公开仓库。');
-  if (r.status === 403) throw new Error('GitHub 的匿名访问次数用完了（每小时 60 次），过一会儿再试。');
-  if (!r.ok) throw new Error(`GitHub 返回 ${r.status}`);
+  if (r.status === 404) throw new Error(say('web.github_not_found'));
+  if (r.status === 403) throw new Error(say('web.github_rate_limit'));
+  if (!r.ok) throw new Error(say('web.github_status', { status: r.status }));
   return (await r.json()) as T;
 }
 
 export async function readRepo(url: string, onStep?: (s: string) => void): Promise<RepoContext> {
   const ref = parseRepo(url);
-  if (!ref) throw new Error('看不懂这个链接，应该像 https://github.com/owner/repo');
+  if (!ref) throw new Error(say('web.github_bad_link'));
   const { owner, repo } = ref;
-  onStep?.('读取仓库信息');
+  onStep?.(say('web.github_step_info'));
   const info = await json<{
     full_name: string;
     description: string | null;
@@ -36,7 +37,7 @@ export async function readRepo(url: string, onStep?: (s: string) => void): Promi
     stargazers_count: number;
   }>(`https://api.github.com/repos/${owner}/${repo}`);
   const branch = ref.branch || info.default_branch;
-  onStep?.('读取文件列表');
+  onStep?.(say('web.github_step_files'));
   const tree = await json<{ tree: { path: string; type: string; size?: number }[]; truncated: boolean }>(
     `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
   );
@@ -51,7 +52,7 @@ export async function readRepo(url: string, onStep?: (s: string) => void): Promi
   const readme = files.find((f) => /^readme(\.[a-z]+)?$/i.test(f.path)) ?? files.find((f) => /(^|\/)readme\.md$/i.test(f.path));
   const manifest = files.find((f) => /^(package\.json|pyproject\.toml|Cargo\.toml|go\.mod)$/.test(f.path));
   const docs = files.filter((f) => /^docs\/[^/]+\.md$/i.test(f.path)).slice(0, 2);
-  onStep?.('读取 README 和说明');
+  onStep?.(say('web.github_step_readme'));
   const parts = [
     `# ${info.full_name}`,
     info.description ?? '',
@@ -73,7 +74,7 @@ export async function readRepo(url: string, onStep?: (s: string) => void): Promi
   ].filter((f, k, all) => PICTURE.test(f.path) && (f.size ?? 0) <= MAX_PICTURE && all.findIndex((x) => x.path === f.path) === k);
   const media: string[] = [];
   for (const p of pictures.slice(0, 6)) {
-    onStep?.(`导入图片 ${p.path}`);
+    onStep?.(say('web.github_step_image', { path: p.path }));
     const r = await fetch(raw(p.path));
     if (!r.ok) continue;
     media.push(await addMedia(`gh-${repo}-${p.path.split('/').pop()}`, new Uint8Array(await r.arrayBuffer())));

@@ -26,7 +26,14 @@ async function turn(app: App, id: string, timeout = 30000) {
 for (const colorScheme of ['light', 'dark'] as const)
   test(`onboarding: watch each task, then do one yourself (${colorScheme})`, async () => {
     // a first launch: the start screen, where the sample project is the way in
-    const app = await open('../App.tsx', { locale: 'zh-CN', storage: { 'moga.settings': ZH }, width: 1440, height: 900, colorScheme, network: 'live' });
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      storage: { 'moga.settings': ZH, 'moga.setup': 'done' },
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+    });
     await app.waitFor('id:launcher', { timeout: 20000 });
     await app.wait(2500); // the launch's zoom
     await app.screenshot(out(`onboarding-launcher-${colorScheme}`));
