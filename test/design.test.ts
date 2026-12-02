@@ -94,6 +94,8 @@ test('a studio dialog takes a share of the window, never a fixed height', () => 
   assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), ['style/dialog-fit']);
   const good = `<Dialog open={a()} onOpenChange={({ open }) => !open && a.set(null)} style={dialogBox(560)} class="m-auto">`;
   assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
+  const spread = `<Dialog open={a()} style={{ ...dialogBox(560), marginTop: TOP, maxHeight: windowSize().height - 2 * TOP }}>`;
+  assert.deepEqual(checkStudioStyle('studio/X.tsx', spread), []);
 });
 
 test('studio classes take spacing, type sizes and corners only from tokens', () => {
