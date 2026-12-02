@@ -1,5 +1,6 @@
 // Each change an agent makes names the feedback it answers: the reply's card and the review panel say which feedback
-// each element is for, and keeping it marks that feedback resolved, with the change kept as its fix in the comments.
+// each element is for. Keeping it records the change on that feedback; the person then marks the feedback resolved,
+// and the comments say which change fixed it. The feedback and history panels are list cards with hover actions.
 // nsh test --target web test/feedback-link.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts). It
 // keeps a change, so seed again before each theme (--filter light, then --filter dark).
 import { open, test } from 'nsh/test';
@@ -45,5 +46,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:comments-all');
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-comments-${colorScheme}`));
+    // the pointer over a bad mark: quoting it and making it a rule show on its row, as on a timeline block
+    await app.hover('text:按钮按下的时候形状来回变形，看着很晃。');
+    await app.wait(600);
+    await app.screenshot(out(`feedback-link-comments-hover-${colorScheme}`));
+    // the history: one agent run is one list card; the pointer over a step offers taking back that step alone
+    await app.press('id:rail-history');
+    await app.waitFor('id:history', { timeout: 10000 });
+    await app.hover('text:结尾 logo 放大到 200，看得清');
+    await app.wait(600);
+    await app.screenshot(out(`feedback-link-history-${colorScheme}`));
   }, 90000);
 }
