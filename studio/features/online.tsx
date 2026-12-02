@@ -14,7 +14,7 @@ import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
-import { account, Avatar, loadAccount, requireSignIn } from './account';
+import { account, Avatar, contentsLine, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
 import { section, settingsOpen } from './settings';
 
@@ -27,6 +27,9 @@ export type HubCard = {
   imports: number;
   projects?: number;
   listed?: boolean;
+  /** component, or bundle: a library folder's components, skills and rules together */
+  kind?: string;
+  contents?: Record<string, number>;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
   imported?: { tag: string; version: string };
@@ -84,13 +87,18 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
         {picture() ? (
           <Image src={picture()} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <Icon name="component" size={24} tone="muted-foreground" />
+          <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={24} tone="muted-foreground" />
         )}
       </View>
       <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="component" size={16} tone="primary" />
+        <Icon name={c.kind === 'bundle' ? 'folder' : 'component'} size={16} tone="primary" />
         <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{c.title}</Text>
       </View>
+      {c.kind === 'bundle' ? (
+        <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID={`online-contents-${c.name}`}>
+          {contentsLine(c.contents)}
+        </Text>
+      ) : null}
       {props.mine ? (
         <Text
           class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"

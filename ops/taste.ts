@@ -411,3 +411,29 @@ export function describeRules(p: { dir: string }): { id: string; file: string; d
       return { id: n.slice(0, -3), file, description: m ? m[2] : '' };
     });
 }
+
+// ---------------------------------------------------------------- one rule of the project's own TASTE.md (bundles)
+const frontOf = (text: string) => /^---\r?\n([\s\S]*?)\r?\n---(\r?\n?[\s\S]*)$/.exec(text);
+
+/** A rule written in this project's TASTE.md (not one its style brings), as written. */
+export function ownTasteRule(projectDir: string, id: string): TasteRule | undefined {
+  const file = path.join(projectDir, 'TASTE.md');
+  if (!fs.existsSync(file)) return undefined;
+  const m = frontOf(fs.readFileSync(file, 'utf8'));
+  const rules = ((m ? parseYaml(m[1]) : null)?.rules ?? []) as TasteRule[];
+  return Array.isArray(rules) ? rules.find((r) => r?.id === id) : undefined;
+}
+
+/** Writes a rule into TASTE.md: replaces the one with its id, or adds it at the end; the rest of the file is kept. */
+export function putTasteRule(projectDir: string, rule: TasteRule): void {
+  const file = path.join(projectDir, 'TASTE.md');
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '---\n\n---\n';
+  const m = frontOf(text);
+  const doc = parseDocument(m ? m[1] : '');
+  const list = ((doc.toJS() || {}).rules ?? []) as TasteRule[];
+  const k = list.findIndex((r) => r?.id === rule.id);
+  const next = k >= 0 ? list.map((r, j) => (j === k ? rule : r)) : [...list, rule];
+  doc.set('rules', doc.createNode(next, { flow: false }));
+  const rest = m ? m[2] : '\n' + text;
+  fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
+}
