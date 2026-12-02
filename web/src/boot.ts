@@ -6,11 +6,15 @@ import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
 import { setSource } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
+import type { BootStep } from './boot-tile.ts';
+
+/** The loading tile's progress line (src/boot-tile.ts, run before this script). */
+const progress = (globalThis as { mogaBoot?: { step(s: BootStep): void; fail(error: string): void } }).mogaBoot;
 
 type Ask = { moga: 'request'; method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
 
 async function run() {
-  await start();
+  await start((s) => progress?.step(s));
   setSource('web');
   // events reach PostHog only for a person who said yes (Settings › Diagnostics, or the question on first launch)
   startAnalytics();
@@ -37,10 +41,13 @@ async function run() {
   });
   navigator.serviceWorker.startMessages();
   // the Studio's requests must pass the service worker: on a first visit it takes over this page (clients.claim)
-  if (!navigator.serviceWorker.controller)
+  if (!navigator.serviceWorker.controller) {
+    progress?.step('worker');
     await new Promise<void>((ok) => navigator.serviceWorker.addEventListener('controllerchange', () => ok(), { once: true }));
+  }
   (globalThis as { mogaInPage?: boolean }).mogaInPage = true;
   // the Studio's own start script, named by the packaged page
+  progress?.step('studio');
   const nsh = document.querySelector<HTMLScriptElement>('script[data-nsh-start]')!.dataset.nshStart!;
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
   handOver();
@@ -86,7 +93,8 @@ function handOver() {
 }
 
 run().catch((e: Error) => {
+  progress?.fail(e.message);
   const s = document.getElementById('status');
-  if (s) s.textContent = `MOGA could not start: ${e.message}`;
+  if (s && !progress) s.textContent = `MOGA could not start: ${e.message}`;
   console.error(e);
 });

@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { defineConfig, type Connect, type Plugin } from 'vite';
+import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
 import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
+import { parse as parseYaml } from 'yaml';
 
 // The web version (DP9): MOGA's operations run in the tab. The Node modules they use are swapped for browser ones
 // (src/node/), and the two modules that start processes (ops/render.ts, agent/engines.ts) for their tab versions.
@@ -54,6 +55,29 @@ const STUDIO = path.join(web, '.studio');
  * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
  * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
  */
+/** The loading tile's words (studio/locales/web.yml `web.boot.*`, every language), for the page before the Studio. */
+function bootWords(): string {
+  const all = parseYaml(fs.readFileSync(path.join(repo, 'studio/locales/web.yml'), 'utf8')) as Record<string, unknown>;
+  const words = Object.fromEntries(Object.entries(all).filter(([k]) => k.startsWith('web.boot.')));
+  return JSON.stringify(words).replace(/</g, '\\u003c');
+}
+
+/** The loading tile's script (src/boot-tile.ts) as one module of its own, to inline in the page: built apart from the
+ * page's other scripts, so nothing it shares with them (the languages) is split into a chunk it would have to load. */
+async function tileScript(): Promise<string> {
+  const built = (await build({
+    configFile: false,
+    logLevel: 'warn',
+    build: { write: false, target: 'es2022', minify: true, rollupOptions: { input: path.join(web, 'src/boot-tile.ts') } },
+  })) as { output: { type: string; code?: string }[] } | { output: { type: string; code?: string }[] }[];
+  const chunks = [built]
+    .flat()
+    .flatMap((o) => o.output)
+    .filter((c) => c.type === 'chunk');
+  if (chunks.length !== 1) throw new Error('src/boot-tile.ts must build to one chunk');
+  return chunks[0]!.code!;
+}
+
 function bootTile(script: string): string {
   const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
   const pts = (JSON.parse(fs.readFileSync(path.join(repo, 'studio/art/m3e-shapes.json'), 'utf8')) as Record<string, number[]>)['soft-burst']!;
@@ -65,8 +89,10 @@ function bootTile(script: string): string {
   let d = '';
   for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
   const vars = (t: 'light' | 'dark') =>
-    `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
-  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot svg{overflow:visible}#status .spinner{display:none}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path data-size="${M}" d="${d}Z" fill="var(--boot-mark)"/></svg></div><script type="module">${script.trim()}</script>`;
+    `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary};--boot-text:${theme.cssVars[t]['muted-foreground']};--boot-bad:${theme.cssVars[t].destructive}`;
+  // under the tile, where the launch puts the wordmark: the step the start is on, how long it has waited, an error
+  const log = `#moga-boot-log{position:absolute;left:16px;right:16px;top:calc(50% + ${T / 2 + 24}px);display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font:14px/1.45 system-ui,-apple-system,sans-serif;color:var(--boot-text)}#moga-boot-log[data-failed]{color:var(--boot-bad)}#moga-boot-log p{margin:0;max-width:36em;overflow-wrap:anywhere}#moga-boot-log button{margin-top:6px;font:inherit;color:var(--boot-mark);background:var(--boot-tile);border:0;border-radius:999px;padding:8px 18px;cursor:pointer}`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot svg{overflow:visible}${log}#status .spinner{display:none}</style><div id="moga-boot"><svg aria-hidden="true" width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path data-size="${M}" d="${d}Z" fill="var(--boot-mark)"/></svg><div id="moga-boot-log" role="status" aria-live="polite"><p id="moga-boot-step"></p><p id="moga-boot-wait"></p><button id="moga-boot-reload" type="button" hidden></button></div></div><script type="application/json" id="moga-boot-words">${bootWords()}</script><script type="module">${script.trim()}</script>`;
 }
 
 /** The window's ground in light and dark (studio/theme.json), for the browser's bar and the installed app's splash. */
@@ -155,7 +181,6 @@ function immutable(dir: string): string {
 
 function studioPage(): Plugin {
   let boot = '';
-  let tile = '';
   let out = '';
   return {
     name: 'moga-studio-page',
@@ -165,13 +190,9 @@ function studioPage(): Plugin {
     },
     generateBundle(_o, bundle) {
       boot = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot')!.fileName;
-      // the loading tile's script goes inline in the page (bootTile), not as a file of its own
-      const t = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot-tile');
-      if (t?.type !== 'chunk' || t.imports.length) throw new Error('boot-tile must build to one chunk with no imports');
-      tile = t.code;
-      delete bundle[t.fileName];
     },
-    writeBundle() {
+    async writeBundle() {
+      const tile = await tileScript();
       const app = fs.existsSync(STUDIO) && fs.readdirSync(STUDIO).find((d) => fs.existsSync(path.join(STUDIO, d, 'index.html')));
       if (!app) throw new Error('no packaged Studio in web/.studio: run `pnpm web:studio` (needs nsh and its web component)');
       // Cloudflare compresses on its own: the packager's .br and .gz copies are left out
@@ -332,7 +353,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         boot: path.join(web, 'src/boot.ts'),
-        'boot-tile': path.join(web, 'src/boot-tile.ts'),
+
         stage: path.join(web, 'stage.html'),
         sw: path.join(web, 'src/sw.ts'),
       },
