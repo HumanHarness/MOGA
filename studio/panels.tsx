@@ -289,12 +289,15 @@ export function place(id: string, to: Target) {
   save();
 }
 
-/** Where a panel opens when it has never been anywhere: a side panel as a tab beside the conversation's; a sub
- * panel under the preview; the preview on the right. */
+/** Where a panel opens when it has never been anywhere: a side panel as a tab beside the conversation's (feedback
+ * a column at the right); a sub panel under the preview; the preview on the right. */
 function firstPlace(id: string): Target {
   const p = def(id);
   if (p?.place === 'sub') return isShown(PREVIEW) ? { near: PREVIEW, where: 'bottom' } : { edge: 'bottom' };
   if (id === PREVIEW) return { edge: 'right' };
+  // the feedback panel is where what is picked on the preview gets said: a column of its own at the right, the
+  // window's whole height, so the card and the list under it both have room
+  if (id === 'comments') return { edge: 'right' };
   const side = stacks(layout()).find((s) => s.tabs.some((x) => def(x)?.place === 'side' && def(x)?.chrome !== false));
   if (side && p?.chrome !== false) return { near: side.tabs[0]!, where: 'tab' };
   return { edge: 'left' };
