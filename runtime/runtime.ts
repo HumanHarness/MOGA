@@ -8,7 +8,7 @@ import { compile, layerProps, scenesAt, duration, clamp, resolve, unitDelays, MO
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
-import { Footage } from './footage.ts';
+import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -362,8 +362,7 @@ type Theme = 'light' | 'dark';
           const k = Math.min(1, Math.max(e.offsetWidth / f.displayWidth, e.offsetHeight / f.displayHeight) || 1);
           const w = Math.max(1, Math.round(f.displayWidth * k)),
             h = Math.max(1, Math.round(f.displayHeight * k));
-          if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
-          diag.span('footage.draw', () => cv!.getContext('2d')!.drawImage(f, 0, 0, w, h));
+          diag.span('footage.draw', () => drawFrame(cv!, f, w, h));
           cv.dataset.n = String(got.n);
           cv.style.display = '';
           img.style.display = 'none';

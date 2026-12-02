@@ -3,7 +3,7 @@
 //       causal profile of a render: each span gets each delay (ms, per call) in turn, a fresh cold render each run;
 //       ranks the spans by how many seconds of render one more millisecond in them costs (on the critical path: about
 //       frames/workers ms or more; off it: about 0), and writes the baseline run's trace to out/diag/render.json
-//   node scripts/diag.ts play    [--tracks=4] [--size=1280x720] [--fps=30] [--spans=a,b] [--delays=0,5,10] [--runs=3]
+//   node scripts/diag.ts play    [--tracks=4] [--size=1280x720] [--fps=30] [--spans=a,b] [--delays=0,5,10] [--runs=3] [--query=draw=webgl]
 //       the same for playing on the stage: footage tracks in a grid, played for a few seconds; ranks the spans by how
 //       many painted frames per second one more millisecond costs; the trace goes to out/diag/play.json
 //   node scripts/diag.ts memory  [--comps=6] [--rounds=4]
@@ -193,9 +193,11 @@ async function play() {
   const spans = list('spans', 'stage.paint,footage.frame,footage.draw,host.time');
   const delays = list('delays', '5,10').map(Number);
   const runs = Number(arg('runs', '3'));
+  // more of the stage page's query, to compare ways of playing (for instance --query=draw=webgl)
+  const query = arg('query', '') && '&' + arg('query', '');
   const dir = footageProject(1, tracks, w, h, fps);
   const once = async (spec: string) => {
-    const s = await stagePage(dir, `&diag=${encodeURIComponent(spec)}`, w, h);
+    const s = await stagePage(dir, `&diag=${encodeURIComponent(spec)}${query}`, w, h);
     await s.load('d0');
     const r = await s.page.evaluate(async () => {
       let painted = 0;

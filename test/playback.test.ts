@@ -59,46 +59,51 @@ after(async () => {
   server.close();
 });
 
-test('playing shows, at every frame, the frame its still shows', async () => {
-  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
-  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
-  await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*'));
-  await page.waitForFunction(() => typeof window.TOTAL === 'number');
-  const seen = await page.evaluate(async () => {
-    const out: { n: number; target: number; painted: boolean; left: number; right: number }[] = [];
-    document.addEventListener('moga:frame', (e) => {
-      const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
-      const cv = (e.target as HTMLElement).querySelector('canvas')!;
-      const at = (x: number) => cv.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
-      out.push({ n: d.n, target: d.target, painted: d.painted, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
+for (const draw of ['2d', 'webgl'])
+  test(`playing shows, at every frame, the frame its still shows (frames drawn by ${draw})`, async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any&draw=${draw}`);
+    await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*'));
+    await page.waitForFunction(() => typeof window.TOTAL === 'number');
+    const seen = await page.evaluate(async () => {
+      const out: { n: number; target: number; painted: boolean; left: number; right: number }[] = [];
+      document.addEventListener('moga:frame', (e) => {
+        const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
+        const cv = (e.target as HTMLElement).querySelector('canvas')!;
+        // read through a 2D copy, whatever context the layer's canvas has
+        const copy = document.createElement('canvas');
+        [copy.width, copy.height] = [cv.width, cv.height];
+        copy.getContext('2d')!.drawImage(cv, 0, 0);
+        const at = (x: number) => copy.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
+        out.push({ n: d.n, target: d.target, painted: d.painted, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
+      });
+      await new Promise<void>((done) => window.MOGA.play(0, (t) => t === null && done()));
+      return out;
     });
-    await new Promise<void>((done) => window.MOGA.play(0, (t) => t === null && done()));
-    return out;
+    const painted = seen.filter((s) => s.painted);
+    assert.ok(painted.length > 40, `${painted.length} frames painted while playing`);
+    // the picture is always the frame of the still it says it is, and almost always the one the clock wanted (a
+    // late one stays up a moment instead)
+    assert.ok(seen.filter((s) => s.n === s.target).length >= 0.9 * seen.length, 'on time');
+    for (const s of painted) {
+      // the still, two pixels wide: the left half's grey and the right half's
+      const px = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        footageFrame(dir, 'media/coded.mp4', FPS, s.n),
+        '-vf',
+        'scale=2:1:flags=area,format=gray',
+        '-f',
+        'rawvideo',
+        '-',
+      ]);
+      assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
+    }
+    // paused, the layer is back on its still
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
+    await page.close();
   });
-  const painted = seen.filter((s) => s.painted);
-  assert.ok(painted.length > 40, `${painted.length} frames painted while playing`);
-  // the picture is always the frame of the still it says it is, and almost always the one the clock wanted (a
-  // late one stays up a moment instead)
-  assert.ok(seen.filter((s) => s.n === s.target).length >= 0.9 * seen.length, 'on time');
-  for (const s of painted) {
-    // the still, two pixels wide: the left half's grey and the right half's
-    const px = execFileSync('ffmpeg', [
-      '-v',
-      'error',
-      '-i',
-      footageFrame(dir, 'media/coded.mp4', FPS, s.n),
-      '-vf',
-      'scale=2:1:flags=area,format=gray',
-      '-f',
-      'rawvideo',
-      '-',
-    ]);
-    assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
-  }
-  // paused, the layer is back on its still
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
-  await page.close();
-});
 
 test('playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact', async () => {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', path.join(dir, 'media', 'tone.wav')]);
