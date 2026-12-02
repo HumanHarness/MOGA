@@ -115,7 +115,7 @@ const api: Engine = {
     const a = active();
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
-      { url: a.url, key: a.key, model: i.model ?? a.model, headers: a.headers },
+      { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },
       registryTools(i.projectDir),
       { ...i, system: i.system + WEB_NOTE },
       on,

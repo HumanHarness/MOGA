@@ -176,28 +176,55 @@ fs.writeFileSync(
           at: at(30),
           quotes: [{ kind: 'moment', composition: 'teaser', t: 6.2, region: { x: 760, y: 560, w: 400, h: 160 }, layers: ['cta'] }],
         },
-        {
-          id: 'mdemo02',
-          role: 'agent',
-          text: L(
-            `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。我把按下改成只缩放 0.96，圆角不变，lint 也过了。`,
-            `Kept it as a bad example (${bad.id}). On press the corners spring from full to medium and back, three shape changes in 0.3 s. I made the press only scale to 0.96 with the corners unchanged, and lint passes.`,
-          ),
-          at: at(29),
-          status: 'done',
-          checkpoint,
-          tools: [
-            { name: 'mark_example', input: { scope: 'frame', t: 6.2 }, ok: true },
-            { name: 'patch_composition', input: { name: 'teaser' }, ok: true },
-            { name: 'set_props', input: { layer: 'logo' }, ok: true },
-          ],
-        },
+        // the reply in the order it happened: a thought, a tool, what it found, more tools, what it did; and what it took
+        (() => {
+          const found = L(
+            `记成反例了（${bad.id}）。按下时圆角从 full 弹到 medium 再弹回去，0.3 秒里变了三次形。`,
+            `Kept it as a bad example (${bad.id}). On press the corners spring from full to medium and back, three shape changes in 0.3 s.`,
+          );
+          const did = L('我把按下改成只缩放 0.96，圆角不变，lint 也过了。', 'I made the press only scale to 0.96 with the corners unchanged, and lint passes.');
+          const text = `${found}\n\n${did}`;
+          return {
+            id: 'mdemo02',
+            role: 'agent',
+            text,
+            at: at(29),
+            status: 'done',
+            checkpoint,
+            thinking: [
+              {
+                text: L(
+                  '用户圈出了 6.2 秒的按钮。先把这一刻记成反例，再看按下时的动效：圆角在变，说明 shape 也做了关键帧。',
+                  'The person circled the button at 6.2 s. Keep that moment as a bad example first, then look at the press: the corners change, so shape is keyframed too.',
+                ),
+                at: 0,
+                tools: 0,
+              },
+            ],
+            tools: [
+              { name: 'mark_example', input: { composition: 'teaser', scope: 'frame', t: 6.2 }, ok: true, at: 0 },
+              { name: 'patch_composition', input: { name: 'teaser' }, ok: true, at: found.length },
+              { name: 'set_props', input: { composition: 'teaser', layer: 'cta' }, ok: true, at: found.length },
+              { name: 'lint', input: { composition: 'teaser' }, ok: true, at: found.length },
+            ],
+            usage: { input: 18342, output: 612, ms: 21400 },
+          };
+        })(),
       ],
     },
     null,
     2,
   ),
 );
+// an agent outside MOGA (Claude Code over MCP, no conversation here) changed two things on its own: they wait for a
+// look in the stack over the preview
+const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', session: 'sdemo01' };
+await registry.run(
+  'set_props',
+  { composition: 'teaser', scene: 'intro', layer: 'headline', props: { y: 470 }, message: '标题往上挪一点，给副标题留气口' },
+  outsider,
+);
+await registry.run('set_props', { composition: 'teaser', scene: 'intro', layer: 'sub', props: { y: 640 }, message: '副标题往下挪' }, outsider);
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);

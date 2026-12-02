@@ -6,6 +6,7 @@
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import { Head } from 'nsh/web';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { SPRING } from './ui/motion';
@@ -37,8 +38,8 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, loadChats, loadProject, mode, notice, type Notice } from './store';
-import { projectId } from './api';
+import { error, info, launching, loadChats, loadProject, mode, notice, type Notice } from './store';
+import { projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
@@ -391,8 +392,16 @@ function Snackbar() {
   );
 }
 
+/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
+const windowTitle = () => {
+  const name = launching() ? '' : info()?.name;
+  return name ? `${name} · MOGA` : WEB ? 'MOGA · 在浏览器里试用' : 'MOGA';
+};
+
 mount(() => (
-  <Window id="main" title="MOGA" defaultSize={{ width: 1440, height: 900 }}>
+  <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
+    {/* on the web the window is the browser tab: its title */}
+    <Head title={windowTitle()} />
     <App />
   </Window>
 ));

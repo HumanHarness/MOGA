@@ -55,6 +55,9 @@ op.restore:
 op.set_format:
   en: 'Changed format'
   zh: '改画幅帧率'
+op.nest_composition:
+  en: 'Nested a composition'
+  zh: '嵌套合成'
 op.set_keyframe:
   en: 'Changed keyframe'
   zh: '改关键帧'

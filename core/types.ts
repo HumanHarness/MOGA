@@ -41,7 +41,15 @@ export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' 
 export type Transition = { type: TransitionType; dur?: Time };
 /** video: a clip from media/ (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape';
+/**
+ * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
+ * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),
+ * cover or fill when the box's shape differs from the composition's; in = its seconds at the layer's start, start =
+ * scene seconds it begins, rate = playback speed, loop = start over at its end (else it is gone after its end);
+ * radius rounds the box. The nested composition keeps its own size, frame rate, scenes, camera and seed; it paints
+ * its own background, unless its meta.background is "transparent".
+ */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
@@ -196,6 +204,11 @@ export type Doc = {
   notes?: Note[];
   assets?: Record<string, Asset>;
   motion?: Record<string, MotionPreset>;
+  /**
+   * Compositions nested in this one (composition layers, at any depth), by name, as the stage loads them. Filled in
+   * when the document is handed to the stage (Project.stageDoc); never written to a file.
+   */
+  precomps?: Record<string, Doc>;
 };
 
 export type Token = { type?: string; value: any; dark?: any };
@@ -226,7 +239,17 @@ export type CompiledScene = Omit<Scene, 'start' | 'end' | 'transition' | 'layers
 };
 export type OffFrame = { scene: string; layer?: string; field: string; value: Time; frame: number; off: number };
 export type UnknownMotion = { scene: string; layer: string; use: string };
-export type Compiled = { doc: Doc; tokens: Tokens; scenes: CompiledScene[]; meta: Meta; frames: number; offFrame: OffFrame[]; unknownMotion: UnknownMotion[] };
+export type Compiled = {
+  doc: Doc;
+  tokens: Tokens;
+  scenes: CompiledScene[];
+  meta: Meta;
+  frames: number;
+  offFrame: OffFrame[];
+  unknownMotion: UnknownMotion[];
+  /** The nested compositions (doc.precomps) compiled, by name; one map shared at every depth. */
+  nested?: Record<string, Compiled>;
+};
 
 export type Range = { fromFrame: number; toFrame: number; from: number; to: number; frames: number };
 export type Live = { scene: CompiledScene; lt: number; pin: number; inType: TransitionType | null; pout: number; outType: TransitionType | null };

@@ -25,9 +25,6 @@ projects.found:
 projects.in_use:
   en: 'Open in this window · %{dir}'
   zh: '这个窗口正在用 · %{dir}'
-projects.intro:
-  en: 'Projects stay in their own folders; this list only remembers them. Press one to switch this window to it.'
-  zh: '工程留在原来的文件夹里，这里只记着它们。点一个，这个窗口就换到那个工程。'
 projects.launcher:
   en: 'Back to the start screen'
   zh: '回到启动页'

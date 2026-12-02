@@ -191,15 +191,37 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
-    return this.stageDocOf(this.get('compositions', composition), this.assets(), lang);
+    return this.stageDocOf(this.get('compositions', composition), this.assets(), lang, composition);
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
-  stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string): Doc {
-    return this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang);
+  stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
+    return this.withPrecomps(this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang), assets, lang, self);
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.localize(this.assetDocSource(name, a), lang);
+    return this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang);
+  }
+  /**
+   * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
+   * language, in one map on the doc (doc.precomps). A composition that nests itself, directly or through others, is
+   * refused; one that does not exist is left out (lint names it).
+   */
+  withPrecomps(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
+    const precomps: Record<string, Doc> = {};
+    const have = new Set(this.list('compositions'));
+    const visit = (d: Doc, chain: string[]) => {
+      for (const name of MG.nestedNames(d)) {
+        if (chain.includes(name)) throw new Error(`composition "${name}" nests itself: ${[...chain, name].join(' → ')}`);
+        if (!have.has(name)) continue;
+        if (!precomps[name]) {
+          const own = this.get('compositions', name);
+          precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
+        }
+        visit(precomps[name], [...chain, name]);
+      }
+    };
+    visit(doc, self ? [self] : []);
+    return Object.keys(precomps).length ? { ...doc, precomps } : doc;
   }
   assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());

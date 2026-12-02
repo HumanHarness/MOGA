@@ -24,7 +24,7 @@ import {
   quote,
   refresh,
   replyNote,
-  resolveNote,
+  settleNote,
   reviewNote,
   selection,
   send,
@@ -298,9 +298,29 @@ function NoteCard() {
             </View>
           </If>
         </If>
+        {/* a person's own feedback: they say when it is handled, and can take that back */}
         <If when={!judge() && note()!.status === 'open'}>
           <View class="flex-row justify-end">
-            <Button label={tr('timeline.resolve')} icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+            <Button
+              label={tr('comments.resolve')}
+              icon="check-check"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'resolved')}
+              testID="resolve-note"
+            />
+          </View>
+        </If>
+        <If when={!judge() && note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+          <View class="flex-row justify-end">
+            <Button
+              label={tr('comments.reopen')}
+              icon="rotate-ccw-clock"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'open')}
+              testID="reopen-note"
+            />
           </View>
         </If>
       </View>
@@ -480,7 +500,7 @@ function brushEnd() {
 const brushed = (track?: number) => {
   const s = selection();
   const t = track === undefined ? undefined : timeline()?.tracks[track];
-  return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+  return !!t && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
 let scrubFrom = { x: 0, page: 0 };
@@ -727,8 +747,13 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
   const good = e.verdict === 'good';
   return (
     <Press
-      onPress={() => seek(props.it.t)}
-      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
+      onPress={() => {
+        // a mark is a note too (the same record): its card says when it is handled
+        if (timeline()?.notes.some((n) => n.id === e.id)) focused.set(e.id);
+        seek(props.it.t);
+      }}
+      selected={focused() === e.id}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${e.status === 'resolved' ? 'opacity-50' : ''} ${props.class}`}
       style={props.style}
       accessibilityLabel={tr('timeline.note_label', { who: good ? tr('common.good_example') : tr('common.bad_example'), text: e.note })}
       testID={`verdict-${e.id}`}
@@ -850,6 +875,12 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
+  // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
+  if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {
+    const from = s.from ?? s.t ?? 0,
+      to = s.to ?? from;
+    return p.start === undefined || p.end === undefined || (p.start <= to + 1e-3 && p.end >= from - 1e-3);
+  }
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
@@ -909,6 +940,52 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
   );
 }
 
+/** The block under the pointer, which shows its actions. */
+const hoverPart = signal<Block | null>(null);
+
+/** Quote and note on one block, at its right end over its content: icons, with their words where the block is wide. */
+function ClipActions(props: { p: Block; wide: boolean }) {
+  const take = () => {
+    pickLayer(props.p.scene, props.p.layer);
+    seek(props.p.start);
+  };
+  const act = (icon: IconName, label: string, run: () => void, testID: string) => (
+    <Press
+      onPress={run}
+      accessibilityLabel={label}
+      class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-surface-container-lowest px-(--space-3) shadow-sm hover:bg-surface-container"
+      testID={testID}
+    >
+      <Icon name={icon} size={16} tone="primary" />
+      <If when={props.wide}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary">{label}</Text>
+      </If>
+    </Press>
+  );
+  return (
+    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)">
+      {act(
+        'quote',
+        tr('common.quote'),
+        () => {
+          take();
+          quoteSelection(selection());
+        },
+        `part-quote-${props.p.scene}-${props.p.layer}`,
+      )}
+      {act(
+        'message-square-plus',
+        tr('common.comment'),
+        () => {
+          take();
+          writing.set('note');
+        },
+        `part-comment-${props.p.scene}-${props.p.layer}`,
+      )}
+    </View>
+  );
+}
+
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
   // a track the preview does not show now (hidden, or others soloed) is drawn faint
@@ -933,7 +1010,13 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={tr('timeline.clip', { name: p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
+            onMouseEnter={() => hoverPart.set(p)}
+            onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
           >
+            {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
+            <If when={picked(p)}>
+              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+            </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
               <View
@@ -950,6 +1033,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               </Text>
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
+            {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
+            <If when={hoverPart() === p && !!composition()}>
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 150} />
+            </If>
           </View>
         );
       })}
@@ -1072,10 +1159,12 @@ export function TimelinePanel() {
   // a mark that is listed as a note (an agreed finding) is not listed again as an example
   const marks = computed(() => {
     const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
-    return (tl()?.examples ?? []).filter((e) => !said.has(e.id));
+    return (tl()?.examples ?? []).filter((e) => !said.has(e.id) && (showResolved() || e.status !== 'resolved'));
   });
   const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
-  const settled = computed(() => notes().filter((n) => !live(n)).length);
+  const settled = computed(
+    () => notes().filter((n) => !live(n)).length + (tl()?.examples ?? []).filter((e) => e.status === 'resolved' && !notes().some((n) => n.id === e.id)).length,
+  );
   const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
   const feed = computed<FeedItem[]>(() => {
     const t = tl();

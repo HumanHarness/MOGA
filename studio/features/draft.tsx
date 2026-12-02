@@ -115,6 +115,11 @@ const ChipNode = defineExtension({
 });
 
 const KEYS = ['ArrowUp', 'ArrowDown', 'Enter', 'Tab'];
+/** The composer's Enter keys, as the editor names them. */
+export const SEND_KEYS = ['Enter', 'Shift-Enter', 'Mod-Enter'] as const;
+export type EnterKey = (typeof SEND_KEYS)[number];
+/** Whether a press of `key` sends under the setting, or starts a new line. */
+export const sends = (key: EnterKey, setting: 'enter' | 'mod-enter') => (setting === 'enter' ? key === 'Enter' : key === 'Mod-Enter');
 
 /** The palette's keys while the words are being typed: the web's editor keeps every key (the app's keymap does not hear
  * them), so the editor takes these and opens the palette; where the keymap hears them first, this changes nothing. */
@@ -133,23 +138,35 @@ function paletteKeys() {
   return p;
 }
 
-/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers. */
-export function draftEditor(): RichEditorSession {
+/** The composer's editor: paragraphs of text and chips, undo, and the @ and / lists' triggers; `onEnter` hears its Enter keys. */
+export function draftEditor(onEnter: (key: EnterKey) => void): RichEditorSession {
+  // the editor takes these keys natively and says which one was pressed
+  const enter = new RichEditorPlugin('moga.send').captureKeys([...SEND_KEYS], (key) => {
+    const k = SEND_KEYS.find((x) => x === key);
+    if (k) onEnter(k);
+  });
+  enter.capturing = true;
   return createRichEditor({
     extensions: [
       defineExtension({ name: 'doc', topNode: true, node: { content: 'paragraph+' } }),
       defineExtension({ name: 'paragraph', node: { group: 'block', content: 'inline*' } }),
       defineExtension({ name: 'text', node: { group: 'inline' } }),
       ChipNode,
+      // ahead of the core keymap the extensions bring, which would split the line on Enter itself
+      defineExtension({
+        name: 'composer-keys',
+        priority: 10000,
+        addProseMirrorPlugins: () => [
+          // a path is part of an @ query (@teaser/endcard); while the list shows, the arrows, Enter and Tab are the
+          // list's (the composer reads them from the suggestion's state)
+          suggestion({ key: 'at', char: '@', captureKeys: KEYS }),
+          suggestion({ key: 'slash', char: '/', captureKeys: KEYS }),
+          // after the lists, which take Enter first while they show
+          enter,
+        ],
+      }),
     ],
-    // a path is part of an @ query (@teaser/endcard)
-    plugins: [
-      history(),
-      paletteKeys(),
-      // while the list shows, the arrows, Enter and Tab are the list's (the composer reads them from the suggestion's state)
-      suggestion({ key: 'at', char: '@', captureKeys: KEYS }),
-      suggestion({ key: 'slash', char: '/', captureKeys: KEYS }),
-    ],
+    plugins: [history(), paletteKeys()],
   });
 }
 

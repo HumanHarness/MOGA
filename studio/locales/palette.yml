@@ -88,3 +88,6 @@ palette.kw.projects:
 palette.kw.panels:
   en: 'panels layout preset'
   zh: '面板 布局 预设'
+palette.kw.usage:
+  en: 'usage tokens cost spending'
+  zh: '用量 消耗 费用 额度'

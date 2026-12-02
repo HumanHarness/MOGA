@@ -47,6 +47,8 @@ export type Example = {
   /** Where it sits as one path: teaser/endcard/logo, teaser@6.2s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s. */
   address?: string;
   tags: string[];
+  /** Marked handled (resolved) or open again by a person (set_note_status); unset: as its verdict says. */
+  status?: 'open' | 'resolved';
   scores?: Record<string, number>;
   phrases?: string[];
   still?: string;
@@ -143,7 +145,9 @@ export type Quote =
   | { kind: 'moment'; composition: string; t: number; to?: number; region?: Region; layers?: string[] }
   | { kind: 'example'; id: string }
   | { kind: 'note'; composition: string; id: string };
-export type ToolCall = { name: string; input?: unknown; ok?: boolean };
+/** A tool the agent called; `at` is how much of the reply's text came before it, so a chat shows text and tools in
+ * the order they happened. */
+export type ToolCall = { name: string; input?: unknown; ok?: boolean; at?: number };
 export type Message = {
   id: string;
   role: 'user' | 'agent';
@@ -155,6 +159,10 @@ export type Message = {
   engine?: string;
   model?: string;
   tools?: ToolCall[];
+  /** What the model thought, each at the length of the text and the number of tools that came before it. */
+  thinking?: { text: string; at: number; tools: number }[];
+  /** Once done: tokens in and out, and how long the reply took (ms). */
+  usage?: { input?: number; output?: number; ms?: number };
   /** What the agent asked before doing something the person's settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
@@ -167,7 +175,7 @@ export type Commit = {
   id: string;
   parent: string | null;
   at: string;
-  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string } };
+  author: { kind: 'agent' | 'person'; surface?: string; by?: { chat: string; message: string }; client?: string; session?: string };
   op: string;
   message: string;
   changes: { path: string; before: string | null; after: string | null }[];
@@ -201,6 +209,19 @@ export type Unit = {
   was?: { scene: string };
 };
 export type Changes = { from: string; to: string; units: Unit[] };
+/** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
+export type Batch = {
+  from: string;
+  to: string;
+  at: string;
+  by: { chat: string; message: string } | null;
+  client?: string;
+  surface?: string;
+  commits: string[];
+  messages: string[];
+  units: number;
+  pending: Unit[];
+};
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
 export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
 export type ChatSummary = {
