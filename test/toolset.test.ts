@@ -74,7 +74,7 @@ test("an edit's answer leaves out the document it saved and keeps what lint foun
 
 test('operations another covers are not listed, and still run when named', () => {
   const s = toolset(all);
-  const loader = s.functions().at(-1)!.function.description!;
+  const loader = s.functions().at(-2)!.function.description!;
   for (const [old, by] of Object.entries(REPLACED)) {
     assert.doesNotMatch(loader, new RegExp(`\\b${old} \\(`), old);
     assert.ok(
