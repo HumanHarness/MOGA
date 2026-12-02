@@ -48,7 +48,7 @@ import {
   type Target,
 } from './panels';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
-import { projectId, WEB } from './api';
+import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
@@ -323,9 +323,17 @@ async function start(first: Win) {
     splashReady();
     await engine;
   }
+  // a project this MOGA doesn't list (another MOGA's, or one forgotten since) is not asked for at all: every call on it
+  // would fail, some where nothing catches it
+  const known = id
+    ? await op<ProjectEntry[]>('list_projects').then(
+        (l) => l.some((p) => p.id === id && !p.missing),
+        () => true,
+      )
+    : false;
   try {
     await first.run(() => {
-      if (id) projectId.set(id);
+      if (id && known) projectId.set(id);
       return loadProject();
     });
     if (error.of(first)() && projectId.of(first)())
