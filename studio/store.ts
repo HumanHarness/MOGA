@@ -156,6 +156,11 @@ export const appearance = signal<Appearance>('system');
 /** Which key sends a chat message: Enter (Shift+Enter starts a new line), or Ctrl/⌘+Enter (Enter starts one). */
 export type SendKey = 'enter' | 'mod-enter';
 export const sendKey = signal<SendKey>('enter');
+/** How a reply shows the work it did (its thoughts, tool calls and what it said along the way): in a card that stays
+ * open while it works and folds when it is done, leaving the answer out ('card'); or folded into one line above the
+ * whole answer ('line'). */
+export type ReplySteps = 'card' | 'line';
+export const replySteps = signal<ReplySteps>('card');
 void Storage.getItem('moga.settings').then((v) => {
   if (!v) return;
   const s = JSON.parse(v) as {
@@ -165,6 +170,7 @@ void Storage.getItem('moga.settings').then((v) => {
     scheme?: string;
     appearance?: Appearance;
     send?: SendKey;
+    steps?: ReplySteps;
   };
   lang.set(s.lang ?? null);
   uiLang.set(s.ui ?? null);
@@ -175,6 +181,7 @@ void Storage.getItem('moga.settings').then((v) => {
   }
   defaultEngine.set(s.engine ?? null);
   if (s.send) sendKey.set(s.send);
+  if (s.steps === 'card' || s.steps === 'line') replySteps.set(s.steps);
   // a scheme no longer offered (the expressive variant) falls back to the default
   if (s.scheme && s.scheme in themes.schemes) {
     scheme.set(s.scheme);
@@ -188,8 +195,10 @@ export function saveSettings(s: {
   scheme?: string;
   appearance?: Appearance;
   send?: SendKey;
+  steps?: ReplySteps;
 }) {
   if (s.send !== undefined) sendKey.set(s.send);
+  if (s.steps !== undefined) replySteps.set(s.steps);
   if (s.lang !== undefined) lang.set(s.lang);
   if (s.ui !== undefined) {
     uiLang.set(s.ui);
@@ -206,7 +215,7 @@ export function saveSettings(s: {
   }
   void Storage.setItem(
     'moga.settings',
-    JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance(), send: sendKey() }),
+    JSON.stringify({ lang: lang(), ui: uiLang(), engine: defaultEngine(), scheme: scheme(), appearance: appearance(), send: sendKey(), steps: replySteps() }),
   );
 }
 

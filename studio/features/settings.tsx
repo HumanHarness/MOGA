@@ -33,13 +33,15 @@ import {
   saveSettings,
   scheme,
   sendKey,
+  replySteps,
   setAfterSaying,
   type AfterSaying,
 } from '../store';
-import { panels, subs, toggleSub } from '../panels';
+import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
 import { UpdateRow } from './update';
+import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
@@ -404,6 +406,17 @@ function Page(props: { id: Section }) {
               onChange={(v) => saveSettings({ send: v })}
             />
           </Row>
+          <Row title={tr('settings.reply_steps')} body={tr('settings.reply_steps_body')}>
+            <Segmented
+              value={replySteps()}
+              items={[
+                { value: 'card', label: tr('settings.reply_steps_card') },
+                { value: 'line', label: tr('settings.reply_steps_line') },
+              ]}
+              onChange={(v) => saveSettings({ steps: v })}
+              testID="settings-reply-steps"
+            />
+          </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>
             {engines().map((e) => {
               const how = HOW[e.id];
@@ -523,6 +536,24 @@ function Page(props: { id: Section }) {
         <>
           <Row title={tr('settings.layout')} body={tr('settings.layout_body')}>
             <PresetPick />
+          </Row>
+          <Row title={tr('settings.camera')} body={tr('settings.camera_body')}>
+            <Segmented
+              value={cameraEnabled() ? 'on' : 'off'}
+              items={[
+                { value: 'off', label: tr('settings.camera_off') },
+                { value: 'on', label: tr('settings.camera_on') },
+              ]}
+              onChange={(v) => {
+                setCameraEnabled(v === 'on');
+                // turned on from here, it opens on the panels
+                if (v === 'on') {
+                  settingsOpen.set(false);
+                  open(CAMERA);
+                }
+              }}
+              testID="settings-camera"
+            />
           </Row>
           <Row title={tr('settings.section.panels')} body={tr('settings.panels_body')}>
             <View class="gap-(--space-2)">

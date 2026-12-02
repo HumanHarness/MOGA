@@ -13,6 +13,7 @@ import { op } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped } from '../scope';
+import { GuideLayer } from './guide';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
 type Shape = 'wide' | 'tall' | 'square' | 'feed' | 'classic' | 'custom';
@@ -240,6 +241,8 @@ export function FormatDialog() {
         <Button label={tr('common.cancel')} variant="text" onPress={() => formatDialog.set(null)} testID="format-cancel" />
         <Button label={formatDialog() === 'new' ? tr('format.create') : tr('format.save')} onPress={save} disabled={!valid()} testID="format-save" />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }

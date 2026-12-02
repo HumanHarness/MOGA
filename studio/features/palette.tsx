@@ -17,6 +17,7 @@ import { section, SECTIONS, settingsOpen } from './settings';
 import { windowSize } from '../ui/panel';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
+import { GuideLayer } from './guide';
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
 const PALETTE_WIDTH = 640;
@@ -307,6 +308,8 @@ export function Palette() {
         <View class="flex-1" />
         <Keys keys={['escape']} label={tr('palette.close')} />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }

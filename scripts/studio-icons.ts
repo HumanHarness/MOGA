@@ -76,6 +76,11 @@ export const ICONS = [
   'puzzle',
   'panel-bottom',
   'video',
+  'camera',
+  'chevron-up',
+  'skip-forward',
+  'camera-off',
+  'carets-to-axis-dashed-horizontal',
   'chevron-right',
   'chevron-up',
   'mouse-pointer-click',
@@ -94,6 +99,7 @@ export const ICONS = [
   'ticket',
   'log-out',
   'mail-check',
+  'circle-check',
   'bell',
 ];
 const out = path.join(REPO, 'studio/icons');

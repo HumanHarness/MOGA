@@ -28,6 +28,7 @@ import { SettingsScreen, settingsOpen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
+import { loadCamera } from './features/camera';
 import {
   dockBack,
   dragAt,
@@ -56,7 +57,7 @@ import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
-import { Guide } from './features/guide';
+import { GuideLayer } from './features/guide';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
@@ -320,6 +321,7 @@ const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-
 async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
+  void loadCamera();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   const id = await Storage.getItem('moga.project').catch(() => null);
   try {
@@ -384,7 +386,7 @@ function App() {
         <ChangelogDialog />
         <AnalyticsDialog />
       </If>
-      <Guide />
+      <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
       {/* the launch, over everything: the mark, then a zoom through it into the app */}

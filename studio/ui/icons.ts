@@ -29,7 +29,6 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
-import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -70,8 +69,12 @@ import galleryVerticalEnd from '../icons/gallery-vertical-end.svg';
 import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
-import chevronRight from '../icons/chevron-right.svg';
+import camera from '../icons/camera.svg';
 import chevronUp from '../icons/chevron-up.svg';
+import skipForward from '../icons/skip-forward.svg';
+import cameraOff from '../icons/camera-off.svg';
+import caretsToAxisDashedHorizontal from '../icons/carets-to-axis-dashed-horizontal.svg';
+import chevronRight from '../icons/chevron-right.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
@@ -88,6 +91,7 @@ import externalLink from '../icons/external-link.svg';
 import ticket from '../icons/ticket.svg';
 import logOut from '../icons/log-out.svg';
 import mailCheck from '../icons/mail-check.svg';
+import circleCheck from '../icons/circle-check.svg';
 import bell from '../icons/bell.svg';
 
 export const ICONS = {
@@ -121,7 +125,6 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
-  'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,
@@ -162,8 +165,12 @@ export const ICONS = {
   puzzle: puzzle,
   'panel-bottom': panelBottom,
   video: video,
-  'chevron-right': chevronRight,
+  camera: camera,
   'chevron-up': chevronUp,
+  'skip-forward': skipForward,
+  'camera-off': cameraOff,
+  'carets-to-axis-dashed-horizontal': caretsToAxisDashedHorizontal,
+  'chevron-right': chevronRight,
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,
@@ -180,6 +187,7 @@ export const ICONS = {
   ticket: ticket,
   'log-out': logOut,
   'mail-check': mailCheck,
+  'circle-check': circleCheck,
   bell: bell,
 };
 export type IconName = keyof typeof ICONS;

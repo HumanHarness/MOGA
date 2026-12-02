@@ -13,6 +13,7 @@ import log from '../changelog.json';
 import { splashDone } from './splash';
 import { releasesSince, whatsNew, type Release, type Text as Words } from '../changelog';
 import { uiLocale } from '../store';
+import { GuideLayer } from './guide';
 
 export const VERSION: string = app.version;
 export const CHANGELOG_URL = 'https://trymoga.app/changelog';
@@ -109,6 +110,8 @@ export function ChangelogDialog() {
         />
         <Button label={tr('changelog.done')} onPress={() => shown.set(null)} testID="changelog-close" />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }

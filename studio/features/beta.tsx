@@ -7,7 +7,9 @@ import { Clipboard, effect, Scroll, signal, Storage, Text, View, type JSX } from
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
+import { PlatformIcon } from '../ui/brand';
 import { Chip } from '../ui/chip';
+import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
@@ -70,6 +72,9 @@ const form = {
   email: signal(''),
   name: signal(''),
   contact: signal(''),
+  contactType: signal<Contact | ''>(''),
+  tags: signal<string[]>([]),
+  platforms: signal<string[]>([]),
   about: signal(''),
   useCase: signal(''),
   links: signal(''),
@@ -94,13 +99,138 @@ async function unlock() {
   }
 }
 
+// ---- the waitlist form's picks, as on trymoga.app/join: who they are (tags people made, the most chosen first, with how
+// many chose each), where they publish, and one other way to reach them with what to type there
+type Tag = { id: string; label: string; seed: boolean; count: number };
+/** The tags the site starts with, named in the reader's language by their id (the site's worker/beta/profile.ts). */
+const SEEDS = [
+  'youtuber',
+  'vtuber',
+  'streamer',
+  'short_video',
+  'editor',
+  'designer',
+  'educator',
+  'developer',
+  'marketer',
+  'animator',
+  'illustrator',
+  'live2d',
+  'artist_3d',
+  'musician',
+  'singer',
+  'voice_actor',
+  'asmr',
+  'gamer',
+  'game_dev',
+  'podcaster',
+  'photographer',
+  'filmmaker',
+  'vlogger',
+  'clipper',
+  'subtitler',
+  'cosplayer',
+  'dancer',
+  'founder',
+  'product_manager',
+  'student',
+  'ai_creator',
+] as const;
+type Seed = (typeof SEEDS)[number];
+const isSeed = (id: string): id is Seed => (SEEDS as readonly string[]).includes(id);
+const PLATFORMS = ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'] as const;
+const CONTACTS = ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'] as const;
+type Contact = (typeof CONTACTS)[number];
+const TAG_MAX = 8;
+const TAG_LEN = 24;
+/** How many of the most chosen tags show as chips; the rest are found by typing. */
+const TOP_TAGS = 12;
+const tagList = signal<Tag[]>(SEEDS.slice(0, TOP_TAGS).map((id) => ({ id, label: id, seed: true, count: 0 })));
+const loadTags = () =>
+  op<{ tags: Tag[] }>('beta_tags').then(
+    (r) => r.tags.length && tagList.set(r.tags),
+    () => {},
+  );
+/** A tag's key, as the site keeps it: "VTuber " and "vtuber" are one. */
+const tagKey = (label: string) => label.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const tagName = (id: string) => {
+  const t = tagList().find((x) => x.id === id);
+  return isSeed(id) && (t?.seed ?? true) ? tr(`beta.tag.${id}`) : (t?.label ?? id);
+};
+/** A count as the site shows it: 12, 999, 1.2K, 21K, 3.4M. */
+export function shortCount(n: number) {
+  if (n < 1000) return String(n);
+  const [d, unit] = n < 1e6 ? [1e3, 'K'] : [1e6, 'M'];
+  const v = n / d;
+  return `${v < 10 ? Math.floor(v * 10) / 10 : Math.floor(v)}${unit}`;
+}
+const toggle = (list: () => string[], set: (v: string[]) => void, id: string, max = Infinity) =>
+  list().includes(id) ? set(list().filter((x) => x !== id)) : list().length < max && set([...list(), id]);
+// a chosen tag brings the ones people who chose it also chose, right after it (five at most, none already showing), and
+// each round of them a tint of its own, so what just came in stands apart from the round before
+const related = signal<Record<string, string[]>>({});
+const roundOf = signal<Record<string, number>>({});
+let round = 0;
+const ROUND_TONES = ['secondary', 'good', 'tertiary'] as const;
+const topTags = () => tagList().slice(0, TOP_TAGS);
+/** The chips in order: the most chosen, each chosen one followed by what came with it, then the rest picked or typed. */
+const tagChips = () => {
+  const top = new Set(topTags().map((t) => t.id));
+  const order: string[] = [];
+  const put = (id: string) => {
+    if (order.includes(id)) return;
+    order.push(id);
+    for (const r of related()[id] ?? []) if (!top.has(r)) put(r);
+  };
+  for (const id of top) put(id);
+  for (const id of form.tags()) put(id);
+  return order;
+};
+async function suggest(id: string) {
+  const r = await op<{ tags: Tag[] }>('beta_related_tags', { id, limit: 20 }).catch(() => ({ tags: [] as Tag[] }));
+  if (!form.tags().includes(id)) return;
+  const showing = new Set(tagChips());
+  const fresh = r.tags.filter((t) => !showing.has(t.id)).slice(0, 5);
+  if (!fresh.length) return;
+  round += 1;
+  const known = new Set(tagList().map((t) => t.id));
+  tagList.set([...tagList(), ...fresh.filter((t) => !known.has(t.id))]);
+  roundOf.set({ ...roundOf(), ...Object.fromEntries(fresh.map((t) => [t.id, round])) });
+  related.set({ ...related(), [id]: fresh.map((t) => t.id) });
+}
+const pickTag = (id: string) => {
+  toggle(form.tags, form.tags.set, id, TAG_MAX);
+  if (form.tags().includes(id)) return void suggest(id);
+  // unchosen, it takes back what it brought (those still chosen stay, after the rest)
+  const { [id]: _gone, ...rest } = related();
+  related.set(rest);
+};
+// a tag typed in: one already listed by that name is that one, otherwise it is new (kept by its words)
+const addTag = (label: string) => {
+  const words = label.trim().slice(0, TAG_LEN);
+  if (!words) return;
+  const key = tagKey(words);
+  const known = tagList().find((t) => t.id === key || tagKey(tagName(t.id)) === key);
+  const id = known?.id ?? words;
+  if (!form.tags().includes(id)) pickTag(id);
+};
+
 async function apply() {
   const v = { email: form.email().trim(), name: form.name().trim(), about: form.about().trim(), useCase: form.useCase().trim() };
-  if (!v.email || !v.name || !v.about || !v.useCase) return problem.set(tr('beta.error.missing'));
+  if (!v.email || !v.name || !v.useCase) return problem.set(tr('beta.error.missing'));
+  if (!form.tags().length) return problem.set(tr('beta.error.no_tags'));
+  const contact = form.contactType() ? form.contact().trim() : '';
   busy.set(true);
   problem.set('');
   try {
-    await op('beta_apply', { ...v, contact: form.contact().trim(), links: form.links().trim(), lang: mailLang() });
+    await op('beta_apply', {
+      ...v,
+      tags: form.tags(),
+      platforms: form.platforms(),
+      ...(contact ? { contact, contactType: form.contactType() } : {}),
+      links: form.links().trim(),
+      lang: mailLang(),
+    });
     mode.set('sent');
   } catch (e) {
     problem.set(problemOf(e));
@@ -111,6 +241,7 @@ async function apply() {
 
 const go = (m: 'code' | 'apply') => {
   problem.set('');
+  if (m === 'apply') void loadTags();
   mode.set(m);
 };
 
@@ -184,6 +315,113 @@ function CodeForm() {
   );
 }
 
+/** A question above its choices, with how to answer it beside. */
+function Ask(props: { label: string; hint: string; children: JSX.Element | JSX.Element[]; testID?: string }) {
+  return (
+    <View class="gap-(--space-2)" testID={props.testID}>
+      <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+        {props.label}
+        <Text class="font-normal text-muted-foreground">{`  ${props.hint}`}</Text>
+      </Text>
+      {props.children}
+    </View>
+  );
+}
+
+function TagPicker() {
+  const countOf = (id: string) => tagList().find((t) => t.id === id)?.count ?? 0;
+  return (
+    <Ask label={tr('beta.tags')} hint={tr('beta.tags_hint')} testID="beta-apply-tags">
+      <View class="flex-row flex-wrap gap-(--space-2)">
+        {tagChips().map((id) => {
+          const on = () => form.tags().includes(id);
+          const r = roundOf()[id];
+          return (
+            <Chip
+              label={tagName(id)}
+              count={countOf(id) ? shortCount(countOf(id)) : undefined}
+              icon={on() ? 'check' : undefined}
+              tone={r ? ROUND_TONES[(r - 1) % ROUND_TONES.length] : undefined}
+              selected={on()}
+              onPress={() => pickTag(id)}
+              testID={`beta-tag-${id}`}
+            />
+          );
+        })}
+      </View>
+      <Combo
+        items={tagList()
+          .filter((t) => !form.tags().includes(t.id))
+          .map((t) => ({ value: t.id, title: tagName(t.id), detail: shortCount(t.count) }))}
+        value={null}
+        onChange={(v) => (v.startsWith('new:') ? addTag(v.slice(4)) : pickTag(v))}
+        create={(q) => ({ value: `new:${q}`, title: tr('beta.tag_add', { tag: q.slice(0, TAG_LEN) }) })}
+        label={tr('beta.tag_search')}
+        placeholder={tr('beta.tag_search')}
+        empty={tr('beta.tag_none')}
+        testID="beta-tag-search"
+      />
+    </Ask>
+  );
+}
+
+function PlatformPicker() {
+  return (
+    <Ask label={tr('beta.platforms')} hint={tr('beta.platforms_hint')} testID="beta-apply-platforms">
+      <View class="flex-row flex-wrap gap-(--space-2)">
+        {PLATFORMS.map((id) => (
+          <Chip
+            label={tr(`beta.platform.${id}`)}
+            mark={<PlatformIcon name={id} />}
+            selected={form.platforms().includes(id)}
+            onPress={() => toggle(form.platforms, form.platforms.set, id)}
+            testID={`beta-platform-${id}`}
+          />
+        ))}
+      </View>
+    </Ask>
+  );
+}
+
+function ContactPicker() {
+  const type = () => form.contactType();
+  const chosen = () => form.contactType() as Contact;
+  return (
+    <Ask label={tr('beta.reach')} hint={tr('beta.reach_hint')} testID="beta-apply-reach">
+      <View class="flex-row flex-wrap gap-(--space-2)">
+        <Chip
+          label={tr('beta.reach_none')}
+          icon={type() ? undefined : 'check'}
+          selected={!type()}
+          onPress={() => form.contactType.set('')}
+          testID="beta-reach-none"
+        />
+        {CONTACTS.map((id) => (
+          <Chip
+            label={tr(`beta.reach.${id}`)}
+            mark={<PlatformIcon name={id} />}
+            selected={type() === id}
+            onPress={() => form.contactType.set(id)}
+            testID={`beta-reach-${id}`}
+          />
+        ))}
+      </View>
+      <If when={type()}>
+        <View class="gap-(--space-1)">
+          <TextField
+            value={form.contact()}
+            onChange={form.contact.set}
+            label={tr(`beta.reach.${chosen()}`)}
+            placeholder={tr(`beta.reach_placeholder.${chosen()}`)}
+            testID="beta-apply-contact"
+          />
+          <Text class={`${SMALL} text-muted-foreground`}>{tr(`beta.reach_tip.${chosen()}`)}</Text>
+        </View>
+      </If>
+    </Ask>
+  );
+}
+
 function ApplyForm() {
   return (
     <View class="gap-(--space-5)" testID="beta-apply-form">
@@ -195,8 +433,9 @@ function ApplyForm() {
           <Field label={tr('beta.email')} value={form.email} onChange={form.email.set} hint={tr('beta.email_hint')} testID="beta-apply-email" />
         </View>
       </View>
-      <Field label={tr('beta.contact')} value={form.contact} onChange={form.contact.set} hint={tr('beta.contact_hint')} optional testID="beta-apply-contact" />
-      <Field label={tr('beta.about')} value={form.about} onChange={form.about.set} hint={tr('beta.about_hint')} multiline testID="beta-apply-about" />
+      <TagPicker />
+      <PlatformPicker />
+      <ContactPicker />
       <Field
         label={tr('beta.use_case')}
         value={form.useCase}
@@ -205,6 +444,7 @@ function ApplyForm() {
         multiline
         testID="beta-apply-use-case"
       />
+      <Field label={tr('beta.more')} value={form.about} onChange={form.about.set} hint={tr('beta.more_hint')} optional multiline testID="beta-apply-about" />
       <Field label={tr('beta.links')} value={form.links} onChange={form.links.set} hint={tr('beta.links_hint')} optional testID="beta-apply-links" />
       <Problem />
       <View class="flex-row items-center gap-(--space-3)">
