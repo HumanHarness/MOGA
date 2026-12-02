@@ -621,6 +621,16 @@ settings.section.general:
   de: 'Allgemein'
   fr: 'Général'
   pt: 'Geral'
+settings.section.account:
+  en: 'Account'
+  zh: '账号'
+  zh-Hant: '帳號'
+  ja: 'アカウント'
+  ko: '계정'
+  es: 'Cuenta'
+  de: 'Konto'
+  fr: 'Compte'
+  pt: 'Conta'
 settings.section.keys:
   en: 'Shortcuts'
   zh: '快捷键'

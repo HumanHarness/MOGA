@@ -18,6 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // only the intro open: other nested compositions have tracks by the same names
+    await app.press('id:group-toggle-intro');
     await app.press('id:hide-title');
     await app.waitFor('label:显示 title');
     await app.wait(500);

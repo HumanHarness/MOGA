@@ -2,6 +2,7 @@
 // with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -16,7 +17,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // open the conversation that has messages from the list of all of them (once the last one has opened)
@@ -30,8 +31,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`chat-${colorScheme}`));
 
-    // a scene on the timeline, then a component picked on the preview inside it
-    await app.press('id:scene-action');
+    // a group on the timeline, then a component picked on the preview inside it
+    await app.drag('id:group-block-action', { x: 0 });
     await app.wait(800);
     await app.screenshot(out(`timeline-${colorScheme}`));
     await app.drag('id:inspector', { x: 0 });
@@ -59,8 +60,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`circle-${colorScheme}`));
 
     // a second tab: one asset on its own, next to the composition
-    await app.press('id:open-tab');
-    await app.press('text:素材 · ctaButton');
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'ctaButton');
+    await app.press('id:palette-row-asset:ctaButton');
     await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
     await app.wait(1500);
     await app.press('id:play');
@@ -90,8 +92,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`assets-${colorScheme}`));
-    await app.press('id:kind-asset');
-    await app.press('id:media-video');
+    await pickFilter(app, 'kind-asset');
+    await pickFilter(app, 'media-video');
     await app.wait(800);
     await app.screenshot(out(`library-${colorScheme}`));
 

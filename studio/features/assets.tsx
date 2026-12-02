@@ -18,7 +18,10 @@ import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
+import { Popover } from 'nsh/base';
+import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
+import { startPublish } from './account';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -31,6 +34,7 @@ import { openExport } from './export';
 import { exportProject, packProject } from './projects';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
+import { openFormat } from './format';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
 export function ExampleMedia(props: { e: Example; class: string }) {
@@ -124,7 +128,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
+type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -207,6 +211,9 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     icon: 'globe',
   },
 ];
+/** What the filter menu offers for 素材: 代码 and 网站 are not kinds of 素材 to look for (a codebase or a site is
+ * something the product is built from, and code layers are elements like any other), so they keep their icon only. */
+const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'web');
 const media = scoped<Media[]>([]);
 /** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
 const iconOf = (r: Row): IconName => (r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind]);
@@ -216,6 +223,7 @@ const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
 const KIND_ICON: Record<Kind, IconName> = {
   composition: 'clapperboard',
   asset: 'shapes',
+  component: 'component',
   reference: 'video',
   media: 'image',
   codebase: 'folder-code',
@@ -279,7 +287,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k]));
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k]));
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -324,7 +332,7 @@ export async function browse() {
       folder: folder(),
       scope: scope(),
       // 素材 covers the videos brought in to learn from, and the product's codebases, too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k])),
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -489,7 +497,11 @@ function said(text: string, refs: Ref[], skill = false) {
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
 const opens = (r: Row) =>
-  r.kind !== 'template' && r.kind !== 'codebase' && r.kind !== 'site' && (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  r.kind !== 'template' &&
+  r.kind !== 'codebase' &&
+  r.kind !== 'site' &&
+  r.kind !== 'component' &&
+  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -620,7 +632,7 @@ export const dragProps = (ref: () => Ref | null) => ({
   },
 });
 const refOf = (r: Row): Ref | null =>
-  r.project || r.kind === 'skill'
+  r.project || r.kind === 'skill' || r.kind === 'component'
     ? null
     : r.kind === 'example'
       ? { kind: 'example', id: r.name, label: r.title }
@@ -661,8 +673,9 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
-/** A composition's right-click menu: export it, or every composition picked with it. */
+/** A right-click menu: a composition exports (with every composition picked with it); a project component goes online. */
 const menuOf = (r: Row) => (): MenuEntry[] => {
+  if (r.kind === 'component') return [{ label: tr('account.publish_menu'), onSelect: () => void startPublish(r.name, r.title) }];
   const comps = picked().includes(keyOf(r))
     ? picked()
         .filter((k) => k.startsWith('composition:'))
@@ -670,7 +683,7 @@ const menuOf = (r: Row) => (): MenuEntry[] => {
     : [r.name];
   return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
 };
-const hasMenu = (r: Row) => r.kind === 'composition' && !r.project;
+const hasMenu = (r: Row) => (r.kind === 'composition' || r.kind === 'component') && !r.project;
 /** A row or card with its right-click menu, where it has one. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
   return hasMenu(props.r) ? <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu> : props.children;
@@ -967,6 +980,133 @@ function exportVia(v: string) {
   if (v === 'folder') return void exportProject();
 }
 
+/** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
+const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
+  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
+/** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
+const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0);
+const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
+const filtering = scoped(false);
+
+function FilterSection(props: { title: string; children: JSX.Element | JSX.Element[]; testID?: string }) {
+  return (
+    <View class="gap-(--space-2)" testID={props.testID}>
+      <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{props.title}</Text>
+      <View class="flex-row flex-wrap gap-(--space-2)">{props.children}</View>
+    </View>
+  );
+}
+
+/** One button beside the search for everything that narrows the list, its menu in sections: the kinds, what kind of
+ * 素材 once 素材 is on, then which projects (this one, every project, what other projects use, or MOGA Hub online).
+ * The button is filled while anything is on, so a narrowed list never looks like the whole library. */
+function FilterMenu(props: { counts: Partial<Record<Kind, number>> | undefined; toggle: (k: Kind) => void }) {
+  const at = spot('library-filter', () => () => filtering.set(!filtering()));
+  const on = () => filtersOn() > 0;
+  return (
+    <Popover
+      open={filtering()}
+      onOpenChange={({ open }) => filtering.set(open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass="w-80 gap-(--space-4) rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
+      trigger={
+        <View
+          ref={at}
+          testID="library-filter"
+          accessibilityLabel={tr('library.filter')}
+          tooltip={<Hint>{tr('library.filter')}</Hint>}
+          class={`h-10 w-10 items-center justify-center rounded-(--radius-full) mb-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        >
+          <Icon name="list-filter" size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+      }
+    >
+      <View class="gap-(--space-4)" testID="library-filters">
+        {/* online there are only components, and no folders: the kinds wait for this project or another */}
+        <If when={scope() !== 'online'}>
+          <FilterSection title={tr('library.filter.kinds')} testID="kinds">
+            {SHOWN.map((k) => (
+              <Chip
+                label={KIND_TITLE(k)}
+                count={countOf(props.counts, k) ? String(countOf(props.counts, k)) : undefined}
+                icon={KIND_ICON[k]}
+                selected={kinds().includes(k)}
+                onPress={() => props.toggle(k)}
+                testID={`kind-${k}`}
+              />
+            ))}
+          </FilterSection>
+        </If>
+        <If when={scope() !== 'online' && kinds().includes('asset')}>
+          <FilterSection title={tr('library.filter.media')} testID="media">
+            {MEDIA_FILTERS.map((m) => (
+              <Chip label={m.label} icon={m.icon} selected={media().includes(m.id)} onPress={() => toggleMedia(m.id)} testID={`media-${m.id}`} />
+            ))}
+          </FilterSection>
+        </If>
+        <FilterSection title={tr('library.filter.scope')} testID="scopes">
+          {SCOPES.map((x) => (
+            <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
+          ))}
+        </FilterSection>
+        <If when={on()}>
+          <View class="flex-row justify-end">
+            <Button label={tr('library.filter.clear')} icon="x" variant="text" size="sm" onPress={clearFilters} testID="library-filter-clear" />
+          </View>
+        </If>
+      </View>
+    </Popover>
+  );
+}
+function clearFilters() {
+  scope.set('here');
+  kinds.set([]);
+  media.set([]);
+}
+
+/** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
+function ActiveFilters(props: { toggle: (k: Kind) => void }) {
+  const scoped_ = () => SCOPES.find((x) => x.id === scope() && x.id !== 'here');
+  return (
+    <If when={filtersOn() > 0}>
+      <View class="flex-row flex-wrap gap-(--space-2)" testID="active-filters">
+        {scoped_() ? (
+          <Chip label={scoped_()!.label} icon={scoped_()!.icon} selected onRemove={() => scope.set('here')} testID={`active-scope-${scope()}`} />
+        ) : null}
+        {kinds().map((k) => (
+          <Chip label={KIND_TITLE(k)} icon={KIND_ICON[k]} selected onRemove={() => props.toggle(k)} testID={`active-kind-${k}`} />
+        ))}
+        {kinds().includes('asset')
+          ? MEDIA_FILTERS.filter((m) => media().includes(m.id)).map((m) => (
+              <Chip label={m.label} icon={m.icon} selected onRemove={() => toggleMedia(m.id)} testID={`active-media-${m.id}`} />
+            ))
+          : null}
+      </View>
+    </If>
+  );
+}
+
+/** Grid or list, as two icons at the right of the library's header (App.tsx gives it to the panel). */
+export function LibraryViewSwitch() {
+  return (
+    <If when={scope() !== 'online'}>
+      <View>
+        <Segmented
+          value={view()}
+          onChange={setView}
+          testID="library-view"
+          items={[
+            { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
+            { value: 'list', label: tr('library.list'), icon: 'list' },
+          ]}
+        />
+      </View>
+    </If>
+  );
+}
+
 export function AssetsPane() {
   // the guide's demo rows count with the project's
   const counts = computed(() => {
@@ -993,7 +1133,19 @@ export function AssetsPane() {
       ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
-        <TextField value={query()} onChange={query.set} label={tr('library.search')} placeholder={tr('library.search_placeholder')} testID="browse-search" />
+        {/* the search, and beside it what narrows it: kinds, what kind of 素材 and which projects, in one menu */}
+        <View class="flex-row items-end gap-(--space-2)">
+          <View class="min-w-0 flex-1">
+            <TextField
+              value={query()}
+              onChange={query.set}
+              label={tr('library.search')}
+              placeholder={tr('library.search_placeholder')}
+              testID="browse-search"
+            />
+          </View>
+          <FilterMenu counts={counts()} toggle={toggle} />
+        </View>
         {/* what comes in and what goes out, each a word and an icon: 添加素材 picks files, its arrow the other ways in */}
         <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="library-actions">
           <SplitButton
@@ -1028,53 +1180,11 @@ export function AssetsPane() {
             testID="library-export"
           />
           <View class="flex-1" />
+          <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
         </View>
+        <ActiveFilters toggle={toggle} />
       </View>
-      {/* which projects: this one, every project (to import from), or what of this one other projects use */}
-      <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="scopes">
-        {SCOPES.map((x) => (
-          <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
-        ))}
-      </View>
-      {/* kinds as filter chips: none picked shows every kind (online there are only components, and no folders) */}
-      <If when={scope() !== 'online'}>
-        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
-          {SHOWN.map((k) => (
-            <Chip
-              label={`${KIND_TITLE(k)} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
-              icon={KIND_ICON[k]}
-              selected={kinds().includes(k)}
-              onPress={() => toggle(k)}
-              testID={`kind-${k}`}
-            />
-          ))}
-          <View class="flex-1" />
-          <Segmented
-            value={view()}
-            onChange={setView}
-            testID="library-view"
-            items={[
-              { value: 'grid', label: tr('library.grid') },
-              { value: 'list', label: tr('library.list') },
-            ]}
-          />
-        </View>
-      </If>
-      {/* 素材 by what it is: code that moves, or media brought in */}
-      <If when={scope() !== 'online' && kinds().includes('asset')}>
-        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="media">
-          {MEDIA.map((m) => (
-            <Chip
-              label={m.label}
-              icon={m.icon}
-              selected={media().includes(m.id)}
-              onPress={() => media.set(media().includes(m.id) ? media().filter((x) => x !== m.id) : [...media(), m.id])}
-              testID={`media-${m.id}`}
-            />
-          ))}
-        </View>
-      </If>
       <If when={scope() !== 'online'}>
         <Crumbs />
       </If>

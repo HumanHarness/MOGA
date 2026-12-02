@@ -1,6 +1,7 @@
 // The library as one browser: folders like After Effects' Project panel, kind chips and search across every folder.
 // nsh test --target web test/browser.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -60,7 +61,7 @@ test('kind chips narrow the browser (dark)', async () => {
   await app.waitFor('id:browser', { timeout: 10000 });
   await app.wait(600);
   await app.screenshot(out('browser-dark'));
-  await app.press('id:kind-asset');
+  await pickFilter(app, 'kind-asset');
   await app.waitFor('id:item-asset-botCard', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out('browser-assets-dark'));

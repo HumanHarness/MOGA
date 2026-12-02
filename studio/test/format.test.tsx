@@ -42,8 +42,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
 
     // a new vertical composition at 25 fps opens in its own tab
-    await app.press('id:open-tab');
-    await app.press('text:新建合成…');
+    await app.press('id:rail-library');
+    await app.press('id:new-composition');
     await app.waitFor('id:format-name');
     await app.type('id:format-name', `vert-${colorScheme}`);
     // 9:16 for short video, then its 2K size; a custom size swaps sides; back to 9:16 1080p at 25 fps

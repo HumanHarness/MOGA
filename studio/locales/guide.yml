@@ -951,6 +951,16 @@ guide.library.demo.teaser:
   de: 'Launch-Teaser'
   fr: 'Teaser de lancement'
   pt: 'Teaser do lançamento'
+guide.library.filter.say0:
+  en: 'Filters live in this button: kinds, asset types and which projects.'
+  zh: '筛选都在这个按钮里：类型、素材种类和范围。'
+  zh-Hant: '篩選都在這個按鈕裡：類型、素材種類和範圍。'
+  ja: '絞り込みはこのボタンの中です。種類、素材の種類、範囲。'
+  ko: '필터는 이 버튼 안에 있습니다. 유형, 소재 종류, 범위.'
+  es: 'Los filtros están en este botón: tipos, tipos de recurso y proyectos.'
+  de: 'Die Filter stecken in diesem Knopf: Typen, Asset-Arten und Projekte.'
+  fr: 'Les filtres sont dans ce bouton : types, types de ressource et projets.'
+  pt: 'Os filtros ficam neste botão: tipos, tipos de recurso e projetos.'
 guide.library.filter.say1:
   en: 'A chip shows only that kind. Pick several to see them together.'
   zh: '点一个标签就只看这一类，多点几个就一起看。'
@@ -981,6 +991,16 @@ guide.library.filter.say3:
   de: 'Das Raster zeigt Bilder und bewegte Vorschauen, die Liste mehr Zeilen mit Details.'
   fr: 'La grille montre images et aperçus animés ; la liste affiche plus de lignes et leurs détails.'
   pt: 'A grade mostra imagens e prévias animadas; a lista mostra mais linhas e detalhes.'
+guide.library.filter.say4:
+  en: 'Filters that are on stay under the search; × takes one off.'
+  zh: '开着的筛选留在搜索框下面，点 × 去掉。'
+  zh-Hant: '開著的篩選留在搜尋框下面，點 × 去掉。'
+  ja: 'オンの絞り込みは検索の下に残ります。× で外せます。'
+  ko: '켜진 필터는 검색창 아래에 남고, ×로 끌 수 있습니다.'
+  es: 'Los filtros activos quedan bajo la búsqueda; × quita uno.'
+  de: 'Aktive Filter bleiben unter der Suche; × nimmt einen weg.'
+  fr: 'Les filtres actifs restent sous la recherche ; × en retire un.'
+  pt: 'Os filtros ativos ficam sob a busca; × tira um.'
 guide.library.filter.title:
   en: 'Narrow by kind'
   zh: '按种类筛'
