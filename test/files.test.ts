@@ -33,7 +33,26 @@ test('reads and changes in the project go ahead; commands and other places ask',
   // a linked codebase is readable, never writable on its own
   assert.equal(allowedAlone('read', { path: '/code/app/tokens.css' }, p, ['/code/app']), true);
   assert.equal(allowedAlone('edit', { path: '/code/app/tokens.css' }, p, ['/code/app']), false);
-  assert.equal(allowedAlone('bash', { command: 'ls' }, p), false);
+  // a command that only reads in the project goes ahead; one that writes, deletes or leaves the project asks
+  assert.equal(allowedAlone('bash', { command: 'ls' }, p), true);
+  assert.equal(allowedAlone('bash', { command: "find . -type f \\( -iname '*.mp3' -o -iname '*.wav' \\) | head -50; echo ---; ls" }, p), true);
+  assert.equal(allowedAlone('bash', { command: 'grep -rn "title" compositions | wc -l' }, p), true);
+  assert.equal(allowedAlone('bash', { command: "echo '--- media ---'; ls -la media 2>/dev/null" }, p), true);
+  assert.equal(allowedAlone('bash', { command: 'echo hi > notes.md' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'echo hi 2>/dev/null > notes.md' }, p), false);
+  assert.equal(allowedAlone('bash', { command: "sed -i 's/a/b/' TASTE.md" }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'find . -name "*.tmp" -delete' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'find . -exec rm {} \\;' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'ls && rm -rf out' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'cat /etc/passwd' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'cat ../other/secret' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'cat ~/.ssh/id_rsa' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'echo $(rm -rf .)' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'ls `rm x`' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'cat $HOME/.ssh/id_rsa' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'ls & rm x' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'rg --pre ./run.sh x' }, p), false);
+  assert.equal(allowedAlone('bash', { command: 'tree -o out.txt' }, p), false);
 });
 
 test('the tools read, edit and write project files', async () => {

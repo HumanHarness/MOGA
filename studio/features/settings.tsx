@@ -420,8 +420,8 @@ function Page(props: { id: Section }) {
             <Segmented
               value={replySteps()}
               items={[
-                { value: 'card', label: tr('settings.reply_steps_card') },
-                { value: 'line', label: tr('settings.reply_steps_line') },
+                { value: 'list', label: tr('settings.reply_steps_list') },
+                { value: 'groups', label: tr('settings.reply_steps_groups') },
               ]}
               onChange={(v) => saveSettings({ steps: v })}
               testID="settings-reply-steps"
