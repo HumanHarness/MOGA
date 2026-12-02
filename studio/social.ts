@@ -16,7 +16,7 @@ export type Social = {
 
 export const SOCIALS: Social[] = [
   { id: 'x', mark: 'x', handle: '@DoodleBear_Kuma', url: 'https://x.com/DoodleBear_Kuma' },
-  { id: 'discord', mark: 'discord', handle: 'discord.gg/pfffPKsZj3', url: 'https://discord.gg/pfffPKsZj3' },
+  { id: 'discord', mark: 'discord', handle: 'discord.gg/RVgbsjwgs9', url: 'https://discord.gg/RVgbsjwgs9' },
   { id: 'bilibili', mark: 'bilibili', handle: 'space.bilibili.com/12236936', url: 'https://space.bilibili.com/12236936' },
   { id: 'qq', mark: 'qq', handle: '768722529', copy: '768722529' },
 ];
