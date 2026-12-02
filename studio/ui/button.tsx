@@ -1,6 +1,6 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
-import { Text, View } from 'nsh';
+import { signal, Text, View } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
@@ -130,34 +130,41 @@ export function FloatingToolbar(props: { items: { icon: IconName; label: string;
 }
 
 type Verdict = 'good' | 'bad';
-const VERDICT: Record<Verdict, { off: string; on: string; offIcon: Tone; onIcon: Tone }> = {
-  good: { off: 'bg-good hover:bg-good/70 active:bg-good/50', on: 'bg-good-foreground hover:bg-good-foreground/90', offIcon: 'good-foreground', onIcon: 'good' },
-  bad: { off: 'bg-bad hover:bg-bad/70 active:bg-bad/50', on: 'bg-bad-foreground hover:bg-bad-foreground/90', offIcon: 'bad-foreground', onIcon: 'bad' },
+const VERDICT: Record<Verdict, { hover: string; on: string; hoverIcon: Tone; onIcon: Tone }> = {
+  good: { hover: 'bg-good', on: 'bg-good-foreground', hoverIcon: 'good-foreground', onIcon: 'good' },
+  bad: { hover: 'bg-bad', on: 'bg-bad-foreground', hoverIcon: 'bad-foreground', onIcon: 'bad' },
 };
 /** Good and bad as the two halves of a split button (Button split's shape: outer corners large-increased, inner ones
- * extra-small, 2 px apart), green and red; the chosen half turns deep green or deep red. A press on the chosen half
- * takes it back. */
+ * extra-small, 2 px apart). At rest both are the theme's tonal colour; hovered a half shows its green or red, and the
+ * chosen half turns deep green or deep red. A press on the chosen half takes it back. */
 export function VerdictSplit(props: {
   value: Verdict | null;
   onChange: (v: Verdict | null) => void;
   labels: Record<Verdict, string>;
   testIDs?: Record<Verdict, string>;
 }) {
+  const hovered = signal<Verdict | null>(null);
   const half = (v: Verdict, corners: string) => {
     const on = () => props.value === v;
     const press = () => props.onChange(on() ? null : v);
+    const look = () => (on() ? VERDICT[v].on : hovered() === v ? VERDICT[v].hover : 'bg-secondary');
+    const tone = (): Tone => (on() ? VERDICT[v].onIcon : hovered() === v ? VERDICT[v].hoverIcon : 'secondary-foreground');
     return (
-      <BaseButton
-        ref={spot(props.testIDs?.[v], () => press)}
-        onPress={press}
-        selected={on()}
-        accessibilityLabel={props.labels[v]}
-        testID={props.testIDs?.[v]}
-        tooltip={<Hint>{props.labels[v]}</Hint>}
-        class={`h-10 w-12 items-center justify-center ${corners} ${on() ? VERDICT[v].on : VERDICT[v].off}`}
-      >
-        <Icon name={v === 'good' ? 'thumbs-up' : 'thumbs-down'} size={18} tone={on() ? VERDICT[v].onIcon : VERDICT[v].offIcon} />
-      </BaseButton>
+      <View onMouseEnter={() => hovered.set(v)} onMouseLeave={() => hovered.set(null)}>
+        <BaseButton
+          ref={spot(props.testIDs?.[v], () => press)}
+          onPress={press}
+          selected={on()}
+          accessibilityLabel={props.labels[v]}
+          testID={props.testIDs?.[v]}
+          tooltip={<Hint>{props.labels[v]}</Hint>}
+          class={`h-10 w-12 items-center justify-center ${corners} ${look()}`}
+        >
+          <View>
+            <Icon name={v === 'good' ? 'thumbs-up' : 'thumbs-down'} size={18} tone={tone()} />
+          </View>
+        </BaseButton>
+      </View>
     );
   };
   return (
