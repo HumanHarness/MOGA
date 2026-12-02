@@ -255,6 +255,18 @@ async function placeRect(id: string | null | undefined): Promise<Rect | null> {
   const m = ref ? await Promise.race([ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
   return m && m.bounds.size.width > 0 ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
 }
+/** Measures the control `id` (at `r` a moment ago) again until it stops moving, at least `min` times. */
+async function settled(id: string, r: Rect, min = 0): Promise<Rect> {
+  for (let k = 0; k < 20; k++) {
+    await wait(reduceMotion() ? 16 : 60);
+    const m = await measure(id, 1);
+    if (!m) return r;
+    const still = same(m, r);
+    r = m;
+    if (still && k >= min) return r;
+  }
+  return r;
+}
 /** Where a control is (`r`) and the part of it that shows (`seen`). A control scrolled out of its panel, or past the
  * end of a short one, is scrolled into view first (the scroll views around it, innermost first); what still does not
  * fit is cut at its panel's edges, so the lit place and the pointer never land on a panel next to it. `panel`: the
@@ -262,6 +274,8 @@ async function placeRect(id: string | null | undefined): Promise<Rect | null> {
 async function locate(id: string, panel?: string | null): Promise<{ r: Rect; seen: Rect } | null> {
   let r = await measure(id);
   if (!r) return null;
+  // what the last beat did may still be moving things (a bar for what is picked coming in above the rows)
+  r = await settled(id, r);
   const { width, height } = windowSize.of(G())();
   const dialog = layers.of(G())().length > 1;
   const own = dialog ? null : await placeRect(panel);
@@ -269,15 +283,8 @@ async function locate(id: string, panel?: string | null): Promise<{ r: Rect; see
   if (!inside(r, own ?? whole)) {
     const s = spots(G()).get(id);
     s?.ref.reveal({ vertical: 'nearest', horizontal: 'nearest', animated: !reduceMotion() });
-    // the scroll eases there: measured again until it stops moving
-    for (let k = 0; k < 20; k++) {
-      await wait(reduceMotion() ? 16 : 60);
-      const m = await measure(id, 1);
-      if (!m) break;
-      const still = same(m, r);
-      r = m;
-      if (still && k > 1) break;
-    }
+    // the scroll eases there
+    r = await settled(id, r, 2);
   }
   // cut at the panel's edges, if it is in that panel at all: a guide's step may point at a control of another panel
   // (revealing that one moves nothing, as it shows already)

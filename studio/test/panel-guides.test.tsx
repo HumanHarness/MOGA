@@ -145,14 +145,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.count('id:export-row--1')).toBe(0);
   }, 300000);
 
-// A short window: the library is too short for its rows, so each row the guide points at is scrolled into view, and the
-// lit place and the pointer stay inside the library, never over the panel below it.
+// A short panel: the library dragged above the chat, half a short window high, too short for its rows. Each row the
+// guide points at is scrolled into view, and the lit place and the pointer stay inside the library, never over the
+// chat below it.
 for (const colorScheme of ['light', 'dark'] as const)
   test(`a short panel's guide stays inside it (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1280,
-      height: 560,
+      height: 520,
       colorScheme,
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
@@ -160,20 +161,29 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:rail-library', { timeout: 20000 });
     await app.wait(1000);
     const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
+    if (!app.count('id:handle-library')) await app.press('id:rail-library');
+    // its tab dragged to the top of its own place: the library above, the chat below it
+    const h = app.layout('id:handle-library');
+    await app.drag('id:handle-library', { x: 0, y: 100 - (h.y + h.height / 2) });
+    await app.wait(800);
+    const lib = app.layout('id:panel-library');
+    expect(lib.height < 260).toBe(true);
     await play(app, 'library');
     // the lit place, each time it shows, is inside the library (its ring reaches PAD past the place)
     const PAD = 6;
     let checked = 0;
     let shotTaken = false;
     while (!app.count('id:guide-finish')) {
-      if (app.count('id:guide-spot') && app.count('id:panel-library')) {
-        const s = app.layout('id:guide-spot');
-        const p = app.layout('id:panel-library');
+      // a step's lit place may come and go between two looks: only a pair seen together counts
+      const s = app.count('id:guide-spot') ? app.layout('id:guide-spot') : null;
+      const p = app.count('id:panel-library') ? app.layout('id:panel-library') : null;
+      if (s && p) {
         expect(s.y >= p.y - PAD && s.y + s.height <= p.y + p.height + PAD).toBe(true);
         expect(s.x >= p.x - PAD && s.x + s.width <= p.x + p.width + PAD).toBe(true);
         checked++;
-        if (!shotTaken && app.count('id:picked-bar')) {
-          await app.wait(500);
+        // Shift-click on the second row, which lay past the library's end
+        if (!shotTaken && app.texts().includes('Shift + 点击')) {
+          await app.wait(300);
           await shot('15-short-library-pick');
           shotTaken = true;
         }
