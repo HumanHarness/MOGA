@@ -66,7 +66,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
             }
             return;
           }
-          if (!f || f.startsWith('out') || !f.endsWith('.json')) return;
+          // a project component's code is drawn too (components/<tag>/component.js)
+          if (!f || f.startsWith('out') || !(f.endsWith('.json') || /^components[\\/]/.test(f))) return;
           clearTimeout(timer);
           timer = setTimeout(() => res.write(`data: ${JSON.stringify({ file: f })}\n\n`), 60);
         });
