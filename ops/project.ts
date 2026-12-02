@@ -21,6 +21,9 @@ import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/
 
 export { MG };
 export const REPO = path.resolve(import.meta.dirname, '..');
+/** The CLI a child process runs, from REPO: the TypeScript itself in the repository, the built bundle in the npm package
+ * (scripts/npm-package.ts), where this module is part of dist/moga.js. */
+export const CLI = import.meta.url.endsWith('.ts') ? 'cli/moga.ts' : 'dist/moga.js';
 
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };

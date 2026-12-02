@@ -16,6 +16,7 @@ import { apiTurn, type Tool, type Tools } from './api-chat.ts';
 import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
+import { CLI } from '../ops/project.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
@@ -42,7 +43,7 @@ export type Engine = {
 // --by: the commits the agent makes say which conversation turn made them
 const mcpCommand = (i: TurnInput) => ({
   command: process.execPath,
-  args: [path.join(i.repo, 'cli/moga.ts'), 'mcp', '--project', i.projectDir, ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : [])],
+  args: [path.join(i.repo, CLI), 'mcp', '--project', i.projectDir, ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : [])],
 });
 const onPath = (bin: string) => {
   try {

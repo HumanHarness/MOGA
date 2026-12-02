@@ -464,11 +464,15 @@ moga ci                            # 每个 composition：lint + golden 帧比�
 
 ### 在 Claude Code 或 Codex 里用
 
-仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用，就全局加一次：
+从 npm 加一次就行，不用克隆仓库：
 
 ```bash
-claude mcp add moga -s user -- node <仓库路径>/cli/moga.ts mcp
+claude mcp add moga -s user -- npx -y moga mcp
 ```
+
+Codex 或其他 MCP 客户端，命令同样是 `npx -y moga mcp`。渲染需要 Playwright 的 Chromium（运行一次 `npx -y playwright@1.63.0 install chromium`）和 `PATH` 里的 ffmpeg；缺哪个，第一次渲染时会提示。详见 [npm 包页面](https://www.npmjs.com/package/moga)。
+
+在本仓库里开发时，仓库根的 `.mcp.json` 已配置 `moga mcp`，Claude Code 打开仓库即可用。要在任何文件夹里用你的这份代码：`claude mcp add moga -s user -- node <仓库路径>/cli/moga.ts mcp`。
 
 一个 server 可以在所有工程之间切换：`use_project`、`open_project`、`new_project`，再用 `import_file` 把电脑上的文件导进来。渲染出的帧以图片返回，Agent 看得见自己做了什么。
 

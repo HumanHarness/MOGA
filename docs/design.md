@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
+  DP1 Scene document model: compositions, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -42,7 +42,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
     DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from.
 - **FR4** Turn a video into pictures and footage without a screen.
-  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-grab.ts`)
+  DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode. (`ops/render.ts`, `ops/frame-grab.ts`, `ops/chromium.ts`)
   - **FR4.1** Look at any part of a video within seconds.
     DP4.1 Ranged preview: a scene or time range at reduced pixel scale, fast encode, plus a strip of frames.
   - **FR4.2** Produce final footage of the whole video or one part.

@@ -74,6 +74,12 @@
       "url": "https://github.com/Effect-TS/effect/tree/HEAD/packages/effect"
     },
     {
+      "name": "esbuild",
+      "version": "0.28.2",
+      "license": "MIT",
+      "url": "https://github.com/evanw/esbuild"
+    },
+    {
       "name": "fflate",
       "version": "0.8.2",
       "license": "MIT",

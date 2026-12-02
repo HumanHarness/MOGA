@@ -40,6 +40,7 @@
         "ops/library.ts",
         "ops/feedback.ts",
         "ops/references.ts",
+        "ops/ffmpeg.ts",
         "ops/codebases.ts",
         "ops/sites.ts",
         "ops/site-style.ts",
@@ -139,7 +140,7 @@
       "fr": "Turn a video into pictures and footage without a screen.",
       "dp": "DP4 Headless renderer: stage pages, stills, contact sheets and parallel video encode.",
       "level": 4,
-      "modules": ["ops/render.ts", "ops/frame-grab.ts"],
+      "modules": ["ops/render.ts", "ops/frame-grab.ts", "ops/chromium.ts"],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {

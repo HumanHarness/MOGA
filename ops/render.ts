@@ -23,6 +23,8 @@ import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type
 import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
+import { ffmpeg } from './ffmpeg.ts';
+import { launchChromium } from './chromium.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
 
@@ -158,7 +160,7 @@ function mixSounds(dir: string, video: string, sounds: Sound[], from: number, le
     ';',
   );
   const tmp = video.replace(/\.mp4$/, '') + '.sound.mp4';
-  const p = spawnSync('ffmpeg', [
+  const p = spawnSync(ffmpeg(), [
     '-v',
     'error',
     '-y',
@@ -223,9 +225,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   // one launch even when parallel workers ask at once (a second launch would leak a Chromium)
   browser(): Promise<Browser> {
     this.starting ??= (async () => {
-      const { chromium } = await import('playwright');
       await this.stage();
-      this.launched = await chromium.launch();
+      this.launched = await launchChromium();
       return this.launched;
     })();
     return this.starting;
@@ -299,7 +300,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     return Effect.acquireRelease(
       Effect.sync(() => {
         fs.mkdirSync(path.dirname(out), { recursive: true });
-        const ff = spawn('ffmpeg', [
+        const ff = spawn(ffmpeg(), [
           '-y',
           '-v',
           'error',
@@ -711,7 +712,7 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
   const layout = Array.from({ length: cells }, (_, i) => `${(i % cols) * 480}_${Math.floor(i / cols) * 270}`).join('|');
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const tile = (labels: boolean) =>
-    spawnSync('ffmpeg', [
+    spawnSync(ffmpeg(), [
       '-y',
       '-v',
       'error',
