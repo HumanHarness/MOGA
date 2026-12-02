@@ -12,6 +12,8 @@ test('timeline groups open, close and pick together', async () => {
     storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:group-block-team', { timeout: 20000 });
+  // the project's first answer can redraw the rows: let it settle before pressing
+  await app.wait(800);
   expect(app.shows('id:track-header-team-grain')).toBe(false);
   await app.press('id:group-toggle-team');
   await app.waitFor('id:track-header-team-grain', { timeout: 5000 });
