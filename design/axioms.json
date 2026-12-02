@@ -52,6 +52,7 @@
         "ops/projects.ts",
         "ops/exchange.ts",
         "ops/packages.ts",
+        "ops/bundles.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
         "ops/review.ts",

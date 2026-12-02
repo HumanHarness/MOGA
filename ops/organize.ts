@@ -96,3 +96,11 @@ export function forget(p: Project, i: Item) {
   delete s.items[keyOf(i)];
   save(p, s);
 }
+
+/** Every item filed in a folder or any folder below it. */
+export function itemsIn(p: Project, f: string): Item[] {
+  const a = folderPath(f);
+  return Object.entries(load(p).items)
+    .filter(([, v]) => v === a || v.startsWith(a + '/'))
+    .map(([k]) => ({ kind: k.slice(0, k.indexOf(':')) as Kind, name: k.slice(k.indexOf(':') + 1) }));
+}

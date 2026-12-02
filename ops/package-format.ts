@@ -6,12 +6,47 @@
 //     component/<path>        the component's folder as it was packed (component.tsx, schema.json, its own modules)
 //     preview/<theme>.png     how it looks, light and dark (optional; not part of the hash: a picture of the code, not
 //                             the code, so a new picture never makes a new version)
+// A bundle is a library folder's worth of things in one package: { format: 1, kind: "bundle", name, version, title,
+// description, license, folder, items: [{ kind: component | skill | rule, name }], files: { "<path in the project>":
+// "<sha256 hex>" }, hash }, its files under bundle/ at the paths they take in a project (components/<tag>/…,
+// skills/<name>/…, a code rule as lint/<id>.ts, a TASTE.md rule as taste/<id>.json). Either kind holds only code, text, data, fonts and pictures (FILE_TYPES): never video
+// or sound.
 import crypto from 'node:crypto';
 import { unzipSync } from 'fflate';
 
 export const EXT = '.mogapkg';
 export const MANIFEST = 'moga-package.json';
 export const PREFIX = 'component/';
+export const BUNDLE_PREFIX = 'bundle/';
+/** What a package may hold, by extension: code, text, data, fonts and pictures. Video and sound never. */
+// code and text, pictures, fonts
+export const FILE_TYPES = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'css', 'html', 'md', 'txt', 'yml', 'yaml', 'glsl', 'vert', 'frag', 'wgsl']
+  .concat(['svg', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'])
+  .concat(['woff', 'woff2', 'ttf', 'otf']);
+/** Refuses a file a package may not hold, naming it. */
+export function checkFileType(rel: string): void {
+  const ext = /\.([^./]+)$/.exec(rel)?.[1]?.toLowerCase() ?? '';
+  if (!FILE_TYPES.includes(ext))
+    throw new Error(
+      /^(mp4|mov|webm|mkv|avi|m4v|mp3|wav|ogg|oga|m4a|aac|flac|opus)$/.test(ext)
+        ? `${rel}: a package holds no video or sound (pictures, code and text only)`
+        : `${rel}: a package holds code, text, data, fonts and pictures (${FILE_TYPES.join(', ')}), not .${ext || '(no extension)'}`,
+    );
+}
+/** The kinds of thing a bundle carries, and where each lives in a project. */
+export const BUNDLE_KINDS = ['component', 'skill', 'rule'] as const;
+export type BundleKind = (typeof BUNDLE_KINDS)[number];
+export const SKILL_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const RULE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** Which item a file of a bundle belongs to, from its path, or null when it belongs to none. */
+export function itemOfPath(rel: string): { kind: BundleKind; name: string } | null {
+  const s = rel.split('/');
+  if (s[0] === 'components' && s.length >= 3 && TAG.test(s[1])) return { kind: 'component', name: s[1] };
+  if (s[0] === 'skills' && s.length >= 3 && SKILL_NAME.test(s[1])) return { kind: 'skill', name: s[1] };
+  if (s[0] === 'taste' && s.length === 2 && s[1].endsWith('.json') && RULE_ID.test(s[1].slice(0, -5))) return { kind: 'rule', name: s[1].slice(0, -5) };
+  if (s[0] === 'lint' && s.length === 2 && s[1].endsWith('.ts') && RULE_ID.test(s[1].slice(0, -3))) return { kind: 'rule', name: s[1].slice(0, -3) };
+  return null;
+}
 export const PREVIEW = 'preview/';
 export const PREVIEWS = ['light.png', 'dark.png'];
 /** Big enough for a component with its own modules and a few pictures, small enough to read in one go. */
@@ -29,6 +64,22 @@ export function checkTag(tag: string): void {
   if (!TAG.test(tag || '')) throw new Error(`invalid component name "${tag}": lowercase letters and digits with at least one hyphen, e.g. price-ticker`);
   if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (moga- names are MOGA's own)`);
 }
+
+export type BundleManifest = {
+  format: 1;
+  kind: 'bundle';
+  name: string;
+  version: string;
+  title: string;
+  description: string;
+  license: string;
+  /** The library folder it was packed from, and is filed in when imported. */
+  folder: string;
+  items: { kind: BundleKind; name: string }[];
+  /** Each file by the path it takes in a project, with the sha256 of its bytes. */
+  files: Record<string, string>;
+  hash: string;
+};
 
 export type Manifest = {
   format: 1;
@@ -65,6 +116,17 @@ export const fileName = (m: Pick<Manifest, 'name' | 'version'>) => `${m.name.rep
 /** Reads a package and checks it is whole and what it says: every file listed, none added, each hash and the
  * content hash as written. Anything else is refused before a byte reaches a project. */
 export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Record<string, Uint8Array>; previews: Record<string, Uint8Array> } {
+  const r = readAny(bytes);
+  if (r.manifest.kind !== 'component') throw new Error('this package is a bundle (several things from a folder); import it with import_package or hub_import');
+  return r as { manifest: Manifest; files: Record<string, Uint8Array>; previews: Record<string, Uint8Array> };
+}
+
+/** Reads a component package or a bundle, checked whole as readPackage says. */
+export function readAny(bytes: Uint8Array): {
+  manifest: Manifest | BundleManifest;
+  files: Record<string, Uint8Array>;
+  previews: Record<string, Uint8Array>;
+} {
   let entries: Record<string, Uint8Array>;
   try {
     entries = unzipSync(bytes);
@@ -73,16 +135,18 @@ export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Rec
   }
   const raw = entries[MANIFEST];
   if (!raw) throw new Error(`not a MOGA package: it has no ${MANIFEST}`);
-  let m: Manifest;
+  let m: Manifest | BundleManifest;
   try {
     m = JSON.parse(new TextDecoder().decode(raw));
   } catch {
     throw new Error(`not a MOGA package: ${MANIFEST} is not JSON`);
   }
   if (m.format !== 1) throw new Error(`this package is format ${JSON.stringify(m.format)}; this MOGA reads format 1 (update MOGA)`);
-  if (m.kind !== 'component') throw new Error(`this package holds a ${JSON.stringify(m.kind)}; this MOGA imports components`);
+  if (m.kind !== 'component' && m.kind !== 'bundle')
+    throw new Error(`this package holds a ${JSON.stringify((m as { kind: unknown }).kind)}; this MOGA imports components and bundles`);
   if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
-  checkTag(m.tag);
+  if (m.kind === 'component') checkTag(m.tag);
+  const prefix = m.kind === 'component' ? PREFIX : BUNDLE_PREFIX;
   if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
   const files: Record<string, Uint8Array> = {};
   const previews: Record<string, Uint8Array> = {};
@@ -94,17 +158,48 @@ export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Rec
       previews[name] = b;
       continue;
     }
-    if (!key.startsWith(PREFIX)) throw new Error(`the package holds a file outside its component: ${key}`);
-    const rel = key.slice(PREFIX.length);
+    if (!key.startsWith(prefix)) throw new Error(`the package holds a file outside its ${m.kind}: ${key}`);
+    const rel = key.slice(prefix.length);
     if (!rel || rel.startsWith('/') || rel.split('/').some((s) => s === '..' || s === '' || s.startsWith('.')) || rel.includes('\\'))
       throw new Error(`the package holds a file with an unsafe path: ${key}`);
     if (!(rel in m.files)) throw new Error(`the package holds ${rel}, which its manifest does not list`);
+    checkFileType(rel);
     if (sha(b) !== m.files[rel]) throw new Error(`${rel} is not the file the package was made with (its hash differs)`);
     files[rel] = b;
   }
   for (const rel of Object.keys(m.files)) if (!files[rel]) throw new Error(`the package lists ${rel} but does not hold it`);
+  const size = Object.values(files).reduce((n, b) => n + b.length, 0);
+  if (size > MAX_BYTES || Object.keys(files).length > MAX_FILES) throw new Error(`the package holds more than ${MAX_BYTES / 1048576} MB or ${MAX_FILES} files`);
   if (contentHash(m.files) !== m.hash) throw new Error('the package hash does not match its files');
+  if (m.kind === 'bundle') {
+    checkBundle(m, files);
+    return { manifest: m, files, previews };
+  }
   if (!SOURCE_NAMES.some((s) => files[s])) throw new Error(`the package has no ${SOURCE_NAMES.join(', ')}`);
   if (!files['schema.json']) throw new Error('the package has no schema.json');
   return { manifest: m, files, previews };
+}
+
+/** A bundle's items and files agree: each file belongs to a listed item, each item has what it needs. */
+function checkBundle(m: BundleManifest, files: Record<string, Uint8Array>): void {
+  if (!Array.isArray(m.items) || !m.items.length) throw new Error('the bundle lists no items');
+  const listed = new Set(m.items.map((i) => `${i.kind}:${i.name}`));
+  if (listed.size !== m.items.length) throw new Error('the bundle lists an item twice');
+  for (const i of m.items)
+    if (!BUNDLE_KINDS.includes(i.kind)) throw new Error(`the bundle holds a ${JSON.stringify(i.kind)}; this MOGA imports ${BUNDLE_KINDS.join(', ')}`);
+  for (const rel of Object.keys(files)) {
+    const it = itemOfPath(rel);
+    if (!it || !listed.has(`${it.kind}:${it.name}`)) throw new Error(`the bundle holds ${rel}, which belongs to none of its items`);
+  }
+  for (const i of m.items) {
+    const has = (f: string) => !!files[f];
+    if (i.kind === 'component') {
+      checkTag(i.name);
+      if (!SOURCE_NAMES.some((s) => has(`components/${i.name}/${s}`))) throw new Error(`${i.name}: the bundle has no ${SOURCE_NAMES.join(', ')} for it`);
+      if (!has(`components/${i.name}/schema.json`)) throw new Error(`${i.name}: the bundle has no schema.json for it`);
+    } else if (i.kind === 'skill') {
+      if (!has(`skills/${i.name}/SKILL.md`)) throw new Error(`skill ${i.name}: the bundle has no SKILL.md for it`);
+    } else if (has(`lint/${i.name}.ts`) === has(`taste/${i.name}.json`))
+      throw new Error(`rule ${i.name}: the bundle holds it as neither or both of lint/${i.name}.ts (code) and taste/${i.name}.json (TASTE.md)`);
+  }
 }
