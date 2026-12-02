@@ -24,6 +24,7 @@ import { Menu } from 'nsh/desktop';
 import { Picker, SplitButton } from '../ui/select';
 import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
+import { wheelScrub } from './wheel-scrub';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op, WEB } from '../api';
@@ -389,13 +390,13 @@ function Canvas(props: { width: number; height: number }) {
       class="absolute inset-0"
       onMouseMove={(e) => !from() && hover(e.position, k())}
       onMouseLeave={() => hovered.set(null)}
-      // two fingers sideways (or Shift + wheel) scrub through time: a swipe across the frame's width is the whole film
+      // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
+      // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
       onWheel={(e) => {
-        const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
-        if (Math.abs(dx) <= Math.abs(e.delta.y) && !e.modifiers.shift) return;
-        const d = duration();
+        const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+        if (t === null) return;
         playing.set(false);
-        playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
+        playhead.set(t);
       }}
       // the guide's pointer drags a box (or clicks) here through these same handlers
       ref={spot('inspector', undefined, { drag: { grant, move, release } })}
