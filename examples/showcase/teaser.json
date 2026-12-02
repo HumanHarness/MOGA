@@ -1,0 +1,814 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Tobs teaser",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "bpm": 90,
+    "theme": "light",
+    "background": "{md.sys.color.scrim}"
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "start": 0,
+      "end": 2.667,
+      "camera": {
+        "props": {
+          "zoom": 1
+        },
+        "anim": [
+          {
+            "prop": "zoom",
+            "from": 1,
+            "to": 1.07,
+            "ease": "linear",
+            "dur": 2.667
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "footage",
+          "type": "video",
+          "props": {
+            "src": "/media/neon.mp4",
+            "in": 0,
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fit": "cover"
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "shade",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fill": "{md.sys.color.scrim}",
+            "opacity": 0.5
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "glow",
+          "type": "image",
+          "props": {
+            "src": "/media/violet.webp",
+            "x": 420,
+            "y": 820,
+            "w": 1500,
+            "h": 1500,
+            "opacity": 0.9
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "from": 300,
+              "to": 480,
+              "ease": "linear",
+              "dur": 2.667
+            }
+          ],
+          "bleed": true
+        },
+        {
+          "id": "vignette",
+          "type": "image",
+          "props": {
+            "src": "/media/vignette.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "frame-tl",
+          "type": "shape",
+          "props": {
+            "d": "M2 58 V2 H58",
+            "x": 110,
+            "y": 110,
+            "w": 60,
+            "h": 60,
+            "stroke": "{md.sys.color.secondary-fixed}",
+            "strokeWidth": 4
+          },
+          "fixed": true,
+          "motion": [
+            {
+              "use": "draw-on",
+              "at": 0.1
+            }
+          ]
+        },
+        {
+          "id": "frame-br",
+          "type": "shape",
+          "props": {
+            "d": "M58 2 V58 H2",
+            "x": 1810,
+            "y": 970,
+            "w": 60,
+            "h": 60,
+            "stroke": "{md.sys.color.secondary-fixed}",
+            "strokeWidth": 4
+          },
+          "fixed": true,
+          "motion": [
+            {
+              "use": "draw-on",
+              "at": 0.2
+            }
+          ]
+        },
+        {
+          "id": "rec",
+          "type": "text",
+          "props": {
+            "text": "● REC  EP.01 / TEAM OF BOTS",
+            "x": 340,
+            "y": 112,
+            "fontSize": 24,
+            "font": "mono",
+            "fontWeight": 500,
+            "align": "left",
+            "w": 520,
+            "color": "{md.sys.color.tertiary-fixed}",
+            "letterSpacing": 0.08
+          },
+          "fixed": true,
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.25
+            }
+          ]
+        },
+        {
+          "id": "kicker",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 360,
+            "w": 220,
+            "h": 12,
+            "fill": "{md.sys.color.tertiary-fixed}",
+            "radius": "{md.sys.shape.corner.full}"
+          },
+          "motion": [
+            {
+              "use": "draw",
+              "at": 0.167
+            }
+          ]
+        },
+        {
+          "id": "headline",
+          "use": "title",
+          "props": {
+            "text": "Team of Bots",
+            "y": 500,
+            "split": "char",
+            "fontSize": 196,
+            "font": "flex",
+            "fontWeight": 800,
+            "letterSpacing": -0.02,
+            "color": "{md.sys.color.secondary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": 0.3
+            },
+            {
+              "use": "breathe",
+              "at": 1.1
+            }
+          ]
+        },
+        {
+          "id": "sub",
+          "use": "subtitle",
+          "props": {
+            "text": "一支自己的 Bot 团队",
+            "y": 640,
+            "fontSize": 52,
+            "color": "{md.sys.color.tertiary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "rise-soft",
+              "at": 0.6
+            }
+          ]
+        },
+        {
+          "id": "grain",
+          "type": "image",
+          "props": {
+            "src": "/media/grain.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "opacity": 0.14
+          },
+          "fixed": true,
+          "idle": true,
+          "bleed": true,
+          "allow": {
+            "overlap": "film grain over the whole frame"
+          }
+        }
+      ]
+    },
+    {
+      "id": "team",
+      "start": 2.667,
+      "end": 5.333,
+      "transition": {
+        "type": "blur",
+        "dur": 0.4
+      },
+      "layers": [
+        {
+          "id": "footage",
+          "type": "video",
+          "props": {
+            "src": "/media/servers.mp4",
+            "in": 0,
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fit": "cover",
+            "blur": 14,
+            "scale": 1.08
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "shade",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fill": "{md.sys.color.scrim}",
+            "opacity": 0.55
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "glow",
+          "type": "image",
+          "props": {
+            "src": "/media/cyan.webp",
+            "x": 1500,
+            "y": 200,
+            "w": 1300,
+            "h": 1300,
+            "opacity": 0.7
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "card1",
+          "type": "video",
+          "props": {
+            "src": "/media/code.mp4",
+            "in": 0.4,
+            "x": 480,
+            "y": 540,
+            "w": 420,
+            "h": 560,
+            "fit": "cover",
+            "radius": 40,
+            "shadow": true
+          },
+          "idle": true,
+          "motion": [
+            {
+              "use": "grow",
+              "at": 0.367
+            }
+          ]
+        },
+        {
+          "id": "label1",
+          "use": "cardLabel",
+          "props": {
+            "text": "托布",
+            "x": 480,
+            "y": 760,
+            "split": "char",
+            "color": "{md.sys.color.secondary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": 0.567
+            }
+          ],
+          "allow": {
+            "overlap": "label on its card"
+          }
+        },
+        {
+          "id": "card2",
+          "type": "video",
+          "props": {
+            "src": "/media/office.mp4",
+            "in": 0.2,
+            "x": 960,
+            "y": 540,
+            "w": 420,
+            "h": 560,
+            "fit": "cover",
+            "radius": 40,
+            "shadow": true
+          },
+          "idle": true,
+          "motion": [
+            {
+              "use": "grow",
+              "at": 0.5
+            }
+          ]
+        },
+        {
+          "id": "label2",
+          "use": "cardLabel",
+          "props": {
+            "text": "架构师",
+            "x": 960,
+            "y": 760,
+            "split": "char",
+            "color": "{md.sys.color.secondary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": 0.7
+            }
+          ],
+          "allow": {
+            "overlap": "label on its card"
+          }
+        },
+        {
+          "id": "card3",
+          "type": "video",
+          "props": {
+            "src": "/media/street.mp4",
+            "in": 1,
+            "x": 1440,
+            "y": 540,
+            "w": 420,
+            "h": 560,
+            "fit": "cover",
+            "radius": 40,
+            "shadow": true
+          },
+          "idle": true,
+          "motion": [
+            {
+              "use": "grow",
+              "at": 0.667
+            }
+          ]
+        },
+        {
+          "id": "label3",
+          "use": "cardLabel",
+          "props": {
+            "text": "测试工程师",
+            "x": 1440,
+            "y": 760,
+            "split": "char",
+            "color": "{md.sys.color.secondary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "chars-focus",
+              "at": 0.867
+            }
+          ],
+          "allow": {
+            "overlap": "label on its card"
+          }
+        },
+        {
+          "id": "tag1",
+          "type": "text",
+          "props": {
+            "text": "01 · CODE",
+            "x": 360,
+            "y": 228,
+            "w": 220,
+            "align": "left",
+            "fontSize": 22,
+            "font": "mono",
+            "fontWeight": 500,
+            "color": "{md.sys.color.tertiary-fixed}",
+            "letterSpacing": 0.1
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.6
+            }
+          ],
+          "allow": {
+            "overlap": "tag on its card"
+          }
+        },
+        {
+          "id": "tag2",
+          "type": "text",
+          "props": {
+            "text": "02 · PLAN",
+            "x": 840,
+            "y": 228,
+            "w": 220,
+            "align": "left",
+            "fontSize": 22,
+            "font": "mono",
+            "fontWeight": 500,
+            "color": "{md.sys.color.tertiary-fixed}",
+            "letterSpacing": 0.1
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.733
+            }
+          ],
+          "allow": {
+            "overlap": "tag on its card"
+          }
+        },
+        {
+          "id": "tag3",
+          "type": "text",
+          "props": {
+            "text": "03 · TEST",
+            "x": 1320,
+            "y": 228,
+            "w": 220,
+            "align": "left",
+            "fontSize": 22,
+            "font": "mono",
+            "fontWeight": 500,
+            "color": "{md.sys.color.tertiary-fixed}",
+            "letterSpacing": 0.1
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.867
+            }
+          ],
+          "allow": {
+            "overlap": "tag on its card"
+          }
+        },
+        {
+          "id": "grain",
+          "type": "image",
+          "props": {
+            "src": "/media/grain.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "opacity": 0.14
+          },
+          "fixed": true,
+          "idle": true,
+          "bleed": true,
+          "allow": {
+            "overlap": "film grain over the whole frame"
+          }
+        }
+      ]
+    },
+    {
+      "id": "action",
+      "start": 5.333,
+      "end": 8,
+      "transition": {
+        "type": "push",
+        "dur": 0.4
+      },
+      "camera": {
+        "props": {
+          "zoom": 1.04
+        },
+        "anim": [
+          {
+            "prop": "zoom",
+            "from": 1.04,
+            "to": 1,
+            "ease": "linear",
+            "dur": 2.667
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "footage",
+          "type": "video",
+          "props": {
+            "src": "/media/street.mp4",
+            "in": 0,
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fit": "cover",
+            "blur": 8
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "shade",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "fill": "{md.sys.color.scrim}",
+            "opacity": 0.45
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "panel",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 520,
+            "w": 1040,
+            "h": 400,
+            "fill": "{md.sys.color.secondary-fixed}",
+            "opacity": 0.92,
+            "radius": 48,
+            "shadow": true
+          },
+          "motion": [
+            {
+              "use": "grow",
+              "at": 0
+            }
+          ]
+        },
+        {
+          "id": "ask",
+          "type": "text",
+          "props": {
+            "text": "一句话，组一支小队",
+            "x": 960,
+            "y": 450,
+            "fontSize": 72,
+            "font": "flex",
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-secondary-fixed}"
+          },
+          "typing": {
+            "at": 0.25,
+            "cps": 12
+          },
+          "allow": {
+            "overlap": "the prompt on its panel"
+          }
+        },
+        {
+          "id": "cta",
+          "use": "ctaButton",
+          "props": {
+            "y": 600,
+            "scale": 1.5
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": 0.9
+            },
+            {
+              "use": "press",
+              "at": 1.4
+            }
+          ],
+          "allow": {
+            "overlap": "the button on its panel"
+          }
+        },
+        {
+          "id": "pointer",
+          "type": "shape",
+          "props": {
+            "d": "M3 3 L3 47 L15 36 L23 54 L31 50 L23 33 L39 33 Z",
+            "w": 42,
+            "h": 58,
+            "fill": "{md.sys.color.secondary-fixed}",
+            "stroke": "{md.sys.color.on-secondary-fixed}",
+            "strokeWidth": 3
+          },
+          "clicks": "cta",
+          "hotspot": [0.07, 0.05],
+          "path": [
+            {
+              "at": 0,
+              "x": 1500,
+              "y": 900
+            },
+            {
+              "at": 1.1,
+              "x": 975,
+              "y": 615
+            },
+            {
+              "at": 1.4,
+              "x": 975,
+              "y": 615
+            },
+            {
+              "at": 2.4,
+              "x": 1080,
+              "y": 720
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": 0.2
+            },
+            {
+              "use": "tap",
+              "at": 1.4
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer over the button it presses"
+          }
+        },
+        {
+          "id": "grain",
+          "type": "image",
+          "props": {
+            "src": "/media/grain.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "opacity": 0.14
+          },
+          "fixed": true,
+          "idle": true,
+          "bleed": true,
+          "allow": {
+            "overlap": "film grain over the whole frame"
+          }
+        }
+      ]
+    },
+    {
+      "id": "endcard",
+      "start": 8,
+      "end": 10.667,
+      "transition": {
+        "type": "zoom",
+        "dur": 0.5
+      },
+      "layers": [
+        {
+          "id": "sparks",
+          "type": "video",
+          "props": {
+            "src": "/media/sparks.mp4",
+            "in": 0,
+            "x": 960,
+            "y": 660,
+            "w": 2240,
+            "h": 1260,
+            "fit": "cover"
+          },
+          "idle": true,
+          "bleed": true
+        },
+        {
+          "id": "aurora",
+          "type": "image",
+          "props": {
+            "src": "/media/aurora.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "opacity": 0.75
+          },
+          "anim": [
+            {
+              "prop": "scale",
+              "from": 1.12,
+              "to": 1,
+              "ease": "linear",
+              "dur": 2.667
+            }
+          ],
+          "bleed": true
+        },
+        {
+          "id": "glow",
+          "type": "image",
+          "props": {
+            "src": "/media/violet.webp",
+            "x": 960,
+            "y": 480,
+            "w": 1100,
+            "h": 1100,
+            "opacity": 0.5
+          },
+          "motion": [
+            {
+              "use": "fade-slow",
+              "at": 0.2
+            }
+          ],
+          "bleed": true
+        },
+        {
+          "id": "logo",
+          "use": "title",
+          "props": {
+            "text": "Tobs",
+            "y": 480,
+            "color": "{md.sys.color.secondary-fixed}",
+            "fontSize": 220,
+            "font": "flex"
+          },
+          "motion": [
+            {
+              "use": "tracking-in",
+              "at": 0.3
+            }
+          ]
+        },
+        {
+          "id": "url",
+          "use": "subtitle",
+          "props": {
+            "text": "github.com/BotHarness/DeepSeekBot",
+            "y": 650,
+            "font": "mono",
+            "color": "{md.sys.color.tertiary-fixed}"
+          },
+          "motion": [
+            {
+              "use": "fade-slow",
+              "at": 0.7
+            }
+          ]
+        },
+        {
+          "id": "grain",
+          "type": "image",
+          "props": {
+            "src": "/media/grain.webp",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "opacity": 0.14
+          },
+          "fixed": true,
+          "idle": true,
+          "bleed": true,
+          "allow": {
+            "overlap": "film grain over the whole frame"
+          }
+        }
+      ]
+    }
+  ]
+}

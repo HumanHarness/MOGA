@@ -10,6 +10,7 @@ import path from 'node:path';
 import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
+import { showcase } from './showcase.ts';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const flag = process.argv.indexOf('--reference');
@@ -114,6 +115,21 @@ await run('mark_example', {
 await run('snapshot', { name: L('给客户的第一版', 'First cut for the client') });
 const checkpoint = history.checkpoint(ctx.project);
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'cdemo0001', message: 'mdemo02' } };
+// the agent's first answer remakes the plain first cut with live footage, textures and glows (examples/showcase), so a
+// before and after shows a real difference; --plain keeps the first cut (no footage is fetched)
+if (!process.argv.includes('--plain')) {
+  const doc = await showcase(dir);
+  await registry.run(
+    'put_composition',
+    {
+      name: 'teaser',
+      composition: doc,
+      message: L('换成实拍素材、纹理和光效，镜头慢推', 'Live footage, textures and glows instead of flat colour, with a slow push in'),
+    },
+    agent,
+  );
+}
+const cta = (await run('get_composition', { name: 'teaser' })).scenes[2].layers.findIndex((l: { id: string }) => l.id === 'cta');
 // two comments the agent worked on: one fix the person accepted (kept from then on), one waiting for their look
 const press = await run('add_note', {
   composition: 'teaser',
@@ -133,7 +149,7 @@ await registry.run(
   'patch_composition',
   {
     name: 'teaser',
-    patch: [{ op: 'replace', path: '/scenes/2/layers/1/motion/1', value: { use: 'press', at: 1.4, scale: 0.96 } }],
+    patch: [{ op: 'replace', path: `/scenes/2/layers/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
   },
   agent,
@@ -150,12 +166,12 @@ await registry.run(
     composition: 'teaser',
     scene: 'endcard',
     layer: 'logo',
-    props: { fontSize: 200 },
-    message: L('结尾 logo 放大到 200，看得清', 'End logo up to 200, readable now'),
+    props: { fontSize: 260 },
+    message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
   },
   agent,
 );
-await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: L('放大到 200', 'Scaled up to 200') }, agent);
+await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: L('放大到 260', 'Scaled up to 260') }, agent);
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();
