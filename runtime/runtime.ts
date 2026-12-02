@@ -10,9 +10,10 @@ import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
+import { CodeFrame } from './code.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View };
+type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _code?: CodeFrame };
 /**
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own scenes, camera and transitions at its own size and frame rate (AE's precomp).
@@ -77,6 +78,16 @@ type Theme = 'light' | 'dark';
       }
     }
 
+    // the colour tokens a code layer's page gets (MOGA_CODE.colors), in the theme shown
+    let colorsFor: { theme: Theme; v: Record<string, string> } | null = null;
+    function colorTokens() {
+      if (colorsFor?.theme === theme) return colorsFor.v;
+      const v: Record<string, string> = {};
+      for (const [path, tok] of Object.entries(C.tokens)) if (tok.type === 'color') v[path] = String(theme === 'dark' && tok.dark ? tok.dark : tok.value);
+      colorsFor = { theme, v };
+      return v;
+    }
+
     function build() {
       root.innerHTML = '';
       const { width, height } = C.meta;
@@ -115,6 +126,8 @@ type Theme = 'light' | 'dark';
               subs.push(e._v);
             }
           }
+          // a code layer: the author's page in a sandboxed frame (runtime/code.ts)
+          if (l.type === 'code') e._code = new CodeFrame(e);
           if (l.type === 'shape') {
             const svg = document.createElementNS(SVG, 'svg');
             const path = document.createElementNS(SVG, 'path');
@@ -234,7 +247,10 @@ type Theme = 'light' | 'dark';
           bottom = ly + h - at(p.clipY + p.clipH / 2, p.y);
         e.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px round ${(p.clipR || 0) / s}px)`;
       } else e.style.clipPath = '';
-      e.style.display = p.opacity <= 0.001 || p.scale <= 0.001 ? 'none' : '';
+      const gone = p.opacity <= 0.001 || p.scale <= 0.001;
+      // a code layer stays in layout while it is invisible (see hideScene)
+      if (l.type === 'code') e.style.visibility = gone ? 'hidden' : '';
+      else e.style.display = gone ? 'none' : '';
       // depth: z orders layers; blur is screen pixels, plus depth-of-field blur away from the camera's focus
       const z = Number(p.z) || 0;
       e.style.zIndex = z ? String(Math.round(z * 100)) : '';
@@ -323,6 +339,23 @@ type Theme = 'light' | 'dark';
           inner.style.transform = `translate(${(w - W * sx) / 2}px,${(h - H * sy) / 2}px) scale(${sx},${sy})`;
           sub.paint(ct);
         }
+      } else if (l.type === 'code') {
+        e.style.width = w + 'px';
+        e.style.height = h + 'px';
+        e.style.borderRadius = (p.radius || 0) + 'px';
+        e.style.overflow = 'hidden';
+        // its own time: from `start` (scene seconds), on whole frames
+        const fps = C.meta.fps;
+        const ms = (Math.round(Math.max(0, lt - (Number(p.start) || 0)) * fps) * 1000) / fps;
+        const drive = ['seek', 'adapter', 'clock'].includes(String(p.drive)) ? (String(p.drive) as 'seek') : 'auto';
+        pending.push(
+          e._code!.show(
+            String(p.html ?? ''),
+            { fps, width: w, height: h, seed: Number(p.seed) || 1, drive, theme, colors: colorTokens() },
+            new URL('..', location.href).href,
+            ms,
+          ),
+        );
       } else if (l.type === 'component') {
         const ce = e._c!;
         for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
@@ -385,13 +418,21 @@ type Theme = 'light' | 'dark';
 
     const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
 
+    // a scene with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
+    // that is taken out (display: none) and shows it blank for a while when it comes back
+    function hideScene(se: HTMLDivElement) {
+      if (se.querySelector('.layer.code')) se.style.visibility = 'hidden';
+      else se.style.display = 'none';
+    }
+
     function paint(t: number) {
       const live = scenesAt(C, t);
       const ids = new Set(live.map((x) => x.scene.id));
-      for (const [id, se] of sceneEls) if (!ids.has(id)) se.style.display = 'none';
+      for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(se);
       live.forEach(({ scene, lt, pin, inType, pout, outType }) => {
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
+        se.style.visibility = '';
         se.style.zIndex = String(scene.index);
         const W = C.meta.width;
         let tr = '',
