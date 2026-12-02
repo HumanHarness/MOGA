@@ -22,6 +22,7 @@ import { SettingsScreen, settingsOpen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
+import { loadCamera } from './features/camera';
 import {
   dragAt,
   draggingPanel,
@@ -302,6 +303,7 @@ function App() {
   bindShortcuts();
   followProject();
   watchForUpdates();
+  void loadCamera();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   // the window comes back on the project it was on last; one the server no longer has falls back to the one it started with
   void Storage.getItem('moga.project')

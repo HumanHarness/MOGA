@@ -1,0 +1,42 @@
+# The Studio's words for camera, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+camera.default:
+  en: 'Default camera'
+  zh: '默认摄像头'
+camera.denied:
+  en: "MOGA can't use the camera"
+  zh: 'MOGA 无法使用摄像头'
+camera.denied_body:
+  en: 'Allow MOGA under Camera in your system privacy settings, then try again.'
+  zh: '在系统设置的隐私与安全性 › 摄像头里允许 MOGA，然后重试。'
+camera.device:
+  en: 'Camera'
+  zh: '摄像头'
+camera.failed:
+  en: "The camera didn't start"
+  zh: '摄像头没有打开'
+camera.failed_body:
+  en: 'Another app may be using it. Close that app, then try again.'
+  zh: '可能有其他应用正在使用它。关掉那个应用后重试。'
+camera.mirror:
+  en: 'Mirror'
+  zh: '镜像'
+camera.none:
+  en: 'No camera found'
+  zh: '没有找到摄像头'
+camera.none_body:
+  en: 'Connect a camera, then try again.'
+  zh: '连接一个摄像头后重试。'
+camera.retry:
+  en: 'Try again'
+  zh: '重试'
+camera.starting:
+  en: 'Starting the camera…'
+  zh: '正在打开摄像头…'
+camera.title:
+  en: 'Camera'
+  zh: '摄像头'
+camera.unnamed:
+  en: 'Camera %{n}'
+  zh: '摄像头 %{n}'

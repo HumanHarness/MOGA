@@ -13,6 +13,18 @@ settings.api_engine:
 settings.back:
   en: 'Back to workspace'
   zh: '返回工作区'
+settings.camera:
+  en: 'Camera panel'
+  zh: '摄像头面板'
+settings.camera_body:
+  en: "A panel with a camera's live picture that you can drag anywhere, to put yourself in a screen recording while you show MOGA. It only shows the picture and records nothing."
+  zh: '一个显示摄像头实时画面的面板，可以拖到任何位置，录屏介绍 MOGA 时把自己也录进去。它只显示画面，不会录制。'
+settings.camera_off:
+  en: 'Off'
+  zh: '关'
+settings.camera_on:
+  en: 'On'
+  zh: '开'
 settings.connect:
   en: 'Connections'
   zh: '连接'

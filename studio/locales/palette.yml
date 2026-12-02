@@ -86,8 +86,8 @@ palette.kw.projects:
   en: 'projects server folders index'
   zh: '工程 项目 服务器 文件夹 索引'
 palette.kw.panels:
-  en: 'panels layout preset'
-  zh: '面板 布局 预设'
+  en: 'panels layout preset camera webcam'
+  zh: '面板 布局 预设 摄像头 相机'
 palette.kw.usage:
   en: 'usage tokens cost spending'
   zh: '用量 消耗 费用 额度'
