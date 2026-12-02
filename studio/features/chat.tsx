@@ -1,6 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
@@ -271,6 +271,19 @@ export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thin
   return steps;
 }
 
+/** A row of a reply's steps in two columns: a small icon (or the same space left empty), then what it says, so every
+ * step's words start on one edge. */
+function StepRow(props: { icon?: IconName; tone?: 'muted-foreground' | 'destructive'; children?: JSX.Element; testID?: string }) {
+  return (
+    <View class="flex-row items-start gap-(--space-3)" testID={props.testID}>
+      <View class="h-(--type-body-small-line) w-(--space-5) items-center justify-center">
+        {props.icon ? <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} /> : null}
+      </View>
+      <View class="flex-1 gap-(--space-1)">{props.children}</View>
+    </View>
+  );
+}
+
 /** What the model thought: a few lines, all of it on a press. */
 function Thought(props: { text: string }) {
   const open = signal(false);
@@ -278,15 +291,14 @@ function Thought(props: { text: string }) {
     <Press
       onPress={() => open.set(!open())}
       accessibilityLabel={open() ? tr('chat.thought_less') : tr('chat.thought_more')}
-      class="gap-(--space-1) rounded-(--radius-sm) active:opacity-80"
+      class="rounded-(--radius-sm) active:opacity-80"
       testID="thinking"
     >
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name="sparkles" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{tr('chat.thought')}</Text>
-        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      </View>
-      <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>{props.text}</Text>
+      <StepRow icon="sparkles">
+        <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>
+          {props.text}
+        </Text>
+      </StepRow>
     </Press>
   );
 }
@@ -306,19 +318,20 @@ export function statsOf(u: NonNullable<Message['usage']>) {
  * failed one in the error tone. */
 function Tools(props: { calls: NonNullable<Message['tools']> }) {
   return (
-    <View class="gap-(--space-1)" testID="tool-calls">
+    <View class="gap-(--space-2)" testID="tool-calls">
       {props.calls.map((c) => (
-        <View class="flex-row items-center gap-(--space-2)" testID="tool-call">
-          <Icon name={c.ok === false ? 'x' : 'wrench'} size={16} tone={c.ok === false ? 'destructive' : 'muted-foreground'} />
-          <Text
-            class={`text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
-          >
-            {toolName(c.name)}
-          </Text>
-          <If when={aboutOf(c.input)}>
-            <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
-          </If>
-        </View>
+        <StepRow icon={c.ok === false ? 'x' : 'wrench'} tone={c.ok === false ? 'destructive' : 'muted-foreground'} testID="tool-call">
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text
+              class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
+            >
+              {toolName(c.name)}
+            </Text>
+            <If when={aboutOf(c.input)}>
+              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
+            </If>
+          </View>
+        </StepRow>
       ))}
     </View>
   );
@@ -327,19 +340,21 @@ function Tools(props: { calls: NonNullable<Message['tools']> }) {
 /** What a reply did along the way, in order: each thought, each tool call, and what it said between them. */
 function StepList(props: { steps: Step[]; running: boolean }) {
   return (
-    <View class="gap-(--space-3)" testID="reply-steps">
+    <View class="gap-(--space-2)" testID="reply-steps">
       {props.steps.map((step) =>
         step.kind === 'tools' ? (
           <Tools calls={step.calls} />
         ) : step.kind === 'thinking' ? (
           <Thought text={step.text} />
         ) : (
-          <TextView
-            markdown={step.text}
-            options={{ streaming: props.running }}
-            class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
-            classes={MD_STEP}
-          />
+          <StepRow>
+            <TextView
+              markdown={step.text}
+              options={{ streaming: props.running }}
+              class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
+              classes={MD_STEP}
+            />
+          </StepRow>
         ),
       )}
     </View>
@@ -372,10 +387,12 @@ function WorkCard(props: { m: Message; steps: Step[] }) {
       <Press
         onPress={() => open.set(!open())}
         accessibilityLabel={running() || open() ? tr('chat.work_less') : tr('chat.work_more')}
-        class="flex-row items-center gap-(--space-2) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
+        class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
         testID="reply-work-toggle"
       >
-        {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={16} tone="muted-foreground" />}
+        <View class="w-(--space-5) items-center justify-center">
+          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
+        </View>
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
           {running() ? tr('chat.work_running') : tr('chat.work_done')}
         </Text>
@@ -406,7 +423,9 @@ function WorkLine(props: { m: Message; steps: Step[] }) {
         class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-2) pr-(--space-3) hover:bg-accent"
         testID="reply-work-toggle"
       >
-        {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={16} tone="muted-foreground" />}
+        <View class="w-(--space-5) items-center justify-center">
+          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
+        </View>
         <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
           {running() ? nowDoing(props.steps) : [tr('chat.work_done'), workSummary(props.m, props.steps)].filter(Boolean).join(' · ')}
         </Text>
