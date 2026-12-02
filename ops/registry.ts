@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
-import { contactSheet, PRESETS, type Progress } from './render.ts';
+import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -241,6 +241,66 @@ const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
+
+const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
+/** n frames spread over from..to (both ends in), or its middle for one. */
+const spread = (from: number, to: number, n: number) =>
+  n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
+/** look: what is asked for as one image (lookSheet), and the frames in it. */
+async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number }[] }> {
+  const [cols, rows] = String(i.grid ?? '2x2')
+    .split('x')
+    .map(Number);
+  const n = cols * rows;
+  const one = i.t !== undefined;
+  const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+  const ref: string | undefined = i.reference ?? e?.reference;
+  let files: Still[];
+  let name: string;
+  if (ref) {
+    // a reference: its own seconds (or frames), at t, across from/to, or across all of it
+    const r = probeReference(ctx.project.dir, ref);
+    const sec = (v: number | string) => MG.toFrames(v, r.fps) / r.fps;
+    const region = e?.region;
+    const at = one
+      ? [sec(i.t)]
+      : i.from !== undefined || i.to !== undefined || e?.from !== undefined || e?.t !== undefined
+        ? (() => {
+            const a = i.from !== undefined ? sec(i.from) : (e?.from ?? e?.t ?? 0);
+            const b = i.to !== undefined ? sec(i.to) : (e?.to ?? e?.t ?? r.duration);
+            return a === b ? [a] : spread(a * r.fps, Math.min(b, r.duration) * r.fps - 1, n).map((f) => f / r.fps);
+          })()
+        : spread(0, r.duration * r.fps - 1, n).map((f) => f / r.fps);
+    name = path.basename(ref);
+    files = at.map((t) => {
+      const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
+      referenceFrame(ctx.project.dir, ref, t, file, { region });
+      return { frame: Math.round(t * r.fps), t, file };
+    });
+  } else if (i.component) {
+    const p = (await OPS.preview_component.run(ctx, { tag: i.component, frames: one ? 1 : n, theme: i.theme ?? 'light' })) as {
+      frames: { frame: number; t: number; file: string }[];
+    };
+    name = i.component;
+    files = p.frames.map((f) => ({ ...f, file: path.resolve(ctx.project.dir, f.file) }));
+  } else {
+    // a composition or an asset, or the one an example judged
+    const tg: In = { ...i, composition: i.composition ?? e?.composition, asset: i.asset ?? e?.asset };
+    if (e && !one && i.from === undefined && i.to === undefined) {
+      if (e.t !== undefined) tg.t = e.t;
+      else if (e.from !== undefined) Object.assign(tg, { from: e.from, to: e.to ?? e.from });
+    }
+    needTarget(tg);
+    const rg = range(ctx, tg);
+    const frames = tg.t !== undefined ? [toFrame(ctx, tg, tg.t)] : spread(rg.fromFrame, rg.toFrame - 1, n);
+    name = (tg.asset || tg.composition) + langSuffix(i);
+    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name) });
+  }
+  const span = files.length === 1 ? `f${files[0].frame}` : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const file = lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
+  return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
+}
 
 /** Bytes under a file or folder. */
 const sizeOf = (f: string): number => {
@@ -4500,6 +4560,34 @@ export const OPERATIONS: Operation[] = [
       );
       return files.map((f) => ({ frame: f.frame, t: +f.t.toFixed(3), file: rel(ctx, f.file) }));
     },
+  },
+  {
+    name: 'look',
+    idempotent: true,
+    fr: 'FR4',
+    description:
+      'See a composition, asset, reference video, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        component: { type: 'string', description: 'Component tag' },
+        example: { type: 'string', description: 'Judged example id' },
+        t: S.time,
+        from: S.time,
+        to: S.time,
+        element: S.element,
+        grid: { enum: GRIDS, default: '2x2', description: 'Columns x rows' },
+        max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
+        theme: S.theme,
+        lang: S.lang,
+      },
+    },
+    positional: ['composition', 't'],
+    image: true,
+    run: (ctx, i) => look(ctx, i),
   },
   {
     name: 'sheet',
