@@ -18,6 +18,8 @@ import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
+import { toFrames } from '../core/core.ts';
+import type { Time } from '../core/types.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -207,45 +209,98 @@ export class Chats {
     );
   }
 
-  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text. */
-  compose(c: Chat, m: Message): string {
+  /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text.
+   * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
+   * (they were for that turn; the model reads what is current from the latest message and its tools). */
+  compose(c: Chat, m: Message, brief = false): string {
     const parts: string[] = [];
-    if (m.skill) {
-      const s = this.skills().find((x) => x.name === m.skill);
-      if (!s) throw new Error(`unknown skill "/${m.skill}"`);
-      parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
-    } else if (m.refs?.some((r) => r.kind === 'site')) {
+    const skill = m.skill ?? (m.refs?.some((r) => r.kind === 'site') ? 'site-promo' : undefined);
+    if (skill) {
+      const s = this.skills().find((x) => x.name === skill);
+      if (!s && m.skill) throw new Error(`unknown skill "/${m.skill}"`);
       // a website @-mentioned with no skill asks for its promo
-      const s = this.skills().find((x) => x.name === 'site-promo');
-      if (s) parts.push(`<skill name="${s.name}">\n${s.body}\n</skill>`);
+      if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
     for (const q of m.quotes ?? []) {
       if (q.kind === 'message') {
         const src = c.messages.find((x) => x.id === q.message);
         parts.push(`<quote from="${src?.role ?? 'unknown'}">${q.excerpt ?? src?.text ?? ''}</quote>`);
-      } else if (q.kind === 'moment')
+      } else if (q.kind === 'moment') {
+        const attrs = `composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}`;
         parts.push(
-          `<moment composition="${q.composition}" t="${q.t.toFixed(3)}"${q.to !== undefined ? ` to="${q.to.toFixed(3)}"` : ''}${q.region ? ` region="x ${Math.round(q.region.x)}, y ${Math.round(q.region.y)}, w ${Math.round(q.region.w)}, h ${Math.round(q.region.h)} (composition pixels)"` : ''}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`,
+          brief
+            ? `<moment ${attrs}${q.layers?.length ? ` layers="${q.layers.join(', ')}"` : ''}/>`
+            : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? []),
         );
-      else if (q.kind === 'note') {
+      } else if (q.kind === 'note') {
         const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
-        parts.push(
-          n
-            ? `<note id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}">${n.text}</note>`
-            : `<note id="${q.id}" composition="${q.composition}"/>`,
-        );
+        if (!n) parts.push(`<note id="${q.id}" composition="${q.composition}"/>`);
+        else {
+          const attrs = `id="${n.id}" composition="${q.composition}" t="${n.t}"${n.to !== undefined ? ` to="${n.to}"` : ''}${n.layer ? ` layer="${n.layer}"` : ''} author="${n.author}" status="${n.status}"${n.review ? ` review="${n.review}"` : ''}${n.attempts?.length ? ` attempts="${n.attempts.length}"` : ''}`;
+          parts.push(brief ? `<note ${attrs}>${n.text}</note>` : this.pointed('note', attrs, q.composition, n.t, n.layer ? [n.layer] : [], n.text));
+        }
       } else {
         const e = new Library(this.project).examples().find((x) => x.id === q.id);
         parts.push(e ? `<example ${exampleAttrs(e)}>${e.note}</example>` : `<example id="${q.id}"/>`);
       }
     }
-    for (const r of m.refs ?? []) parts.push(this.describeRef(r));
+    for (const r of m.refs ?? [])
+      parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     parts.push(m.text);
     return parts.join('\n\n');
   }
 
+  /** A moment or note with where it is in the document: its scene and, for each layer the person pointed at, the
+   * layer as it is now and its JSON Patch path, so the agent can change it without reading the whole composition.
+   * Without layers, the scene's layer ids. */
+  private pointed(tag: string, attrs: string, composition: string, t: number, layers: string[], text = ''): string {
+    let where = '';
+    let body = '';
+    try {
+      const doc = this.project.get('compositions', composition);
+      const scenes = doc.scenes ?? [];
+      const fps = doc.meta?.fps ?? 30;
+      const sec = (v: Time) => toFrames(v, fps, doc.meta?.bpm) / fps;
+      const sc = scenes.find((x) => t >= sec(x.start) && t < sec(x.end)) ?? scenes.at(-1);
+      if (sc) where = ` scene="${sc.id}" scene-time="${(t - sec(sc.start)).toFixed(3)}"`;
+      const found = this.layerBlocks(doc, layers);
+      body = found.map((b) => '\n  ' + b).join('');
+      if (!layers.length && sc) where += ` layers-in-scene="${(sc.layers ?? []).map((l) => l.id).join(', ')}"`;
+      else if (found.length < layers.length) where += ` layers="${layers.join(', ')}"`;
+    } catch {
+      if (layers.length) where = ` layers="${layers.join(', ')}"`;
+    }
+    return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
+  }
+
+  /** Each named layer of a composition as it is now: its scene, JSON Patch path and fields, and what it takes from its
+   * asset (which set_props merges over). Layers not in the composition are left out. */
+  private layerBlocks(doc: { scenes?: { id: string; layers?: { id: string }[] }[] }, ids: string[]): string[] {
+    const scenes = doc.scenes ?? [];
+    return ids.flatMap((want) =>
+      scenes.flatMap((x, si) =>
+        (x.layers ?? []).flatMap((l, li) => {
+          if (l.id !== want) return [];
+          const { id, ...fields } = l as { id: string } & Record<string, unknown>;
+          let json = JSON.stringify(fields);
+          if (json.length > 1500) json = json.slice(0, 1500) + '…';
+          let asset = '';
+          if (typeof fields.use === 'string')
+            try {
+              const a = this.project.get('assets', fields.use) as { type?: string; props?: unknown; motion?: unknown };
+              const own = JSON.stringify({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) });
+              asset = `\n    <asset name="${fields.use}" type="${a.type ?? ''}">${own.length > 600 ? own.slice(0, 600) + '…' : own}</asset>\n  `;
+            } catch {
+              // a component or a missing asset: the layer says what it uses
+            }
+          return [`<layer id="${id}" scene="${x.id}" path="/scenes/${si}/layers/${li}">${json}${asset}</layer>`];
+        }),
+      ),
+    );
+  }
+
   /** One @-mention as the agent reads it: what it is, and what is known about it (its judged examples first). */
-  private describeRef(r: Ref): string {
+  private describeRef(r: Ref, composition?: string): string {
     const tag = r.focus ? 'looking-at' : 'mention';
     const esc = (x: string) => x.replace(/"/g, "'");
     const lib = new Library(this.project);
@@ -341,6 +396,12 @@ export class Chats {
         if (code)
           return `<${tag} kind="rule" id="${code.id}" from="lint/${code.id}.ts" lint="project/${code.id}" path="${esc(code.file)}">${code.description}</${tag}>`;
       }
+      if (r.kind === 'layer' && (r.composition ?? composition)) {
+        // a layer the person pointed at, as it is now, so it can be changed straight away
+        const of = (r.composition ?? composition)!;
+        const [block] = this.layerBlocks(this.project.get('compositions', of), [r.id]);
+        if (block) return `<${tag} kind="layer" composition="${of}">\n  ${block}\n</${tag}>`;
+      }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -357,16 +418,43 @@ export class Chats {
   private codeNote(): string {
     const all = codebases(this.project.config);
     if (!all.length) return '';
-    return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source, not from a guess: read its design tokens and components with your own file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code"> is a file the person pointed at, a <mention kind="code-folder"> a folder, a <mention kind="codebase"> a whole codebase (with its token files): read them first. Never change files in a codebase.`;
+    return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source: read its tokens and components with your file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code">, "code-folder" or "codebase" is what the person pointed at: read it first. Never change files in a codebase.`;
   }
 
+  /** The standing instructions of a turn: how to work, kept short, plus a paragraph for each kind of thing the
+   * conversation has pointed at (a site, a rule, a reference, linked code) only once it has. */
   system(c: Chat): string {
-    return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to make a promo of (the site-promo skill): what it sells and says, rebuilt from its own elements (an html layer takes a <part> or <element> html: the real markup, styles and fonts of that piece of the page) and words, its fonts usable by name in a text layer's font when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object). A <mention kind="rule"> is one of the project's lint rules (taste/<id>): the feature it measures and its bound, why, and the good and bad cases it must keep telling apart; to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is a rule written as code: read and change it with your file tools at its path, then check_lint_rule.
-${this.codeNote()}
-${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
-Vague feedback on a look ("颜色有点土", "感觉廉价", "太挤了") is not the end of it: most of it can be measured. Run list_features with their words (and the composition) to see which colour or layout features the words point at and their values now; ask the person which one they mean in plain words (too grey? too dark? the hue?), offering the two or three likeliest; then make two or three variants that change only that feature (copies of the composition, as list_features says how), let them compare, and record the choice with pick_variant. After a few picks run distill and offer its top proposal as a rule in their words, with its number ("彩度不低于 0.11"); write it with accept_rule only when they agree. When a standard needs more than one bound on one feature (a share of the frame in a colour, a relation between layers or scenes, something measured on the painted pixels), write it as code: put the module at lint/<id>.ts with your own file tools, then check_lint_rule { id } (it says why it does not load or run, and what it finds now); it then runs on every lint like the built-in rules, and every edit of an asset or composition answers with what lint finds (lint in the result). Taste that nothing measurable captures stays a note.
-When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When a change answers feedback (a note or mark the person pointed at, or one in the trail), name it: pass feedback: [its id] on every operation that makes that change, so the person sees which feedback each change is for; when they keep the change it joins the feedback's record and they mark the feedback resolved once it is fully fixed (a kept change can be partial; if it stays open, it is not done yet), and when they take it back it opens again with their reason. Do not resolve feedback yourself. Say what each change is based on: before changing something, find what applies with search (feedback, lint and taste rules, earlier changes in the history: kind, words or #tag; hits are refs with one line each) and open only the few that matter with lookup; then pass basis: [the refs you followed] on the change (rule:…, feedback:…, commit:…, taste), so the person sees under the change what you read to make it this way. Name only what shaped the change, not everything you looked at. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
+    const refs = new Set(c.messages.flatMap((m) => (m.refs ?? []).map((r) => r.kind)));
+    const notes = c.composition ? this.openNotes(c.composition) : 0;
+    const parts = [
+      `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project only through MOGA's tools (they keep its history, its checks and the app in step); use your file tools to read code and to write lint/<id>.ts. Not every MOGA operation is loaded: load_tools lists the others.`,
+      c.composition ? `The person is looking at composition "${c.composition}"${notes ? ` (${notes} open feedback)` : ''}.` : '',
+      `Work quickly, in few steps. Most requests are one or two edits:
+1. Find it. The message says where: <moment>, <note>, <looking-at> and <mention> tags give the composition, scene, layer ids, times and, for a pointed layer, its current fields and patch path. Every scene and layer has an id; read more (get_composition, timeline, layers_at: which are on screen at a time) only for what the tags leave out. Do not call list_*, taste, search or features unless the request needs them.
+2. Change it. set_props or set_motion for one layer; patch_composition for several changes in one call; something new reuses an asset judged good (list_assets). Every edit answers with lint: fix what it reports, no separate lint call.
+3. Look once: still at the changed moment (it answers with image files; if you cannot see images, check with layers_at and lint instead of guessing from file names). Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+      `Feedback. When a composition has feedback, read its trail before changing it: every note's thread, each earlier fix and whether it was accepted. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. When a taste rule, feedback or an earlier change shaped a change, pass basis: [refs] (rule:…, feedback:…, commit:…, taste) with only those; search (then lookup) for them only when the request is about taste or earlier feedback.`,
+      `Vague taste ("颜色有点土", "太挤了") can be measured: list_features with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
+      refs.has('reference')
+        ? `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`
+        : '',
+      refs.has('site')
+        ? `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html layer takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`
+        : '',
+      refs.has('rule')
+        ? `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`
+        : '',
+      this.codeNote(),
+    ];
+    return parts.filter(Boolean).join('\n');
+  }
+  /** How much feedback is open on a composition (notes and bad marks the person has not settled). */
+  private openNotes(composition: string): number {
+    try {
+      return notesOf(this.project, composition).filter((n) => n.status === 'open').length;
+    } catch {
+      return 0;
+    }
   }
 
   /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
@@ -416,7 +504,7 @@ When the person says something is good or bad, record it with mark_example (scop
       : c.messages
           // a turn that failed taught the model nothing: leave it and its question out
           .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
-          .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m) : m.text}\n</${m.role}>`)
+          .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m, true) : m.text}\n</${m.role}>`)
           .join('\n');
     const reply: Message = {
       id: newId('m'),

@@ -291,6 +291,16 @@ launcher.starting:
   de: 'Projekt wird erstellt…'
   fr: 'Création du projet…'
   pt: 'Criando o projeto…'
+launcher.back:
+  en: 'Back to %{name}'
+  zh: '回到 %{name}'
+  zh-Hant: '回到 %{name}'
+  ja: '%{name} に戻る'
+  ko: '%{name}(으)로 돌아가기'
+  es: 'Volver a %{name}'
+  de: 'Zurück zu %{name}'
+  fr: 'Retour à %{name}'
+  pt: 'Voltar para %{name}'
 launcher.tagline:
   en: 'Say one sentence to the AI and get a film. Pick a project to start.'
   zh: '和 AI 说一句话，做出一支片子。先选一个工程开始。'

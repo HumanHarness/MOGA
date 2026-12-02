@@ -202,15 +202,15 @@ review.mode_auto:
   fr: 'Auto'
   pt: 'Automático'
 review.mode_label:
-  en: 'Agent changes: approve each, or auto-approve'
-  zh: 'Agent 的改动：逐项同意，还是自动同意'
-  zh-Hant: 'Agent 的改動：逐項同意，還是自動同意'
-  ja: 'Agent の変更：1 件ずつ承認するか、自動承認するか'
-  ko: 'Agent의 변경: 하나씩 수락할지, 자동으로 수락할지'
-  es: 'Cambios del agente: aprobar uno a uno o automáticamente'
-  de: 'Änderungen des Agenten: einzeln oder automatisch annehmen'
-  fr: "Modifications de l'agent : approuver une à une ou automatiquement"
-  pt: 'Mudanças do agente: aprovar uma a uma ou automaticamente'
+  en: 'Agent changes and questions: approve each, or auto-approve'
+  zh: 'Agent 的改动和请求：逐项同意，还是自动同意'
+  zh-Hant: 'Agent 的改動和請求：逐項同意，還是自動同意'
+  ja: 'Agent の変更と確認：1 件ずつ承認するか、自動承認するか'
+  ko: 'Agent의 변경과 요청: 하나씩 수락할지, 자동으로 수락할지'
+  es: 'Cambios y preguntas del agente: aprobar uno a uno o automáticamente'
+  de: 'Änderungen und Fragen des Agenten: einzeln oder automatisch annehmen'
+  fr: "Modifications et questions de l'agent : approuver une à une ou automatiquement"
+  pt: 'Mudanças e pedidos do agente: aprovar um a um ou automaticamente'
 review.mode_review:
   en: 'Approve each'
   zh: '逐项同意'

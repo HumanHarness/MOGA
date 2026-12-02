@@ -1,4 +1,5 @@
-// The beta lock (FR13): the released app and the web version at app.trymoga.app open only for invited people. Until
+// The beta lock (FR13): the released desktop app opens only for invited people (the web version at app.trymoga.app is
+// open to anyone, unless built with VITE_MOGA_BETA=1). Until
 // this computer holds a beta pass (`beta`), a screen over the whole window takes an invite code and an email
 // (`beta_redeem`), asks a new member who they are when the code needs it, and lets anyone without a code join the
 // waitlist from here (`beta_apply`). Settings › Beta shows the pass and the member's own invite codes to give on
@@ -27,10 +28,10 @@ export type BetaStatus = {
 };
 export type Invite = { code: string; link: string; state: 'available' | 'used'; usedBy: string | null; usedAt: number | null };
 
-// web/src/boot.ts marks a production build of the web version; the desktop app's release has a version, a development run none
+// web/src/boot.ts marks a web build that asks (VITE_MOGA_BETA=1); the desktop app's release has a version, a development run none
 type Page = { mogaBeta?: boolean; top?: Page | null };
 const page = ((globalThis as Page).top ?? globalThis) as Page;
-/** This build asks for an invite code: the released desktop app, the web version at app.trymoga.app, or a test that turned it on. */
+/** This build asks for an invite code: the released desktop app, a web build made with VITE_MOGA_BETA=1, or a test that turned it on. */
 export const betaBuild = signal(WEB ? !!page.mogaBeta : !!shellInfo()?.version);
 const forced = Storage.getItem('moga.beta')
   .then((v) => void (v === 'on' && betaBuild.set(true)))
@@ -659,7 +660,13 @@ export function BetaPage() {
     <>
       <If
         when={beta()?.unlocked}
-        else={<Card title={tr('beta.locked_title')} body={betaBuild() ? tr('beta.locked_body') : tr('beta.source_body')} testID="beta-status-card" />}
+        else={
+          <Card
+            title={tr('beta.locked_title')}
+            body={betaBuild() ? tr('beta.locked_body') : WEB ? tr('beta.web_body') : tr('beta.source_body')}
+            testID="beta-status-card"
+          />
+        }
       >
         <Card
           title={tr('beta.member', { name: beta()?.member?.name || beta()?.member?.email || '' })}
