@@ -14,14 +14,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
+import { checkTag, SOURCE_NAMES } from './package-format.ts';
 import type { ComponentSchema, Components, Doc, PropSchema, StageComponent } from '../core/types.ts';
 
-/** A custom element name: lowercase, at least one hyphen; m3e- belongs to the kit. */
-export const TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/;
-const RESERVED = /^(m3e-|moga-|annotation-xml$|color-profile$|font-face|missing-glyph$)/;
+export { checkTag, TAG } from './package-format.ts';
 const TYPES = new Set(['number', 'string', 'boolean', 'array']);
 /** The element's source, in the order one is looked for (a folder has one). */
-export const SOURCES = ['component.tsx', 'component.ts', 'component.jsx', 'component.js'] as const;
+export const SOURCES = SOURCE_NAMES;
 export type SourceName = (typeof SOURCES)[number];
 
 export const componentsDir = (projectDir: string) => path.join(projectDir, 'components');
@@ -37,11 +36,6 @@ export const componentPaths = (projectDir: string, tag: string) => [
   `components/${tag}/${componentFiles(projectDir, tag).name ?? 'component.js'}`,
   `components/${tag}/schema.json`,
 ];
-
-export function checkTag(tag: string): void {
-  if (!TAG.test(tag || '')) throw new Error(`invalid component name "${tag}": lowercase letters and digits with at least one hyphen, e.g. price-ticker`);
-  if (RESERVED.test(tag)) throw new Error(`"${tag}" is reserved (m3e- names are the kit's)`);
-}
 
 /** A props schema made whole and checked: every prop has a known type; a keyframed prop is a number. */
 export function checkSchema(tag: string, raw: unknown): ComponentSchema {

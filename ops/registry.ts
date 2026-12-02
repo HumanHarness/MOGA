@@ -52,6 +52,7 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
+import * as hub from './hub.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -815,17 +816,33 @@ export const OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
         to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        preview: { type: 'boolean', default: true, description: 'Put light and dark contact sheets in it (preview_component), shown on its card' },
       },
     },
     positional: ['tag', 'version'],
-    run: (ctx, i) => {
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, i as packages.PackOptions);
+    run: async (ctx, i) => {
+      const warnings: string[] = [];
+      let previews: Record<string, Uint8Array> | undefined;
+      if (i.preview !== false)
+        try {
+          const pv = (await registry.run('preview_component', { tag: i.tag, theme: 'both', frames: 6 }, ctx)) as {
+            sheets: Record<string, string>;
+            errors: string[];
+          };
+          if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
+          previews = Object.fromEntries(
+            Object.entries(pv.sheets).map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]),
+          );
+        } catch (e) {
+          warnings.push(`packed without a preview: ${(e as Error).message}`);
+        }
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, packages.fileName(manifest));
       fs.writeFileSync(file, bytes);
       const { files, ...m } = manifest;
-      return { file, bytes: bytes.length, ...m, files: Object.keys(files) };
+      return { file, bytes: bytes.length, ...m, files: Object.keys(files), previews: Object.keys(previews ?? {}), ...(warnings.length ? { warnings } : {}) };
     },
   },
   {
@@ -863,6 +880,79 @@ export const OPERATIONS: Operation[] = [
       "The component packages imported into this project (moga.json packages), by tag: name, version, hash, the address it came from, and whether its folder was changed here since (modified: it is the project's own from then on) or is gone (missing).",
     input: { type: 'object', properties: {} },
     run: (ctx) => packages.packageStatus(ctx.project),
+  },
+  {
+    name: 'hub_search',
+    fr: 'FR1',
+    description:
+      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, the newest. Each result: name, tag, title, description, version, size, imports, preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
+    input: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 } } },
+    positional: ['query'],
+    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30),
+  },
+  {
+    name: 'hub_info',
+    fr: 'FR1',
+    description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.info(i.name),
+  },
+  {
+    name: 'hub_import',
+    fr: 'FR1',
+    description:
+      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
+    },
+    positional: ['name'],
+    run: (ctx, i) => hub.importFromHub(ctx.project, i.name, { as: i.as, replace: i.replace }),
+  },
+  {
+    name: 'hub_outdated',
+    fr: 'FR1',
+    description:
+      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => hub.outdated(ctx.project),
+  },
+  {
+    name: 'hub_publish',
+    fr: 'FR1',
+    description:
+      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import. A version once published never changes: publish a new version instead. Needs MOGA_HUB_TOKEN for now.',
+    input: {
+      type: 'object',
+      required: ['tag', 'version'],
+      properties: {
+        tag: { type: 'string' },
+        version: { type: 'string' },
+        name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        preview: { type: 'boolean', default: true },
+      },
+    },
+    positional: ['tag', 'version'],
+    run: async (ctx, i) => {
+      const packed = (await registry.run('pack_component', i, ctx)) as { file: string; warnings?: string[] };
+      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
+      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}) };
+    },
+  },
+  {
+    name: 'hub_yank',
+    fr: 'FR1',
+    description:
+      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Needs MOGA_HUB_TOKEN.',
+    input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
+    positional: ['name', 'reason'],
+    run: (_ctx, i) => hub.yank(i.name, i.reason),
   },
   {
     name: 'taste',
