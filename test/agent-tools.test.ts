@@ -5,7 +5,7 @@ import { apiTurn, RETRY } from '../agent/api-chat.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { unquoteJson } from '../ops/registry.ts';
+import { registry, unquoteJson } from '../ops/registry.ts';
 import { applyPatch, Project } from '../ops/project.ts';
 import { hexOf } from '../ops/code-rules.ts';
 
@@ -108,4 +108,11 @@ test("a code rule's colour helpers take a pixel as frames give it", () => {
   assert.equal(hexOf([26, 115, 232, 255]), '#1a73e8');
   assert.equal(hexOf('#ffffff'), '#ffffff');
   assert.throws(() => hexOf(42 as unknown as string), /hex string .* or a pixel/);
+});
+
+test('an invalid input says each field once, with the values an enum allows', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-in-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
+  const ctx = { project: new Project(dir) } as never;
+  await assert.rejects(registry.runOp('search', { q: 'x', kind: 'feedbak' }, ctx), /kind must be one of .*"rule".*, or must be array$/);
 });

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ValidateFunction } from 'ajv';
+import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
@@ -33,7 +33,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
-import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
@@ -1888,7 +1888,7 @@ export const OPERATIONS: Operation[] = [
       properties: {
         q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
         kind: {
-          anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
+          anyOf: [{ enum: [...SEARCH_KINDS, 'feedback'] }, { type: 'array', items: { enum: [...SEARCH_KINDS, 'feedback'] } }],
           description: 'One kind, or a list of kinds',
         },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
@@ -1926,7 +1926,8 @@ export const OPERATIONS: Operation[] = [
         scores?: Record<string, number>;
         ref?: string;
       };
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      // feedback is what refs call an example (feedback:<id>)
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat().map((k: string) => (k === 'feedback' ? 'example' : k)));
       const want = (k: string) => !kinds || kinds.has(k);
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
@@ -2845,14 +2846,29 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['id', 'rule'],
-      properties: { id: { type: 'string' }, rule: { type: 'string', description: 'Rule id, e.g. layout/collision' }, how: { type: 'string' } },
+      properties: {
+        id: { type: 'string' },
+        rule: { type: 'string', description: 'Rule id: built-in (layout/collision), taste/<id> or project/<id> (a code rule)' },
+        how: { type: 'string' },
+      },
     },
     positional: ['id', 'rule'],
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const e = lib.example(i.id);
       if (e.verdict !== 'bad') throw new Error(`example ${e.id} is good; only bad examples are guarded`);
-      if (!RULES[i.rule]) throw new Error(`unknown rule "${i.rule}". A lesson needs a rule first: add it, then guard the example with it.`);
+      // a built-in rule, the project's taste rule (taste/<id>) or code rule (project/<id>); a bare id names the project's
+      const bare = String(i.rule).replace(/^(taste|project)\//, '');
+      const tasteRule = ctx.project.taste().rules.some((r) => r.id === bare);
+      const codeRule = CODE_RULE_ID.test(bare) && fs.existsSync(ruleFile(ctx.project, bare));
+      if (!RULES[i.rule]) {
+        if (!i.rule.startsWith('project/') && tasteRule) i.rule = `taste/${bare}`;
+        else if (!i.rule.startsWith('taste/') && codeRule) i.rule = `project/${bare}`;
+        else
+          throw new Error(
+            `unknown rule "${i.rule}". A lesson needs a rule first: add it (accept_rule for a taste rule, lint/<id>.ts and check_lint_rule for a code rule), then guard the example with it.`,
+          );
+      }
       const proof = await proveGuard(ctx, e, i.rule);
       if (proof.caught) lib.save({ ...e, guard: { rule: i.rule, ...(i.how ? { how: i.how } : {}) } });
       return proof;
@@ -4281,7 +4297,11 @@ export const OPERATIONS: Operation[] = [
       },
     },
     positional: ['ref'],
-    run: (ctx, i) => (Array.isArray(i.ref) ? i.ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, i.ref)),
+    run: (ctx, i) => {
+      // a list sent as its JSON text is the list
+      const ref = typeof i.ref === 'string' && /^\s*\[/.test(i.ref) ? (unquoteJson({ ref: i.ref })?.ref ?? i.ref) : i.ref;
+      return Array.isArray(ref) ? ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, ref);
+    },
   },
   {
     name: 'pending_changes',
@@ -4511,6 +4531,22 @@ function commitOf(ctx: Context, op: string, i: In) {
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
+/** Ajv's errors in words a model fixes from: one line per field, an enum with its allowed values, and an anyOf
+ * (one value or a list) said once rather than as each branch's failure. */
+export function inputErrors(errors: ErrorObject[] | null | undefined): string {
+  const by = new Map<string, string[]>();
+  for (const e of errors ?? []) {
+    const at = e.instancePath ? e.instancePath.slice(1).replace(/\//g, '.') : 'input';
+    const said =
+      e.keyword === 'enum'
+        ? `must be one of ${(e.params as { allowedValues: unknown[] }).allowedValues.map((v) => JSON.stringify(v)).join(', ')}`
+        : e.keyword === 'anyOf'
+          ? ''
+          : (e.message ?? e.keyword);
+    if (said && !(by.get(at) ?? []).includes(said)) by.set(at, [...(by.get(at) ?? []), said]);
+  }
+  return [...by].map(([at, said]) => `${at} ${said.join(', or ')}`).join('; ') || ajv.errorsText(errors);
+}
 /** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
  * schema wants a list made a list of one, or null when there is none. */
 export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown }> }): In | null {
@@ -4586,7 +4622,7 @@ export const registry = {
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     let i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) {
-      const why = `invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`;
+      const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
       const fixed = unquoteJson(i, op.input as { properties?: Record<string, { type?: unknown }> });
       if (!fixed || !op.validate!(fixed)) throw new Error(why);
