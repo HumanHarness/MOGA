@@ -15,7 +15,7 @@ import { download, reveal } from './export';
 import { info, showLauncher, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped, scopeEffect } from '../scope';
+import { here, perScope, scoped, scopeEffect } from '../scope';
 import { spot } from '../ui/spot';
 import { moved, openProject, windowOf } from '../windows';
 
@@ -34,9 +34,17 @@ export function resetProjects() {
   problem.set('');
 }
 
+const asked = perScope(() => ({ n: 0 }));
+/** Lists the projects; only the newest ask's answer is kept (an older one, from the server the window started with
+ * before the one in Storage was read, can land after it). */
 const load = () => {
   const set = all.set;
-  return op<ProjectEntry[]>('list_projects').then(set, () => set([]));
+  const own = asked();
+  const n = ++own.n;
+  return op<ProjectEntry[]>('list_projects').then(
+    (r) => n === own.n && set(r),
+    () => n === own.n && set([]),
+  );
 };
 scopeEffect(() => {
   info(); // the list's opened order changes when a project opens

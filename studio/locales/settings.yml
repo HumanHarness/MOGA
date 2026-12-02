@@ -121,6 +121,46 @@ settings.back:
   de: 'Zurück zum Arbeitsbereich'
   fr: "Retour à l'espace de travail"
   pt: 'Voltar ao espaço de trabalho'
+settings.camera:
+  en: 'Camera panel'
+  zh: '摄像头面板'
+  zh-Hant: '攝影機面板'
+  ja: 'カメラパネル'
+  ko: '카메라 패널'
+  es: 'Panel de cámara'
+  de: 'Kamera-Panel'
+  fr: 'Panneau caméra'
+  pt: 'Painel da câmera'
+settings.camera_body:
+  en: "A panel with a camera's live picture that you can drag anywhere, to put yourself in a screen recording while you show MOGA. It only shows the picture and records nothing."
+  zh: '一个显示摄像头实时画面的面板，可以拖到任何位置，录屏介绍 MOGA 时把自己也录进去。它只显示画面，不会录制。'
+  zh-Hant: '一個顯示攝影機即時畫面的面板，可以拖到任何位置，錄影介紹 MOGA 時把自己也錄進去。它只顯示畫面，不會錄製。'
+  ja: 'カメラのライブ映像を映すパネル。どこへでもドラッグでき、MOGA を紹介する画面録画に自分も映せます。映すだけで、録画はしません。'
+  ko: '카메라 실시간 화면을 보여 주는 패널입니다. 어디로든 끌어다 놓을 수 있어 MOGA를 소개하는 화면 녹화에 자신도 담을 수 있습니다. 화면만 보여 주고 녹화는 하지 않습니다.'
+  es: 'Un panel con la imagen en directo de una cámara que puedes arrastrar a cualquier sitio, para salir tú en una grabación de pantalla mientras muestras MOGA. Solo muestra la imagen; no graba nada.'
+  de: 'Ein Panel mit dem Live-Bild einer Kamera, das du überallhin ziehen kannst, damit du in einer Bildschirmaufnahme zu sehen bist, während du MOGA zeigst. Es zeigt nur das Bild und nimmt nichts auf.'
+  fr: "Un panneau avec l'image en direct d'une caméra, à glisser où vous voulez, pour apparaître dans un enregistrement d'écran pendant que vous présentez MOGA. Il affiche seulement l'image et n'enregistre rien."
+  pt: 'Um painel com a imagem ao vivo de uma câmera que você pode arrastar para qualquer lugar, para aparecer numa gravação de tela enquanto mostra o MOGA. Ele só mostra a imagem e não grava nada.'
+settings.camera_off:
+  en: 'Off'
+  zh: '关'
+  zh-Hant: '關'
+  ja: 'オフ'
+  ko: '끔'
+  es: 'No'
+  de: 'Aus'
+  fr: 'Non'
+  pt: 'Não'
+settings.camera_on:
+  en: 'On'
+  zh: '开'
+  zh-Hant: '開'
+  ja: 'オン'
+  ko: '켬'
+  es: 'Sí'
+  de: 'An'
+  fr: 'Oui'
+  pt: 'Sim'
 settings.connect:
   en: 'Connections'
   zh: '连接'

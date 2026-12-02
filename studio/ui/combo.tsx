@@ -21,10 +21,18 @@ export function Combo(props: {
   empty: string;
   /** Below the rows, given how many match what is typed: how many there are, or that they are still coming. */
   footer?: (shown: number) => string;
+  /** A row that makes a new item from what is typed, when no title is exactly that (adding a tag of one's own). */
+  create?: (query: string) => ComboItem | null;
   testID?: string;
 }) {
   const query = signal('');
   const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
+  // the items, and the row that makes a new one from what is typed
+  const all = (): ComboItem[] => {
+    const q = query().trim();
+    const made = q && props.create && !props.items.some((i) => i.title.toLowerCase() === q.toLowerCase()) ? props.create(q) : null;
+    return made ? [...props.items, made] : props.items;
+  };
   const chosen = () => props.items.find((i) => i.value === props.value);
   const branded = () => props.items.some((i) => i.brand);
   // the rows the list shows: titles holding what is typed, as the combobox filters them
@@ -38,7 +46,7 @@ export function Combo(props: {
   return (
     <View ref={at}>
       <Combobox
-        items={props.items.map((i) => ({ value: i.value, title: searched(i) }))}
+        items={all().map((i) => ({ value: i.value, title: searched(i) }))}
         value={props.value ? [props.value] : []}
         onChange={({ value }) => {
           const v = value[0];
@@ -65,7 +73,7 @@ export function Combo(props: {
         listClass="max-h-80"
         itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container disabled:opacity-40"
         renderItem={(e) => {
-          const item = props.items[e.index];
+          const item = all()[e.index];
           return (
             <View class="flex-row items-center gap-(--space-3)">
               {branded() ? <BrandIcon brand={item?.brand} size={18} /> : null}

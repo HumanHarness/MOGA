@@ -28,6 +28,7 @@ import { SettingsScreen, settingsOpen } from './features/settings';
 import { watchForUpdates } from './features/update';
 import { Rail } from './features/rail';
 import { loadPlugins } from './features/plugins';
+import { loadCamera } from './features/camera';
 import {
   dockBack,
   dragAt,
@@ -322,6 +323,7 @@ const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-
 async function start(first: Win) {
   bindShortcuts();
   watchForUpdates();
+  void loadCamera();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   const id = await Storage.getItem('moga.project').catch(() => null);
   try {

@@ -29,6 +29,7 @@ test('a project opens in a window of its own, and comes back at the next launch'
   expect(JSON.parse(app.storage()['moga.windows'] ?? '[]')).toEqual([win!.slice('project-'.length)]);
 
   // opening it again from this window brings its window forward: no second one
+  await app.waitFor(`label:打开工程 ${name}`, { timeout: 10000 });
   await app.press(`label:打开工程 ${name}`);
   await app.wait(300);
   expect(projectWindows(app.windowIds())).toEqual([win]);

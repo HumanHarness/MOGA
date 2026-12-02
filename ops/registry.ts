@@ -50,7 +50,15 @@ import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
 import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
-import { apply as betaApply, betaStatus, invites as betaInvites, redeem as betaRedeem, signOut as betaSignOut } from './beta.ts';
+import {
+  apply as betaApply,
+  betaStatus,
+  invites as betaInvites,
+  redeem as betaRedeem,
+  signOut as betaSignOut,
+  relatedTags as betaRelatedTags,
+  tags as betaTags,
+} from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
@@ -3216,21 +3224,55 @@ export const OPERATIONS: Operation[] = [
     name: 'beta_apply',
     fr: 'FR13',
     description:
-      "Join the MOGA beta waitlist for someone without an invite code: who they are and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
+      "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
     input: {
       type: 'object',
-      required: ['email', 'name', 'about', 'useCase'],
+      required: ['email', 'name', 'useCase'],
       properties: {
         email: { type: 'string' },
         name: { type: 'string' },
-        contact: { type: 'string', description: 'Another way to reach them (X, WeChat, Discord).' },
-        about: { type: 'string', description: 'Who they are.' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
+        platforms: {
+          type: 'array',
+          items: {
+            type: 'string',
+            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
+          },
+          description: 'Where they publish.',
+        },
+        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
+        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
+        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
         useCase: { type: 'string', description: 'What they want to make with MOGA.' },
         links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
         lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
       },
     },
-    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, about: i.about, useCase: i.useCase }),
+    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
+  },
+  {
+    name: 'beta_tags',
+    fr: 'FR13',
+    description:
+      'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
+    input: { type: 'object', properties: {} },
+    run: () => betaTags(),
+  },
+  {
+    name: 'beta_related_tags',
+    fr: 'FR13',
+    description:
+      'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
+    input: {
+      type: 'object',
+      required: ['id'],
+      properties: {
+        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
+        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
+      },
+    },
+    positional: ['id'],
+    run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
   },
   {
     name: 'beta_invites',
@@ -4385,6 +4427,8 @@ export const ANY_PROJECT = new Set([
   'beta',
   'beta_redeem',
   'beta_apply',
+  'beta_tags',
+  'beta_related_tags',
   'beta_invites',
   'beta_sign_out',
 ]);

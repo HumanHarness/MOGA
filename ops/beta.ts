@@ -144,8 +144,35 @@ export async function invites(): Promise<{ quota: number; codes: Invite[] }> {
   return call('GET', '/api/beta/invites', undefined, s.token);
 }
 
+export type Tag = { id: string; label: string; seed: boolean; count: number };
+/** The tags people chose for who they are, most chosen first, with how many chose each. A seeded tag (seed) is named by
+ * its id in the reader's language; a new one shows once three people chose it. */
+export async function tags(): Promise<{ tags: Tag[] }> {
+  return call('GET', '/api/beta/tags');
+}
+
+/** The tags most often chosen together with one tag (in the same application), most first: what the form suggests
+ * once that tag is chosen. Only tags that show; together is how many applications carry both. */
+export async function relatedTags(i: { id: string; limit?: number }): Promise<{ tags: (Tag & { together: number })[] }> {
+  return call('GET', `/api/beta/tags/${encodeURIComponent(i.id)}/related?limit=${i.limit ?? 6}`);
+}
+
 /** Joins the waitlist: solves the robot check here, then sends the application. */
-export async function apply(i: { email: string; name: string; contact?: string; about: string; useCase: string; links?: string; lang?: string }) {
+export async function apply(i: {
+  email: string;
+  name: string;
+  /** Who they are: tag ids from `tags`, or new labels. */
+  tags?: string[];
+  /** Where they publish (youtube, bilibili, douyin, …). */
+  platforms?: string[];
+  /** Where `contact` is: x, discord, wechat, telegram, xiaohongshu, line, qq or other. */
+  contactType?: string;
+  contact?: string;
+  about?: string;
+  useCase: string;
+  links?: string;
+  lang?: string;
+}) {
   const challenge = await call<{ off?: boolean; parameters?: unknown }>('GET', '/api/beta/challenge');
   let altcha: string | undefined;
   if (!challenge.off) {
@@ -155,6 +182,6 @@ export async function apply(i: { email: string; name: string; contact?: string; 
   }
   // web when MOGA runs in the tab (web/), desktop when it runs on the computer
   const source = 'document' in globalThis ? 'web' : 'desktop';
-  await call('POST', '/api/beta/apply', { contact: '', links: '', lang: 'zh', ...i, source, ...(altcha ? { altcha } : {}) });
+  await call('POST', '/api/beta/apply', { contact: '', about: '', links: '', lang: 'zh', ...i, source, ...(altcha ? { altcha } : {}) });
   return { ok: true as const, email: i.email };
 }

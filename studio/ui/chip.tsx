@@ -7,12 +7,15 @@ import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
 import { t as tr } from 'nsh/i18n';
 
-/** raised: neutral on a surface that is itself container-high, such as a floating card. */
-type ChipTone = 'neutral' | 'raised' | 'primary' | 'good' | 'bad';
+/** raised: neutral on a surface that is itself container-high, such as a floating card. secondary and tertiary: a quiet
+ * tint that sets a few chips apart from the rest (the tags a chosen one just brought up). */
+type ChipTone = 'neutral' | 'raised' | 'primary' | 'secondary' | 'tertiary' | 'good' | 'bad';
 const BOX: Record<ChipTone, string> = {
   neutral: 'bg-surface-container-high',
   raised: 'bg-surface-container-highest',
   primary: 'bg-primary-container',
+  secondary: 'bg-secondary-container',
+  tertiary: 'bg-tertiary-container',
   good: 'bg-good',
   bad: 'bg-bad',
 };
@@ -20,6 +23,8 @@ const TEXT: Record<ChipTone, string> = {
   neutral: 'text-foreground',
   raised: 'text-foreground',
   primary: 'text-on-primary-container',
+  secondary: 'text-on-secondary-container',
+  tertiary: 'text-on-tertiary-container',
   good: 'text-good-foreground',
   bad: 'text-bad-foreground',
 };
@@ -27,6 +32,8 @@ const ICON: Record<ChipTone, Tone> = {
   neutral: 'muted-foreground',
   raised: 'muted-foreground',
   primary: 'on-primary-container',
+  secondary: 'on-secondary-container',
+  tertiary: 'on-tertiary-container',
   good: 'good-foreground',
   bad: 'bad-foreground',
 };
@@ -34,6 +41,10 @@ const ICON: Record<ChipTone, Tone> = {
 export function Chip(props: {
   label: string;
   icon?: IconName;
+  /** A mark drawn before the label in its own colours instead of an icon (a platform's). */
+  mark?: JSX.Element;
+  /** A short figure after the label, quieter than it (how many people chose a tag). */
+  count?: string;
   tone?: ChipTone;
   selected?: boolean;
   onPress?: () => void;
@@ -51,12 +62,19 @@ export function Chip(props: {
         <View class="shrink-0">
           <Icon name={props.icon} size={16} tone={ICON[tone()]} />
         </View>
+      ) : props.mark ? (
+        <View class="shrink-0">{props.mark}</View>
       ) : null}
       <Text
         class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
       >
         {props.label}
       </Text>
+      {props.count ? (
+        <Text class={`shrink-0 text-(length:--type-label-medium) leading-(--type-label-medium-line) tabular-nums ${TEXT[tone()]} opacity-70`}>
+          {props.count}
+        </Text>
+      ) : null}
       {props.onRemove ? (
         <Button
           onPress={props.onRemove}
