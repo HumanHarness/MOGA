@@ -8,7 +8,7 @@ import { computed, effect, signal, Storage, Text, View, WebView, type WebViewRef
 import { Slider } from 'nsh/base';
 import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, lang, mode, playhead, playing, revision, timeline } from '../store';
-import { Chip } from '../ui/chip';
+import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
@@ -366,91 +366,117 @@ export function CompareControls() {
     playhead.set(stepMoment(here()));
   };
   return (
-    <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
-      {/* what is compared: the whole step (every change at once, the rest of the video around it), or one element */}
-      <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch">
-        <Chip label={tr('compare.whole_step')} icon="film" selected={whole()} onPress={toWhole} testID="compare-whole" />
-        <Chip label={tr('compare.one_element')} icon="focus" selected={!whole()} onPress={toElement} testID="compare-element" />
-      </View>
-      {/* a step that changed several compositions is seen one composition at a time, each whole */}
-      <If when={whole() && touched().length > 1}>
-        <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch">
-          {touched().map((c) => (
-            <Chip
-              label={c}
-              icon="clapperboard"
-              size="sm"
-              selected={target()?.composition === c}
-              onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c, instead: true })}
-              testID={`compare-composition-${c}`}
-            />
-          ))}
-        </View>
-      </If>
-      <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
-      <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
-      <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-      {/* the slider keeps its room in side by side too, so the chips and the list under them hold still */}
-      <View class="w-28" style={{ opacity: look() === 'side' ? 0 : 1, pointerEvents: look() === 'side' ? 'none' : 'auto' }}>
-        <If when={look() !== 'side'}>
-          <View class="w-full">
-            <Slider
-              value={split()}
-              min={0}
-              max={1}
-              step={0.01}
-              onChange={({ value }) => split.set(value as number)}
-              accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
-              class="h-8 justify-center"
-              trackClass="h-1 rounded-(--radius-full) bg-muted"
-              rangeClass="rounded-(--radius-full) bg-primary"
-              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-            />
-          </View>
+    <View class="gap-(--space-2) self-stretch" testID="compare-controls">
+      {/* what is compared: the whole step (every change at once, the rest of the video around it), or one element; a
+          step that changed several compositions is seen one composition at a time, each whole */}
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <ChipGroup testID="group-what">
+          <Chip label={tr('compare.whole_step')} icon="film" selected={whole()} onPress={toWhole} testID="compare-whole" />
+          <Chip label={tr('compare.one_element')} icon="focus" selected={!whole()} onPress={toElement} testID="compare-element" />
+        </ChipGroup>
+        <If when={whole() && touched().length > 1}>
+          <ChipGroup testID="group-composition">
+            {touched().map((c) => (
+              <Chip
+                label={c}
+                icon="clapperboard"
+                selected={target()?.composition === c}
+                onPress={() => openCompare({ from: target()!.from, to: target()!.to, title: target()!.title, composition: c, instead: true })}
+                testID={`compare-composition-${c}`}
+              />
+            ))}
+          </ChipGroup>
         </If>
       </View>
-      <If when={moved(unit())}>
-        <Chip
-          label={tr('compare.align_enter')}
-          icon="clock"
-          selected={align() === 'element'}
-          onPress={() => {
-            align.set('element');
-            // lined up by entrance: early in it, where the two ways of coming in still differ
-            const a = unit()?.after;
-            if (!a) return;
-            playing.set(false);
-            playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
-          }}
-          testID="align-element"
-        />
-        <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
-      </If>
-      <If when={whole() && shifted()}>
-        <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
-        <Chip
-          label={tr('compare.align_span')}
-          icon="clock"
-          selected={align() === 'span'}
-          onPress={() => {
-            align.set('span');
-            // lined up by the changes: from where they start
-            const a = spans().after;
-            if (!a) return;
-            playing.set(false);
-            playhead.set(a.from);
-          }}
-          testID="align-span"
-        />
-      </If>
-      <Chip label={tr('compare.labels')} icon={labels() ? 'eye' : 'eye-off'} selected={labels()} onPress={toggleLabels} testID="compare-labels" />
-      <Chip label={tr('chat.whole_frame')} icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
-      <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
-        <Chip label={tr('compare.solo')} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
-      </If>
-      <If when={target()?.asset}>
-        <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
-      </If>
+      {/* how the two are laid out: side by side, a wipe across one frame, or the old one over the new */}
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <ChipGroup testID="group-look">
+          <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
+          <Chip
+            label={tr('compare.wipe')}
+            icon="git-compare"
+            selected={look() === 'wipe'}
+            onPress={() => (look.set('wipe'), split.set(0.5))}
+            testID="look-wipe"
+          />
+          <Chip
+            label={tr('compare.onion')}
+            icon="layers"
+            selected={look() === 'onion'}
+            onPress={() => (look.set('onion'), split.set(0.5))}
+            testID="look-onion"
+          />
+        </ChipGroup>
+        {/* the slider keeps its room in side by side too, so the chips and the list under them hold still */}
+        <View class="w-28" style={{ opacity: look() === 'side' ? 0 : 1, pointerEvents: look() === 'side' ? 'none' : 'auto' }}>
+          <If when={look() !== 'side'}>
+            <View class="w-full">
+              <Slider
+                value={split()}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={({ value }) => split.set(value as number)}
+                accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
+                class="h-8 justify-center"
+                trackClass="h-1 rounded-(--radius-full) bg-muted"
+                rangeClass="rounded-(--radius-full) bg-primary"
+                thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+              />
+            </View>
+          </If>
+        </View>
+      </View>
+      {/* what each frame shows; how the two line up in time, when a change moved; and the tags in their corners */}
+      <View class="flex-row flex-wrap items-center gap-(--space-2)">
+        <ChipGroup testID="group-scope">
+          <Chip label={tr('chat.whole_frame')} icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
+          <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
+            <Chip label={tr('compare.solo')} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
+          </If>
+          <If when={target()?.asset}>
+            <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
+          </If>
+        </ChipGroup>
+        <If when={moved(unit()) || (whole() && shifted())}>
+          <ChipGroup testID="group-align">
+            <Chip label={tr('compare.align_clock')} icon="clock" selected={align() === 'clock'} onPress={() => align.set('clock')} testID="align-clock" />
+            <If when={moved(unit())}>
+              <Chip
+                label={tr('compare.align_enter')}
+                icon="clock"
+                selected={align() === 'element'}
+                onPress={() => {
+                  align.set('element');
+                  // lined up by entrance: early in it, where the two ways of coming in still differ
+                  const a = unit()?.after;
+                  if (!a) return;
+                  playing.set(false);
+                  playhead.set(a.enter + Math.max(0, a.at - a.enter) * 0.15);
+                }}
+                testID="align-element"
+              />
+            </If>
+            <If when={whole() && shifted()}>
+              <Chip
+                label={tr('compare.align_span')}
+                icon="clock"
+                selected={align() === 'span'}
+                onPress={() => {
+                  align.set('span');
+                  // lined up by the changes: from where they start
+                  const a = spans().after;
+                  if (!a) return;
+                  playing.set(false);
+                  playhead.set(a.from);
+                }}
+                testID="align-span"
+              />
+            </If>
+          </ChipGroup>
+        </If>
+        <Chip label={tr('compare.labels')} icon={labels() ? 'eye' : 'eye-off'} selected={labels()} onPress={toggleLabels} testID="compare-labels" />
+      </View>
     </View>
   );
 }
