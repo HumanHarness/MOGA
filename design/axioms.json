@@ -239,7 +239,7 @@
       "fr": "Let a person watch, scrub, judge and talk about a video.",
       "dp": "DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.",
       "level": 7,
-      "modules": ["app/src/", "studio/"],
+      "modules": ["app/src/", "studio/", "runtime/camera.html"],
       "dependsOn": ["DP1", "DP2", "DP6"]
     },
     {
