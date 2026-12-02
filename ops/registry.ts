@@ -14,7 +14,7 @@ import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
-import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -64,6 +64,11 @@ export type Operation = {
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
+/** The linked videos (absolute paths) a composition's video layers use. */
+const clipsOf = (d: Doc) =>
+  (d.scenes ?? []).flatMap((sc) =>
+    (sc.layers ?? []).filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src))).map((l) => path.resolve(String(l.props!.src))),
+  );
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 function sameBytes(a: string, b: string) {
   if (fs.statSync(a).size !== fs.statSync(b).size) return false;
@@ -639,7 +644,7 @@ export const OPERATIONS: Operation[] = [
     name: 'put_composition',
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document. Footage is a layer of type "video" (props src under media/, in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document. Footage is a layer of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
@@ -1732,6 +1737,54 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'missing_references',
+    fr: 'FR1',
+    description:
+      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video layers use each. Point the project at where one is now with relink_reference.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) =>
+      (ctx.project.config.references ?? [])
+        .map((r) => path.resolve(ctx.project.dir, r))
+        .filter((f) => !fs.existsSync(f))
+        .map((f) => ({
+          path: f,
+          name: path.basename(f),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.get('compositions', n) as Doc).includes(f)),
+        })),
+  },
+  {
+    name: 'relink_reference',
+    fr: 'FR1',
+    description:
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video layer that used from now use to. Returns the video as list_references does.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['from', 'to'],
+      properties: { from: { type: 'string', description: 'The old absolute path' }, to: { type: 'string', description: 'Where the video is now, absolute' } },
+    },
+    positional: ['from', 'to'],
+    run: async (ctx, i) => {
+      if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
+      const from = path.resolve(i.from);
+      if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
+      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference;
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.references = cfg.references;
+      for (const n of ctx.project.list('compositions'))
+        if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
+          mutateComposition(ctx, n, (d) => {
+            for (const sc of d.scenes ?? [])
+              for (const l of sc.layers ?? [])
+                if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
+          });
+      return r;
+    },
+  },
+  {
     name: 'clip_height',
     fr: 'FR1',
     description:
@@ -1779,14 +1832,18 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
         data: { type: 'string', description: 'The bytes, base64' },
-        path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
+        path: {
+          type: 'string',
+          description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
+        },
+        copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
         replace: { type: 'boolean', default: false },
       },
     },
@@ -1803,8 +1860,15 @@ export const OPERATIONS: Operation[] = [
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
       const media = mediaKind(base);
-      // a file on disk is copied as it is, never read whole into memory: an hour of video is several GB (a Buffer
-      // holds at most 2 GiB), and on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+      // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
+      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+      // missing_references says so and relink_reference points the project at it again.
+      if (media === 'video' && i.path && !i.data && !i.copy) {
+        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
+        return { kind: media, name: base, path: r.path };
+      }
+      // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
+      // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', base);
         const rel = path.relative(ctx.project.dir, f);

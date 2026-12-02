@@ -12,6 +12,13 @@ import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
+/**
+ * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
+ * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
+ * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
+ */
+const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
+const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
 type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
@@ -342,7 +349,7 @@ type Theme = 'light' | 'dark';
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
       if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
       const img = e.firstElementChild as HTMLImageElement;
-      const clip = String(p.src).replace(/^\//, '');
+      const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
       img.style.objectFit = String(p.fit || 'cover');
       let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
@@ -502,9 +509,7 @@ type Theme = 'light' | 'dark';
       },
       clips: () => [
         ...C.scenes.flatMap((s) =>
-          s.layers
-            .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
-            .map((l) => String(l.props.src).replace(/^\//, '') + '@' + C.meta.fps),
+          s.layers.filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src))).map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
         ),
         ...subs.flatMap((s) => s.clips()),
       ],
