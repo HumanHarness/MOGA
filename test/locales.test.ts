@@ -60,7 +60,7 @@ const em = (s: string) =>
   );
 const SLOTS: { what: string; keys: RegExp; ems: number }[] = [
   // the Control Rail: label-small under a 56px pill (プロジェクト and Bibliothek fit; フィードバック and Médiathèque do not)
-  { what: 'rail label', keys: /^(panel\.\w+|rail\.(search|settings|close))$/, ems: 6.3 },
+  { what: 'rail label', keys: /^(panel\.\w+|rail\.(home|search|settings|close))$/, ems: 6.3 },
   // Settings' section list
   { what: 'settings section', keys: /^settings\.section\.\w+$/, ems: 12 },
 ];

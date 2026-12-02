@@ -3,6 +3,7 @@ import messageSquare from '../icons/message-square.svg';
 import hash from '../icons/hash.svg';
 import folder from '../icons/folder.svg';
 import folderOpen from '../icons/folder-open.svg';
+import house from '../icons/house.svg';
 import pin from '../icons/pin.svg';
 import pinOff from '../icons/pin-off.svg';
 import folderPlus from '../icons/folder-plus.svg';
@@ -100,6 +101,7 @@ export const ICONS = {
   hash: hash,
   folder: folder,
   'folder-open': folderOpen,
+  house: house,
   pin: pin,
   'pin-off': pinOff,
   'folder-plus': folderPlus,

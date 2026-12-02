@@ -829,11 +829,17 @@ export async function stop() {
 }
 
 /** The start screen is showing (null until the launch has read whether it may: `moga.launcher` = `off` keeps it away,
- * as the tests do). It shows on every launch, and again from the projects panel. */
+ * as the tests do). It shows on every launch, and again from the rail's 全部工程 (or the projects panel). */
 export const launching = scoped<boolean | null>(null);
 // the first window's: a project window opened later starts on its project
 const first = here();
 void Storage.getItem('moga.launcher')
   .catch(() => null)
   .then((v) => launching.of(first).set(v !== 'off'));
-export const showLauncher = () => launching.set(true);
+/** The start screen was opened from the project this window works on: it offers the way back to it. */
+export const leftProject = scoped(false);
+export const showLauncher = () =>
+  batch(() => {
+    leftProject.set(!!info());
+    launching.set(true);
+  });

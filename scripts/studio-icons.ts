@@ -9,6 +9,7 @@ export const ICONS = [
   'hash',
   'folder',
   'folder-open',
+  'house',
   'pin',
   'pin-off',
   'folder-plus',
