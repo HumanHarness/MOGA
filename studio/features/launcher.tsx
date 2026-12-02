@@ -13,7 +13,7 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
 import { op, WEB, type EngineId, type ProjectEntry } from '../api';
-import { defaultEngine, engines, info, launching, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
+import { defaultEngine, engines, info, launching, leftProject, nextEngine, saveSettings, send, sendingTo, tell } from '../store';
 import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
@@ -281,6 +281,12 @@ function Page() {
   return (
     <Scroll class="flex-1" contentClass="flex-grow items-center justify-center px-(--space-6) py-(--space-10)" testID="launcher-scroll">
       <View class="w-full max-w-3xl gap-(--space-8)">
+        {/* left from a project: the way back to it, where the eye starts */}
+        <If when={leftProject() && info()}>
+          <View class="flex-row">
+            <Button variant="outlined" icon="chevron-left" label={tr('launcher.back', { name: info()!.name })} onPress={leave} testID="launch-back" />
+          </View>
+        </If>
         <View class="flex-row items-center gap-(--space-4)">
           <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
             <LogoMark size={40} playing={() => false} tone="on-primary-container" />

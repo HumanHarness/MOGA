@@ -41,6 +41,26 @@ rail.settings:
   de: 'Optionen'
   fr: 'Réglages'
   pt: 'Ajustes'
+rail.home:
+  en: 'Home'
+  zh: '全部工程'
+  zh-Hant: '全部專案'
+  ja: 'ホーム'
+  ko: '홈'
+  es: 'Inicio'
+  de: 'Start'
+  fr: 'Accueil'
+  pt: 'Início'
+rail.home_hint:
+  en: 'All projects: leave this one for the start screen'
+  zh: '全部工程：回到启动页，换一个工程或新建'
+  zh-Hant: '全部專案：回到啟動頁，換一個專案或新建'
+  ja: 'すべてのプロジェクト：スタート画面に戻る'
+  ko: '모든 프로젝트: 시작 화면으로 돌아가기'
+  es: 'Todos los proyectos: volver a la pantalla de inicio'
+  de: 'Alle Projekte: zurück zum Startbildschirm'
+  fr: "Tous les projets : retour à l'écran d'accueil"
+  pt: 'Todos os projetos: voltar à tela inicial'
 rail.search:
   en: 'Search'
   zh: '搜索'

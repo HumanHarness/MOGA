@@ -12,7 +12,7 @@ import { spot } from '../ui/spot';
 import { settingsOpen } from './settings';
 import { DownloadApp } from './download';
 import { WEB } from '../api';
-import { paletteOpen } from '../store';
+import { launching, paletteOpen, showLauncher } from '../store';
 import { isOpen, open, panels, toggleSide, type PanelDef } from '../panels';
 import { t as tr } from 'nsh/i18n';
 
@@ -73,6 +73,24 @@ export function Rail() {
         >
           <LogoMark size={26} playing={hovered} testID="rail-logo-mark" />
         </View>
+        {/* the way out of the project, to every project: in the primary colour, so it reads as an action and not a panel */}
+        <Press
+          ref={spot('rail-home', () => showLauncher)}
+          onPress={() => {
+            settingsOpen.set(false);
+            showLauncher();
+          }}
+          selected={!!launching()}
+          accessibilityLabel={tr('rail.home_hint')}
+          tooltip={tr('rail.home_hint')}
+          class="group mb-(--space-2) items-center gap-(--space-1) py-(--space-2)"
+          testID="rail-home"
+        >
+          <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
+            <Icon name="house" size={20} tone="primary" />
+          </View>
+          <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-semibold text-primary">{tr('rail.home')}</Text>
+        </Press>
         {/* the palette (Ctrl/⌘+K): find an asset, a composition, a panel or a Settings page */}
         <Press
           ref={spot('rail-search', () => () => paletteOpen.set(true))}
