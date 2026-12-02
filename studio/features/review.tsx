@@ -232,7 +232,7 @@ export function ForFeedback(props: { u: Unit }) {
         <Chip
           size="sm"
           icon={f.status === 'resolved' ? 'check' : 'message-square'}
-          tone={f.status === 'resolved' ? 'good' : 'neutral'}
+          tone={f.status === 'resolved' ? 'good' : 'raised'}
           label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
           onPress={() => showFeedback(f)}
           testID={`for-${props.u.id}-${f.id}`}
