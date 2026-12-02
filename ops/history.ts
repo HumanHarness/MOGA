@@ -236,7 +236,7 @@ export function show(p: Project, id: string, file: string): unknown {
 const objects = new Map<string, unknown>();
 function object(p: Project, h: string, file: string): unknown {
   // the same bytes read as a composition are migrated, as anything else not
-  const key = `${objFile(p, h)}:${file.endsWith('.json') ? (/^compositions\//.test(file) ? 'composition' : 'json') : 'text'}`;
+  const key = `${objFile(p, h)}:${file.endsWith('.json') ? (file.startsWith('compositions/') ? 'composition' : 'json') : 'text'}`;
   if (objects.has(key)) return objects.get(key);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
   const v = kept(file.endsWith('.json') ? current(file, JSON.parse(text)) : text);
