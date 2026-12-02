@@ -29,7 +29,7 @@ import {
   revision,
   send,
   setAutoAccept,
-  stands,
+  standsAlone,
   type Threshold,
   tabs,
   tell,
@@ -348,7 +348,7 @@ const outsideAsked = new Set<string>();
 scopeEffect(() => {
   autoAccept();
   for (const b of batches()) {
-    const sure = b.by ? [] : b.pending.filter((u) => stands(u.confidence) && !outsideAsked.has(`${b.to}/${u.id}`));
+    const sure = b.by ? [] : b.pending.filter((u) => standsAlone(u) && !outsideAsked.has(`${b.to}/${u.id}`));
     for (const u of sure) outsideAsked.add(`${b.to}/${u.id}`);
     if (sure.length) void accept(b.from, b.to, sure);
   }
@@ -533,7 +533,7 @@ export function TurnChanges(props: { m: Message }) {
   // (each once: the list of what waits is read again only after the answer)
   const asked = new Set<string>();
   effect(() => {
-    const sure = m.status === 'done' ? waiting().filter((u) => stands(u.confidence) && !asked.has(u.id)) : [];
+    const sure = m.status === 'done' ? waiting().filter((u) => standsAlone(u) && !asked.has(u.id)) : [];
     for (const u of sure) asked.add(u.id);
     if (sure.length) void accept(m.checkpoint!, to()!, sure);
   });

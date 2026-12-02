@@ -30,6 +30,7 @@ export const toolName = (name: string) => {
 
 const ICON: Record<string, IconName> = {
   // looking
+  look: 'scan-eye',
   still: 'scan-eye',
   sheet: 'layout-grid',
   preview: 'film',
@@ -162,6 +163,8 @@ export function aboutOf(c: ToolCall): string {
   const i: In = c.input && typeof c.input === 'object' ? (c.input as In) : {};
   const comp = str(i.composition) || str(i.asset);
   switch (baseName(c.name)) {
+    case 'look':
+      return join(where(comp || str(i.reference) || str(i.component) || str(i.example), i.element), i.t !== undefined ? times(i.t) : span(i));
     case 'still':
     case 'layers_at':
       return join(comp, times(i.t), i.to !== undefined ? `– ${times(i.to)}` : '');

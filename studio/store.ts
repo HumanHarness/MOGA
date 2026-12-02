@@ -32,6 +32,7 @@ import {
   type Timeline,
   type TimelineAnswer,
   timelineOf,
+  type Unit,
 } from './api';
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
@@ -809,7 +810,8 @@ function follow(id: string) {
 }
 // ---- keeping by default, by how sure the agent was: each change carries the agent's own confidence (high, medium,
 // low), and the person picks the least sure one that still stands by itself. Below it, a change waits for 同意; at or
-// above it, it is kept as its reply finishes (it still shows, and can still be taken back). Only 'all' also lets the
+// above it, it is kept as its reply finishes (it still shows, and can still be taken back). A project's text files
+// (TASTE.md, skills, notes) are kept under any threshold but 'none'. Only 'all' also lets the
 // agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
 // this device; the old on/off setting reads as 'all' or 'none'.
 export type Threshold = 'none' | 'high' | 'medium' | 'all';
@@ -829,6 +831,13 @@ export function stands(c: Confidence | undefined, t: Threshold = autoAccept()) {
   if (t === 'none') return false;
   const sure = c ?? 'medium';
   return sure === 'high' || (t === 'medium' && sure === 'medium');
+}
+/** A project's text files (TASTE.md, a skill, notes): a change to one stands by itself unless nothing does. */
+const DOC = /\.(md|markdown|txt)$/i;
+/** Whether a change to this element stands by itself: a text file's under any threshold but 'none', else as sure as
+ * the agent said it was. */
+export function standsAlone(u: { kind: Unit['kind']; file: string; confidence?: Unit['confidence'] }, t: Threshold = autoAccept()) {
+  return u.kind === 'file' && DOC.test(u.file) ? t !== 'none' : stands(u.confidence, t);
 }
 // the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();
