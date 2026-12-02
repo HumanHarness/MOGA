@@ -67,12 +67,11 @@ export function tracked(p: Project): string[] {
           .filter((n) => fs.existsSync(path.join(p.dir, 'skills', n, 'SKILL.md')))
           .map((n) => `skills/${n}/SKILL.md`)
       : []),
-    // the project's own components (components.ts): their code and props
+    // the project's own components (components.ts): their source, the files it imports, and their props
     ...(fs.existsSync(path.join(p.dir, 'components'))
-      ? fs
-          .readdirSync(path.join(p.dir, 'components'))
-          .flatMap((n) => ['component.js', 'schema.json'].map((f) => `components/${n}/${f}`))
-          .filter((f) => fs.existsSync(path.join(p.dir, f)))
+      ? (fs.readdirSync(path.join(p.dir, 'components'), { recursive: true }) as string[])
+          .map((f) => `components/${f.split(path.sep).join('/')}`)
+          .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
       : []),
   ].sort();
 }
