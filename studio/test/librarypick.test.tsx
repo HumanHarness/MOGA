@@ -12,7 +12,7 @@ test('pick several library rows', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.press('id:rail-library');

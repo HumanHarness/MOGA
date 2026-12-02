@@ -93,6 +93,15 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
+   * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
+  writes?: boolean;
+  /** Deletes or takes down something (MCP destructiveHint). */
+  destructive?: boolean;
+  /** Calling it again with the same input changes nothing more (MCP idempotentHint; read-only operations always are). */
+  idempotent?: boolean;
+  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a website, a Git remote. */
+  openWorld?: boolean;
   /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
   keepsHistory?: boolean;
   run: (ctx: Context, i: In) => unknown;
@@ -520,7 +529,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'info',
     fr: 'FR1',
-    description: 'Project summary: name, compositions with duration, assets, token count.',
+    description:
+      'Project summary: name, compositions with their duration, assets, token count. A quick first look at a project; browse lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -586,8 +596,9 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_asset',
     fr: 'FR1',
-    description: 'Read one asset definition.',
-    input: { type: 'object', required: ['name'], properties: { name: S.name } },
+    description:
+      'Read one asset definition in full (description, type, props, anim, motion), as put_asset writes it. list_assets lists the names and where each is used.',
+    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Asset name from list_assets' } } },
     positional: ['name'],
     run: (ctx, i) => ctx.project.get('assets', i.name),
   },
@@ -602,11 +613,14 @@ export const OPERATIONS: Operation[] = [
     name: 'get_composition',
     fr: 'FR1',
     description:
-      'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path). Its review notes are in list_notes.',
+      'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path).',
     input: {
       type: 'object',
       required: ['name'],
-      properties: { name: S.name, element: { type: 'string', description: 'Only this element (or nested composition)' } },
+      properties: {
+        name: { ...S.name, description: 'Composition name' },
+        element: { type: 'string', description: 'Only this element (or nested composition)' },
+      },
     },
     positional: ['name'],
     run: (ctx, i) => {
@@ -714,6 +728,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'put_component',
+    idempotent: true,
     fr: 'FR1',
     description:
       "Create or replace a project component's source and/or props schema (components/<tag>/component.<file>, schema.json). code: an ES module whose default export is the element class, in JavaScript, TypeScript or JSX (file: component.js, .ts, .tsx, .jsx; default: the one there, else .js). Anything but a plain component.js is bundled into one module by MOGA (esbuild): it may import its own files in the folder and packages from the project's node_modules; JSX makes real DOM elements (SVG inside <svg>) unless the file asks for React (/** @jsxRuntime automatic */ /** @jsxImportSource react */). MOGA defines the tag and calls renderAt(t, props, ctx) every frame with t in seconds from the scene's start, props typed and filled from the schema's defaults (colour tokens resolved for the theme), ctx { fps, frame, width, height, theme, seed, colors }. Draw only from t and props (no timers, Date or Math.random), so any frame renders the same in any order. schema: { title, description, properties }. Both are checked first, and the source must build: a failure leaves the component as it was. Look at it with preview_component.",
@@ -811,6 +826,7 @@ export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ write
   {
     name: 'pack_component',
+    writes: true,
     fr: 'FR1',
     description:
       "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
@@ -860,6 +876,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'import_package',
+    openWorld: true,
     fr: 'FR1',
     description:
       "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (list_components, preview_component).",
@@ -896,6 +913,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_search',
+    openWorld: true,
     fr: 'FR1',
     description:
       "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, the newest. Each result: name, tag, title, description, version, size, imports, preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
@@ -905,6 +923,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_info',
+    openWorld: true,
     fr: 'FR1',
     description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
     input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
@@ -913,6 +932,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_import',
+    openWorld: true,
     fr: 'FR1',
     description:
       "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
@@ -927,6 +947,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_outdated',
+    openWorld: true,
     fr: 'FR1',
     description:
       'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
@@ -935,9 +956,11 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_publish',
+    writes: true,
+    openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import. A version once published never changes: publish a new version instead. Needs MOGA_HUB_TOKEN for now.',
+      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
       required: ['tag', 'version'],
@@ -960,12 +983,95 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'hub_yank',
+    writes: true,
+    destructive: true,
+    openWorld: true,
     fr: 'FR1',
     description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Needs MOGA_HUB_TOKEN.',
+      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Only its publisher can (hub_sign_in).',
     input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
     positional: ['name', 'reason'],
     run: (_ctx, i) => hub.yank(i.name, i.reason),
+  },
+  {
+    name: 'hub_sign_in',
+    fr: 'FR1',
+    description:
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+    input: {
+      type: 'object',
+      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
+    },
+    run: async (_ctx, i) => {
+      const s = await hub.signIn();
+      if (!i.wait) return s;
+      process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
+      let every = (s.interval || 5) * 1000;
+      const until = Date.now() + (s.expires_in || 300) * 1000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, every));
+        const r = await hub.signInCheck(s.device_code);
+        if ('user' in r) return r;
+        if (r.slow) every += 5000;
+      }
+      throw new Error('the code expired before it was confirmed; sign in again');
+    },
+  },
+  {
+    name: 'hub_sign_in_check',
+    fr: 'FR1',
+    description:
+      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
+    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
+    positional: ['device_code'],
+    run: (_ctx, i) => hub.signInCheck(i.device_code),
+  },
+  {
+    name: 'hub_sign_out',
+    fr: 'FR1',
+    description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
+    input: { type: 'object', properties: {} },
+    run: () => hub.signOut(),
+  },
+  {
+    name: 'hub_me',
+    fr: 'FR1',
+    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
+    input: { type: 'object', properties: {} },
+    run: async () => ({ user: await hub.me() }),
+  },
+  {
+    name: 'hub_profile',
+    fr: 'FR1',
+    description:
+      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
+    input: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        avatar: { type: 'string', description: 'A picture file, or "" for none' },
+        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
+      },
+    },
+    run: (ctx, i) =>
+      hub.setProfile({
+        name: i.name,
+        avatar: i.avatar_data
+          ? new Uint8Array(Buffer.from(i.avatar_data, 'base64'))
+          : i.avatar === undefined
+            ? undefined
+            : i.avatar === ''
+              ? null
+              : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
+      }),
+  },
+  {
+    name: 'hub_mine',
+    fr: 'FR1',
+    description:
+      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => hub.myPackages(),
   },
   {
     name: 'taste',
@@ -987,7 +1093,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_styles',
     fr: 'FR1',
-    description: 'Style packages a TASTE.md can extend ("extends: <name>@<hash prefix>"): the project\'s own (styles/<name>/STYLE.md) and the built-ins.',
+    description:
+      'Style packages a TASTE.md can extend ("extends: <name>@<hash prefix>"): the project\'s own (styles/<name>/STYLE.md) and the built-ins. taste shows the one the project extends now; to switch, edit TASTE.md.',
     input: { type: 'object', properties: {} },
     run: (ctx) => listStyles(ctx.project.dir).map((s) => ({ ...s, hash: s.hash.slice(0, 12), dir: undefined })),
   },
@@ -996,7 +1103,10 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description:
       'Motion presets of the project (style + TASTE.md): role, description and each step with its spring measured (stiffness, damping, feel { bounce, dur }, overshoot, settle seconds, peak speed per unit of travel). Layers use them with motion: [{ use, at, by }].',
-    input: { type: 'object', properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } } },
+    input: {
+      type: 'object',
+      properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
+    },
     positional: ['role'],
     run: (ctx, i) => {
       const t = ctx.project.taste();
@@ -1027,10 +1137,16 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'put_asset',
+    idempotent: true,
     fr: 'FR1',
-    description: 'Create or replace an asset: { description, type: text|shape|image|component, props, anim[], preview? }.',
+    description:
+      'Create or replace a whole asset: { description, type: text|shape|image|component, props, anim[], preview? }. To change a few props where the asset is used, set_props on the layer leaves the asset alone.',
     mutates: true,
-    input: { type: 'object', required: ['name', 'asset'], properties: { name: S.name, asset: { type: 'object' } } },
+    input: {
+      type: 'object',
+      required: ['name', 'asset'],
+      properties: { name: { ...S.name, description: 'Asset name' }, asset: { type: 'object', description: 'The whole asset' } },
+    },
     positional: ['name'],
     run: (ctx, i) => {
       MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
@@ -1039,6 +1155,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'put_composition',
+    idempotent: true,
     fr: 'FR1',
     description:
       'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
@@ -1087,6 +1204,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'set_format',
+    idempotent: true,
     fr: 'FR1',
     description:
       "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.",
@@ -1251,13 +1369,13 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. The precise, reviewable way to edit anything. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and layers_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and layers_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
       required: ['name', 'patch'],
       properties: {
-        name: S.name,
+        name: { ...S.name, description: 'Composition name' },
         patch: {
           type: 'array',
           items: {
@@ -1315,6 +1433,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'set_props',
+    idempotent: true,
     fr: 'FR1',
     description:
       'Set static props on an element, or on several at once with layers (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
@@ -1352,7 +1471,7 @@ export const OPERATIONS: Operation[] = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token.',
+      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer set_motion with a named preset: a hand-keyed move is a review finding.',
     mutates: true,
     input: {
       type: 'object',
@@ -1360,11 +1479,11 @@ export const OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         layer: { type: 'string', description: 'The element id' },
-        prop: { type: 'string' },
-        from: {},
-        to: {},
+        prop: { type: 'string', description: 'The prop to move, e.g. x, opacity, scale' },
+        from: { description: 'Value at the start of the segment' },
+        to: { description: 'Value at its end' },
         at: S.time,
-        ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}' },
+        ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}', description: 'A spring token' },
         index: { type: 'integer', minimum: 0, description: 'Update this segment (index in layer.anim) instead of adding one' },
       },
     },
@@ -1388,6 +1507,7 @@ export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ review (HITL)
   {
     name: 'set_motion',
+    idempotent: true,
     fr: 'FR1',
     description:
       "Set an element's motion presets, or several elements' at once with layers: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
@@ -1543,8 +1663,13 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_notes',
     fr: 'FR7',
-    description: 'Review notes on a composition, anchored to a time and optionally a layer.',
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, status: { enum: ['open', 'resolved'] } } },
+    description:
+      "The review notes on one composition, each with its id, time, element (if it is on one), text, author, verdict and status. Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. search finds feedback across every composition.",
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: { composition: S.composition, status: { enum: ['open', 'resolved'], description: 'Only open or only resolved notes (default: both)' } },
+    },
     positional: ['composition'],
     run: (ctx, i) => {
       ctx.project.get('compositions', i.composition);
@@ -1555,7 +1680,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). Humans and judges both write here; agents read open notes and fix them. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). Humans and judges both write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -1564,13 +1689,13 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         t: S.t,
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
-        text: { type: 'string', minLength: 1 },
+        text: { type: 'string', minLength: 1, description: 'What the note says' },
         layer: { type: 'string', description: 'The element the note is about' },
-        author: { type: 'string', default: 'human' },
+        author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
-        tags: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Words to group notes by' },
         scores: {
           type: 'object',
           additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
@@ -1678,7 +1803,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'cases',
     fr: 'FR3',
-    description: "Every good and bad case (a note with a verdict) in the project's compositions, measured at its layer or scene.",
+    description:
+      "Every good and bad case in the project (notes with a verdict, and the library's marks), each measured at its layer or scene in the features taste rules use. distill proposes rules from these same cases; read cases to see the evidence behind one.",
     input: { type: 'object', properties: {} },
     run: (ctx) => allCases(ctx),
   },
@@ -1698,6 +1824,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'accept_rule',
+    idempotent: true,
     fr: 'FR3',
     mutates: true,
     description:
@@ -1724,7 +1851,7 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       properties: {
-        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$', description: 'Rule id: lint/<id>.ts' },
         render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
       },
     },
@@ -1755,10 +1882,12 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_lint_rule',
+    destructive: true,
     fr: 'FR3',
     mutates: true,
-    description: 'Remove a code rule (lint/<id>.ts). Bad examples it guarded need another guard.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    description:
+      'Delete a code rule: lint/<id>.ts goes, so lint and ci stop reporting project/<id>. Bad examples it guarded become open lessons again (check_examples lists them) and need another guard. The deletion is a commit: restore brings it back.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'The rule id (lint/<id>.ts)' } } },
     positional: ['id'],
     run: (ctx, i) => {
       const file = ruleFile(ctx.project, i.id);
@@ -1919,6 +2048,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'resolve_note',
+    idempotent: true,
     fr: 'FR7',
     description:
       "Mark a review note fixed, saying what was changed: the answer joins the note's thread with the change that made the fix (commit; default the latest change), and the note waits for the person's review_note.",
@@ -1960,7 +2090,11 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['composition', 'id', 'text'],
-      properties: { composition: S.composition, id: { type: 'string' }, text: { type: 'string', minLength: 1 } },
+      properties: {
+        composition: S.composition,
+        id: { type: 'string', description: 'Note id' },
+        text: { type: 'string', minLength: 1, description: 'The reply' },
+      },
     },
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
@@ -2209,18 +2343,18 @@ export const OPERATIONS: Operation[] = [
     name: 'list_examples',
     fr: 'FR1',
     description:
-      'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet.',
+      'Judged examples, oldest first, without their snapshots. Each has an address: where it sits as one path (teaser/endcard/logo, teaser@5s-10s#x,y,w,h, asset:botCard, media/ref.mov@1.5s-3s). open=true: bad ones no rule guards yet and good ones not reused yet. get_example reads one with its snapshot and frame; check_examples tests the bad ones against their rules.',
     input: {
       type: 'object',
       properties: {
-        verdict: { enum: ['good', 'bad'] },
+        verdict: { enum: ['good', 'bad'], description: 'Only good or only bad ones' },
         composition: S.composition,
         asset: S.asset,
         reference: S.reference,
-        open: { type: 'boolean' },
+        open: { type: 'boolean', description: 'Only open lessons' },
         dimension: { type: 'string', description: 'Only marks scored on this dimension (list_dimensions), between min and max' },
-        min: { type: 'integer', minimum: 1, maximum: 5 },
-        max: { type: 'integer', minimum: 1, maximum: 5 },
+        min: { type: 'integer', minimum: 1, maximum: 5, description: 'Lowest score on dimension' },
+        max: { type: 'integer', minimum: 1, maximum: 5, description: 'Highest score on dimension' },
         phrase: { type: 'string', description: 'Only marks that say this phrase (its id, list_phrases)' },
       },
     },
@@ -2307,14 +2441,14 @@ export const OPERATIONS: Operation[] = [
     name: 'list_phrases',
     fr: 'FR1',
     description:
-      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example or rate_example.',
+      'Reusable feedback phrases (e.g. 画面太简陋), most used first: every word of q must be in the text, tags or dimension; tag lists the phrases that go with a tag. Use one by passing its id (or text) in phrases on mark_example or add_note.',
     input: {
       type: 'object',
       properties: {
-        q: { type: 'string' },
-        tag: { type: 'string' },
-        verdict: { enum: ['good', 'bad'] },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+        q: { type: 'string', description: 'Words to look for' },
+        tag: { type: 'string', description: 'Only phrases with this tag' },
+        verdict: { enum: ['good', 'bad'], description: 'Only phrases for good or for bad' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20, description: 'Most phrases to return' },
       },
     },
     positional: ['q'],
@@ -2541,6 +2675,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'relink_reference',
+    idempotent: true,
     fr: 'FR1',
     description:
       'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video layer that used from now use to. Returns the video as list_references does.',
@@ -2707,6 +2842,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'remove',
+    destructive: true,
     fr: 'FR1',
     description:
       'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, remove_folder, remove_example, delete_lint_rule.',
@@ -2729,6 +2865,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_composition',
+    destructive: true,
     fr: 'FR1',
     description:
       'Delete a composition and what was made from it: its renders, previews, judge sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
@@ -2736,7 +2873,10 @@ export const OPERATIONS: Operation[] = [
     input: {
       type: 'object',
       required: ['name'],
-      properties: { name: S.composition, examples: { enum: ['keep', 'delete'], default: 'keep' } },
+      properties: {
+        name: S.composition,
+        examples: { enum: ['keep', 'delete'], default: 'keep', description: 'keep: marks judged on it stay; delete: they go too' },
+      },
     },
     positional: ['name'],
     run: (ctx, i) => {
@@ -2748,6 +2888,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_asset',
+    destructive: true,
     fr: 'FR1',
     description:
       'Delete a reusable asset and its previews. Refused while a composition still shows it (the error names them). Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
@@ -2765,11 +2906,19 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_reference',
+    destructive: true,
     fr: 'FR1',
     description:
       'Stop using a reference video: a linked one is unlinked (the file on disk is left alone; a link whose file is gone is dropped too), one under media/ is deleted. Marks on it keep their clip and list as gone, unless examples="delete" removes them too.',
     mutates: true,
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, examples: { enum: ['keep', 'delete'], default: 'keep' } } },
+    input: {
+      type: 'object',
+      required: ['path'],
+      properties: {
+        path: { type: 'string', description: 'The reference, e.g. media/ref.mov (list_references)' },
+        examples: { enum: ['keep', 'delete'], default: 'keep', description: 'keep: marks on it stay and list as gone; delete: they go too' },
+      },
+    },
     positional: ['path'],
     run: (ctx, i) => {
       const f = path.join(ctx.project.dir, 'moga.json');
@@ -2793,6 +2942,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'link_codebase',
+    openWorld: true,
     fr: 'FR1',
     description:
       'Add the product\'s own source to the library, so videos are built from its real components and design tokens: path links a folder where it is on disk (never copied); url clones a Git repository (shallow, into the MOGA home), and linking the same url again pulls its latest. Kept in moga.json "codebases". Then @ reaches its files and folders, and the agent reads them with its own file tools. Returns what it holds: how many source files, the token files, how many components and styles.',
@@ -2858,6 +3008,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'unlink_codebase',
+    destructive: true,
     fr: 'FR1',
     description: 'Stop using a linked codebase. Its folder on disk is left alone (a clone stays in the MOGA home).',
     mutates: true,
@@ -2878,6 +3029,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'add_site',
+    openWorld: true,
     fr: 'FR1',
     description:
       "Take a website as a reference for a promo's look, lighter than a codebase: open url, keep its first screen in light and dark and the whole page (sites/<name>/light.png, dark.png, full.png), and the design values it really uses: colours by how much of the screen they cover, the CSS custom properties on :root, fonts, corner radii, and the words of its headings and buttons. Adding the same name again captures it afresh. Then @ reaches it, and the agent builds in that style.",
@@ -2914,10 +3066,11 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_site',
+    destructive: true,
     fr: 'FR1',
     description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
     mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name from list_sites' } } },
     positional: ['name'],
     run: (ctx, i) => {
       removeSite(ctx.project.dir, i.name);
@@ -3017,6 +3170,20 @@ export const OPERATIONS: Operation[] = [
           good: a.good.length,
           bad: a.bad.length,
         });
+      // the project's own components (components/<tag>/): 素材 that move, which can be published to MOGA Hub
+      const pkgs = packages.records(ctx.project);
+      for (const [tag, c] of Object.entries(ctx.project.components()))
+        if (c['x-moga-source'] === 'project')
+          rows.push({
+            kind: 'component',
+            name: tag,
+            title: c.title || tag,
+            detail: `素材 · 组件${c.description ? ' · ' + c.description : ''}`,
+            media: 'motion',
+            folder: folderOf('component', tag),
+            tags: [],
+            ...(pkgs[tag] ? { from: { project: 'hub', name: pkgs[tag].name, version: pkgs[tag].version } } : {}),
+          });
       for (const r of (await registry.run('list_references', {}, ctx)) as { path: string; name: string; duration: number; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'reference',
@@ -3190,14 +3357,15 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'make_folder',
     fr: 'FR1',
-    description: 'Make a folder (a path: "片头/卡片" makes both levels).',
+    description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; browse shows it.',
     mutates: true,
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string', description: 'Folder path, levels split by /' } } },
     positional: ['folder'],
     run: (ctx, i) => ({ folder: makeFolder(ctx.project, i.folder) }),
   },
   {
     name: 'move_to_folder',
+    idempotent: true,
     fr: 'FR1',
     description:
       'File items in a folder ("" takes them back to the top; a new folder is made). Items are {kind, name}: kind composition, asset, reference (its path), template or example (its id).',
@@ -3226,6 +3394,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'remove_folder',
+    destructive: true,
     fr: 'FR1',
     description: 'Remove a folder and the folders inside it. Nothing is deleted: what was filed there moves up to its parent.',
     mutates: true,
@@ -3235,6 +3404,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'clean',
+    destructive: true,
+    idempotent: true,
     fr: 'FR1',
     description:
       'Free disk space the project does not need: the frame cache, temporary renders, previews, and library files no example points at. Reports what it removed (or would, with dry_run), how many bytes, and broken links: linked reference videos whose file is gone. Examples, their clips and finished renders are kept.',
@@ -3258,7 +3429,7 @@ export const OPERATIONS: Operation[] = [
     name: 'reference_frame',
     fr: 'FR1',
     description:
-      'One frame of a reference video as an image, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part.',
+      'One frame of a reference video as an image, at t seconds, or at a mark (example id: its time and region). region boxes a part of the frame (its own pixels); crop=true returns only that part. To measure a stretch against a composition, use compare.',
     input: {
       type: 'object',
       properties: {
@@ -3267,10 +3438,11 @@ export const OPERATIONS: Operation[] = [
         t: S.t,
         region: {
           type: 'object',
+          description: 'A box on the frame, in its own pixels',
           required: ['x', 'y', 'w', 'h'],
           properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 } },
         },
-        crop: { type: 'boolean', default: false },
+        crop: { type: 'boolean', default: false, description: 'Return only the region' },
       },
     },
     positional: ['reference', 't'],
@@ -3295,8 +3467,9 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_example',
     fr: 'FR1',
-    description: 'One example with its snapshot (exactly what was judged) and its frame as an image.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    description:
+      'One judged example in full: its verdict, note, scores, address, snapshot (exactly what was judged) and its frame as an image. list_examples lists the ids.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id from list_examples' } } },
     positional: ['id'],
     image: true,
     run: (ctx, i) => {
@@ -3306,10 +3479,12 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'remove_example',
+    destructive: true,
     fr: 'FR1',
-    description: 'Delete an example whose judgement no longer holds.',
+    description:
+      'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves list_examples and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
     mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id from list_examples' } } },
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
@@ -3400,7 +3575,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_templates',
     fr: 'FR1',
-    description: 'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description.',
+    description:
+      'Reusable clips, tracks and compositions promoted from good examples: name, kind, length and description. get_template reads one; use_template puts one in a composition.',
     input: { type: 'object', properties: {} },
     run: (ctx) =>
       new Library(ctx.project).templates().map((t) => ({ name: t.name, kind: t.kind, duration: t.duration, description: t.description, from: t.from })),
@@ -3408,8 +3584,9 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_template',
     fr: 'FR1',
-    description: 'Read one template.',
-    input: { type: 'object', required: ['name'], properties: { name: S.name } },
+    description:
+      'Read one template in full (its scenes or track, the assets it brings, where it was promoted from) before putting it in a composition with use_template. list_templates lists the names.',
+    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Template name from list_templates' } } },
     positional: ['name'],
     run: (ctx, i) => new Library(ctx.project).template(i.name),
   },
@@ -3438,7 +3615,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_plugins',
     fr: 'FR7',
     description:
-      'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it.',
+      'Panels a project adds to the Studio: plugins/<id>/plugin.json { title, icon?, place: "side" | "sub", entry? (default index.html) }. The Studio shows each page in a panel; the page calls operations at /api/ops/<name> like any client, and gets what is open and the playhead over postMessage. A plugin with a built-in panel\'s id (chat, library, settings, timeline) replaces it. Returns each plugin\'s id, title, icon, place and entry; to add one, write plugins/<id>/ with your file tools.',
     input: { type: 'object', properties: {} },
     run: (ctx) => {
       const root = path.join(ctx.project.dir, 'plugins');
@@ -3559,6 +3736,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'set_provider',
+    writes: true,
+    idempotent: true,
     fr: 'FR8',
     description:
       'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
@@ -3646,6 +3825,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'export_logs',
+    writes: true,
     fr: 'FR11',
     description:
       "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
@@ -3680,6 +3860,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'set_analytics',
+    writes: true,
+    idempotent: true,
     fr: 'FR12',
     description:
       "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
@@ -3689,6 +3871,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'track',
+    writes: true,
     fr: 'FR12',
     description:
       "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
@@ -3709,6 +3892,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'beta_redeem',
+    writes: true,
     fr: 'FR13',
     description:
       "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
@@ -3729,6 +3913,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'beta_apply',
+    writes: true,
     fr: 'FR13',
     description:
       "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
@@ -3783,6 +3968,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'beta_invites',
+    writes: true,
     fr: 'FR13',
     description:
       "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
@@ -3791,6 +3977,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'beta_sign_out',
+    writes: true,
+    idempotent: true,
     fr: 'FR13',
     description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
     input: { type: 'object', properties: {} },
@@ -3805,6 +3993,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'set_price',
+    writes: true,
+    idempotent: true,
     fr: 'FR10',
     description:
       "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
@@ -3830,7 +4020,8 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_skills',
     fr: 'FR8',
-    description: 'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/).',
+    description:
+      'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/), each with its name and description. A message names one as /name at its start.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
   },
@@ -3946,6 +4137,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'stop_chat',
+    writes: true,
     fr: 'FR8',
     description: "Stop the agent's answer in a conversation.",
     input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
@@ -3954,6 +4146,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'answer_agent',
+    writes: true,
     fr: 'FR8',
     description:
       'Answer what the agent asked in a conversation before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit): allow or not. The turn goes on once answered.',
@@ -3979,6 +4172,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'delete_chat',
+    destructive: true,
     fr: 'FR8',
     description: 'Delete a conversation.',
     mutates: true,
@@ -4019,6 +4213,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'put_strings',
+    idempotent: true,
     fr: 'FR1',
     description:
       'Save translations for a language into locales/<lang>.json: { "source string": "translation" }, merged with what is there; null removes one. Keep "icon:" prefixes in labels as they are.',
@@ -4057,7 +4252,7 @@ export const OPERATIONS: Operation[] = [
     name: 'motion',
     fr: 'FR3',
     description:
-      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit.',
+      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. list_motion lists the presets to move with; features measures one element.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -4090,6 +4285,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'show_in_studio',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
     description:
       "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how a panel is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
@@ -4097,9 +4294,9 @@ export const OPERATIONS: Operation[] = [
       type: 'object',
       properties: {
         composition: S.composition,
-        asset: { type: 'string' },
-        t: { type: 'number', minimum: 0 },
-        scene: { type: 'string' },
+        asset: { type: 'string', description: 'Asset name, instead of composition' },
+        t: { type: 'number', minimum: 0, description: 'Second to go to' },
+        scene: { type: 'string', description: 'Scene id' },
         layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
         guide: {
           type: 'string',
@@ -4251,11 +4448,16 @@ export const OPERATIONS: Operation[] = [
     name: 'sheet',
     fr: 'FR4',
     description:
-      'Contact sheet (PNG grid) of a composition: several frames per shot (each composition nested in it, or the whole when it nests none), labelled with their time.',
+      'Contact sheet (PNG grid) of a composition: several frames per shot (each composition nested in it, or the whole when it nests none), labelled with their time. For exact times use still; to see motion, preview.',
     input: {
       type: 'object',
       required: ['composition'],
-      properties: { composition: S.composition, theme: S.theme, lang: S.lang, perScene: { type: 'integer', minimum: 1, maximum: 6, default: 3 } },
+      properties: {
+        composition: S.composition,
+        theme: S.theme,
+        lang: S.lang,
+        perScene: { type: 'integer', minimum: 1, maximum: 6, default: 3, description: 'Frames per scene' },
+      },
     },
     positional: ['composition'],
     image: true,
@@ -4271,6 +4473,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'pin',
+    writes: true,
     fr: 'FR4',
     description:
       'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
@@ -4288,6 +4491,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'render',
+    writes: true,
+    idempotent: true,
     fr: 'FR4',
     description:
       'Render a composition, or one part of it (the time of an element, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
@@ -4435,18 +4640,28 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'cancel',
+    writes: true,
+    idempotent: true,
     fr: 'FR4',
-    description: 'Cancel a background render job. Its pages close and its encoder is killed; frames already rendered stay in the cache.',
-    input: { type: 'object', required: ['job'], properties: { job: { type: 'string' } } },
+    description:
+      'Stop a background render job (render with background: true). Its pages close and its encoder is killed; frames already rendered stay in the frame cache, so rendering again reuses them. A job that has ended stays as it was. Returns the job; jobs lists them.',
+    input: { type: 'object', required: ['job'], properties: { job: { type: 'string', description: 'The job id render or jobs returned' } } },
     positional: ['job'],
     run: (ctx, i) => ctx.renderer.cancel(i.job),
   },
   {
     name: 'ci',
+    writes: true,
     fr: 'FR5',
     description:
-      'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare with golden frames, write contact sheets and out/ci/report.json. update=true rewrites the goldens.',
-    input: { type: 'object', properties: { update: { type: 'boolean', default: false }, composition: S.composition } },
+      'Project CI: lint every composition and asset (render rules, light + dark), render key frames and compare them with the golden frames, and write contact sheets and out/ci/report.json. It renders, so it is slow: while working use lint on one composition, and run ci before you finish. update=true rewrites the goldens with what renders now; do that only once the person agreed to the new look.',
+    input: {
+      type: 'object',
+      properties: {
+        update: { type: 'boolean', default: false, description: 'Replace the golden frames with the ones rendered now' },
+        composition: S.composition,
+      },
+    },
     run: (ctx, i) => ci(ctx, i),
   },
   {
@@ -4529,6 +4744,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'open_project',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
     description: 'Remember a project folder (one with moga.json) and mark it opened now; returns its id.',
     input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' } } },
@@ -4545,14 +4762,26 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'index_folder',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
-    description: 'Add a folder to index for projects (remove=true: stop indexing it; its files stay). Returns the indexed folders.',
-    input: { type: 'object', required: ['dir'], properties: { dir: { type: 'string' }, remove: { type: 'boolean', default: false } } },
+    description:
+      'Index a folder this person keeps projects in (a synced drive, a shared disk), so list_projects lists every project in it without opening each; remove=true stops indexing it (its files stay). Kept in the MOGA home, not in a project; indexing a folder twice changes nothing. Returns the indexed folders.',
+    input: {
+      type: 'object',
+      required: ['dir'],
+      properties: {
+        dir: { type: 'string', description: 'Absolute path of the folder' },
+        remove: { type: 'boolean', default: false, description: 'Stop indexing dir instead' },
+      },
+    },
     positional: ['dir'],
     run: (_ctx, i) => projects.indexFolder(i.dir, i.remove),
   },
   {
     name: 'export_project',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
     description:
       'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where list_projects finds it on any computer that indexes that folder. Returns where it went.',
@@ -4561,6 +4790,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'pack_project',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
     description:
       'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
@@ -4575,6 +4806,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'reveal',
+    writes: true,
     fr: 'FR4',
     description:
       "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
@@ -4596,6 +4828,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'open_pack',
+    writes: true,
     fr: 'FR1',
     description:
       'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
@@ -4610,6 +4843,7 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'new_project',
+    writes: true,
     fr: 'FR1',
     description:
       "Make a project: empty (moga.json, compositions/, assets/, media/), or with sample: a copy of MOGA's sample project (a short film with footage, pictures and music to try things on; the copy is the person's own). In dir, or a folder named after it in the MOGA home; a sample already copied there is opened again. Returns its id.",
@@ -4617,8 +4851,8 @@ export const OPERATIONS: Operation[] = [
       type: 'object',
       required: ['name'],
       properties: {
-        name: { type: 'string', minLength: 1, maxLength: 80 },
-        dir: { type: 'string' },
+        name: { type: 'string', minLength: 1, maxLength: 80, description: 'Project name' },
+        dir: { type: 'string', description: 'Folder to make it in (default: one named after it in the MOGA home)' },
         sample: { type: 'boolean', description: "Start from MOGA's sample project." },
         lang: { type: 'string', description: "The sample's language: zh (and zh-Hant) for the Chinese one, anything else for the English one. Default en." },
       },
@@ -4691,6 +4925,8 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'export_item',
+    writes: true,
+    idempotent: true,
     fr: 'FR1',
     description:
       "Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
@@ -4752,8 +4988,15 @@ export const OPERATIONS: Operation[] = [
     name: 'changes',
     fr: 'FR1',
     description:
-      'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per layer, scene, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit.',
-    input: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' }, commit: { type: 'string' } } },
+      'What a change did, element by element, for a person to keep or take back each one (as a code review keeps or takes back each hunk): from..to (to defaults to now; commit= alone is that one commit) grouped into units, one per layer, scene, composition settings, asset or file, each with its field changes, where it is on the timeline (start, end, at: a moment to look at it), what the files hold now (after, before = taken back, moved = changed since) and what the person decided (accepted, rolled_back, with the note their feedback became). An agent turn is from the version the reply started at to its last commit. history and pending_changes give the commits; diff shows the raw file changes.',
+    input: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Commit to start from' },
+        to: { type: 'string', description: 'Commit to end at (default: now)' },
+        commit: { type: 'string', description: 'One commit alone' },
+      },
+    },
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
@@ -4794,8 +5037,14 @@ export const OPERATIONS: Operation[] = [
     name: 'pending_changes',
     fr: 'FR1',
     description:
-      "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too.",
-    input: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, default: 20 }, all: { type: 'boolean' } } },
+      "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too. Pass a batch's from and to to changes to see what it did field by field.",
+    input: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', minimum: 1, default: 20, description: 'Most batches to return' },
+        all: { type: 'boolean', description: 'Also list batches already decided' },
+      },
+    },
     run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
   },
   {
@@ -4884,8 +5133,16 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'show',
     fr: 'FR1',
-    description: 'A file as it was in a commit (a composition or asset as JSON, TASTE.md as text).',
-    input: { type: 'object', required: ['commit', 'path'], properties: { commit: { type: 'string' }, path: { type: 'string' } } },
+    description:
+      'A file as it was in a commit: a composition or asset as JSON, TASTE.md as text. history finds the commit, diff shows what changed between two, restore brings a version back.',
+    input: {
+      type: 'object',
+      required: ['commit', 'path'],
+      properties: {
+        commit: { type: 'string', description: 'A commit id from history' },
+        path: { type: 'string', description: 'The file in the project, e.g. compositions/teaser.json or TASTE.md' },
+      },
+    },
     positional: ['commit', 'path'],
     run: (ctx, i) => history.show(ctx.project, i.commit, i.path),
   },
@@ -4941,10 +5198,16 @@ export const OPERATIONS: Operation[] = [
   },
   {
     name: 'snapshot',
+    writes: true,
     fr: 'FR1',
-    description: 'Name the current version (e.g. "给客户的第一版"), so it is easy to find and go back to.',
+    description:
+      'Name the current version (e.g. "给客户的第一版") with a commit in the history, so it is easy to find and go back to: history lists it, restore returns to it. The files do not change. Returns the commit.',
     keepsHistory: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', minLength: 1, maxLength: 80 } } },
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: { type: 'string', minLength: 1, maxLength: 80, description: 'What to call this version' } },
+    },
     positional: ['name'],
     run: (ctx, i) => history.record(ctx.project, { author: commitOf(ctx, 'snapshot', {}).author, op: 'snapshot', message: i.name, snapshot: i.name }),
   },

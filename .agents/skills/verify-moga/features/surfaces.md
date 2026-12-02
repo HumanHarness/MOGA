@@ -4,7 +4,7 @@
 
 - CLI: `node cli/moga.ts <op>` (kebab-case names), `help <op>`.
 - HTTP: `POST /api/ops/<op_name>` on `moga serve`, the only way the Studio reaches MOGA.
-- MCP: `moga mcp` over stdio, one tool per operation (also `npx -y moga mcp` from the npm package).
+- MCP: `moga mcp` over stdio, one tool per operation but the person's own (`STUDIO_ONLY` in `agent/toolset.ts`: beta, analytics, prices, model keys, the Studio's conversations, verdicts on an agent's work), each with annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) from the operation's `mutates`, `writes`, `destructive`, `idempotent` and `openWorld` (also `npx -y moga mcp` from the npm package).
 - The agent's own toolset (`agent/toolset.ts`) is a subset of the same operations.
 
 ## How to get to it (user POV)
@@ -25,7 +25,7 @@ printf '%s\n' \
   | node cli/moga.ts mcp --project $RUN/project | jq -c 'select(.id==2) | .result.content[0].text'
 ```
 
-Proof for a new operation: it shows in `node cli/moga.ts --help`, in MCP `tools/list`, and answers over HTTP, with the same result.
+Proof for a new operation: it shows in `node cli/moga.ts --help`, in MCP `tools/list` (unless it is `STUDIO_ONLY`) with honest annotations, and answers over HTTP, with the same result. Directories such as Glama grade each tool's description, parameters and annotations from `tools/list`: say what it returns, when to use it instead of a sibling, and describe every parameter.
 
 ## Gotchas
 
