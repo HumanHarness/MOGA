@@ -16,7 +16,7 @@ A project component is a custom element the project owns. A layer uses it by its
    - **Self-contained**: a component carries everything it draws in its own folder (import its own files). Compose by layering: a badge on a tile is its own layer (`"on": "<tile>"`), not a component inside another. M3's shapes (`cookie-9`, `sunny`, `flower`, `soft-burst`…) and their morphs are `m3e-shape` (`@m3e/shape`) and `expressive-shape` in `examples/components`.
    - Other things it gets: `ctx.fps`, `ctx.frame`, `ctx.width`, `ctx.height` (the layer's box), `ctx.theme`, `ctx.seed` and `ctx.random(i)` (seeded, the same every render).
 4. `schema.json`: every prop with a type, a default and a description. Mark numbers a layer may keyframe `"x-m3e-animatable": true`, words the person reads `"x-m3e-text": true` (for arrays, on `items`), and choices as `enum`.
-5. `preview_component <tag>` and look at both sheets. Fix every error it returns. Then place it, `lint` the composition (the render rules check its text size and contrast inside it) and `still` the moments that matter.
+5. `preview_component <tag>` and look at both sheets. Fix every error it returns. Then place it, `lint` the composition (the render rules check its text size and contrast inside it) and `look` at the moments that matter.
 
 `examples/components` has four to start from: `stat-tile` (a count-up on springs), `stagger-list` (rows entering one after another, a selection that moves), `nav-pill` (an indicator that stretches as it moves: the leading edge on the fast spring, the trailing edge on the slow one) and `expressive-shape` (M3's shapes morphing as `step` is keyframed, with its own shapes code).
 

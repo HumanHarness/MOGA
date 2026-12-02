@@ -170,3 +170,9 @@ export class Renderer extends EventEmitter {
 export function contactSheet(): string {
   throw desktopOnly('A contact sheet');
 }
+
+/** One frame is that frame as it is; a grid of several needs the desktop. */
+export function lookSheet(files: Still[], _out: string, _o: { cols: number; rows: number; maxEdge: number }): string {
+  if (files.length === 1) return files[0].file;
+  throw desktopOnly('A grid of frames (look with from/to)');
+}
