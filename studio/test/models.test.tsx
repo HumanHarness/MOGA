@@ -57,18 +57,30 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     if (!app.shows('id:engine-pick')) await app.press('id:rail-chat');
     await app.waitFor('id:engine-pick');
-    // the model service answers: its model's short name beside its maker's mark
-    await app.press('id:engine-pick');
-    await app.press('text:OpenRouter · deepseek/deepseek-v4.1-flash');
-    await app.wait(500);
     // the panel's divider, dragged: wide enough for every word first
     await app.drag('label:调整面板宽度', { x: 120 });
+    await app.wait(500);
+    // the model service answers: its model's short name beside its maker's mark
+    await app.press('id:engine-pick');
+    await app.wait(300);
+    await app.screenshot(out(`composer-menu-${colorScheme}`));
+    await app.press('text:OpenRouter · deepseek/deepseek-v4.1-flash', { position: { x: 20, y: 10 } });
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
     expect(app.shows('text:v4.1 flash')).toBe(true);
     // the approval choice: its icon alone, never its words
     expect(app.shows('text:逐项同意')).toBe(false);
     expect(app.shows('id:approval-pick')).toBe(true);
+    // its menu names both ways; 自动同意 shows a double check instead of the shield
+    await app.press('id:approval-pick');
+    await app.wait(300);
+    await app.screenshot(out(`composer-approval-menu-${colorScheme}`));
+    await app.press('text:自动同意');
+    await app.wait(300);
+    await app.screenshot(out(`composer-auto-${colorScheme}`));
+    await app.press('id:approval-pick');
+    await app.press('text:逐项同意');
+    await app.wait(300);
     // narrower: the model keeps its short name, then folds to its mark
     await app.drag('label:调整面板宽度', { x: -160 });
     await app.wait(500);

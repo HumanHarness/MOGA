@@ -332,6 +332,7 @@ export function ApprovalPicker() {
         { value: 'auto', title: tr('review.mode_auto'), icon: 'check-check' },
       ]}
       compact
+      align="end"
       value={autoApprove() ? 'auto' : 'review'}
       onChange={(v) => setAutoApprove(v === 'auto')}
       label={tr('review.mode_label')}

@@ -1137,6 +1137,8 @@ function Composer() {
               items={engines().map((e) => ({ value: e.id, title: fullName(e), short: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
               compact={boxWidth() < MODEL_ICON_BELOW}
               chevron={false}
+              align="end"
+              wide
               value={sendingTo()}
               placeholder={tr('chat.pick_model')}
               onChange={(v) => nextEngine.set(v as Engine['id'])}

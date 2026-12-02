@@ -30,6 +30,11 @@ export function Picker(props: {
   chevron?: boolean;
   /** The split half's size, matching its Button's (md, 40 px, by default). */
   size?: 'sm' | 'md';
+  /** Which edge of the button the menu lines up with: `end` for a button at the right end of a row, so the menu opens
+   * inward instead of past the panel's edge. */
+  align?: 'start' | 'end';
+  /** A menu of long titles (a service's full model id): wide enough to read them while the button says them short. */
+  wide?: boolean;
   testID?: string;
 }) {
   // the guide opens nothing: it points at the button and picks the item, as the menu would
@@ -47,13 +52,14 @@ export function Picker(props: {
       onChange={({ value }) => value && props.onChange(value)}
       accessibilityLabel={props.label}
       testID={props.testID}
-      popupClass={`${props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
+      align={props.align}
+      popupClass={`${props.wide ? 'min-w-96' : props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
       renderItem={
         marked()
           ? (e) => (
               <View class="flex-row items-center gap-(--space-3)">
                 {mark(props.items[e.index])}
-                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
                   {e.title}
                 </Text>
               </View>
