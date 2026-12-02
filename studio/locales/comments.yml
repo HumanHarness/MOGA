@@ -76,3 +76,15 @@ comments.to_rule:
 comments.to_rule_prompt:
   en: 'Turn this bad example into a rule that catches it'
   zh: '把这个反例变成能抓到它的规则'
+comments.fixed_after:
+  en: 'Fixed on try %{n}: %{text}'
+  zh: '第 %{n} 次改对：%{text}'
+comments.fixed_by:
+  en: 'Fixed by: %{text}'
+  zh: '由这次改动解决：%{text}'
+comments.kept:
+  en: 'Change kept, not marked resolved: %{text}'
+  zh: '已接受改动，未标记解决：%{text}'
+comments.tried:
+  en: '%{n} changes sent back'
+  zh: '退回过 %{n} 次改动'

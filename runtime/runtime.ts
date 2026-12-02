@@ -614,7 +614,18 @@ type Theme = 'light' | 'dark';
   }
 
   const clips = new Map<string, Promise<string>>();
-  const once = (v: HTMLVideoElement, ev: string) => new Promise<void>((r) => v.addEventListener(ev, () => r(), { once: true }));
+  // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
+  // waited for: the frame goes on without it rather than waiting forever
+  const once = (v: HTMLVideoElement, ev: string) =>
+    new Promise<void>((r) => {
+      const done = () => {
+        v.removeEventListener(ev, done);
+        v.removeEventListener('error', done);
+        r();
+      };
+      v.addEventListener(ev, done);
+      v.addEventListener('error', done);
+    });
   function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
     let v = e.firstElementChild as HTMLVideoElement;
     if (v.tagName !== 'VIDEO') {
@@ -666,7 +677,10 @@ type Theme = 'light' | 'dark';
     opening.clear();
   }
 
-  async function load(doc: Doc, tokens: TokenTree) {
+  /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
+   * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
+   * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
+  async function load(doc: Doc, tokens: TokenTree, { wait }: { wait?: number } = {}) {
     pause();
     // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
     release();
@@ -693,11 +707,13 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    await renderFrame(lastT);
+    const first = renderFrame(lastT);
+    if (first) await (wait === undefined ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
   }
   function setTheme(th: Theme) {
     theme = th;
-    view?.style();
+    if (!view) return;
+    view.style();
     renderFrame(lastT);
   }
 

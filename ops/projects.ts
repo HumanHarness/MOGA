@@ -99,7 +99,7 @@ export function openProject(dir: string): ProjectEntry {
 
 /** Makes an empty project: in `dir`, or a folder named after it under the MOGA home's projects/. */
 /** The sample project MOGA ships (examples/sample): a short film with its footage, pictures and music, to try things on. */
-export const SAMPLE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'examples', 'sample');
+export const SAMPLE = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
 
 /** Makes a project: empty, or (sample) a copy of the sample project that is the person's own to change. A sample
  * already copied under that name is opened again rather than copied twice. */

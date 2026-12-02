@@ -85,6 +85,8 @@ export type Note = {
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set: an agent may not set it back. */
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
+  /** Every change an agent made for it and what the person made of each: the accepted one fixed it. */
+  attempts?: Attempt[];
   /** Fields of what it is about changed after it was said: it may be out of date. */
   changed?: number;
   /** What it is about is gone: it has no place on the timeline. */
@@ -207,6 +209,23 @@ export type Unit = {
   note?: string;
   /** A layer moved here from another scene: the scene it was in. */
   was?: { scene: string };
+  /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
+  feedback?: FeedbackLink[];
+};
+export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
+/** One change an agent made for a piece of feedback, and what the person made of it. */
+export type Attempt = {
+  at: string;
+  outcome: 'accepted' | 'rolled_back';
+  from: string;
+  to: string;
+  commits: string[];
+  message: string;
+  units: { id: string; fields: FieldChange[] }[];
+  why?: string;
+  clip?: string;
+  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
+  fixed?: boolean;
 };
 export type Changes = { from: string; to: string; units: Unit[] };
 /** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */

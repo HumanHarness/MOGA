@@ -10,8 +10,9 @@ import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Icon, type IconName } from '../ui/icon';
-import { op, type Batch, type Changes, type Message, type Unit } from '../api';
+import { Icon, type IconName, type Tone } from '../ui/icon';
+import { ListCard, ListRow } from '../ui/list';
+import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
   closeTab,
@@ -27,8 +28,10 @@ import {
   send,
   tabs,
   tell,
+  timeline,
   versions,
 } from '../store';
+import { noteFocused, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
 
 // ---- what a change did, loaded once per from..to and again after every decision
@@ -87,6 +90,25 @@ export type CompareTarget = {
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = signal<string | null>(null);
+/** The compare tab looks at the whole step: every element it changed at once, the before side the whole old version
+ * (unchanged parts too, at its own length) and the after side the whole new one. Off, it looks at one element. */
+export const whole = signal(false);
+/** Where a step's changes lie on each side: from the first changed stretch's start to the last one's end. */
+export function changedSpan(units: Unit[], side: 'before' | 'after') {
+  const places = units.map((u) => u[side]).filter((p): p is NonNullable<Unit['before']> => !!p);
+  if (!places.length) return null;
+  return { from: Math.min(...places.map((p) => p.start)), to: Math.max(...places.map((p) => p.end)) };
+}
+/** Where to stop on a whole step: where its first change has landed (a scene's first frame is often still blank),
+ * else where its changes start on either side. */
+export function stepMoment(units: Unit[]) {
+  const landed = units.flatMap((u) => (u.at !== undefined ? [u.at] : []));
+  if (landed.length) return Math.min(...landed);
+  const a = changedSpan(units, 'after'),
+    b = changedSpan(units, 'before');
+  const from = Math.min(a?.from ?? Infinity, b?.from ?? Infinity);
+  return Number.isFinite(from) ? from : 0;
+}
 /** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
  * landing and the other's entrance when they don't overlap, else halfway between the two entrances. */
 export function momentOf(u: Unit) {
@@ -111,24 +133,23 @@ export function openCompare(c: CompareTarget) {
   openTab({ kind: 'compare', name: `${c.from}..${c.to}:${on}`, compare: { from: c.from, to: c.to, title: c.title, composition, asset } });
   if (replace) closeTab(was);
   focused.set(u?.id ?? null);
+  // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
+  whole.set(!u);
   rejecting.set(false);
   if (u?.at !== undefined) {
     playing.set(false);
     playhead.set(momentOf(u));
   }
+  if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
-  // opened on a whole step (from the history): look at the first element it changed, where it is
-  if (!u)
-    void load.then((all) => {
-      const first = all?.units.find((x) => x.at !== undefined && (!composition || x.composition === composition)) ?? all?.units[0];
-      if (!first || focused()) return;
-      focused.set(first.id);
-      if (first.at !== undefined) {
-        playing.set(false);
-        playhead.set(momentOf(first));
-      }
-    });
+  // the whole step: stop where its first change has landed
+  void load.then((all) => {
+    if (!whole() || focused()) return;
+    const here = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+    playing.set(false);
+    playhead.set(stepMoment(here));
+  });
 }
 
 /** An error's own words, out of the server's JSON when it came wrapped in it. */
@@ -181,6 +202,7 @@ export async function advance(from: string, to: string) {
   if (here.length) {
     const u = here[0]!;
     focused.set(u.id);
+    whole.set(false);
     rejecting.set(false);
     playing.set(false);
     playhead.set(momentOf(u));
@@ -205,8 +227,59 @@ async function after(from: string, to: string) {
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
-  await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await Promise.all([loadChanges(from, to), loadPending()]);
+  const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
+  await Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]);
+  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
+  const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
+  if (kept.length) tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) }));
+}
+/** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
+export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
+  await op('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' });
+  await Promise.all([loadChanges(from, to), loadPending(), refresh()]);
+  tell(tr('review.toast_resolved', { text: clip(f.text) }));
+}
+
+// ---- which feedback a change answers: the agent names it on the change; once the change is kept, the person marks it resolved
+/** Feedback in a few words, for a chip. */
+export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
+/** Takes the timeline to a piece of feedback and lights its row. */
+export function showFeedback(f: FeedbackLink) {
+  const n = timeline()?.notes.find((x) => x.id === f.id);
+  if (n) seek(n.t);
+  noteFocused.set(f.id);
+}
+/**
+ * Under an element: the feedback its change was made for, 针对「…」. Once the element is kept, each piece of feedback
+ * offers 标记已解决, as a kept change can be only part of a fix; 已解决「…」 once the person said so.
+ */
+export function ForFeedback(props: { u: Unit; from: string; to: string }) {
+  return (
+    <>
+      {(props.u.feedback ?? []).map((f) => (
+        <>
+          <Chip
+            size="sm"
+            icon={f.status === 'resolved' ? 'check' : 'message-square'}
+            tone={f.status === 'resolved' ? 'good' : 'raised'}
+            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
+            onPress={() => showFeedback(f)}
+            testID={`for-${props.u.id}-${f.id}`}
+          />
+          {f.status !== 'resolved' && props.u.decision === 'accepted' && f.composition ? (
+            <Chip
+              size="sm"
+              icon="check"
+              tone="primary"
+              label={tr('review.mark_resolved')}
+              onPress={() => void resolveFeedback(props.from, props.to, f)}
+              testID={`resolve-${props.u.id}-${f.id}`}
+            />
+          ) : null}
+        </>
+      ))}
+    </>
+  );
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
   const r = await op<{ notes: Record<string, string> }>('review_change', {
@@ -347,30 +420,44 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
   );
 }
 
-function Row(props: { from: string; to: string; u: Unit; title: string }) {
-  const u = props.u;
+/** An element's badge: what happened to it, in the colour of that (added good, removed bad, changed neutral). */
+export function badgeOf(u: Unit): { box: string; ink: Tone } {
+  if (u.status === 'added') return { box: 'bg-good', ink: 'good-foreground' };
+  if (u.status === 'removed') return { box: 'bg-bad', ink: 'bad-foreground' };
+  return { box: 'bg-secondary-container', ink: 'on-secondary-container' };
+}
+/** Under an element: where it stands (kept, taken back), then the feedback its change was made for. */
+export function UnitChips(props: { u: Unit; from: string; to: string }) {
   const state = () => unitState(props.u);
   return (
-    <View class="gap-(--space-2)" testID={`unit-${u.id}`}>
-      <View class={`flex-row items-center gap-(--space-1) rounded-(--radius-sm) ${pending(u) ? '' : 'opacity-80'}`}>
-        <Press
-          onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
-          accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
-          class="flex-1 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
-          testID={`compare-${u.id}`}
-        >
-          <Icon name={KIND_ICON[u.kind]} size={16} tone={u.status === 'added' ? 'good-foreground' : u.status === 'removed' ? 'destructive' : 'primary'} />
-          <View class="flex-1 gap-0">
-            <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{unitName(u)}</Text>
-            <Text class="truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-              {[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
-            </Text>
-          </View>
-          {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        </Press>
-        <Verdict from={props.from} to={props.to} u={u} title={props.title} />
+    <If when={state() || props.u.feedback?.length}>
+      <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
+        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+        <ForFeedback u={props.u} from={props.from} to={props.to} />
       </View>
-    </View>
+    </If>
+  );
+}
+
+/** One element of a reply's change, a row of the list card: press it to see it before and after. */
+function Row(props: { from: string; to: string; u: Unit; title: string; index: number; count: number }) {
+  const u = props.u;
+  return (
+    <ListRow
+      index={props.index}
+      count={props.count}
+      icon={KIND_ICON[u.kind]}
+      badge={badgeOf(u)}
+      headline={unitName(u)}
+      supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
+      chips={<UnitChips u={u} from={props.from} to={props.to} />}
+      trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} />}
+      onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
+      dim={!pending(u)}
+      label={tr('review.compare_unit', { name: unitName(u) })}
+      testID={`unit-${u.id}`}
+      pressID={`compare-${u.id}`}
+    />
   );
 }
 
@@ -402,7 +489,7 @@ export function TurnChanges(props: { m: Message }) {
   }${m.text.length > 16 ? '…' : ''}`;
   return (
     <If when={units().length}>
-      <View class="w-full gap-(--space-2) rounded-(--radius-lg) bg-surface-container-low px-(--space-3) py-(--space-2)" testID={`turn-changes-${m.id}`}>
+      <View class="w-full gap-(--space-2)" testID={`turn-changes-${m.id}`}>
         <View class="flex-row items-center gap-(--space-2)">
           <Press
             onPress={() => open.set(!open())}
@@ -427,11 +514,11 @@ export function TurnChanges(props: { m: Message }) {
           />
         </View>
         <If when={open()}>
-          <View class="gap-(--space-1)">
-            {units().map((u) => (
-              <Row from={m.checkpoint!} to={to()!} u={u} title={title} />
+          <ListCard testID={`turn-units-${m.id}`}>
+            {units().map((u, k) => (
+              <Row from={m.checkpoint!} to={to()!} u={u} title={title} index={k} count={units().length} />
             ))}
-          </View>
+          </ListCard>
         </If>
       </View>
     </If>

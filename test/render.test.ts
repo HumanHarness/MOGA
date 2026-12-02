@@ -527,3 +527,25 @@ test('a video layer shows its clip frame by frame, and sounds are mixed under th
   ]).toString();
   assert.match(streams, /audio/);
 });
+
+// A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
+// answered its first beginFrame in single-process mode), opening one must fail in bounded time, so the render falls
+// back to screenshots instead of hanging.
+test('a frame grabber opens and paints a frame on this platform', { timeout: 120000 }, async () => {
+  const { openGrabber } = await import('../ops/frame-grab.ts');
+  const { createStageHandler, listen } = await import('../ops/stage-server.ts');
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const port = (server.address() as { port: number }).port;
+  try {
+    const g = await openGrabber(`http://127.0.0.1:${port}/runtime/stage.html?composition=teaser`, 1920, 1080);
+    try {
+      const jpeg = await g.frame(60, 80);
+      assert.equal(jpeg[0], 0xff);
+      assert.equal(jpeg[1], 0xd8);
+    } finally {
+      await g.close();
+    }
+  } finally {
+    server.close();
+  }
+});

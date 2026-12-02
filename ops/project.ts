@@ -20,7 +20,7 @@ import { readTaste, type Taste } from './taste.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
-export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const REPO = path.resolve(import.meta.dirname, '..');
 
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
@@ -32,6 +32,8 @@ type Config = {
   references?: string[];
   /** The product's source folders, linked where they are (codebases.ts). */
   codebases?: { name: string; path: string }[];
+  /** How tall the clips kept with feedback are (a mark's stretch, a fix): 480, 720 or 1080; default 720. */
+  clipHeight?: number;
 };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
