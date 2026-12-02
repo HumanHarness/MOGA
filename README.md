@@ -472,6 +472,13 @@ claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp
 
 One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.
 
+Or run it in Docker, with Chromium and ffmpeg included:
+
+```bash
+docker build -t moga https://github.com/HumanHarness/MOGA.git
+claude mcp add moga -s user -- docker run -i --rm -v moga-projects:/root/.moga moga
+```
+
 ## Project layout
 
 ```
