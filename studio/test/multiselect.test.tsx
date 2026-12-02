@@ -12,7 +12,7 @@ test('pick several components with Shift', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   // the frame is a canvas: no button to start circling
@@ -39,7 +39,7 @@ test('Shift-click picks elements on several tracks and in several scenes', async
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.drag('id:part-intro-kicker', { x: 0 });

@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // open the conversation that has messages from the list of all of them (once the last one has opened)
@@ -30,8 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(2500);
     await app.screenshot(out(`chat-${colorScheme}`));
 
-    // a scene on the timeline, then a component picked on the preview inside it
-    await app.press('id:scene-action');
+    // a group on the timeline, then a component picked on the preview inside it
+    await app.drag('id:group-block-action', { x: 0 });
     await app.wait(800);
     await app.screenshot(out(`timeline-${colorScheme}`));
     await app.drag('id:inspector', { x: 0 });

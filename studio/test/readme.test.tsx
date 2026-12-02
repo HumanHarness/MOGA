@@ -148,6 +148,7 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     colorScheme,
     network: 'live',
     storage: {
+      'moga.timeline.open': '*',
       'moga.ask-analytics': 'off',
       'moga.server': L.server,
       'moga.onboarded': '1',
@@ -262,8 +263,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
       async () => {
         const app = await start(lang, scheme);
         await openChat(app, lang);
-        // a scene on the timeline, then an element picked on the preview inside it, then judged
-        await app.press('id:scene-action');
+        // a group on the timeline, then an element picked on the preview inside it, then judged
+        await app.drag('id:group-block-action', { x: 0 });
         await app.wait(800);
         await app.drag('id:inspector', { x: 0 });
         await shot(app, 'pick', lang, scheme, 1500);

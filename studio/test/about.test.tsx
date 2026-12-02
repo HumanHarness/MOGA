@@ -15,7 +15,7 @@ for (const [ui, colorScheme] of [
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui }), 'moga.launcher': 'off' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui }), 'moga.launcher': 'off' },
     });
     await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
     await app.press('id:rail-settings');
