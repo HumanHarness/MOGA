@@ -4,6 +4,7 @@
 import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
 import { REPO } from '../../ops/project.ts';
+import { language } from './words.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -29,21 +30,31 @@ const repoText = import.meta.glob(
   },
 ) as Record<string, string>;
 
-// The sample project: the one on the onboarding tour when it is in the repo, else the Tobs teaser.
-const sampleText = import.meta.glob(['../../examples/sample/**/*.{json,md,yaml}', '../../examples/tobs/**/*.{json,md}', '!**/golden/**', '!**/plugins/**'], {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
-const sampleMedia = import.meta.glob(['../../examples/sample/media/**/*', '../../examples/tobs/media/**/*'], {
+// The sample project: the one on the onboarding tour when it is in the repo, else the Tobs teaser. It comes in two
+// languages: examples/sample for a Studio shown in Chinese, examples/sample-en for any other. Its text is loaded only
+// when a first visit copies it in, so the page does not carry both copies.
+const sampleText = import.meta.glob(
+  [
+    '../../examples/sample/**/*.{json,md,yaml}',
+    '../../examples/sample-en/**/*.{json,md,yaml}',
+    '../../examples/tobs/**/*.{json,md}',
+    '!**/golden/**',
+    '!**/plugins/**',
+    '!**/out/**',
+  ],
+  { query: '?raw', import: 'default' },
+) as Record<string, () => Promise<string>>;
+const sampleMedia = import.meta.glob(['../../examples/sample/media/**/*', '../../examples/sample-en/media/**/*', '../../examples/tobs/media/**/*'], {
   query: '?url',
   import: 'default',
   eager: true,
 }) as Record<string, string>;
-export const SAMPLE = Object.keys(sampleText).some((k) => k.includes('/examples/sample/')) ? 'sample' : 'tobs';
-const inSample = (k: string) => k.includes(`/examples/${SAMPLE}/`);
-const relOf = (k: string) => k.slice(k.indexOf(`/examples/${SAMPLE}/`) + `/examples/${SAMPLE}/`.length);
-
+const has = (name: string) => Object.keys(sampleText).some((k) => k.includes(`/examples/${name}/`));
+/** The sample a first visit copies in: the one in the language Studio shows (zh and zh-Hant read the Chinese one). */
+export function sampleFor(lang: string): string {
+  if (!has('sample')) return 'tobs';
+  return lang.startsWith('zh') || !has('sample-en') ? 'sample' : 'sample-en';
+}
 async function opfs(): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
   return root.getDirectoryHandle(OPFS_DIR, { create: true });
@@ -93,11 +104,17 @@ export async function boot(): Promise<{ fresh: boolean }> {
 }
 
 async function seed(root: FileSystemDirectoryHandle) {
-  for (const [k, text] of Object.entries(sampleText)) if (inSample(k)) put(`${PROJECT}/${relOf(k)}`, text);
+  const dir = `/examples/${sampleFor(language())}/`;
+  const relOf = (k: string) => (k.includes(dir) ? k.slice(k.indexOf(dir) + dir.length) : null);
+  for (const [k, load] of Object.entries(sampleText)) {
+    const rel = relOf(k);
+    if (rel) put(`${PROJECT}/${rel}`, await load());
+  }
   for (const [k, url] of Object.entries(sampleMedia)) {
-    if (!inSample(k)) continue;
+    const rel = relOf(k);
+    if (!rel) continue;
     const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
-    put(`${PROJECT}/${relOf(k)}`, bytes);
+    put(`${PROJECT}/${rel}`, bytes);
   }
   // everything goes to OPFS before the stage asks the service worker for media
   for (const f of listFiles(PROJECT)) await writeOpfs(root, f.slice(ROOT.length + 1), fs.readFileSync(f) as Uint8Array);

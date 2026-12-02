@@ -4,13 +4,13 @@
     "title": "MOGA 宣传片",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "sounds": [
       {
         "src": "media/launch-sequence.mp3",
         "at": 0,
-        "dur": 94.3333,
+        "dur": 94.3167,
         "volume": 1,
         "fadeOut": 2
       }
@@ -20,7 +20,7 @@
     {
       "id": "main",
       "start": 0,
-      "end": 94.3333,
+      "end": 94.3167,
       "background": "{md.sys.color.surface}",
       "layers": [
         {
@@ -34,13 +34,13 @@
             "h": 1080,
             "start": 0.8667,
             "opacity": 0,
-            "rate": 0.997
+            "rate": 1
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "26f",
+              "at": "52f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -58,7 +58,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 6.1333,
+            "start": 6.1167,
             "opacity": 0,
             "rate": 1,
             "clipX": 960,
@@ -71,28 +71,28 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "clipW",
               "to": 4480,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
             },
             {
               "prop": "clipH",
               "to": 4480,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
             },
             {
               "prop": "clipR",
               "to": 1120,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
             }
@@ -118,9 +118,23 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "363f",
+              "at": "726f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "1138f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "1138f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
@@ -136,7 +150,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 19.4,
+            "start": 19.3833,
             "opacity": 0,
             "rate": 1
           },
@@ -144,7 +158,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "582f",
+              "at": "1163f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -162,15 +176,15 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 27.9667,
+            "start": 27.95,
             "opacity": 0,
-            "rate": 1.348
+            "rate": 1.341
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "839f",
+              "at": "1677f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -196,7 +210,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "928f",
+              "at": "1856f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -222,7 +236,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1121f",
+              "at": "2242f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -242,15 +256,29 @@
             "h": 1080,
             "start": 40.3333,
             "opacity": 0,
-            "rate": 1.298
+            "rate": 1.301
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1210f",
+              "at": "2420f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "2810f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "2810f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
@@ -266,15 +294,15 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 47.2667,
+            "start": 47.25,
             "opacity": 0,
-            "rate": 1.011
+            "rate": 1.008
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1418f",
+              "at": "2835f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -300,7 +328,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1596f",
+              "at": "3192f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -326,7 +354,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1685f",
+              "at": "3370f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -346,15 +374,29 @@
             "h": 1080,
             "start": 61.6333,
             "opacity": 0,
-            "rate": 1.02
+            "rate": 1.017
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1849f",
+              "at": "3698f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "3968f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "3968f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
@@ -370,15 +412,15 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 66.5333,
+            "start": 66.55,
             "opacity": 0,
-            "rate": 1.008
+            "rate": 1.011
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1996f",
+              "at": "3993f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -396,7 +438,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 78.9333,
+            "start": 78.9167,
             "opacity": 0,
             "rate": 1.176
           },
@@ -404,7 +446,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "2368f",
+              "at": "4735f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -422,7 +464,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 82.3333,
+            "start": 82.3167,
             "opacity": 0,
             "rate": 1
           },
@@ -430,7 +472,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "2470f",
+              "at": "4939f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -481,21 +523,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "scale",
               "to": 16,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "206f",
+              "at": "412f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -520,21 +562,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "scale",
               "to": 16,
-              "at": "184f",
+              "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "185f",
+              "at": "369f",
               "dur": 0.26249999999999996,
               "ease": "outQuad"
             }
@@ -560,7 +602,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "324f",
+              "at": "648f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -578,7 +620,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 26.6667,
+            "start": 26.65,
             "in": 0,
             "opacity": 0
           },
@@ -586,7 +628,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "800f",
+              "at": "1599f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -612,7 +654,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1082f",
+              "at": "2164f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -638,7 +680,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1557f",
+              "at": "3114f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -664,7 +706,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "1804f",
+              "at": "3608f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -682,7 +724,7 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 77.6333,
+            "start": 77.6167,
             "in": 0,
             "opacity": 0
           },
@@ -690,7 +732,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "2329f",
+              "at": "4657f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -708,14 +750,14 @@
             "y": 540,
             "w": 1920,
             "h": 1080,
-            "start": 82.9333,
+            "start": 82.9167,
             "opacity": 0
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "2488f",
+              "at": "4975f",
               "dur": 0.03,
               "ease": "linear"
             }

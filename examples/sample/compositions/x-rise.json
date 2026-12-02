@@ -4,7 +4,7 @@
     "title": "形状上漂转场",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "transparent"
   },
@@ -30,7 +30,7 @@
             {
               "prop": "y",
               "to": -1290,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -63,21 +63,21 @@
             {
               "prop": "y",
               "to": -2188,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -46,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -102,7 +102,7 @@
             {
               "prop": "y",
               "to": -2206,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -135,21 +135,21 @@
             {
               "prop": "y",
               "to": -2219,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 60,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -175,14 +175,14 @@
             {
               "prop": "y",
               "to": -2211,
-              "at": "5f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -14,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -208,14 +208,14 @@
             {
               "prop": "y",
               "to": -2193,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -37,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -241,14 +241,14 @@
             {
               "prop": "y",
               "to": -2140,
-              "at": "9f",
+              "at": "19f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 26,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -274,14 +274,14 @@
             {
               "prop": "y",
               "to": -2167,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 39,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -314,21 +314,21 @@
             {
               "prop": "y",
               "to": -2144,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 79,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -354,14 +354,14 @@
             {
               "prop": "y",
               "to": -2180,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -24,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -387,14 +387,14 @@
             {
               "prop": "y",
               "to": -2175,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -97,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -427,21 +427,21 @@
             {
               "prop": "y",
               "to": -2197,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 84,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -474,21 +474,21 @@
             {
               "prop": "y",
               "to": -1977,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 77,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -521,21 +521,21 @@
             {
               "prop": "y",
               "to": -1967,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 58,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -568,21 +568,21 @@
             {
               "prop": "y",
               "to": -1987,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 79,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -615,21 +615,21 @@
             {
               "prop": "y",
               "to": -2012,
-              "at": "9f",
+              "at": "19f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -46,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -662,21 +662,21 @@
             {
               "prop": "y",
               "to": -1946,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 72,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -702,14 +702,14 @@
             {
               "prop": "y",
               "to": -1969,
-              "at": "9f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 22,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -735,14 +735,14 @@
             {
               "prop": "y",
               "to": -1950,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 29,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -767,7 +767,7 @@
             {
               "prop": "y",
               "to": -1969,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -800,21 +800,21 @@
             {
               "prop": "y",
               "to": -1960,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 100,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -847,21 +847,21 @@
             {
               "prop": "y",
               "to": -2004,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 83,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -887,14 +887,14 @@
             {
               "prop": "y",
               "to": -2011,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 115,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -919,7 +919,7 @@
             {
               "prop": "y",
               "to": -1785,
-              "at": "9f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -952,21 +952,21 @@
             {
               "prop": "y",
               "to": -1802,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 81,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -992,14 +992,14 @@
             {
               "prop": "y",
               "to": -1789,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 84,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1032,21 +1032,21 @@
             {
               "prop": "y",
               "to": -1780,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -97,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1079,21 +1079,21 @@
             {
               "prop": "y",
               "to": -1782,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 101,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1126,21 +1126,21 @@
             {
               "prop": "y",
               "to": -1814,
-              "at": "5f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 78,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1173,21 +1173,21 @@
             {
               "prop": "y",
               "to": -1754,
-              "at": "5f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 119,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1213,14 +1213,14 @@
             {
               "prop": "y",
               "to": -1801,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -34,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1246,14 +1246,14 @@
             {
               "prop": "y",
               "to": -1818,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 21,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1279,14 +1279,14 @@
             {
               "prop": "y",
               "to": -1771,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -115,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1319,21 +1319,21 @@
             {
               "prop": "y",
               "to": -1777,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 54,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1358,7 +1358,7 @@
             {
               "prop": "y",
               "to": -1556,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -1384,14 +1384,14 @@
             {
               "prop": "y",
               "to": -1581,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 33,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1417,14 +1417,14 @@
             {
               "prop": "y",
               "to": -1550,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -117,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1450,14 +1450,14 @@
             {
               "prop": "y",
               "to": -1626,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -81,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1483,14 +1483,14 @@
             {
               "prop": "y",
               "to": -1578,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 88,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1523,21 +1523,21 @@
             {
               "prop": "y",
               "to": -1550,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 42,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1563,14 +1563,14 @@
             {
               "prop": "y",
               "to": -1587,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -119,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1603,21 +1603,21 @@
             {
               "prop": "y",
               "to": -1589,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -101,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1642,7 +1642,7 @@
             {
               "prop": "y",
               "to": -1555,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -1675,21 +1675,21 @@
             {
               "prop": "y",
               "to": -1607,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 106,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1722,21 +1722,21 @@
             {
               "prop": "y",
               "to": -1549,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 76,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1769,21 +1769,21 @@
             {
               "prop": "y",
               "to": -1385,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 115,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1816,21 +1816,21 @@
             {
               "prop": "y",
               "to": -1424,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -109,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1856,14 +1856,14 @@
             {
               "prop": "y",
               "to": -1427,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 89,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -1888,7 +1888,7 @@
             {
               "prop": "y",
               "to": -1403,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -1921,21 +1921,21 @@
             {
               "prop": "y",
               "to": -1392,
-              "at": "9f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -61,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -1961,14 +1961,14 @@
             {
               "prop": "y",
               "to": -1358,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -48,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2001,21 +2001,21 @@
             {
               "prop": "y",
               "to": -1418,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 48,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2048,21 +2048,21 @@
             {
               "prop": "y",
               "to": -1366,
-              "at": "5f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -57,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2088,14 +2088,14 @@
             {
               "prop": "y",
               "to": -1372,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -16,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2128,21 +2128,21 @@
             {
               "prop": "y",
               "to": -1423,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 47,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2175,21 +2175,21 @@
             {
               "prop": "y",
               "to": -1355,
-              "at": "9f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -41,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2214,7 +2214,7 @@
             {
               "prop": "y",
               "to": -1219,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -2240,14 +2240,14 @@
             {
               "prop": "y",
               "to": -1193,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -25,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2272,7 +2272,7 @@
             {
               "prop": "y",
               "to": -1200,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -2305,21 +2305,21 @@
             {
               "prop": "y",
               "to": -1172,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -83,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2352,21 +2352,21 @@
             {
               "prop": "y",
               "to": -1157,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 70,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2392,14 +2392,14 @@
             {
               "prop": "y",
               "to": -1171,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -109,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2425,14 +2425,14 @@
             {
               "prop": "y",
               "to": -1211,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -102,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2458,14 +2458,14 @@
             {
               "prop": "y",
               "to": -1151,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 89,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2498,21 +2498,21 @@
             {
               "prop": "y",
               "to": -1185,
-              "at": "9f",
+              "at": "18f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 106,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2545,21 +2545,21 @@
             {
               "prop": "y",
               "to": -1155,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -44,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2585,14 +2585,14 @@
             {
               "prop": "y",
               "to": -1207,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 28,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2617,7 +2617,7 @@
             {
               "prop": "y",
               "to": -972,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -2650,21 +2650,21 @@
             {
               "prop": "y",
               "to": -1013,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 100,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2689,7 +2689,7 @@
             {
               "prop": "y",
               "to": -962,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -2722,21 +2722,21 @@
             {
               "prop": "y",
               "to": -971,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -42,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2762,14 +2762,14 @@
             {
               "prop": "y",
               "to": -974,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 77,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -2802,21 +2802,21 @@
             {
               "prop": "y",
               "to": -1002,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -113,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2849,21 +2849,21 @@
             {
               "prop": "y",
               "to": -1022,
-              "at": "7f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -99,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2896,21 +2896,21 @@
             {
               "prop": "y",
               "to": -996,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -62,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2943,21 +2943,21 @@
             {
               "prop": "y",
               "to": -1006,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 40,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -2983,14 +2983,14 @@
             {
               "prop": "y",
               "to": -1025,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -110,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3023,21 +3023,21 @@
             {
               "prop": "y",
               "to": -988,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 51,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3070,21 +3070,21 @@
             {
               "prop": "y",
               "to": -828,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -46,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3110,14 +3110,14 @@
             {
               "prop": "y",
               "to": -782,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -62,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3143,14 +3143,14 @@
             {
               "prop": "y",
               "to": -783,
-              "at": "4f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 17,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3183,21 +3183,21 @@
             {
               "prop": "y",
               "to": -814,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 109,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3223,14 +3223,14 @@
             {
               "prop": "y",
               "to": -772,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -41,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3256,14 +3256,14 @@
             {
               "prop": "y",
               "to": -777,
-              "at": "5f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 17,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3289,14 +3289,14 @@
             {
               "prop": "y",
               "to": -801,
-              "at": "5f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -100,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3322,14 +3322,14 @@
             {
               "prop": "y",
               "to": -824,
-              "at": "5f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": 71,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3354,7 +3354,7 @@
             {
               "prop": "y",
               "to": -809,
-              "at": "4f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -3387,21 +3387,21 @@
             {
               "prop": "y",
               "to": -763,
-              "at": "7f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 58,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3434,21 +3434,21 @@
             {
               "prop": "y",
               "to": -832,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 111,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3481,21 +3481,21 @@
             {
               "prop": "y",
               "to": -595,
-              "at": "4f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 81,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3528,21 +3528,21 @@
             {
               "prop": "y",
               "to": -632,
-              "at": "4f",
+              "at": "8f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -56,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3567,7 +3567,7 @@
             {
               "prop": "y",
               "to": -581,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -3592,7 +3592,7 @@
             {
               "prop": "y",
               "to": -611,
-              "at": "5f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -3625,21 +3625,21 @@
             {
               "prop": "y",
               "to": -569,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 94,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3664,7 +3664,7 @@
             {
               "prop": "y",
               "to": -594,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             }
@@ -3697,21 +3697,21 @@
             {
               "prop": "y",
               "to": -630,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -53,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3744,21 +3744,21 @@
             {
               "prop": "y",
               "to": -583,
-              "at": "9f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -113,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3791,21 +3791,21 @@
             {
               "prop": "y",
               "to": -575,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -75,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3838,21 +3838,21 @@
             {
               "prop": "y",
               "to": -598,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -86,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3885,21 +3885,21 @@
             {
               "prop": "y",
               "to": -605,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -58,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -3925,14 +3925,14 @@
             {
               "prop": "y",
               "to": -376,
-              "at": "5f",
+              "at": "9f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -76,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3958,14 +3958,14 @@
             {
               "prop": "y",
               "to": -397,
-              "at": "8f",
+              "at": "16f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -65,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }
@@ -3998,21 +3998,21 @@
             {
               "prop": "y",
               "to": -437,
-              "at": "8f",
+              "at": "15f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -80,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4045,21 +4045,21 @@
             {
               "prop": "y",
               "to": -435,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 97,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4092,21 +4092,21 @@
             {
               "prop": "y",
               "to": -364,
-              "at": "6f",
+              "at": "13f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 86,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4139,21 +4139,21 @@
             {
               "prop": "y",
               "to": -436,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -43,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4186,21 +4186,21 @@
             {
               "prop": "y",
               "to": -393,
-              "at": "5f",
+              "at": "10f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -75,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4233,21 +4233,21 @@
             {
               "prop": "y",
               "to": -408,
-              "at": "7f",
+              "at": "14f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 84,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4280,21 +4280,21 @@
             {
               "prop": "y",
               "to": -361,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": -55,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4327,21 +4327,21 @@
             {
               "prop": "y",
               "to": -395,
-              "at": "8f",
+              "at": "17f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:rotation",
               "to": 88,
-              "at": "6f",
+              "at": "12f",
               "dur": 3,
               "ease": "inOutSine"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "dur": 1.56,
               "ease": "inOutSine"
             }
@@ -4367,14 +4367,14 @@
             {
               "prop": "y",
               "to": -371,
-              "at": "6f",
+              "at": "11f",
               "dur": 2.6,
               "ease": "inOutCubic"
             },
             {
               "prop": "rotate",
               "to": -37,
-              "at": "6f",
+              "at": "12f",
               "dur": 2.6,
               "ease": "inOutSine"
             }

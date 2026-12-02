@@ -4,7 +4,7 @@
     "title": "面板：反馈变规则",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -35,44 +35,44 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "200f",
+              "at": "400f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
               "to": 1,
-              "at": "200f",
+              "at": "400f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": -900,
-              "at": "200f",
+              "at": "400f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": -420,
-              "at": "231f",
+              "at": "462f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 60,
-              "at": "267f",
+              "at": "534f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 540,
-              "at": "303f",
+              "at": "606f",
               "dur": 0.42,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a frame of the reel"
           }
@@ -98,44 +98,44 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "196f",
+              "at": "392f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
               "to": 1,
-              "at": "196f",
+              "at": "392f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": -420,
-              "at": "196f",
+              "at": "392f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": 60,
-              "at": "231f",
+              "at": "462f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 540,
-              "at": "267f",
+              "at": "534f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 1020,
-              "at": "303f",
+              "at": "606f",
               "dur": 0.42,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a frame of the reel"
           }
@@ -161,44 +161,44 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "193f",
+              "at": "385f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
               "to": 1,
-              "at": "193f",
+              "at": "385f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": 60,
-              "at": "193f",
+              "at": "385f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": 540,
-              "at": "231f",
+              "at": "462f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 1020,
-              "at": "267f",
+              "at": "534f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 1500,
-              "at": "303f",
+              "at": "606f",
               "dur": 0.42,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a frame of the reel"
           }
@@ -222,33 +222,33 @@
             {
               "prop": "y",
               "to": 1020,
-              "at": "231f",
+              "at": "462f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 1500,
-              "at": "267f",
+              "at": "534f",
               "dur": 0.42,
               "ease": "inOutQuart"
             },
             {
               "prop": "y",
               "to": 1980,
-              "at": "303f",
+              "at": "606f",
               "dur": 0.42,
               "ease": "inOutQuart"
             }
           ],
-          "motionBlur": 180,
+          "motionBlur": 360,
           "allow": {
             "overlap": "a frame of the reel"
           },
           "motion": [
             {
               "use": "fade",
-              "at": "3f"
+              "at": "6f"
             }
           ]
         },
@@ -266,7 +266,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "189f"
+              "at": "378f"
             }
           ],
           "allow": {
@@ -280,18 +280,18 @@
             "x": 1400,
             "y": 540,
             "w": 760,
-            "h": 690,
+            "h": 780,
             "fill": "{md.sys.color.surface-container-low}",
             "radius": 32
           },
           "motion": [
             {
               "use": "tile-in",
-              "at": "15f"
+              "at": "30f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -300,7 +300,7 @@
           "type": "rect",
           "props": {
             "x": 1167.5,
-            "y": 251,
+            "y": 206,
             "w": 223,
             "h": 48,
             "fill": "{md.sys.color.secondary-container}",
@@ -309,11 +309,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "19f"
+              "at": "37f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -326,7 +326,7 @@
           "props": {
             "text": "组件 headline",
             "x": 1167.5,
-            "y": 251,
+            "y": 206,
             "fontSize": 26,
             "color": "{md.sys.color.on-secondary-container}",
             "fontWeight": 600,
@@ -335,11 +335,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "19f"
+              "at": "37f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -352,7 +352,7 @@
           "props": {
             "text": "›  场景 team  ›  整段 teaser",
             "x": 1497.5,
-            "y": 251,
+            "y": 206,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 500,
@@ -363,11 +363,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "20f"
+              "at": "41f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -379,7 +379,7 @@
           "type": "shape",
           "props": {
             "x": 1732,
-            "y": 251,
+            "y": 206,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -390,11 +390,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "20f"
+              "at": "41f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -407,7 +407,7 @@
           "props": {
             "text": "▣  4.10 s · f123",
             "x": 1216,
-            "y": 313,
+            "y": 268,
             "fontSize": 32,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 600,
@@ -418,11 +418,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "22f"
+              "at": "44f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -434,7 +434,7 @@
           "type": "rect",
           "props": {
             "x": 1400,
-            "y": 371,
+            "y": 326,
             "w": 688,
             "h": 24,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -443,11 +443,11 @@
           "motion": [
             {
               "use": "draw",
-              "at": "24f"
+              "at": "48f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -459,7 +459,7 @@
           "type": "rect",
           "props": {
             "x": 1339.2,
-            "y": 371,
+            "y": 326,
             "w": 90,
             "h": 24,
             "fill": "{md.sys.color.primary}",
@@ -468,11 +468,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "26f"
+              "at": "52f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -484,7 +484,7 @@
           "type": "rect",
           "props": {
             "x": 1285.2,
-            "y": 371,
+            "y": 326,
             "w": 8,
             "h": 52,
             "fill": "{md.sys.color.primary}",
@@ -493,11 +493,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "26f"
+              "at": "52f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -508,9 +508,9 @@
           "id": "fb-b0",
           "type": "rect",
           "props": {
-            "x": 1171,
-            "y": 445,
-            "w": 230,
+            "x": 1159,
+            "y": 400,
+            "w": 206,
             "h": 64,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": "{md.sys.shape.corner.full}"
@@ -518,11 +518,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "28f"
+              "at": "55f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -533,8 +533,8 @@
           "id": "fb-b0i",
           "type": "shape",
           "props": {
-            "x": 1102,
-            "y": 445,
+            "x": 1098,
+            "y": 400,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -545,11 +545,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "28f"
+              "at": "55f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -561,8 +561,8 @@
           "type": "text",
           "props": {
             "text": "只看这个",
-            "x": 1188,
-            "y": 445,
+            "x": 1178,
+            "y": 400,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -571,11 +571,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "28f"
+              "at": "55f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -586,9 +586,9 @@
           "id": "fb-b1",
           "type": "rect",
           "props": {
-            "x": 1629,
-            "y": 445,
-            "w": 230,
+            "x": 1628,
+            "y": 400,
+            "w": 232,
             "h": 64,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": "{md.sys.shape.corner.full}"
@@ -596,11 +596,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "29f"
+              "at": "59f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -611,8 +611,8 @@
           "id": "fb-b1i",
           "type": "shape",
           "props": {
-            "x": 1560,
-            "y": 445,
+            "x": 1554,
+            "y": 400,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -623,11 +623,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "29f"
+              "at": "59f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -639,8 +639,8 @@
           "type": "text",
           "props": {
             "text": "引用到对话",
-            "x": 1646,
-            "y": 445,
+            "x": 1647,
+            "y": 400,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -649,11 +649,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "29f"
+              "at": "59f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -666,7 +666,7 @@
           "props": {
             "tag": "m3e-icon-button",
             "x": 1096,
-            "y": 535,
+            "y": 490,
             "w": 80,
             "h": 80,
             "scale": 1.7,
@@ -682,11 +682,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "31f"
+              "at": "62f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -699,7 +699,7 @@
           "props": {
             "tag": "m3e-icon-button",
             "x": 1188,
-            "y": 535,
+            "y": 490,
             "w": 80,
             "h": 80,
             "scale": 1.7,
@@ -715,22 +715,22 @@
           "motion": [
             {
               "use": "pop",
-              "at": "33f"
+              "at": "66f"
             },
             {
               "use": "press",
-              "at": "45f"
+              "at": "90f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "attr:selected",
               "to": 1,
-              "at": "48f",
+              "at": "96f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -742,9 +742,9 @@
           "id": "fb-fo",
           "type": "rect",
           "props": {
-            "x": 1424,
-            "y": 535,
-            "w": 346,
+            "x": 1400,
+            "y": 582,
+            "w": 694,
             "h": 78,
             "fill": "{md.sys.color.primary}",
             "radius": 22,
@@ -754,7 +754,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "51f",
+              "at": "102f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -764,7 +764,7 @@
           "motion": [
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -772,9 +772,9 @@
           "id": "fb-f",
           "type": "rect",
           "props": {
-            "x": 1424,
-            "y": 535,
-            "w": 340,
+            "x": 1400,
+            "y": 582,
+            "w": 688,
             "h": 72,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 20
@@ -782,11 +782,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "35f"
+              "at": "70f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -798,8 +798,8 @@
           "type": "text",
           "props": {
             "text": "说说哪里好、哪里不好",
-            "x": 1424,
-            "y": 535,
+            "x": 1230,
+            "y": 582,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 400,
@@ -810,18 +810,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "35f"
+              "at": "70f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "opacity",
               "to": 0,
-              "at": "56f",
+              "at": "111f",
               "dur": 0.1,
               "ease": "outQuad"
             }
@@ -835,13 +835,13 @@
           "type": "text",
           "props": {
             "text": "标题挤成了两行",
-            "x": 1424,
-            "y": 535,
+            "x": 1400,
+            "y": 582,
             "fontSize": 28,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
             "font": "flex",
-            "w": 300,
+            "w": 640,
             "align": "left",
             "caret": true,
             "opacity": 0
@@ -850,13 +850,13 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "54f",
+              "at": "108f",
               "dur": 0.03,
               "ease": "linear"
             }
           ],
           "typing": {
-            "at": "57f",
+            "at": "114f",
             "cps": 9
           },
           "allow": {
@@ -865,7 +865,7 @@
           "motion": [
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -874,7 +874,7 @@
           "type": "rect",
           "props": {
             "x": 1674,
-            "y": 535,
+            "y": 490,
             "w": 140,
             "h": 72,
             "fill": "{md.sys.color.primary}",
@@ -883,15 +883,15 @@
           "motion": [
             {
               "use": "pop",
-              "at": "37f"
+              "at": "73f"
             },
             {
               "use": "squish",
-              "at": "132f"
+              "at": "264f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -903,14 +903,14 @@
           "type": "rect",
           "props": {
             "x": 1694,
-            "y": 540,
+            "y": 495,
             "w": 320,
             "h": 320,
             "fill": "{md.sys.color.on-primary}",
             "radius": 160,
             "opacity": 0,
             "clipX": 1674,
-            "clipY": 535,
+            "clipY": 490,
             "clipW": 140,
             "clipH": 72,
             "clipR": 36
@@ -918,11 +918,11 @@
           "motion": [
             {
               "use": "press-ripple",
-              "at": "132f"
+              "at": "264f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -934,7 +934,7 @@
           "type": "shape",
           "props": {
             "x": 1636,
-            "y": 535,
+            "y": 490,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -945,11 +945,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "37f"
+              "at": "73f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -962,7 +962,7 @@
           "props": {
             "text": "记下",
             "x": 1688,
-            "y": 535,
+            "y": 490,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 600,
@@ -971,11 +971,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "37f"
+              "at": "73f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "allow": {
@@ -987,7 +987,7 @@
           "type": "rect",
           "props": {
             "x": 1084,
-            "y": 631,
+            "y": 676,
             "w": 56,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
@@ -1000,11 +1000,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "38f"
+              "at": "77f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": []
@@ -1013,7 +1013,7 @@
           "id": "fb-dr0i",
           "type": "shape",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 24,
             "h": 24,
             "fill": "none",
@@ -1029,11 +1029,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "38f"
+              "at": "77f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1042,7 +1042,7 @@
           "type": "rect",
           "props": {
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "w": 110,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -1055,36 +1055,36 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1232,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1196,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1095,7 +1095,7 @@
           "props": {
             "text": "可读性",
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -1105,7 +1105,7 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1115,11 +1115,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1128,7 +1128,7 @@
           "type": "rect",
           "props": {
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "w": 110,
             "h": 56,
             "fill": "{md.sys.color.primary}",
@@ -1141,48 +1141,48 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1232,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1196,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1192,7 +1192,7 @@
           "type": "rect",
           "props": {
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "w": 110,
             "h": 56,
             "fill": "{md.sys.color.primary-container}",
@@ -1205,46 +1205,46 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "squish",
-              "at": "112f"
+              "at": "224f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1232,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1196,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 216,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
               "to": 144,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -1255,7 +1255,7 @@
           "props": {
             "text": "可读性",
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 500,
@@ -1266,13 +1266,13 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1282,11 +1282,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1296,7 +1296,7 @@
           "props": {
             "text": "可读性",
             "x": 1179,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 500,
@@ -1307,7 +1307,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1317,11 +1317,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1329,7 +1329,7 @@
           "id": "fb-dr1k0",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1341,31 +1341,31 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "92f",
+              "at": "184f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "94f",
+              "at": "187f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "98f",
+              "at": "197f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "103f",
+              "at": "206f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1375,11 +1375,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1387,7 +1387,7 @@
           "id": "fb-dr1k1",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1399,31 +1399,31 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "92f",
+              "at": "184f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "94f",
+              "at": "187f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "98f",
+              "at": "197f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "103f",
+              "at": "206f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1433,11 +1433,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1445,7 +1445,7 @@
           "id": "fb-dr1k2",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1457,31 +1457,31 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "92f",
+              "at": "184f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "94f",
+              "at": "187f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "98f",
+              "at": "197f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "103f",
+              "at": "206f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1491,11 +1491,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1503,7 +1503,7 @@
           "id": "fb-dr1k3",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1515,31 +1515,31 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "92f",
+              "at": "184f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "94f",
+              "at": "187f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "98f",
+              "at": "197f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "103f",
+              "at": "206f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1549,11 +1549,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1561,7 +1561,7 @@
           "id": "fb-dr1k4",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1573,31 +1573,31 @@
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "92f",
+              "at": "184f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "94f",
+              "at": "187f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "98f",
+              "at": "197f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0.3,
-              "at": "103f",
+              "at": "206f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1607,11 +1607,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1621,7 +1621,7 @@
           "props": {
             "text": "3",
             "x": 1304,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -1632,14 +1632,14 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "94f",
+              "at": "187f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "98f",
+              "at": "197f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -1650,11 +1650,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1664,7 +1664,7 @@
           "props": {
             "text": "2",
             "x": 1304,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -1675,14 +1675,14 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "98f",
+              "at": "197f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "103f",
+              "at": "206f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -1693,11 +1693,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1707,7 +1707,7 @@
           "props": {
             "text": "1",
             "x": 1304,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -1718,14 +1718,14 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "103f",
+              "at": "206f",
               "dur": 0.03,
               "ease": "linear"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "112f",
+              "at": "224f",
               "dur": 0.03,
               "ease": "linear"
             }
@@ -1736,11 +1736,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1750,7 +1750,7 @@
           "props": {
             "text": "1",
             "x": 1240,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 700,
@@ -1761,7 +1761,7 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -1771,11 +1771,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "40f"
+              "at": "80f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1784,7 +1784,7 @@
           "type": "rect",
           "props": {
             "x": 1288,
-            "y": 631,
+            "y": 676,
             "w": 84,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -1797,24 +1797,24 @@
           "motion": [
             {
               "use": "pop",
-              "at": "41f"
+              "at": "83f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1394,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1322,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1825,7 +1825,7 @@
           "props": {
             "text": "节奏",
             "x": 1288,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -1835,13 +1835,13 @@
             {
               "prop": "x",
               "to": 1394,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1322,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -1851,11 +1851,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "41f"
+              "at": "83f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1864,7 +1864,7 @@
           "type": "rect",
           "props": {
             "x": 1397,
-            "y": 631,
+            "y": 676,
             "w": 110,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -1877,24 +1877,24 @@
           "motion": [
             {
               "use": "pop",
-              "at": "43f"
+              "at": "86f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1503,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1431,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1905,7 +1905,7 @@
           "props": {
             "text": "品牌感",
             "x": 1397,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -1915,13 +1915,13 @@
             {
               "prop": "x",
               "to": 1503,
-              "at": "91f",
+              "at": "182f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 1431,
-              "at": "112f",
+              "at": "224f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -1931,11 +1931,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "43f"
+              "at": "86f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -1943,9 +1943,9 @@
           "id": "fb-gr0",
           "type": "rect",
           "props": {
-            "x": 1118,
-            "y": 701,
-            "w": 124,
+            "x": 1121.8,
+            "y": 746,
+            "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -1957,24 +1957,24 @@
           "motion": [
             {
               "use": "pop",
-              "at": "42f"
+              "at": "84f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1133,
-              "at": "120f",
+              "to": 1136.8,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
-              "to": 154,
-              "at": "120f",
+              "to": 161.5,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -1983,9 +1983,9 @@
           "id": "fb-gr0on",
           "type": "rect",
           "props": {
-            "x": 1118,
-            "y": 701,
-            "w": 124,
+            "x": 1121.8,
+            "y": 746,
+            "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.secondary-container}",
             "radius": 16,
@@ -1997,34 +1997,34 @@
           "motion": [
             {
               "use": "pop",
-              "at": "42f"
+              "at": "84f"
             },
             {
               "use": "squish",
-              "at": "118f"
+              "at": "237f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1133,
-              "at": "120f",
+              "to": 1136.8,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "w",
-              "to": 154,
-              "at": "120f",
+              "to": 161.5,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 1,
-              "at": "120f",
+              "at": "240f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ]
@@ -2034,8 +2034,8 @@
           "type": "text",
           "props": {
             "text": "# title",
-            "x": 1121,
-            "y": 701,
+            "x": 1126.2,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2048,11 +2048,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "42f"
+              "at": "84f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -2060,7 +2060,7 @@
           "id": "fb-gr0x",
           "type": "shape",
           "props": {
-            "y": 701,
+            "y": 746,
             "w": 18,
             "h": 18,
             "fill": "none",
@@ -2068,13 +2068,13 @@
             "strokeWidth": 3,
             "d": "M3 3 L15 15 M15 3 L3 15",
             "opacity": 0,
-            "x": 1188
+            "x": 1195.5
           },
           "anim": [
             {
               "prop": "opacity",
               "to": 1,
-              "at": "122f",
+              "at": "243f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -2084,11 +2084,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "42f"
+              "at": "84f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -2096,9 +2096,9 @@
           "id": "fb-gr1",
           "type": "rect",
           "props": {
-            "x": 1247,
-            "y": 701,
-            "w": 110,
+            "x": 1257.5,
+            "y": 746,
+            "w": 116,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -2110,18 +2110,18 @@
           "motion": [
             {
               "use": "pop",
-              "at": "44f"
+              "at": "87f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1277,
-              "at": "120f",
+              "to": 1287.5,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -2131,8 +2131,8 @@
           "type": "text",
           "props": {
             "text": "# logo",
-            "x": 1250,
-            "y": 701,
+            "x": 1262,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2141,8 +2141,8 @@
           "anim": [
             {
               "prop": "x",
-              "to": 1280,
-              "at": "120f",
+              "to": 1292,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -2152,11 +2152,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "44f"
+              "at": "87f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -2164,9 +2164,9 @@
           "id": "fb-gr2",
           "type": "rect",
           "props": {
-            "x": 1376,
-            "y": 701,
-            "w": 124,
+            "x": 1393.2,
+            "y": 746,
+            "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 16,
@@ -2178,18 +2178,18 @@
           "motion": [
             {
               "use": "pop",
-              "at": "45f"
+              "at": "90f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ],
           "anim": [
             {
               "prop": "x",
-              "to": 1406,
-              "at": "120f",
+              "to": 1423.2,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -2199,8 +2199,8 @@
           "type": "text",
           "props": {
             "text": "# cards",
-            "x": 1379,
-            "y": 701,
+            "x": 1397.8,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2209,8 +2209,8 @@
           "anim": [
             {
               "prop": "x",
-              "to": 1409,
-              "at": "120f",
+              "to": 1427.8,
+              "at": "240f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -2220,11 +2220,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "45f"
+              "at": "90f"
             },
             {
               "use": "sink",
-              "at": "150f"
+              "at": "300f"
             }
           ]
         },
@@ -2242,7 +2242,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "159f"
+              "at": "318f"
             }
           ]
         },
@@ -2263,7 +2263,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "164f"
+              "at": "327f"
             }
           ],
           "allow": {
@@ -2289,7 +2289,7 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "166f"
+              "at": "333f"
             }
           ],
           "allow": {
@@ -2313,7 +2313,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "174f"
+              "at": "348f"
             }
           ],
           "allow": {
@@ -2335,7 +2335,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "177f"
+              "at": "354f"
             }
           ],
           "allow": {
@@ -2359,7 +2359,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "183f"
+              "at": "366f"
             }
           ],
           "allow": {
@@ -2384,18 +2384,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "183f"
+              "at": "366f"
             },
             {
               "use": "fade-out",
-              "at": "210f"
+              "at": "420f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 0.9,
-              "at": "183f",
+              "at": "366f",
               "dur": 0.9,
               "ease": "linear"
             }
@@ -2418,7 +2418,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "212f"
+              "at": "423f"
             }
           ],
           "allow": {
@@ -2443,7 +2443,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "214f",
+              "at": "429f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -2469,7 +2469,7 @@
             {
               "prop": "opacity",
               "to": 0.7,
-              "at": "216f",
+              "at": "432f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             }
           ],
@@ -2494,7 +2494,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "187f"
+              "at": "373f"
             }
           ],
           "allow": {
@@ -2519,18 +2519,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "187f"
+              "at": "373f"
             },
             {
               "use": "fade-out",
-              "at": "248f"
+              "at": "495f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 2.03,
-              "at": "187f",
+              "at": "373f",
               "dur": 2.03,
               "ease": "linear"
             }
@@ -2553,7 +2553,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "249f"
+              "at": "498f"
             }
           ],
           "allow": {
@@ -2578,7 +2578,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "252f",
+              "at": "504f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -2604,7 +2604,7 @@
             {
               "prop": "opacity",
               "to": 0.7,
-              "at": "253f",
+              "at": "507f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             }
           ],
@@ -2629,7 +2629,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "190f"
+              "at": "380f"
             }
           ],
           "allow": {
@@ -2654,18 +2654,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "190f"
+              "at": "380f"
             },
             {
               "use": "fade-out",
-              "at": "284f"
+              "at": "567f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 3.11,
-              "at": "190f",
+              "at": "380f",
               "dur": 3.11,
               "ease": "linear"
             }
@@ -2688,7 +2688,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "285f"
+              "at": "570f"
             }
           ],
           "allow": {
@@ -2713,7 +2713,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "288f",
+              "at": "576f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -2739,7 +2739,7 @@
             {
               "prop": "opacity",
               "to": 0.7,
-              "at": "290f",
+              "at": "579f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             }
           ],
@@ -2764,7 +2764,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "194f"
+              "at": "388f"
             }
           ],
           "allow": {
@@ -2789,18 +2789,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "194f"
+              "at": "388f"
             },
             {
               "use": "fade-out",
-              "at": "320f"
+              "at": "639f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 4.19,
-              "at": "194f",
+              "at": "388f",
               "dur": 4.19,
               "ease": "linear"
             }
@@ -2823,7 +2823,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "321f"
+              "at": "642f"
             }
           ],
           "allow": {
@@ -2848,7 +2848,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "324f",
+              "at": "648f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -2874,7 +2874,7 @@
             {
               "prop": "opacity",
               "to": 0.7,
-              "at": "326f",
+              "at": "651f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             }
           ],
@@ -2900,39 +2900,34 @@
               "y": 1059.5
             },
             {
-              "at": "45f",
-              "x": 1214.6,
-              "y": 574.5
-            },
-            {
-              "at": "54f",
-              "x": 1340.6,
-              "y": 574.5
-            },
-            {
               "at": "90f",
+              "x": 1214.6,
+              "y": 529.5
+            },
+            {
+              "at": "108f",
+              "x": 1142.6,
+              "y": 621.5
+            },
+            {
+              "at": "180f",
               "x": 1205.6,
-              "y": 670.5
+              "y": 715.5
             },
             {
-              "at": "103f",
+              "at": "206f",
               "x": 1125.6,
-              "y": 670.5
+              "y": 715.5
             },
             {
-              "at": "118f",
-              "x": 1144.6,
-              "y": 740.5
+              "at": "237f",
+              "x": 1148.3,
+              "y": 785.5
             },
             {
-              "at": "132f",
+              "at": "264f",
               "x": 1700.6,
-              "y": 574.5
-            },
-            {
-              "at": "162f",
-              "x": 1786.6,
-              "y": 1019.5
+              "y": 529.5
             }
           ],
           "hotspot": [
@@ -2942,15 +2937,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "6f"
-            },
-            {
-              "use": "tap",
-              "at": "45f"
-            },
-            {
-              "use": "tap",
-              "at": "54f"
+              "at": "12f"
             },
             {
               "use": "tap",
@@ -2958,11 +2945,19 @@
             },
             {
               "use": "tap",
-              "at": "118f"
+              "at": "108f"
             },
             {
               "use": "tap",
-              "at": "132f"
+              "at": "180f"
+            },
+            {
+              "use": "tap",
+              "at": "237f"
+            },
+            {
+              "use": "tap",
+              "at": "264f"
             }
           ],
           "allow": {

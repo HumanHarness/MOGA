@@ -4,7 +4,7 @@
     "title": "形状转场",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "transparent"
   },
@@ -39,35 +39,35 @@
             {
               "prop": "scale",
               "to": 1,
-              "at": "6f",
+              "at": "12f",
               "dur": 0.75,
               "ease": "inOutQuart"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "6f",
+              "at": "12f",
               "dur": 0.75,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "15f",
+              "at": "30f",
               "dur": 0.5,
               "ease": "inOutSine"
             },
             {
               "prop": "scale",
               "to": 0,
-              "at": "34f",
+              "at": "67f",
               "dur": 0.7,
               "ease": "inOutQuart"
             },
             {
               "prop": "attr:rotation",
               "to": -90,
-              "at": "34f",
+              "at": "67f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -100,35 +100,35 @@
             {
               "prop": "scale",
               "to": 1,
-              "at": "11f",
+              "at": "22f",
               "dur": 0.75,
               "ease": "inOutQuart"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "11f",
+              "at": "22f",
               "dur": 0.75,
               "ease": "inOutCubic"
             },
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "20f",
+              "at": "40f",
               "dur": 0.5,
               "ease": "inOutSine"
             },
             {
               "prop": "scale",
               "to": 0,
-              "at": "29f",
+              "at": "58f",
               "dur": 0.7,
               "ease": "inOutQuart"
             },
             {
               "prop": "attr:rotation",
               "to": 90,
-              "at": "29f",
+              "at": "58f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }

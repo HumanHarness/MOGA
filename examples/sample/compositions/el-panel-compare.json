@@ -4,7 +4,7 @@
     "title": "面板：前后对比",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -28,14 +28,14 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "3f"
+              "at": "6f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 960,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -58,7 +58,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "9f"
+              "at": "18f"
             }
           ],
           "allow": {
@@ -68,7 +68,7 @@
             {
               "prop": "x",
               "to": 760,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -88,7 +88,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "12f"
+              "at": "24f"
             }
           ],
           "allow": {
@@ -98,7 +98,7 @@
             {
               "prop": "x",
               "to": 1070,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -118,7 +118,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "14f"
+              "at": "28f"
             }
           ],
           "allow": {
@@ -128,7 +128,7 @@
             {
               "prop": "x",
               "to": 1030,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -153,56 +153,56 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "8f"
+              "at": "15f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 960,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1150,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipW",
               "to": 380,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipX",
               "to": 1030,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 620,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1270,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 140,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }
@@ -239,61 +239,61 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "16f",
+              "at": "33f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "16f",
+              "at": "33f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "x",
               "to": 760,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1150,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipW",
               "to": 380,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipX",
               "to": 1030,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 620,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1270,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 140,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }
@@ -301,7 +301,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "14f"
+              "at": "27f"
             }
           ],
           "allow": {
@@ -327,7 +327,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "16f"
+              "at": "33f"
             }
           ],
           "allow": {
@@ -337,49 +337,49 @@
             {
               "prop": "x",
               "to": 1070,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1150,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipW",
               "to": 380,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipX",
               "to": 1030,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 620,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1270,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 140,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }
@@ -404,7 +404,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "19f"
+              "at": "37f"
             }
           ],
           "allow": {
@@ -414,49 +414,49 @@
             {
               "prop": "x",
               "to": 1030,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1150,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipW",
               "to": 380,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.01,
               "ease": "linear"
             },
             {
               "prop": "clipX",
               "to": 1030,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 620,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipX",
               "to": 1270,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "clipW",
               "to": 140,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }
@@ -476,14 +476,14 @@
           "motion": [
             {
               "use": "pop",
-              "at": "15f"
+              "at": "30f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 640,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -504,7 +504,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "16f"
+              "at": "33f"
             }
           ],
           "allow": {
@@ -514,7 +514,7 @@
             {
               "prop": "x",
               "to": 640,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -534,14 +534,14 @@
           "motion": [
             {
               "use": "pop",
-              "at": "18f"
+              "at": "36f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1270,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -562,7 +562,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "20f"
+              "at": "39f"
             }
           ],
           "allow": {
@@ -572,7 +572,7 @@
             {
               "prop": "x",
               "to": 1270,
-              "at": "99f",
+              "at": "198f",
               "dur": 0.7,
               "ease": "inOutCubic"
             }
@@ -592,7 +592,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "21f"
+              "at": "42f"
             }
           ]
         },
@@ -610,7 +610,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "30f"
+              "at": "60f"
             }
           ],
           "allow": {
@@ -631,7 +631,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "38f"
+              "at": "75f"
             }
           ],
           "allow": {
@@ -652,7 +652,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "45f"
+              "at": "90f"
             }
           ],
           "allow": {
@@ -673,14 +673,14 @@
           "motion": [
             {
               "use": "fade",
-              "at": "27f"
+              "at": "54f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 1760,
-              "at": "27f",
+              "at": "54f",
               "dur": 2.2,
               "ease": "inOutSine"
             }
@@ -705,21 +705,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.2,
               "ease": "outQuad"
             },
             {
               "prop": "x",
               "to": 720,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "x",
               "to": 1200,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }
@@ -744,21 +744,21 @@
             {
               "prop": "opacity",
               "to": 1,
-              "at": "120f",
+              "at": "240f",
               "dur": 0.2,
               "ease": "outQuad"
             },
             {
               "prop": "x",
               "to": 720,
-              "at": "126f",
+              "at": "252f",
               "dur": 0.8,
               "ease": "inOutCubic"
             },
             {
               "prop": "x",
               "to": 1200,
-              "at": "150f",
+              "at": "300f",
               "dur": 0.8,
               "ease": "inOutCubic"
             }

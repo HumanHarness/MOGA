@@ -4,7 +4,7 @@
     "title": "卷轴：teaser",
     "width": 780,
     "height": 440,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "transparent"
   },
@@ -106,19 +106,19 @@
             {
               "prop": "w",
               "to": 260,
-              "at": "210f",
+              "at": "420f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 430,
-              "at": "210f",
+              "at": "420f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": 221,
-              "at": "210f",
+              "at": "420f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -141,19 +141,19 @@
             {
               "prop": "w",
               "to": 0,
-              "at": "210f",
+              "at": "420f",
               "ease": "{md.sys.motion.spring.standard.spatial.default}"
             },
             {
               "prop": "x",
               "to": 300,
-              "at": "210f",
+              "at": "420f",
               "ease": "{md.sys.motion.spring.standard.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "212f",
+              "at": "423f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -176,7 +176,7 @@
             {
               "prop": "y",
               "to": 271,
-              "at": "212f",
+              "at": "423f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],

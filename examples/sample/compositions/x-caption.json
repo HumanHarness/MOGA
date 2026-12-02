@@ -4,7 +4,7 @@
     "title": "字幕条",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "transparent"
   },
@@ -29,11 +29,11 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "6f"
+              "at": "12f"
             },
             {
               "use": "sink",
-              "at": "90f"
+              "at": "180f"
             }
           ],
           "allow": {
@@ -45,7 +45,7 @@
           "type": "component",
           "props": {
             "tag": "m3e-shape",
-            "x": 700,
+            "x": 710,
             "y": 950,
             "w": 44,
             "h": 44,
@@ -63,20 +63,20 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "10f",
+              "at": "21f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "10f",
+              "at": "21f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "attr:rotation",
               "from": 0,
               "to": 180,
-              "at": "30f",
+              "at": "60f",
               "dur": 2,
               "ease": "linear"
             }
@@ -84,11 +84,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "9f"
+              "at": "18f"
             },
             {
               "use": "fade-out",
-              "at": "90f"
+              "at": "180f"
             }
           ],
           "allow": {
@@ -100,7 +100,7 @@
           "type": "text",
           "props": {
             "text": "改了哪里，一眼就看出来",
-            "x": 990,
+            "x": 980,
             "y": 950,
             "fontSize": 40,
             "color": "{md.sys.color.on-tertiary-container}",
@@ -112,11 +112,11 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "14f"
+              "at": "27f"
             },
             {
               "use": "fade-out",
-              "at": "90f"
+              "at": "180f"
             }
           ],
           "allow": {

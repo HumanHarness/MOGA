@@ -2,6 +2,17 @@
 extends: m3-expressive
 motion:
   presets:
+    fade-out:
+      role: exit
+      description: 'Fades away over 0.4 s, easing in and out, so a line leaves rather than blinks out. Still quicker than any entrance.'
+      steps:
+        - { prop: opacity, to: 0, ease: inOutSine, dur: 0.4 }
+    sink:
+      role: exit
+      description: 'Drops 24 px while it fades away over 0.4 s, easing in and out.'
+      steps:
+        - { prop: opacity, to: 0, ease: inOutSine, dur: 0.4 }
+        - { prop: y, to: '+24', ease: inOutCubic, dur: 0.4 }
     tile-in:
       role: enter
       description: A large tile or container grows in from 85 % while it fades in, on the expressive spatial spring.

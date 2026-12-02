@@ -3,7 +3,7 @@
 一条 15 秒的 MOGA 宣传片（用 MOGA 自己做的），三幕：明信片 → 素材和 App 画面 → logo。
 主合成是 `compositions/promo.json`。
 
-另一条是 94 秒的完整宣传片，主合成是 `compositions/moga-promo.json`：说不清、说十遍的痛点，四个章节（Agent 动手、圈出来、AI 也会审、真实的样子），审美变成规则，最后是实录和片尾。它全部由纯动效元素组成，每个镜头是一个嵌套合成（`el-*`），过渡是 `x-wipe`、`x-rise`。切点按配乐的拍子放（约 121 BPM）。
+另一条是 94 秒的完整宣传片，主合成是 `compositions/moga-promo.json`：说不清、说十遍的痛点，四个章节（Agent 动手、圈出来、AI 也会审、真实的样子），审美变成规则，最后是实录和片尾。它全部由纯动效元素组成，每个镜头是一个嵌套合成（`el-*`），过渡是 `x-wipe`、`x-rise`。切点按配乐的拍子放（约 121 BPM），1080p 60fps。英文版在 `examples/sample-en`。
 
 ## 可以试着这样跟 Claude 说
 

@@ -102,10 +102,10 @@ export type Layer = {
 };
 /**
  * A pointer's route, for a cursor drawn over a screen recording: where its centre must be (x, y, world px) at each
- * time (scene-local). The layer travels between stops the way screen recorders smooth a recorded cursor (Cap,
- * OpenScreen): a spring-mass-damper (tension 470, friction 70, mass 3, near critical) chases each stop, setting off
- * early enough to arrive on time, so moves are fast in the middle and soft at both ends with no hops. x and y then come
- * from the path, not from props or anim. Give a stop for every press, and one where the pointer should rest.
+ * time (scene-local). The pointer rests at a stop until it is time to go, then glides to the next on an ease-in-out
+ * curve (slow, fast, slow), 0.4 to 0.8 s by distance and never more than 80 % of the gap, arriving at the stop's time.
+ * x and y then come from the path, not from props or anim. Give a stop for every press, and none in between: each stop
+ * is a place the pointer pauses.
  */
 export type PathStop = { at: Time; x: number; y: number };
 /** Cadenced typing: start time (scene-local) and characters per second (default 14). */

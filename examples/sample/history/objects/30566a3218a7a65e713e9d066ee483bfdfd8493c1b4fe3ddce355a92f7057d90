@@ -1,0 +1,388 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "片头标志（蓄力）",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "theme": "light"
+  },
+  "scenes": [
+    {
+      "id": "main",
+      "start": 0,
+      "end": 5.25,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "beat0",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 430,
+            "w": 70,
+            "h": 70,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": "{md.sys.shape.corner.full}",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 0.45,
+              "at": "21f",
+              "dur": 0.05,
+              "ease": "linear"
+            },
+            {
+              "prop": "w",
+              "to": 220,
+              "at": "21f",
+              "dur": 0.9,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "h",
+              "to": 220,
+              "at": "21f",
+              "dur": 0.9,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "24f",
+              "dur": 0.85,
+              "ease": "outQuad"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "beat1",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 430,
+            "w": 70,
+            "h": 70,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": "{md.sys.shape.corner.full}",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 0.5700000000000001,
+              "at": "57f",
+              "dur": 0.05,
+              "ease": "linear"
+            },
+            {
+              "prop": "w",
+              "to": 270,
+              "at": "57f",
+              "dur": 0.9,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "h",
+              "to": 270,
+              "at": "57f",
+              "dur": 0.9,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "60f",
+              "dur": 0.85,
+              "ease": "outQuad"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "shock",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 430,
+            "w": 300,
+            "h": 300,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": "{md.sys.shape.corner.full}",
+            "opacity": 0
+          },
+          "anim": [
+            {
+              "prop": "opacity",
+              "to": 0.55,
+              "at": "115f",
+              "dur": 0.05,
+              "ease": "linear"
+            },
+            {
+              "prop": "w",
+              "to": 1500,
+              "at": "115f",
+              "dur": 1.1,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "h",
+              "to": 1500,
+              "at": "115f",
+              "dur": 1.1,
+              "ease": "outCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "118f",
+              "dur": 1.05,
+              "ease": "outQuad"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "tile",
+          "type": "rect",
+          "props": {
+            "x": 960,
+            "y": 430,
+            "w": 56,
+            "h": 56,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": 70
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "6f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "w",
+              "to": 84,
+              "at": "21f",
+              "dur": 0.16,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "h",
+              "to": 84,
+              "at": "21f",
+              "dur": 0.16,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "w",
+              "to": 56,
+              "at": "31f",
+              "dur": 0.34,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "h",
+              "to": 56,
+              "at": "31f",
+              "dur": 0.34,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "w",
+              "to": 84,
+              "at": "57f",
+              "dur": 0.16,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "h",
+              "to": 84,
+              "at": "57f",
+              "dur": 0.16,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "w",
+              "to": 56,
+              "at": "67f",
+              "dur": 0.34,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "h",
+              "to": 56,
+              "at": "67f",
+              "dur": 0.34,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "w",
+              "to": 76,
+              "at": "84f",
+              "dur": 0.40000000000000013,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "h",
+              "to": 38,
+              "at": "84f",
+              "dur": 0.40000000000000013,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "w",
+              "to": 240,
+              "at": "108f",
+              "dur": 0.13,
+              "ease": "inQuad"
+            },
+            {
+              "prop": "h",
+              "to": 330,
+              "at": "108f",
+              "dur": 0.13,
+              "ease": "inQuad"
+            },
+            {
+              "prop": "w",
+              "to": 300,
+              "at": "116f",
+              "dur": 0.12,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "h",
+              "to": 262,
+              "at": "116f",
+              "dur": 0.12,
+              "ease": "outQuad"
+            },
+            {
+              "prop": "w",
+              "to": 280,
+              "at": "123f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "h",
+              "to": 280,
+              "at": "123f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        },
+        {
+          "id": "mark",
+          "type": "component",
+          "props": {
+            "tag": "m3e-loading-indicator",
+            "x": 960,
+            "y": 430,
+            "w": 230,
+            "h": 230,
+            "attrs": {
+              "size": 230,
+              "color": "{md.sys.color.on-primary-container}"
+            },
+            "attr:phase": 29.93
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "120f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "attr:phase",
+              "to": 30.93,
+              "at": "120f",
+              "dur": 1,
+              "ease": "linear"
+            },
+            {
+              "prop": "attr:phase",
+              "to": 31.48,
+              "at": "180f",
+              "dur": 1.1,
+              "ease": "outQuad"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "word",
+          "type": "text",
+          "props": {
+            "text": "MOGA",
+            "x": 960,
+            "y": 710,
+            "fontSize": 180,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 800,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.07
+          },
+          "motion": [
+            {
+              "use": "chars-rise",
+              "at": "150f"
+            },
+            {
+              "use": "fade-out",
+              "at": "291f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "char:fontWeight",
+              "from": 100,
+              "to": 800,
+              "at": "150f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ]
+        },
+        {
+          "id": "tagline",
+          "type": "text",
+          "props": {
+            "text": "你的审美，AI 记得住。",
+            "x": 960,
+            "y": 845,
+            "fontSize": 46,
+            "color": "{md.sys.color.on-surface-variant}",
+            "fontWeight": 500,
+            "font": "flex",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [
+            {
+              "use": "chars-in",
+              "at": "195f"
+            },
+            {
+              "use": "fade-out",
+              "at": "291f"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ app/dist/
 examples/*/history/
 # the sample ships its history: how the promo film in it was made, commit by commit
 !examples/sample/history/
+!examples/sample-en/history/
 web/dist/
 web/stage.html
 .wrangler/

@@ -4,7 +4,7 @@
     "title": "面板：AI 自审",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -28,7 +28,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "3f"
+              "at": "6f"
             }
           ]
         },
@@ -46,7 +46,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "6f"
+              "at": "12f"
             }
           ],
           "allow": {
@@ -67,7 +67,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "10f"
+              "at": "21f"
             }
           ],
           "allow": {
@@ -77,7 +77,7 @@
             {
               "prop": "y",
               "to": 410,
-              "at": "134f",
+              "at": "267f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -105,26 +105,26 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "18f",
+              "at": "36f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "attr:rotation",
               "to": 0,
-              "at": "18f",
+              "at": "36f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "y",
               "to": 410,
-              "at": "134f",
+              "at": "267f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
           "motion": [
             {
               "use": "grow",
-              "at": "14f"
+              "at": "27f"
             }
           ],
           "allow": {
@@ -150,7 +150,7 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "15f"
+              "at": "30f"
             }
           ],
           "allow": {
@@ -176,7 +176,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "22f"
+              "at": "45f"
             }
           ],
           "allow": {
@@ -197,7 +197,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "9f"
+              "at": "18f"
             }
           ]
         },
@@ -215,7 +215,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "15f"
+              "at": "30f"
             }
           ],
           "allow": {
@@ -236,7 +236,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "17f"
+              "at": "35f"
             }
           ],
           "allow": {
@@ -257,7 +257,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "20f"
+              "at": "40f"
             }
           ],
           "allow": {
@@ -278,14 +278,14 @@
           "motion": [
             {
               "use": "fade",
-              "at": "14f"
+              "at": "27f"
             }
           ],
           "anim": [
             {
               "prop": "x",
               "to": 640,
-              "at": "15f",
+              "at": "30f",
               "dur": 1.1,
               "ease": "inOutSine"
             }
@@ -308,7 +308,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "51f"
+              "at": "102f"
             }
           ],
           "allow": {
@@ -329,11 +329,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "53f"
+              "at": "107f"
             },
             {
               "use": "fade-out",
-              "at": "136f"
+              "at": "273f"
             }
           ],
           "allow": {
@@ -354,7 +354,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "138f"
+              "at": "276f"
             }
           ],
           "allow": {
@@ -379,7 +379,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "141f",
+              "at": "282f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -402,11 +402,11 @@
           "motion": [
             {
               "use": "draw",
-              "at": "70f"
+              "at": "141f"
             },
             {
               "use": "fade-out",
-              "at": "161f"
+              "at": "321f"
             }
           ],
           "allow": {
@@ -427,11 +427,11 @@
           "motion": [
             {
               "use": "draw",
-              "at": "75f"
+              "at": "150f"
             },
             {
               "use": "fade-out",
-              "at": "144f"
+              "at": "288f"
             }
           ],
           "allow": {
@@ -441,7 +441,7 @@
             {
               "prop": "y",
               "to": 410,
-              "at": "134f",
+              "at": "267f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ]
@@ -460,11 +460,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "80f"
+              "at": "159f"
             },
             {
               "use": "fade-out",
-              "at": "134f"
+              "at": "267f"
             }
           ],
           "allow": {
@@ -486,11 +486,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "81f"
+              "at": "162f"
             },
             {
               "use": "fade-out",
-              "at": "134f"
+              "at": "267f"
             }
           ],
           "allow": {
@@ -511,7 +511,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "56f"
+              "at": "111f"
             }
           ]
         },
@@ -529,7 +529,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "61f"
+              "at": "121f"
             }
           ],
           "allow": {
@@ -550,7 +550,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "61f"
+              "at": "121f"
             }
           ],
           "allow": {
@@ -574,7 +574,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "63f"
+              "at": "125f"
             }
           ],
           "allow": {
@@ -598,7 +598,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "63f"
+              "at": "125f"
             }
           ],
           "allow": {
@@ -622,7 +622,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "65f"
+              "at": "130f"
             }
           ],
           "allow": {
@@ -646,7 +646,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "67f"
+              "at": "134f"
             }
           ],
           "allow": {
@@ -667,7 +667,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "69f"
+              "at": "138f"
             }
           ],
           "allow": {
@@ -689,7 +689,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "69f"
+              "at": "138f"
             }
           ],
           "allow": {
@@ -710,11 +710,11 @@
           "motion": [
             {
               "use": "pop",
-              "at": "71f"
+              "at": "142f"
             },
             {
               "use": "fade-out",
-              "at": "116f"
+              "at": "231f"
             }
           ],
           "allow": {
@@ -736,11 +736,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "71f"
+              "at": "142f"
             },
             {
               "use": "fade-out",
-              "at": "116f"
+              "at": "231f"
             }
           ],
           "allow": {
@@ -761,15 +761,15 @@
           "motion": [
             {
               "use": "pop",
-              "at": "73f"
+              "at": "146f"
             },
             {
               "use": "squish",
-              "at": "108f"
+              "at": "216f"
             },
             {
               "use": "fade-out",
-              "at": "116f"
+              "at": "231f"
             }
           ],
           "allow": {
@@ -796,7 +796,7 @@
           "motion": [
             {
               "use": "press-ripple",
-              "at": "108f"
+              "at": "216f"
             }
           ],
           "allow": {
@@ -818,11 +818,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "73f"
+              "at": "146f"
             },
             {
               "use": "fade-out",
-              "at": "116f"
+              "at": "231f"
             }
           ],
           "allow": {
@@ -847,18 +847,18 @@
           "motion": [
             {
               "use": "fade",
-              "at": "117f"
+              "at": "234f"
             },
             {
               "use": "fade-out",
-              "at": "135f"
+              "at": "270f"
             }
           ],
           "anim": [
             {
               "prop": "attr:phase",
               "to": 0.6,
-              "at": "117f",
+              "at": "234f",
               "dur": 0.6,
               "ease": "linear"
             }
@@ -884,11 +884,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "118f"
+              "at": "235f"
             },
             {
               "use": "fade-out",
-              "at": "135f"
+              "at": "270f"
             }
           ],
           "allow": {
@@ -909,7 +909,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "136f"
+              "at": "273f"
             }
           ],
           "allow": {
@@ -934,7 +934,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "140f",
+              "at": "279f",
               "dur": 0.25,
               "ease": "outQuad"
             }
@@ -960,7 +960,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "138f"
+              "at": "276f"
             }
           ],
           "allow": {
@@ -985,24 +985,9 @@
               "y": 1109.5
             },
             {
-              "at": "36f",
-              "x": 1146.6,
-              "y": 999.5
-            },
-            {
-              "at": "78f",
-              "x": 1406.6,
-              "y": 839.5
-            },
-            {
-              "at": "108f",
+              "at": "216f",
               "x": 1730.6,
               "y": 629.5
-            },
-            {
-              "at": "144f",
-              "x": 1786.6,
-              "y": 899.5
             }
           ],
           "hotspot": [
@@ -1012,11 +997,11 @@
           "motion": [
             {
               "use": "fade",
-              "at": "6f"
+              "at": "12f"
             },
             {
               "use": "tap",
-              "at": "108f"
+              "at": "216f"
             }
           ],
           "allow": {

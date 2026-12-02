@@ -4,7 +4,7 @@
     "title": "卷轴：endcard",
     "width": 780,
     "height": 440,
-    "fps": 30,
+    "fps": 60,
     "theme": "light",
     "background": "transparent"
   },
@@ -137,19 +137,19 @@
             {
               "prop": "w",
               "to": 280,
-              "at": "284f",
+              "at": "567f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "x",
               "to": 200,
-              "at": "284f",
+              "at": "567f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
               "to": 137,
-              "at": "284f",
+              "at": "567f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],
@@ -172,19 +172,19 @@
             {
               "prop": "w",
               "to": 0,
-              "at": "284f",
+              "at": "567f",
               "ease": "{md.sys.motion.spring.standard.spatial.default}"
             },
             {
               "prop": "x",
               "to": 60,
-              "at": "284f",
+              "at": "567f",
               "ease": "{md.sys.motion.spring.standard.spatial.default}"
             },
             {
               "prop": "opacity",
               "to": 0,
-              "at": "285f",
+              "at": "570f",
               "ease": "{md.sys.motion.spring.standard.effects.fast}"
             }
           ],
@@ -207,7 +207,7 @@
             {
               "prop": "y",
               "to": 137,
-              "at": "285f",
+              "at": "570f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
           ],

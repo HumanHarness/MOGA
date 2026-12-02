@@ -4,7 +4,7 @@
     "title": "录屏框（长）",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -23,7 +23,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "4f"
+              "at": "8f"
             }
           ],
           "type": "component",
@@ -67,7 +67,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "7f"
+              "at": "14f"
             }
           ],
           "type": "component",
@@ -106,7 +106,7 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "84f",
+              "at": "168f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
@@ -120,7 +120,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "10f"
+              "at": "18f"
             }
           ],
           "type": "rect",
@@ -160,7 +160,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "11f"
+              "at": "24f"
             }
           ],
           "type": "rect",
@@ -192,7 +192,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "14f"
+              "at": "28f"
             }
           ],
           "type": "rect",
@@ -232,7 +232,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "17f"
+              "at": "34f"
             }
           ],
           "type": "component",
@@ -271,7 +271,7 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "84f",
+              "at": "168f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
@@ -285,7 +285,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "20f"
+              "at": "39f"
             }
           ],
           "type": "rect",
@@ -325,7 +325,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "22f"
+              "at": "43f"
             }
           ],
           "type": "rect",
@@ -349,13 +349,13 @@
             {
               "prop": "radius",
               "to": 48,
-              "at": "34f",
+              "at": "67f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             },
             {
               "prop": "radius",
               "to": 20,
-              "at": "115f",
+              "at": "231f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
@@ -369,7 +369,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "24f"
+              "at": "49f"
             }
           ],
           "type": "rect",
@@ -401,7 +401,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "27f"
+              "at": "53f"
             }
           ],
           "type": "rect",
@@ -441,7 +441,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "29f"
+              "at": "59f"
             }
           ],
           "type": "component",
@@ -480,7 +480,7 @@
             {
               "prop": "attr:morph",
               "to": 1,
-              "at": "84f",
+              "at": "168f",
               "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
             }
           ]
@@ -494,7 +494,7 @@
           "motion": [
             {
               "use": "grow",
-              "at": "32f"
+              "at": "64f"
             }
           ],
           "type": "rect",
@@ -534,7 +534,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "35f"
+              "at": "69f"
             }
           ],
           "type": "component",
@@ -578,7 +578,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "36f"
+              "at": "74f"
             }
           ],
           "type": "rect",
@@ -615,11 +615,11 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "4f"
+              "at": "9f"
             },
             {
               "use": "breathe",
-              "at": "48f"
+              "at": "96f"
             }
           ]
         },
@@ -643,11 +643,11 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "10f"
+              "at": "21f"
             },
             {
               "use": "breathe",
-              "at": "48f"
+              "at": "96f"
             }
           ],
           "allow": {

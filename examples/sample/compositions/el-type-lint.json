@@ -4,7 +4,7 @@
     "title": "文字页：把感觉变成规则",
     "width": 1920,
     "height": 1080,
-    "fps": 30,
+    "fps": 60,
     "theme": "light"
   },
   "scenes": [
@@ -31,7 +31,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "6f"
+              "at": "12f"
             }
           ]
         },
@@ -49,11 +49,11 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "34f"
+              "at": "69f"
             },
             {
               "use": "squish",
-              "at": "96f"
+              "at": "192f"
             }
           ]
         },
@@ -72,7 +72,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "37f"
+              "at": "74f"
             }
           ],
           "allow": {
@@ -93,7 +93,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "45f"
+              "at": "90f"
             }
           ],
           "allow": {
@@ -116,7 +116,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "50f"
+              "at": "99f"
             }
           ],
           "allow": {
@@ -137,7 +137,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "52f"
+              "at": "105f"
             }
           ]
         },
@@ -156,7 +156,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "55f"
+              "at": "110f"
             }
           ],
           "allow": {
@@ -177,7 +177,7 @@
           "motion": [
             {
               "use": "draw",
-              "at": "63f"
+              "at": "126f"
             }
           ],
           "allow": {
@@ -200,7 +200,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "68f"
+              "at": "135f"
             }
           ],
           "allow": {
@@ -221,7 +221,7 @@
           "motion": [
             {
               "use": "tile-in",
-              "at": "70f"
+              "at": "141f"
             }
           ]
         },
@@ -240,7 +240,7 @@
           "motion": [
             {
               "use": "fade",
-              "at": "73f"
+              "at": "146f"
             }
           ],
           "allow": {
@@ -261,7 +261,7 @@
           "motion": [
             {
               "use": "pop",
-              "at": "81f"
+              "at": "162f"
             }
           ],
           "allow": {
@@ -286,7 +286,7 @@
             {
               "prop": "draw",
               "to": 1,
-              "at": "84f",
+              "at": "168f",
               "dur": 0.25,
               "ease": "outQuad"
             }
