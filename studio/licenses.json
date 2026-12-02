@@ -104,12 +104,6 @@
       "url": "https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react"
     },
     {
-      "name": "@mariozechner/pi-coding-agent",
-      "version": "0.73.1",
-      "license": "MIT",
-      "url": "https://github.com/badlogic/pi-mono/tree/HEAD/packages/coding-agent"
-    },
-    {
       "name": "mediabunny",
       "version": "1.66.5",
       "license": "MPL-2.0",

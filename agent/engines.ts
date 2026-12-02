@@ -6,7 +6,7 @@
 //   claude    Claude Code, through the Claude Agent SDK, on the person's Claude subscription (their `claude` login)
 //   codex     Codex, through `codex app-server`, on the person's ChatGPT subscription (their `codex` login)
 //   api       A model service the person brings a key for (providers.ts: DeepSeek, OpenCode Go, OpenRouter, Claude,
-//             OpenAI, Gemini, any OpenAI-compatible URL), set up in Settings; MCP tools passed as functions, with pi's
+//             OpenAI, Gemini, any OpenAI-compatible URL), set up in Settings; MCP tools passed as functions, with
 //             file and shell tools beside them (files.ts) so it reads and edits files like the two agents above
 //   deepseek  The newest DeepSeek on OpenCode Go (OPENCODE_GO_API_KEY), the same way
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
@@ -408,7 +408,7 @@ export const DEEPSEEK = {
   model: process.env.MOGA_AGENT_MODEL || 'deepseek-v4.1-flash',
 };
 /** MOGA's operations as functions, from the MCP server a person's own agent would use, and the file tools. */
-export const desktopTools = (i: TurnInput): Tools => joinTools(mcpTools(i), fileTools(i));
+export const desktopTools = (i: TurnInput): Tools => joinTools(mcpTools(i), fileTools(i, { shell: true }));
 /** MOGA's operations as functions, from the MCP server a person's own agent would use. */
 export function mcpTools(i: TurnInput): Tools {
   const mcp = new McpClient(mcpCommand(i));
