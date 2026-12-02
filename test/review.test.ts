@@ -223,7 +223,7 @@ test("an agent outside MOGA's conversations: its run of commits is one batch to 
   other.renderer.close();
 });
 
-test('a change names the feedback it answers; keeping it resolves that feedback with the change as its fix', async () => {
+test('a change names the feedback it answers; keeping it records the change, and the person marking it resolved makes that the fix', async () => {
   const first = doc().scenes![0]!;
   const a = first.layers![0]!.id;
   const note = await run('add_note', { composition: 'teaser', t: 0.5, scene: 'endcard', layer: 'logo', text: '标志太小了' });
@@ -250,11 +250,18 @@ test('a change names the feedback it answers; keeping it resolves that feedback 
   assert.equal(batch.pending.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo').feedback[0].id, note.id);
 
   const r = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'accept', clip: false });
-  assert.deepEqual(r.resolved, [note.id]);
+  assert.deepEqual(r.answered, [note.id]);
+  // keeping a change is not saying the feedback is done: it stays open, waiting for the person
+  const kept = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
+  assert.equal(kept.status, 'open');
+  assert.equal(kept.review, 'waiting');
+  assert.equal(kept.attempts[0].fixed, undefined);
+  await run('review_note', { composition: 'teaser', id: note.id, verdict: 'accepted' });
   const n = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
   assert.equal(n.status, 'resolved');
   assert.equal(n.review, 'accepted');
   assert.equal(n.resolution, '标志放大到 220');
+  assert.equal(n.attempts[0].fixed, true, 'the kept change is archived as the fix');
   assert.equal(n.thread.at(-1).commit, n.attempts[0].commits.at(-1), 'the thread points at the change that fixed it');
   // the record: which change fixed it, the element before and after
   assert.equal(n.attempts.length, 1);
@@ -285,7 +292,7 @@ test('taking back a change made for feedback opens that feedback again with the 
   assert.equal(n.attempts[0].why, '不是透明度的问题，是颜色');
 });
 
-test('feedback answered by two elements is resolved when both are kept', async () => {
+test('feedback answered by two elements hears of the change when both are kept', async () => {
   const first = doc().scenes![0]!;
   const a = first.layers![0]!.id;
   const note = await run('add_note', { composition: 'teaser', t: 0.2, text: '整体节奏太慢' });
@@ -297,7 +304,7 @@ test('feedback answered by two elements is resolved when both are kept', async (
   assert.deepEqual(one.waiting, [note.id]);
   assert.equal((await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id).status, 'open');
   const two = await run('review_change', { from, to, units: [`c:teaser/${first.id}/${a}`], decision: 'accept', clip: false });
-  assert.deepEqual(two.resolved, [note.id]);
+  assert.deepEqual(two.answered, [note.id]);
   const n = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
   assert.equal(n.attempts[0].units.length, 2);
   assert.equal(n.attempts[0].commits.length, 2);

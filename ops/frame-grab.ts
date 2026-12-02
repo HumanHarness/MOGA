@@ -26,13 +26,18 @@ const freePort = () =>
     });
   });
 
+/** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
+const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
+
 /** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. */
 export async function openGrabber(url: string, width: number, height: number): Promise<Grabber> {
   const { chromium } = await import('playwright');
   const port = await freePort();
   // one process per grabber (browser, renderer and compositor together): three grabbers then take about the memory
   // of the one browser with three pages they replace, instead of half as much again
-  const browser: Browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`, '--run-all-compositor-stages-before-draw', '--single-process'] });
+  // (not on Windows: there a single-process headless browser never answers its first beginFrame, and every render hangs)
+  const single = process.platform === 'win32' ? [] : ['--single-process'];
+  const browser: Browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`, '--run-all-compositor-stages-before-draw', ...single] });
   let ws: WebSocket | null = null;
   try {
     const { webSocketDebuggerUrl } = (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())) as { webSocketDebuggerUrl: string };
@@ -55,10 +60,16 @@ export async function openGrabber(url: string, width: number, height: number): P
       else w.ok(d.result);
     };
     sock.onclose = () => waiting.forEach((w) => w.fail(new Error('the render browser closed')));
+    // a browser that stops answering (a beginFrame that never comes back) fails the call instead of hanging the
+    // render: while opening, that makes the render fall back to screenshots; later, the frame is retried on a fresh page
     const send = (method: string, params: object = {}, sessionId?: string) =>
       new Promise<any>((ok, fail) => {
         const i = ++id;
-        waiting.set(i, { ok, fail });
+        const timer = setTimeout(() => {
+          waiting.delete(i);
+          fail(new Error(`the render browser did not answer ${method} in ${ANSWER_MS / 1000} s`));
+        }, ANSWER_MS);
+        waiting.set(i, { ok: (v) => (clearTimeout(timer), ok(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
         sock.send(JSON.stringify({ id: i, method, params, sessionId }));
       });
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', enableBeginFrameControl: true, width, height });

@@ -4,9 +4,6 @@ _version: 2
 export.add:
   en: 'Add to queue'
   zh: '加入队列'
-export.both:
-  en: 'Both'
-  zh: '都要'
 export.button:
   en: 'Export'
   zh: '导出'
@@ -16,18 +13,9 @@ export.cancel:
 export.clear:
   en: 'Clear finished'
   zh: '清除已结束'
-export.codec_draft:
-  en: 'MP4 · H.264, fast encode (CRF 26): for a quick check, not for sending'
-  zh: 'MP4 · H.264，快速编码（CRF 26）：自己看一眼用，不适合发出去'
-export.codec_final:
-  en: 'MP4 · H.264 (CRF 18) with sound, frame-exact, on this computer'
-  zh: 'MP4 · H.264（CRF 18），带声音，逐帧精确，在这台电脑上渲染'
 export.codec_web:
   en: 'Encoded in this browser (WebCodecs): MP4 · H.264 with sound, the same frames as the desktop app, only slower (WebM where the browser cannot encode H.264)'
   zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，带声音，画面和桌面版逐帧一致，只是慢一些（浏览器不支持 H.264 时为 WebM）'
-export.dark:
-  en: 'Dark'
-  zh: '深色'
 export.done:
   en: 'Exported %{file}'
   zh: '已导出 %{file}'
@@ -52,9 +40,6 @@ export.final:
 export.langs:
   en: 'Languages'
   zh: '语言'
-export.light:
-  en: 'Light'
-  zh: '浅色'
 export.quality:
   en: 'Quality'
   zh: '画质'
@@ -118,9 +103,6 @@ export.status_failed:
 export.summary:
   en: '%{n} video(s) · %{secs} s · %{size} · %{fps} fps'
   zh: '%{n} 个视频 · %{secs} 秒 · %{size} · %{fps} fps'
-export.theme:
-  en: 'Light or dark'
-  zh: '明暗'
 export.title:
   en: 'Export'
   zh: '导出'
@@ -130,3 +112,105 @@ export.title_of:
 export.waiting:
   en: 'Waiting'
   zh: '排队中'
+export.asked_at:
+  en: 'Asked %{at}'
+  zh: '%{at} 加入'
+export.compositions:
+  en: 'Compositions'
+  zh: '合成'
+export.files_many:
+  en: 'Each video is named after its composition.'
+  zh: '每条视频用合成自己的名字命名。'
+export.frames:
+  en: '%{n} frames'
+  zh: '%{n} 帧'
+export.library:
+  en: 'Export…'
+  zh: '导出…'
+export.library_many:
+  en: 'Export %{n} compositions…'
+  zh: '导出 %{n} 个合成…'
+export.scope:
+  en: 'What to export'
+  zh: '导出哪些'
+export.scope_tabs:
+  en: 'All open tabs (%{n})'
+  zh: '所有打开的 Tab（%{n}）'
+export.scope_this:
+  en: 'This tab'
+  zh: '当前 Tab'
+export.size_full:
+  en: 'Full size'
+  zh: '原尺寸'
+export.size_half:
+  en: 'Half size'
+  zh: '一半'
+export.status_running:
+  en: 'Exporting %{pct}%'
+  zh: '导出中 %{pct}%'
+export.title_many:
+  en: 'Export %{n} compositions'
+  zh: '导出 %{n} 个合成'
+export.took:
+  en: 'Took %{secs} s'
+  zh: '用时 %{secs} 秒'
+export.advanced:
+  en: 'Advanced'
+  zh: '进阶'
+export.audio:
+  en: 'Sound bitrate'
+  zh: '音频码率'
+export.audio_kbps:
+  en: 'sound %{kbps} kbps'
+  zh: '音频 %{kbps} kbps'
+export.codec:
+  en: 'Codec'
+  zh: '编码'
+export.codec_desktop:
+  en: 'MP4, with sound, frame-exact, rendered on this computer'
+  zh: 'MP4，带声音，逐帧精确，在这台电脑上渲染'
+export.codec_h264_note:
+  en: 'H.264 plays everywhere: every phone, browser and site.'
+  zh: 'H.264 哪里都能播：手机、浏览器、各个网站。'
+export.codec_h265_note:
+  en: 'H.265 makes files about half the size at the same quality, but older Windows PCs and some sites do not play it.'
+  zh: 'H.265 同样画质下文件约小一半，但旧的 Windows 电脑和一些网站放不了。'
+export.crf:
+  en: 'CRF (0–51)'
+  zh: 'CRF（0–51）'
+export.crf_note:
+  en: 'Lower is sharper and larger. 18 looks lossless, 23 is the usual default, 28 and up shows blocks.'
+  zh: '越小越清晰、文件越大。18 看起来无损，23 是常用默认值，28 以上会看出马赛克。'
+export.keyframe:
+  en: 'Keyframe every (s)'
+  zh: '关键帧间隔（秒）'
+export.keyframe_every:
+  en: 'keyframe %{secs} s'
+  zh: '关键帧 %{secs} 秒'
+export.mbps:
+  en: 'Target bitrate (Mbps)'
+  zh: '目标码率（Mbps）'
+export.mbps_note:
+  en: 'A fixed size per second, for a site with a limit. 1080p: 8 Mbps is good, 4 is fine for sharing, 2 is small.'
+  zh: '每秒大小固定，适合有大小限制的平台。1080p：8 Mbps 很好，4 适合分享，2 比较小。'
+export.preset:
+  en: 'Encoder speed'
+  zh: '编码速度'
+export.preset_default:
+  en: 'default'
+  zh: '默认'
+export.preset_note:
+  en: 'Slower makes a smaller file at the same quality; it takes longer to encode, not to render.'
+  zh: '越慢，同样画质下文件越小；多花的是编码时间，不影响渲染。'
+export.rate:
+  en: 'Rate control'
+  zh: '码率控制'
+export.rate_bitrate:
+  en: 'Target bitrate'
+  zh: '目标码率'
+export.rate_crf:
+  en: 'Constant quality'
+  zh: '恒定质量'
+export.web_rate_note:
+  en: 'The browser encodes to a bitrate: a CRF becomes about the bitrate that gives that quality, and the encoder speed is the browser’s own.'
+  zh: '浏览器按码率编码：CRF 会换算成差不多画质的码率，编码速度由浏览器决定。'

@@ -177,6 +177,8 @@ export type Attempt = {
   why?: string;
   /** The kept change as it looked, relative to the project (a short MP4 at the project's clip height). */
   clip?: string;
+  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
+  fixed?: boolean;
 };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**

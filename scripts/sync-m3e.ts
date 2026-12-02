@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const repo = path.resolve(import.meta.dirname, '..');
 const kit = path.resolve(process.argv[2] || path.join(repo, '..', 'm3e-kit'));
 const out = path.join(repo, 'vendor', 'm3e-kit');
 const sh = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: kit, encoding: 'utf8' }).trim();

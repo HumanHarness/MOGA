@@ -11,7 +11,7 @@ import { clipsSettled, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
 const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.argv.includes('--lang');
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
@@ -155,8 +155,9 @@ await registry.run(
   },
   agent,
 );
-// the person kept the press: its comment is resolved with that change as the fix; the logo still waits for a look
+// the person kept the press and marked its comment resolved, so that change is its fix; the logo still waits for a look
 await run('review_change', { from: checkpoint, to: history.head(ctx.project)!.id, units: ['c:teaser/action/cta'], decision: 'accept' });
+await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();

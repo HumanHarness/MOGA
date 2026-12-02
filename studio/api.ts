@@ -212,7 +212,7 @@ export type Unit = {
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
 };
-export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string };
+export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */
 export type Attempt = {
   at: string;
@@ -224,6 +224,8 @@ export type Attempt = {
   units: { id: string; fields: FieldChange[] }[];
   why?: string;
   clip?: string;
+  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
+  fixed?: boolean;
 };
 export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
 /**

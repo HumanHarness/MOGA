@@ -76,3 +76,18 @@ compare.wipe:
 compare.wipe_at:
   en: 'Compare line position'
   zh: '对比线的位置'
+compare.align_span:
+  en: 'Align the changes'
+  zh: '对齐改动段'
+compare.one_element:
+  en: 'One element'
+  zh: '单个元素'
+compare.span_after:
+  en: 'Changed after'
+  zh: '改动后的范围'
+compare.span_before:
+  en: 'Changed before'
+  zh: '改动前的范围'
+compare.whole_step:
+  en: 'Whole step'
+  zh: '整步对比'

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
-import { contactSheet, type Progress } from './render.ts';
+import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
@@ -231,9 +231,21 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
+/**
+ * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
+ * one was written). A mark with no kept change archives nothing.
+ */
+function fixOf(e: Example): Partial<Example> {
+  const a = e.attempts?.findLast((x) => x.outcome === 'accepted');
+  if (!a) return {};
+  for (const x of e.attempts!) delete x.fixed;
+  a.fixed = true;
+  return e.resolution ? {} : { resolution: a.message };
+}
+
 /** What a verdict did to the feedback the change answered, for the result. */
-const feedbackOf = (fb: { resolved: string[]; reopened: string[]; waiting: string[] }) => ({
-  ...(fb.resolved.length ? { resolved: fb.resolved } : {}),
+const feedbackOf = (fb: { answered: string[]; reopened: string[]; waiting: string[] }) => ({
+  ...(fb.answered.length ? { answered: fb.answered } : {}),
   ...(fb.reopened.length ? { reopened: fb.reopened } : {}),
   ...(fb.waiting.length ? { waiting: fb.waiting } : {}),
 });
@@ -1163,7 +1175,7 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
-        note.status = i.status;
+        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
       }),
   },
   {
@@ -1196,7 +1208,7 @@ export const OPERATIONS: Operation[] = [
       onNote(ctx, i.composition, i.id, (note) => {
         if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
         if (i.verdict === 'accepted')
-          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) });
+          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []), ...fixOf(note) });
         else Object.assign(note, { status: 'open', review: 'rejected' });
       }),
   },
@@ -3040,6 +3052,20 @@ export const OPERATIONS: Operation[] = [
         theme: S.theme,
         lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
         quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+        encode: {
+          type: 'object',
+          description:
+            'Advanced encoding, over quality: codec (h264, or h265 for smaller files), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply.',
+          additionalProperties: false,
+          properties: {
+            codec: { enum: ['h264', 'h265'] },
+            crf: { type: 'number', minimum: 0, maximum: 51 },
+            bitrate: { type: 'number', minimum: 100, maximum: 200000 },
+            preset: { enum: [...PRESETS] },
+            keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
+            audio: { type: 'number', minimum: 32, maximum: 512 },
+          },
+        },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
@@ -3069,7 +3095,7 @@ export const OPERATIONS: Operation[] = [
         return {
           rg,
           target: target(one),
-          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft' },
+          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft', encode: i.encode },
         };
       });
       const release = () => pins.forEach((p) => ctx.project.unpin(p));
@@ -3521,7 +3547,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) is resolved once every element answering it is kept, with this change recorded as its fix (attempts: the elements before and after, and a short clip). rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -3534,7 +3560,7 @@ export const OPERATIONS: Operation[] = [
         units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
-        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept fix with the feedback it resolves' },
+        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
       },
     },
     run: async (ctx, i) => {
@@ -3548,9 +3574,9 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
-        // the feedback these elements answer is resolved once every element that answers it is kept
+        // the feedback these elements answer hears of it once every element that answers it is kept; the person marks it resolved
         const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
-        for (const id of fb.resolved) {
+        for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
           const span =
             a &&
@@ -3562,7 +3588,7 @@ export const OPERATIONS: Operation[] = [
             );
           if (span && i.clip !== false) keepFixClip(ctx, id, span);
         }
-        if (fb.resolved.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.resolved } });
+        if (fb.answered.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.answered } });
         return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
@@ -3678,12 +3704,12 @@ export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map(
 for (const o of OPERATIONS)
   if (o.mutates && !o.keepsHistory) {
     o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
-    // and which feedback it answers: the person keeps the change, and that feedback is resolved with it as the fix
+    // and which feedback it answers: the person keeps the change, then marks that feedback resolved with it as the fix
     o.input.properties.feedback = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change, that feedback is marked resolved with this change as its fix; when they take it back, it opens again.',
+        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {

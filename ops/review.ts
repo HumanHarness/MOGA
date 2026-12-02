@@ -55,7 +55,15 @@ export type Unit = {
   feedback?: FeedbackLink[];
 };
 /** A piece of feedback a change answers, with enough to show it beside the change. */
-export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string };
+export type FeedbackLink = {
+  id: string;
+  text: string;
+  status: 'open' | 'resolved';
+  verdict?: 'good' | 'bad';
+  author: string;
+  /** The composition it was said on (where review_note marks it resolved). */
+  composition?: string;
+};
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
 const rel = (kind: 'compositions' | 'assets', name: string) => `${kind}/${name}.json`;
@@ -519,7 +527,18 @@ function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'sce
   return true;
 }
 const linkOf = (e: Example | undefined): FeedbackLink[] =>
-  e ? [{ id: e.id, text: e.note, status: statusOf(e), ...(e.verdict ? { verdict: e.verdict } : {}), author: e.author }] : [];
+  e
+    ? [
+        {
+          id: e.id,
+          text: e.note,
+          status: statusOf(e),
+          ...(e.verdict ? { verdict: e.verdict } : {}),
+          author: e.author,
+          ...(e.composition ? { composition: e.composition } : {}),
+        },
+      ]
+    : [];
 
 /**
  * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit
@@ -558,16 +577,17 @@ function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>)
 }
 
 /**
- * After a person decided on elements of a change: the feedback those elements answer is settled. Kept, and every
- * element that answers it kept: the feedback is resolved, with this change as its fix (its thread says what was done,
- * and what the fix set is kept, as review_note's accepted). Taken back: the feedback opens again, with the reason in
- * its thread. Either way the change is an attempt in the feedback's record, with each element before and after.
+ * After a person decided on elements of a change: the feedback those elements answer hears of it. Kept, and every
+ * element that answers it kept: the change is on the feedback's thread and what it set is kept, but the feedback stays
+ * open (review "waiting") until the person marks it resolved, as a change kept can be only part of a fix. Taken back:
+ * the feedback opens again, with the reason in its thread. Either way the change is an attempt in the feedback's
+ * record, with each element before and after; the attempt that was the last kept one when it was resolved is its fix.
  */
 export function settle(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], why?: string) {
   const all = changes(p, from, to);
   const units = new Map(all.units.map((u) => [u.id, u] as const));
   const links = linksOf(p, all.from, all.to === 'now' ? 'now' : all.to, units);
-  const out = { resolved: [] as string[], reopened: [] as string[], waiting: [] as string[] };
+  const out = { answered: [] as string[], reopened: [] as string[], waiting: [] as string[] };
   const fbs = [...new Set(ids.flatMap((id) => [...(links.units.get(id)?.keys() ?? [])]))];
   if (!fbs.length) return out;
   const lib = new Library(p);
@@ -602,10 +622,12 @@ export function settle(p: Project, from: string, to: string, ids: string[], deci
     if (last && last.from === attempt.from && last.to === attempt.to && last.outcome === attempt.outcome) e.attempts!.pop();
     e.attempts = [...(e.attempts ?? []), attempt];
     if (decision === 'accepted') {
+      // keeping a change is not saying the feedback is done: it may be only part of the way there. The feedback stays
+      // open with the change on its thread, and waits for the person to mark it resolved (review_note)
       e.thread = [...(e.thread ?? []), { author: 'agent', text: message || '改好了', at, commit: commits.at(-1)! }];
-      Object.assign(e, { status: 'resolved', review: 'accepted', resolution: message });
+      Object.assign(e, { review: 'waiting' });
       if (e.composition) e.keep = keepOf(p, e.composition, e.thread);
-      out.resolved.push(id);
+      out.answered.push(id);
     } else {
       e.thread = [...(e.thread ?? []), { author: 'person', text: why || '没改对，退回了', at }];
       Object.assign(e, { status: 'open', review: 'rejected' });

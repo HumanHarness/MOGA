@@ -8,12 +8,12 @@ import { IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
+import { cornersOf, ListCard } from '../ui/list';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, quote, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
-import { clip } from './review';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
@@ -125,13 +125,27 @@ export function CommentsPane() {
           <Chip label={k.label} icon={k.icon} selected={kinds().includes(k.kind)} onPress={() => toggle(k.kind)} testID={`comments-kind-${k.kind}`} />
         ))}
       </View>
-      <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="comments">
-        {/* the list comes in once there is something in it, not in a cut */}
+      <Scroll class="flex-1" contentClass="gap-(--space-4) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="comments">
+        {/* the list comes in once there is something in it, not in a cut: open feedback, then resolved, each a list card */}
         <If when={shown().length > 0}>
-          <Enter class="gap-(--space-1)">
-            {shown().map((it) => (
-              <Row it={it} fps={timeline()?.fps ?? 30} />
-            ))}
+          <Enter class="gap-(--space-4)">
+            {(['open', 'done'] as const).map((g) => {
+              const rows = shown().filter((it) => (g === 'open' ? it.open : !it.open));
+              return rows.length ? (
+                <View class="gap-(--space-2)" testID={`comments-${g}-card`}>
+                  <If when={state() === 'all'}>
+                    <Text class="px-(--space-1) tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+                      {tr(`comments.${g}`, { n: rows.length })}
+                    </Text>
+                  </If>
+                  <ListCard>
+                    {rows.map((it, i) => (
+                      <Row it={it} fps={timeline()?.fps ?? 30} index={i} count={rows.length} />
+                    ))}
+                  </ListCard>
+                </View>
+              ) : null;
+            })}
           </Enter>
         </If>
         <If when={!shown().length}>
@@ -146,13 +160,21 @@ export function CommentsPane() {
   );
 }
 
-/** One piece of feedback, whatever made it (a comment, a finding, a good or bad mark): where and when on the first
- * line, what was said under it (when anything was), then its tags in a line that wraps (the verdict, the scores,
- * whether it is settled), nothing cut short. Pressed, the timeline goes there. */
-function Row(props: { it: Item; fps: number }) {
+/** The row the pointer is over: it shows its quiet actions (quote it, make it a rule), as a block on the timeline does. */
+const hovered = signal<string | null>(null);
+
+/**
+ * One piece of feedback, whatever made it (a comment, a finding, a good or bad mark), a row of a list card. The first
+ * column is always its round badge, so every row's words start at the same edge; a mark's frame or clip sits in a
+ * fixed column at the end, before ✓. What was said leads, where and when under it, then its tags. Quoting it and
+ * making it a rule show while the pointer is over the row (or while it is the one picked, for touch). Resolved, it is
+ * one line, with the change that fixed it. Pressed, the timeline goes there.
+ */
+function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const it = props.it;
   const k = ICON[it.kind];
   const e = it.example;
+  const id = it.note?.id ?? e?.id;
   const go = () => {
     seek(it.t);
     if (it.note) focused.set(it.note.id);
@@ -160,109 +182,153 @@ function Row(props: { it: Item; fps: number }) {
   // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
   const v = e?.verdict ?? it.note?.verdict;
   const verdict = v === it.kind ? undefined : v;
-  const when = e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
-  // the changes agents made for it: the one kept is its fix, the ones taken back are tries
+  const when = (e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where]).filter(
+    Boolean,
+  );
+  // the changes agents made for it: the one it was resolved with is its fix, the ones taken back are tries
   const tries = it.note?.attempts ?? [];
-  const fix = [...tries].reverse().find((a) => a.outcome === 'accepted');
+  const lastKept = [...tries].reverse().find((a) => a.outcome === 'accepted');
+  const fix = !it.open ? (tries.find((a) => a.fixed) ?? lastKept) : undefined;
+  const kept = it.open ? lastKept : undefined;
   const back = tries.filter((a) => a.outcome === 'rolled_back').length;
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
+  const picked = () => !!it.note && focused() === it.note.id;
+  const tools = () => hovered() === it.key || picked();
+  const mine = it.kind !== 'judge' && !e?.gone && !!id;
+  const media = !!e && !!(e.still || e.clip);
+  const rule = e?.verdict === 'bad' && !e.guard;
+  const tagged = () => !!(verdict || scores().length || e?.guard || kept || back);
+  // the room the buttons take beside the lines under what was said: 32 px each
+  const slot = 32 * ((mine ? 1 : 0) + (e ? 1 : 0) + (rule ? 1 : 0));
+  const shape = cornersOf(props.index, props.count);
+  if (!it.open)
+    return (
+      <View
+        class={`flex-row items-center gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-2) pr-(--space-3)`}
+        testID={`comment-row-${it.key}`}
+      >
+        <Press
+          onPress={go}
+          selected={picked()}
+          class="min-w-0 flex-1 flex-row items-center gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
+          accessibilityLabel={tr('comments.row', { kind: k.label, text: it.text })}
+        >
+          <View class="w-8 items-center">
+            <View class="h-6 w-6 items-center justify-center rounded-(--radius-full) bg-surface-container-high">
+              <Icon name={fix ? 'check' : k.icon} size={16} tone={fix ? 'good-strong' : 'muted-foreground'} />
+            </View>
+          </View>
+          <View class="min-w-0 flex-1">
+            <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{it.text || when.join(' · ')}</Text>
+            <Text
+              class={`truncate text-(length:--type-body-small) leading-(--type-body-small-line) ${fix ? 'text-good-strong' : 'text-muted-foreground'}`}
+              testID={fix ? `fixed-${it.key}` : undefined}
+            >
+              {fix
+                ? tr(back ? 'comments.fixed_after' : 'comments.fixed_by', { text: fix.message, n: back + 1 })
+                : `${e?.gone ? tr('comments.gone') : tr('comments.resolved')} · ${when.join(' · ')}`}
+            </Text>
+          </View>
+        </Press>
+        {mine ? (
+          <IconButton icon="rotate-ccw-clock" label={tr('comments.reopen')} size="sm" onPress={() => void settleNote(id!, 'open')} testID={`reopen-${id}`} />
+        ) : null}
+      </View>
+    );
   return (
-    <Press
-      onPress={go}
-      selected={!!it.note && focused() === it.note.id}
-      class="flex-row items-start gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-      accessibilityLabel={tr('comments.row', { kind: k.label, text: it.text })}
+    <View
+      class={`relative flex-row items-start gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
+      onMouseEnter={() => hovered.set(it.key)}
+      onMouseLeave={() => hovered() === it.key && hovered.set(null)}
       testID={`comment-row-${it.key}`}
     >
-      <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${it.open ? BADGE[it.kind].box : 'bg-surface-container-highest'}`}>
-        <Icon name={k.icon} size={16} tone={it.open ? BADGE[it.kind].ink : 'muted-foreground'} />
-      </View>
-      <View class="flex-1 gap-(--space-1)">
-        <View class="flex-row items-center gap-(--space-2)">
-          <Text class="flex-1 tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-            {when.filter(Boolean).join(' · ')}
-          </Text>
+      <Press
+        onPress={go}
+        selected={picked()}
+        class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
+        accessibilityLabel={tr('comments.row', { kind: k.label, text: it.text })}
+      >
+        <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${BADGE[it.kind].box}`}>
+          <Icon name={k.icon} size={16} tone={BADGE[it.kind].ink} />
         </View>
-        {it.text ? (
-          <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${it.open ? 'text-foreground' : 'text-muted-foreground'}`}>
-            {it.text}
-          </Text>
-        ) : null}
-        <If when={verdict || scores().length || !it.open || e?.gone || e?.guard || tries.length}>
-          <View class="flex-row flex-wrap items-center gap-(--space-1) pt-(--space-1)">
-            {verdict ? (
-              <Chip
+        <View class="min-w-0 flex-1 gap-(--space-1)">
+          {/* what was said takes the whole width; under it, where and when and the tags, beside the row's buttons */}
+          {it.text ? (
+            <Text class="line-clamp-3 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it.text}</Text>
+          ) : null}
+          <View class="min-w-0 gap-(--space-1)" style={{ minHeight: slot ? 32 : 0, paddingRight: slot }}>
+            <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
+            <If when={tagged()}>
+              <View class="flex-row flex-wrap items-center gap-(--space-1)">
+                {verdict ? (
+                  <Chip
+                    size="sm"
+                    label={verdict === 'good' ? tr('comments.kind.good') : tr('comments.kind.bad')}
+                    icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'}
+                    tone={verdict}
+                  />
+                ) : null}
+                {scores().length ? (
+                  <Chip
+                    size="sm"
+                    icon="star"
+                    label={scores()
+                      .map((x) => `${x.name} ${x.n}`)
+                      .join(' · ')}
+                    testID={`scores-${it.key}`}
+                  />
+                ) : null}
+                {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
+                {kept ? (
+                  <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept', { text: kept.message })} testID={`kept-${it.key}`} />
+                ) : back ? (
+                  <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
+                ) : null}
+              </View>
+            </If>
+          </View>
+        </View>
+      </Press>
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: one fixed column at the end, so the words of
+          every row start and end at the same edges */}
+      {media ? <ExampleMedia e={e!} class="mt-(--space-1) w-16" /> : null}
+      {/* the row's buttons, one column centred beside where-and-when and the tags (under what was said, which keeps the
+          whole width): ✓ always, quoting it and making it a rule while the pointer is on the row. Their room is kept
+          either way, so nothing moves when they show. right and bottom are the row's and the press's padding (8 + 4,
+          8 + 2), the picture's column (64 + 2), and half the 10 px the two lines are taller than a button. One line sits
+          right under what was said, at the top of the button's height, so every row keeps the same gap there */}
+      <View
+        class="absolute flex-row items-center"
+        style={{ right: 12 + (media ? 66 : 0), bottom: 10 + (tagged() ? 5 : 0) }}
+        testID={`comment-actions-${it.key}`}
+      >
+        <If when={tools() && !!e}>
+          <View class="flex-row items-center" testID={`comment-tools-${it.key}`}>
+            {rule ? (
+              <IconButton
+                icon="shield-check"
+                label={tr('comments.to_rule')}
                 size="sm"
-                label={verdict === 'good' ? tr('comments.kind.good') : tr('comments.kind.bad')}
-                icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'}
-                tone={verdict}
+                onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e!.id }))}
+                testID={`rule-${e!.id}`}
               />
             ) : null}
-            {scores().map((x) => (
-              <Chip size="sm" label={`${x.name} ${x.n}`} icon="star" testID={`score-${it.key}-${x.d}`} />
-            ))}
-            {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
-            {e?.gone ? <Chip size="sm" label={tr('comments.gone')} icon="circle-exclamation-point" /> : null}
-            {!it.open && !e?.gone && !fix ? <Chip size="sm" label={tr('comments.resolved')} icon="check" /> : null}
-            {fix ? (
-              <Chip
-                size="sm"
-                tone="good"
-                icon="check"
-                label={tr(back ? 'comments.fixed_after' : 'comments.fixed_by', { text: clip(fix.message, 24), n: back + 1 })}
-                testID={`fixed-${it.key}`}
-              />
-            ) : back ? (
-              <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
-            ) : null}
+            <IconButton
+              icon="quote"
+              label={tr('chat.quote')}
+              size="sm"
+              onPress={() => {
+                quote({ kind: 'example', id: e!.id });
+                tell(tr('comments.quoted'));
+              }}
+              testID={`cite-${e?.id}`}
+            />
           </View>
         </If>
+        {mine ? (
+          <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void settleNote(id!, 'resolved')} testID={`resolve-${id}`} />
+        ) : null}
       </View>
-      {/* a person's own feedback (a comment, a good or bad mark): they say when it is handled, and can take that back */}
-      {it.kind !== 'judge' && !e?.gone && (it.note?.id ?? e?.id) ? (
-        it.open ? (
-          <IconButton
-            icon="check"
-            label={tr('comments.resolve')}
-            size="sm"
-            onPress={() => void settleNote((it.note?.id ?? e?.id)!, 'resolved')}
-            testID={`resolve-${it.note?.id ?? e?.id}`}
-          />
-        ) : (
-          <IconButton
-            icon="rotate-ccw-clock"
-            label={tr('comments.reopen')}
-            size="sm"
-            onPress={() => void settleNote((it.note?.id ?? e?.id)!, 'open')}
-            testID={`reopen-${it.note?.id ?? e?.id}`}
-          />
-        )
-      ) : null}
-      {e ? (
-        <View class="flex-row items-start">
-          {e.verdict === 'bad' && !e.guard ? (
-            <IconButton
-              icon="shield-check"
-              label={tr('comments.to_rule')}
-              size="sm"
-              onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
-            />
-          ) : null}
-          <IconButton
-            icon="quote"
-            label={tr('chat.quote')}
-            size="sm"
-            onPress={() => {
-              quote({ kind: 'example', id: e.id });
-              tell(tr('comments.quoted'));
-            }}
-            testID={`cite-${e.id}`}
-          />
-        </View>
-      ) : null}
-      {/* a mark keeps the frame it was judged on, and a stretch its clip: it plays in place in the last column, after the
-          row's buttons, so the words of every row start at the same edge and every picture lines up at the right */}
-      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-20" /> : null}
-    </Press>
+    </View>
   );
 }
