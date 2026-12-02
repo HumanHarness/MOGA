@@ -105,8 +105,8 @@ with its reason and cases). A rule travels to another project with its taste (`e
 ## Rules as code
 
 Some standards are more than a bound on one feature: a share of the frame in the brand colour, a relation between
-layers or scenes, a measure taken on the painted pixels. The agent writes those as code: `put_lint_rule { id, code }`
-saves `lint/<id>.ts`, a module that does
+layers or scenes, a measure taken on the painted pixels. The agent writes those as code with its own file tools:
+`lint/<id>.ts`, a module that does
 
 ```ts
 export default {
@@ -120,10 +120,11 @@ export default {
 };
 ```
 
-It must load and run on every composition, or nothing is written (the old version stays); the answer lists what it
-finds on each composition now. Lint reports its findings as `project/<id>` on every composition and asset, so
+`check_lint_rule { id }` then loads it and runs it on every composition: it says why the file does not load or run,
+or lists what it finds on each composition now; without id it lists every code rule and whether it loads. A rule that
+does not load is an error on every lint until it is fixed. Lint reports its findings as `project/<id>` on every composition and asset, so
 `guard_example` can prove one catches a bad example; a rule that reads frames runs only when lint renders.
-`get_lint_rule` shows one (or lists them all), `delete_lint_rule` removes one. Code rules are library items of kind
+`delete_lint_rule` removes one and its place in the library's folders. Code rules are library items of kind
 `rule` like taste rules (`规则 · 代码`), and @ hands the agent the file. They run with MOGA's permissions, like any
 code in the project; only the project's own `lint/` folder is loaded, and `import_item` never copies their code.
 
