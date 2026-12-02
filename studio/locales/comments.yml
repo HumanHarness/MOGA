@@ -101,16 +101,6 @@ comments.kind.good:
   de: 'Gut'
   fr: 'Bon'
   pt: 'Bom'
-comments.kind.judge:
-  en: 'AI review'
-  zh: 'AI 评审'
-  zh-Hant: 'AI 評審'
-  ja: 'AI レビュー'
-  ko: 'AI 리뷰'
-  es: 'Revisión de IA'
-  de: 'KI-Prüfung'
-  fr: 'Revue IA'
-  pt: 'Revisão de IA'
 comments.no_match:
   en: 'No matching feedback'
   zh: '没有符合的反馈'

@@ -15,7 +15,6 @@ import { TextField } from '../ui/field';
 import { op, type Example, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
 import {
-  answerFinding,
   composition,
   listedAsNote,
   phrases,
@@ -128,13 +127,12 @@ const LANE = 28 + 4; // h-7 and the gap under it
 const showResolved = scoped(false);
 /**
  * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
- * person's verdict on a fix, a follow-up, and for a model's finding, whether the person agrees.
+ * person's verdict on a fix, a follow-up.
  */
 export function NoteDetail() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
   const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-  const judge = () => note()!.author === 'judge';
   return (
     <If when={note()}>
       <View class="gap-(--space-2)" testID="note-focus">
@@ -143,7 +141,7 @@ export function NoteDetail() {
             {tr('timeline.note_changed', { n: note()!.changed })}
           </Text>
         </If>
-        <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
+        <If when={note()!.resolution && !note()!.thread?.length}>
           <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution })}</Text>
         </If>
         {/* the thread: each fix with the change it made, each follow-up */}
@@ -174,7 +172,7 @@ export function NoteDetail() {
           </Scroll>
         </If>
         {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
-        <If when={!judge() && note()!.review === 'waiting' && !following()}>
+        <If when={note()!.review === 'waiting' && !following()}>
           <View class="flex-row items-center gap-(--space-2)">
             <Text class={`flex-1 ${small}`}>{tr('timeline.agent_says_fixed')}</Text>
             <Button
@@ -193,7 +191,7 @@ export function NoteDetail() {
             {note()!.keep?.length ? tr('timeline.accepted_kept', { n: note()!.keep!.length }) : tr('timeline.accepted')}
           </Text>
         </If>
-        <If when={!judge() && (following() || note()!.status === 'open')}>
+        <If when={following() || note()!.status === 'open'}>
           <View class="flex-row items-center gap-(--space-2)">
             <View class="flex-1">
               <TextField
@@ -224,42 +222,8 @@ export function NoteDetail() {
             </View>
           </If>
         </If>
-        <If when={note()!.answer}>
-          <Text class={small} testID="finding-answer">
-            {`${
-              note()!.answer === 'agreed' ? (note()!.verdict === 'good' ? tr('timeline.agreed_good') : tr('timeline.agreed_bad')) : tr('timeline.disagreed')
-            }${note()!.why ? ` · ${note()!.why}` : ''}`}
-          </Text>
-        </If>
-        {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
-        <If when={judge() && !note()!.answer}>
-          <If when={answering()}>
-            <View class="flex-row items-center gap-(--space-2)">
-              <View class="flex-1">
-                <TextField
-                  value={why()}
-                  onChange={why.set}
-                  onSubmit={() => answer(note())}
-                  autoFocus
-                  label={answering() === 'agree' ? tr('timeline.agree_because') : tr('timeline.disagree_because')}
-                  placeholder={tr('timeline.optional')}
-                  testID="finding-why"
-                />
-              </View>
-              <Button label={tr('common.ok')} icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
-              <IconButton icon="x" label={tr('common.cancel')} size="sm" onPress={() => answering.set(null)} />
-            </View>
-          </If>
-          <If when={!answering()}>
-            <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 ${small}`}>{note()!.verdict === 'good' ? tr('timeline.ai_thinks_good') : tr('timeline.ai_thinks_bad')}</Text>
-              <Button label={tr('timeline.agree')} icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
-              <Button label={tr('timeline.disagree')} icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
-            </View>
-          </If>
-        </If>
         {/* a person's own feedback: they say when it is handled, and can take that back */}
-        <If when={!judge() && note()!.status === 'open'}>
+        <If when={note()!.status === 'open'}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.resolve')}
@@ -271,7 +235,7 @@ export function NoteDetail() {
             />
           </View>
         </If>
-        <If when={!judge() && note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+        <If when={note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.reopen')}
@@ -326,26 +290,6 @@ async function follow(n: Note | null) {
   w.run(() => {
     following.set(false);
     followUp.set('');
-  });
-}
-
-// ---- answering a model's finding
-const answering = scoped<'agree' | 'disagree' | null>(null);
-const why = scoped('');
-// an answer half given belongs to the finding it was started on
-scopeEffect(() => {
-  focused();
-  answering.set(null);
-  why.set('');
-});
-async function answer(n: Note | null) {
-  const a = answering();
-  if (!n || !a) return;
-  const w = here();
-  await answerFinding(n.id, a, why());
-  w.run(() => {
-    answering.set(null);
-    why.set('');
   });
 }
 
@@ -714,11 +658,10 @@ function Handle(props: { end: 'from' | 'to' }) {
   );
 }
 
-/** A model finding waiting for an answer says which way it leans (good or bad); answered and resolved ones go quiet. */
-export const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
-const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : n.author !== 'judge' ? 'bg-primary-container' : n.verdict === 'good' ? 'bg-good' : 'bg-bad');
-const ink = (n: Note): Tone =>
-  !waiting(n) ? 'muted-foreground' : n.author !== 'judge' ? 'on-primary-container' : n.verdict === 'good' ? 'good-foreground' : 'bad-foreground';
+/** An open note stands out; resolved ones go quiet. */
+export const waiting = (n: Note) => n.status === 'open';
+const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : 'bg-primary-container');
+const ink = (n: Note): Tone => (!waiting(n) ? 'muted-foreground' : 'on-primary-container');
 const INK_TEXT: Partial<Record<Tone, string>> = {
   'muted-foreground': 'text-muted-foreground',
   'on-primary-container': 'text-on-primary-container',
@@ -729,8 +672,8 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
 /**
  * Feedback on the timeline is what was said about a stretch of time: a moment or a stretch of the film. What was said
  * about one element sits on that element's block on its track, and about a scene on the scene, as a document's comments
- * sit beside their words. The icon says what it is (a comment, a finding, a thumb) and who said it (sparkles: the
- * model); the colour says which way it leans. The lane is always one row, drawn on the same clock as the ruler and the
+ * sit beside their words. The icon says what it is (a comment or a thumb); the colour says which
+ * way it leans. The lane is always one row, drawn on the same clock as the ruler and the
  * tracks. Level of detail, as on a map: a chip sits at its start and reaches as far as its stretch, or the next chip;
  * chips that would touch gather into one chip with their counts, and zooming in parts them. Pressing a gathered chip
  * lists what is in it, to pick one (and offers to zoom in when that would part them).
@@ -752,13 +695,13 @@ function cluster(items: FeedItem[], pps: number) {
   }
   return groups;
 }
-type Kind = 'judge' | 'comment' | 'good' | 'bad';
-const KIND_ICON: Record<Kind, IconName> = { judge: 'sparkles', comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
-const kindOf = (it: FeedItem): Kind => (it.note ? (it.note.author === 'judge' ? 'judge' : 'comment') : it.example!.verdict === 'good' ? 'good' : 'bad');
+type Kind = 'comment' | 'good' | 'bad';
+const KIND_ICON: Record<Kind, IconName> = { comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
+const kindOf = (it: FeedItem): Kind => (it.note ? 'comment' : it.example!.verdict === 'good' ? 'good' : 'bad');
 const counts = (items: FeedItem[]) => {
   const c = new Map<Kind, number>();
   for (const it of items) c.set(kindOf(it), (c.get(kindOf(it)) ?? 0) + 1);
-  return (['bad', 'judge', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
+  return (['bad', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
 };
 /** Several things said at once, as one chip: what kinds and how many. Pressing it frames them. */
 function Cluster(props: { items: FeedItem[]; from: number; to: number; class: string; style: Record<string, number>; testID: string; onPress?: () => void }) {
@@ -780,7 +723,7 @@ function Cluster(props: { items: FeedItem[]; from: number; to: number; class: st
     </Press>
   );
 }
-/** One thing said: a comment or finding opens its card; a good / bad mark seeks to where it is. */
+/** One thing said: a comment opens its card; a good / bad mark seeks to where it is. */
 function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record<string, number> }) {
   const n = props.it.note;
   if (n) {
@@ -795,10 +738,10 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         selected={focused() === n.id}
         class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${tint(n)} selected:opacity-100 ${props.class}`}
         style={props.style}
-        accessibilityLabel={tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })}
+        accessibilityLabel={tr('timeline.note_label', { who: tr('common.comment'), text: n.text })}
         testID={`note-${n.id}`}
       >
-        <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+        <Icon name={n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
         {props.w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
       </Press>
     );
@@ -862,7 +805,7 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
     </Lane>
   );
 }
-/** What a gathered chip holds, as a list under it: pick one to open it (a comment, a finding) or go to it (a mark). */
+/** What a gathered chip holds, as a list under it: pick one to open it (a comment) or go to it (a mark). */
 function Chooser() {
   const c = chooser;
   const W = 320;
@@ -891,16 +834,12 @@ function Chooser() {
               class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
               accessibilityLabel={
                 n
-                  ? tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })
+                  ? tr('timeline.note_label', { who: tr('common.comment'), text: n.text })
                   : tr('timeline.note_label', { who: k === 'good' ? tr('common.good_example') : tr('common.bad_example'), text: it.example!.note })
               }
               testID={`choose-${it.key}`}
             >
-              <Icon
-                name={KIND_ICON[k]}
-                size={16}
-                tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : k === 'judge' ? 'muted-foreground' : 'on-primary-container'}
-              />
+              <Icon name={KIND_ICON[k]} size={16} tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : 'on-primary-container'} />
               <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
                 {n ? n.text : it.example!.note}
               </Text>
@@ -1388,19 +1327,15 @@ export function TimelinePanel() {
   const d = computed(() => duration() || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
-  // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
+  // all feedback in one lane: comments (notes) and good / bad marks (examples). Like a document's
   // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
   const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost && listedAsNote(n)));
-  // a mark that is listed as a note (an agreed finding) is not listed again as an example
-  const marks = computed(() => {
-    const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
-    return (tl()?.examples ?? []).filter((e) => !said.has(e.id) && (showResolved() || e.status !== 'resolved'));
-  });
-  const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
+  const marks = computed(() => (tl()?.examples ?? []).filter((e) => showResolved() || e.status !== 'resolved'));
+  const live = (n: Note) => n.status === 'open' || n.review === 'waiting';
   const settled = computed(
     () => notes().filter((n) => !live(n)).length + (tl()?.examples ?? []).filter((e) => e.status === 'resolved' && !notes().some((n) => n.id === e.id)).length,
   );
-  const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
+  const waitingCount = computed(() => notes().filter(waiting).length);
   const feed = computed<FeedItem[]>(() => {
     const t = tl();
     if (!t) return [];

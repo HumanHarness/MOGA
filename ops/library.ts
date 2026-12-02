@@ -1,5 +1,5 @@
 // The library (DP1.8, DP1.2): what a person judged, and what can be reused.
-//   library/examples/<id>.json   one piece of feedback: a comment or a model's finding at a moment, or a judged example
+//   library/examples/<id>.json   one piece of feedback: a comment at a moment, or a judged example
 //                                (good: an exemplar to reuse; bad: a failure to never repeat). One record for all of
 //                                them: a comment can carry a verdict and scores, a mark can carry a thread and a status.
 //                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
@@ -68,7 +68,7 @@ export type Example = {
    */
   clip?: string;
   strip?: string;
-  /** Exactly what was judged, as it was then: only a mark has one (a comment or a finding points at the live document). */
+  /** Exactly what was judged, as it was then: only a mark has one (a comment points at the live document). */
   snapshot?: unknown;
   /** Fingerprint of the judged element (an element, a nested composition, a track or an asset), used to catch it coming back. */
   hash?: string;
@@ -78,12 +78,10 @@ export type Example = {
   address?: string;
   /** Good: what it became. */
   promoted?: { asset?: string; template?: string };
-  // ---- as a review note (a comment, or a model's finding): see Note in core/types.ts
+  // ---- as a review note (a comment): see Note in core/types.ts
   /** Open: something to do about it; resolved: done (a mark without one: a bad one is open until a rule guards it). */
   status?: 'open' | 'resolved';
   resolution?: string;
-  answer?: 'agreed' | 'disagreed';
-  why?: string;
   thread?: NoteReply[];
   review?: 'waiting' | 'accepted' | 'rejected';
   keep?: { path: string; rejected: unknown; accepted: unknown }[];

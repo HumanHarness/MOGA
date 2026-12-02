@@ -55,7 +55,7 @@ const checkName = (n: string, kind: string) => {
 export function recordOfNote(composition: string, n: Note): Record<string, unknown> {
   const made = /^n[a-z0-9]+$/.test(n.id) ? parseInt(n.id.slice(1), 36) : NaN;
   const at = n.thread?.[0]?.at ?? (Number.isFinite(made) && made > 1e12 ? new Date(made).toISOString() : new Date().toISOString());
-  const { text, t, to, tags, example: _e, ...rest } = n;
+  const { text, t, to, tags, example: _e, ...rest } = n as Note & { example?: string };
   return {
     ...rest,
     scope: to !== undefined ? 'range' : 'frame',

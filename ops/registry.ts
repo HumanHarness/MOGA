@@ -43,7 +43,6 @@ import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDime
 import { layerMoves, lintDoc, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule, CODE_RULE_ID } from './taste.ts';
 import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
-import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
 import * as history from './history.ts';
@@ -309,11 +308,11 @@ const sizeOf = (f: string): number => {
   const st = fs.statSync(f);
   return st.isDirectory() ? fs.readdirSync(f).reduce((n, x) => n + sizeOf(path.join(f, x)), 0) : st.size;
 };
-/** What was made from a composition or asset under out/: renders, previews, judge sheets. Removed with it. */
+/** What was made from a composition or asset under out/: renders, previews and sheets. Removed with it. */
 function dropMade(ctx: Context, name: string) {
   const made: string[] = [];
   const mine = (f: string) => f === name || f.startsWith(name + '-') || f.startsWith(name + '.');
-  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview'), path.join(ctx.outDir, 'judge')])
+  for (const d of [ctx.outDir, path.join(ctx.outDir, 'preview')])
     if (fs.existsSync(d))
       for (const f of fs.readdirSync(d))
         if (mine(f)) {
@@ -1857,7 +1856,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element). Humans and judges both write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -2303,72 +2302,6 @@ export const OPERATIONS: Operation[] = [
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition } },
     positional: ['composition'],
     run: (ctx, i) => trail(ctx.project, i.composition),
-  },
-  {
-    name: 'answer_finding',
-    fr: 'FR5',
-    description:
-      "Agree or disagree with a model's review finding (a note by \"judge\" saying a moment is bad, or good); both are the person's taste. agree: it becomes an example with the model's verdict on its layer (or its frame); a bad one stays open to fix. disagree: the model's view was wrong, the note is resolved, and the next judge run is told not to say it again. why says what the person thinks.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['composition', 'id', 'answer'],
-      properties: {
-        composition: S.composition,
-        id: { type: 'string' },
-        answer: { enum: ['agree', 'disagree'] },
-        why: { type: 'string', description: 'What the person sees: why it really is (or is not) bad or good' },
-        still: { type: 'boolean', default: true, description: 'Render the frame (and clip) of the example an agreed finding becomes' },
-      },
-    },
-    run: async (ctx, i) => {
-      const n = notesOf(ctx.project, i.composition).find((x) => x.id === i.id);
-      if (!n) throw new Error(`note ${i.id} not found`);
-      if (n.author !== 'judge') throw new Error(`note ${i.id} is by ${n.author}, not a model finding: resolve_note it instead`);
-      const verdict = n.verdict ?? 'bad';
-      let example: string | undefined;
-      if (i.answer === 'agree') {
-        const where = n.layer ? { scope: 'element', element: n.layer } : { scope: 'frame', t: n.t };
-        const e = (await registry.run(
-          'mark_example',
-          {
-            composition: i.composition,
-            ...where,
-            verdict,
-            note: i.why ? `${n.text}（${i.why}）` : n.text,
-            tags: ['judge'],
-            author: 'human',
-            still: i.still,
-            clip: false,
-          },
-          ctx,
-        )) as { id: string };
-        example = e.id;
-      }
-      // the finding itself becomes the mark: one record, with what the mark kept (its snapshot, frame, clip)
-      const lib = new Library(ctx.project);
-      if (example) {
-        const m = lib.example(example);
-        const f = lib.example(i.id);
-        // what the finding said stays its words; the person's why is beside it (answer, why)
-        const { id: _id, createdAt: _at, author: _by, note: _said, tags, ...kept } = m;
-        lib.save({ ...f, ...kept, tags: [...new Set([...(f.tags ?? []), ...tags])] });
-        fs.rmSync(path.join(ctx.project.dir, 'library', 'examples', example + '.json'));
-        if (kept.still !== undefined || i.still !== false) keepClip(ctx, lib.example(i.id));
-      }
-      const answered = onNote(ctx, i.composition, i.id, (note) => {
-        Object.assign(note, {
-          answer: i.answer === 'agree' ? 'agreed' : 'disagreed',
-          ...(i.why ? { why: i.why } : {}),
-          // only an agreed bad finding is work left to do
-          ...(i.answer === 'disagree' || verdict === 'good'
-            ? { status: 'resolved', resolution: `${i.answer === 'agree' ? 'agreed' : 'disagreed'}${i.why ? `: ${i.why}` : ''}` }
-            : { status: 'open' }),
-        });
-      });
-      // agreeing made the finding an example (the same record, so the same id)
-      return example ? { ...answered, example: i.id } : answered;
-    },
   },
   // ------------------------------------------------------------------ timeline and the library
   {
@@ -3055,7 +2988,7 @@ export const OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete a composition and what was made from it: its renders, previews, judge sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
+      'Delete a composition and what was made from it: its renders, previews, sheets and stills under out/. Marks judged on it keep their clip and snapshot and list as gone, unless examples="delete" removes them too.',
     mutates: true,
     input: {
       type: 'object',
@@ -3981,7 +3914,7 @@ export const OPERATIONS: Operation[] = [
     name: 'usage',
     fr: 'FR10',
     description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine and the judge, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
+      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
     input: {
       type: 'object',
       properties: {
@@ -4937,16 +4870,6 @@ export const OPERATIONS: Operation[] = [
         ...(i.rows ? r : { ...r, rows: undefined }),
       };
     },
-  },
-  {
-    name: 'judge',
-    fr: 'FR5',
-    description:
-      'Model review of a composition against judge/judge.md and the taste prose: renders light and dark contact sheets, runs lint, and asks a vision model (DeepSeek on OpenCode Go, needs OPENCODE_GO_API_KEY) for a verdict, 1-5 scores and timed notes. Unless save=false the notes replace the judge\'s earlier open notes in the composition (author "judge"); it never edits anything else.',
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, lang: S.lang, save: { type: 'boolean', default: true } } },
-    positional: ['composition'],
-    mutates: true,
-    run: (ctx, i) => judge(ctx, i as { composition: string; lang?: string; save?: boolean }),
   },
   {
     name: 'list_projects',

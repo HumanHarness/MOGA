@@ -5,7 +5,7 @@ the video is fixed, and the next video starts out knowing it.
 
 ```
 note (good / bad)  →  features  →  distill  →  proposal  →  accept_rule  →  TASTE.md rules:  →  lint (taste/<id>)
-      ↑ person or judge          measured at the note's layer           person or agent     ↑ CI: rule vs its cases
+      ↑ person                   measured at the note's layer           person or agent     ↑ CI: rule vs its cases
 ```
 
 ## 1. Cases: notes with a verdict

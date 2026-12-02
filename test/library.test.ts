@@ -325,39 +325,6 @@ test('part of an element is judged on both clocks: the film and the element itse
   );
 });
 
-test("a model's finding is agreed or disagreed with, good or bad; agreeing makes it an example, disagreeing tells the judge", async () => {
-  const bad = await run('add_note', { composition: 'teaser', t: 6, scene: 'action', layer: 'ask', text: '问题停得太久', verdict: 'bad', author: 'judge' });
-  const good = await run('add_note', {
-    composition: 'teaser',
-    t: 3,
-    scene: 'team',
-    layer: 'card1',
-    text: '卡片依次弹出很有节奏',
-    verdict: 'good',
-    author: 'judge',
-  });
-  const wrong = await run('add_note', { composition: 'teaser', t: 1, scene: 'intro', text: '标题太小', author: 'judge' });
-  const mine = await run('add_note', { composition: 'teaser', t: 2, text: '我自己的批注' });
-
-  const a = await run('answer_finding', { composition: 'teaser', id: bad.id, answer: 'agree', why: '后半秒是死的', still: false });
-  assert.equal(a.answer, 'agreed');
-  assert.equal(a.status, 'open'); // a bad one agreed with is work to do
-  // the finding is the example now: one record, the same id
-  assert.equal(a.example, bad.id);
-  const e = (await run('list_examples', {})).find((x: any) => x.id === a.example);
-  assert.deepEqual([e.verdict, e.scope, e.layer, e.author], ['bad', 'layer', 'ask', 'judge']);
-  assert.deepEqual([e.note, a.why], ['问题停得太久', '后半秒是死的']);
-
-  const g = await run('answer_finding', { composition: 'teaser', id: good.id, answer: 'agree', still: false });
-  assert.equal(g.status, 'resolved');
-  assert.equal((await run('list_examples', {})).find((x: any) => x.id === g.example).verdict, 'good');
-
-  const d = await run('answer_finding', { composition: 'teaser', id: wrong.id, answer: 'disagree', why: '这是故意的小标题' });
-  assert.deepEqual([d.answer, d.status, d.resolution, d.example], ['disagreed', 'resolved', 'disagreed: 这是故意的小标题', undefined]);
-
-  await assert.rejects(run('answer_finding', { composition: 'teaser', id: mine.id, answer: 'disagree' }), /not a model finding/);
-});
-
 test('deleting a resource takes what was made from it; marks on it stay watchable and list as gone, or go too', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   await run('put_composition', { name: 'draft', composition: doc });
