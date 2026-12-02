@@ -1,6 +1,7 @@
 // Each change an agent makes names the feedback it answers: the reply's card and the review panel say which feedback
 // each element is for, and keeping it marks that feedback resolved, with the change kept as its fix in the comments.
-// nsh test --target web test/feedback-link.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
+// nsh test --target web test/feedback-link.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts). It
+// keeps a change, so seed again before each theme (--filter light, then --filter dark).
 import { open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -28,13 +29,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-card-${colorScheme}`));
     // the review panel beside the preview: Claude Code's change to the title names the comment it answers
+    await app.waitFor('id:review-chip', { timeout: 15000 });
     await app.press('id:review-chip');
     await app.waitFor('id:review-side', { timeout: 5000 });
     await app.waitFor('id:for-feedback-c:teaser/intro/headline', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
     // keeping the logo resolves the comment it was made for
-    await app.press('id:accept-c:teaser/endcard/logo');
+    await app.press('id:review-side >> id:accept-c:teaser/endcard/logo');
     await app.wait(2500);
     await app.screenshot(out(`feedback-link-accepted-${colorScheme}`));
     // the comments: each resolved one says which change fixed it
