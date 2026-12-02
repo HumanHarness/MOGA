@@ -5,8 +5,8 @@ diagnostics.errors:
   en: 'Recent errors'
   zh: '最近的错误'
 diagnostics.errors_body:
-  en: 'Errors of the last 7 days. The reference beside each one is the same one shown with the error message.'
-  zh: '最近 7 天的错误。每条的参考号和报错信息旁显示的是同一个。'
+  en: 'Errors of the last 7 days. Each reference matches the one shown with the error message.'
+  zh: '最近 7 天的错误。参考号与报错提示里显示的一致。'
 diagnostics.export:
   en: 'Export log'
   zh: '导出日志'

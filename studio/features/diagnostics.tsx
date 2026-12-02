@@ -1,7 +1,7 @@
 // Settings › Diagnostics: what a person needs when something went wrong. The latest errors, each with the reference
 // shown beside its message, and one button that packs the log (MOGA's steps and the Studio's own) into a file to attach
 // to a report. It calls only operations: `logs` and `export_logs`.
-import { If, signal, Text, View, type JSX } from 'nsh';
+import { signal, Text, View, type JSX } from 'nsh';
 import { Button, IconButton } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { op, WEB } from '../api';
