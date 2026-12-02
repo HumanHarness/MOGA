@@ -263,6 +263,7 @@
     "effect": ["DP4"],
     "playwright": ["DP4"],
     "@modelcontextprotocol/sdk": ["DP6"],
-    "@anthropic-ai/claude-agent-sdk": ["DP8"]
+    "@anthropic-ai/claude-agent-sdk": ["DP8"],
+    "@mariozechner/pi-coding-agent": ["DP8"]
   }
 }
