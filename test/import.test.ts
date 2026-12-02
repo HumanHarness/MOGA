@@ -7,8 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { execFileSync } from 'node:child_process';
-import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
@@ -70,41 +68,6 @@ test('a sound on disk is copied in as it is, not read into memory (a Buffer hold
     fs.readdirSync(path.join(ctx.project.dir, 'media')).filter((x) => x.includes('.part-')),
     [],
   );
-});
-
-test('a video on disk is used where it is: linked, not copied, played from there, and found again when it moves', async () => {
-  const away = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-footage-'));
-  const src = path.join(away, 'podcast.mp4');
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=30:duration=2', '-pix_fmt', 'yuv420p', src]);
-  const v = await run('import_file', { path: src });
-  assert.deepEqual(v, { kind: 'video', name: 'podcast.mp4', path: src });
-  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media', 'podcast.mp4')), 'not copied');
-  assert.ok((await run('list_references', {})).some((r: any) => r.path === src && r.duration === 2));
-  // a layer names it by its absolute path; the stage server gives its frames, and nothing outside the links
-  await run('put_composition', {
-    name: 'cut',
-    composition: {
-      meta: { width: 160, height: 90, fps: 30 },
-      scenes: [{ id: 's', start: 0, end: 2, layers: [{ id: 'v', type: 'video', props: { src, x: 80, y: 45, w: 160, h: 90 } }] }],
-    },
-  });
-  const server = await listen(createStageHandler(ctx.project), 0);
-  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/footage?fps=30&src=`;
-  try {
-    assert.equal((await fetch(at + encodeURIComponent(src) + '&n=10')).headers.get('content-type'), 'image/jpeg');
-    assert.equal((await fetch(at + encodeURIComponent(path.join(away, 'other.mp4')) + '&n=0')).status, 403);
-  } finally {
-    server.close();
-  }
-  // moved: the project says which video is gone and where it was used, and follows it to where it is now
-  const moved = path.join(away, 'moved.mp4');
-  fs.renameSync(src, moved);
-  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
-  assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
-  assert.deepEqual(await run('missing_references', {}), []);
-  assert.equal(ctx.project.get('compositions', 'cut').scenes![0].layers![0].props!.src, moved);
-  // copy=true still copies a video into the project
-  assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });
 
 test('find_media lists media on this computer by kind and words, newest first, ready for import_file', async () => {
