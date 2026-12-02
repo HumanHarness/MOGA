@@ -13,7 +13,7 @@ test('import a picture and a skill from the library', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');

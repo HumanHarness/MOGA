@@ -28,7 +28,7 @@ test('tabs keep their order; a tab comes out beside a place, and a column goes a
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
@@ -103,7 +103,7 @@ test('one gap everywhere: between columns, between rows, by the rail and at the 
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
@@ -131,7 +131,7 @@ test('dropped where two places meet, a panel takes a new column (or row) right t
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
   await app.waitFor('id:panel-chat');
