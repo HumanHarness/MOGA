@@ -21,6 +21,7 @@ import { Segmented } from '../ui/tabs';
 import { Popover } from 'nsh/base';
 import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
+import { startPublish } from './account';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -126,7 +127,7 @@ export function ExampleCard(props: { e: Example }) {
 
 // ---- the library as one browser, like After Effects' Project panel: folders, then everything filed in them, of every
 // kind. A click selects, a double click opens it in a tab; search and the kind chips look in every folder below.
-type Kind = 'composition' | 'asset' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
+type Kind = 'composition' | 'asset' | 'component' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'template' | 'skill' | 'rule' | 'example';
 type Row = {
   kind: Kind;
   name: string;
@@ -221,6 +222,7 @@ const KIND_TITLE = (k: Kind) => tr(`library.kinds.${k}`);
 const KIND_ICON: Record<Kind, IconName> = {
   composition: 'clapperboard',
   asset: 'shapes',
+  component: 'component',
   reference: 'video',
   media: 'image',
   codebase: 'folder-code',
@@ -284,7 +286,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k]));
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k]));
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -329,7 +331,7 @@ export async function browse() {
       folder: folder(),
       scope: scope(),
       // 素材 covers the videos brought in to learn from, and the product's codebases, too
-      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k])),
+      kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
       ...(query().trim() ? { q: query().trim() } : {}),
     }),
   );
@@ -494,7 +496,11 @@ function said(text: string, refs: Ref[], skill = false) {
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
 const opens = (r: Row) =>
-  r.kind !== 'template' && r.kind !== 'codebase' && r.kind !== 'site' && (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  r.kind !== 'template' &&
+  r.kind !== 'codebase' &&
+  r.kind !== 'site' &&
+  r.kind !== 'component' &&
+  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
@@ -625,7 +631,7 @@ export const dragProps = (ref: () => Ref | null) => ({
   },
 });
 const refOf = (r: Row): Ref | null =>
-  r.project || r.kind === 'skill'
+  r.project || r.kind === 'skill' || r.kind === 'component'
     ? null
     : r.kind === 'example'
       ? { kind: 'example', id: r.name, label: r.title }
@@ -666,8 +672,9 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
-/** A composition's right-click menu: export it, or every composition picked with it. */
+/** A right-click menu: a composition exports (with every composition picked with it); a project component goes online. */
 const menuOf = (r: Row) => (): MenuEntry[] => {
+  if (r.kind === 'component') return [{ label: tr('account.publish_menu'), onSelect: () => void startPublish(r.name, r.title) }];
   const comps = picked().includes(keyOf(r))
     ? picked()
         .filter((k) => k.startsWith('composition:'))
@@ -675,7 +682,7 @@ const menuOf = (r: Row) => (): MenuEntry[] => {
     : [r.name];
   return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
 };
-const hasMenu = (r: Row) => r.kind === 'composition' && !r.project;
+const hasMenu = (r: Row) => (r.kind === 'composition' || r.kind === 'component') && !r.project;
 /** A row or card with its right-click menu, where it has one. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
   return hasMenu(props.r) ? <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu> : props.children;
@@ -974,7 +981,7 @@ function exportVia(v: string) {
 
 /** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
 const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
-  (c?.[k] ?? 0) + (k === 'asset' ? (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
+  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
 /** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
 const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0);
 const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);

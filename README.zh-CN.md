@@ -117,23 +117,11 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
 
-<details><summary>真实界面</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
-
-</details>
-
 ### 之后每条视频都检查
 
 ![之后每条视频都检查](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp)
 
 这条规则会检查工程里的每个合成，指出哪一条违反了它。
-
-<details><summary>真实界面</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
-
-</details>
 
 ### Agent 先自己审一遍
 
@@ -152,13 +140,9 @@ AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前
 
 ## Agent 做视频
 
-![Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
-
 Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到你电脑上的素材、写合成、跑 lint、渲染 MP4，全程无头运行，不用拖时间线。
 
 ## 你只说一次哪里不好
-
-![一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
