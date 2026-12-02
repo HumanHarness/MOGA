@@ -57,7 +57,8 @@ const find = (ls: El[], id: string): El | undefined => {
   }
 };
 const valueOf = (e: El | undefined, prop: string) => (prop === 'motion' ? e?.motion : e?.props?.[prop]);
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b) || String(a) === String(b);
+/** Equal as data; a number and its text (140, "140") count as the same. */
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b) || (typeof a !== 'object' && typeof b !== 'object' && String(a) === String(b));
 
 async function post(body: unknown) {
   for (let k = 0; ; k++) {
@@ -98,6 +99,7 @@ async function run(task: Task) {
     output = 0,
     reply = '';
   const calls: string[] = [];
+  const trace: { name: string; args: unknown; error?: string }[] = [];
   for (let step = 0; step < 12; step++) {
     const r = await post({ model: DEEPSEEK.model, messages, tools: functions, temperature: 0 });
     requests++;
@@ -121,6 +123,7 @@ async function run(task: Task) {
       const res: any = await client
         .callTool({ name: c.function.name, arguments: args })
         .catch((e: Error) => ({ isError: true, content: [{ type: 'text', text: e.message }] }));
+      trace.push({ name: c.function.name, args, ...(res.isError ? { error: String(res.content?.[0]?.text).slice(0, 300) } : {}) });
       const text = (res.content ?? []).map((x: any) => (x.type === 'text' ? x.text : `[${x.type}]`)).join('\n');
       messages.push({ role: 'tool', tool_call_id: c.id, content: (res.isError ? 'Error: ' : '') + text.slice(0, 20_000) });
     }
@@ -137,7 +140,7 @@ async function run(task: Task) {
   await ctx.renderer.close();
   fs.rmSync(dir, { recursive: true, force: true });
   const cost = ((input - cached) * price.input + cached * (price.cacheRead ?? price.input) + output * price.output) / 1e6;
-  return { text: task.text, done, requests, calls, input, cached, output, cost, s, tools: tools.length, reply };
+  return { text: task.text, done, requests, calls, input, cached, output, cost, s, tools: tools.length, reply, trace };
 }
 
 const report: Awaited<ReturnType<typeof run>>[] = [];
