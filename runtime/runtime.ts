@@ -376,6 +376,42 @@ type Theme = 'light' | 'dark';
     // a video layer shows the still for its clip's frame (stage server /footage): clip time = in + (lt − start) × rate,
     // held on the first frame before start and on the last past the clip's end. A new still is waited for, so a render
     // never captures a frame whose footage has not arrived (renderFrame returns that wait).
+    // motion blur, as a camera shutter draws it (After Effects' layer motion blur): the layer is smeared along the way
+    // it moved while the shutter was open, so the faster it moves the longer the streak, and at rest it is sharp. The
+    // shutter is open for motionBlur degrees of the frame (180 by default) ending on this frame; the streak is a
+    // directional blur (an SVG Gaussian stretched along x and y) on top of any blur the layer already has.
+    let defs: SVGSVGElement | null = null;
+    function motionBlur(e: LayerEl, l: CompiledLayer, p: Record<string, any>, lt: number, cam: Cam) {
+      const angle = l.motionBlur === true ? 180 : Number(l.motionBlur) || 0;
+      const q = layerProps(l, lt - angle / 360 / C.meta.fps, C, theme);
+      const k = (l.fixed ? 1 : cam.zoom) * 0.3; // a box of length L has a standard deviation of about 0.3 L
+      const sx = Math.abs((Number(p.x) || 0) - (Number(q.x) || 0)) * k,
+        sy = Math.abs((Number(p.y) || 0) - (Number(q.y) || 0)) * k;
+      if (sx < 0.3 && sy < 0.3) return;
+      if (!defs) {
+        defs = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        defs.setAttribute('width', '0');
+        defs.setAttribute('height', '0');
+        defs.style.position = 'absolute';
+        root.appendChild(defs);
+      }
+      const id = `mb-${depth}-${l.id}`.replace(/[^\w-]/g, '_');
+      let f = defs.querySelector<SVGFilterElement>('#' + id);
+      if (!f) {
+        f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
+        f.id = id;
+        // room for the streak: a fast small layer (one letter) smears many times its own size past its box
+        f.setAttribute('x', '-400%');
+        f.setAttribute('y', '-400%');
+        f.setAttribute('width', '900%');
+        f.setAttribute('height', '900%');
+        f.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur'));
+        defs.appendChild(f);
+      }
+      f.firstElementChild!.setAttribute('stdDeviation', `${sx.toFixed(2)} ${sy.toFixed(2)}`);
+      e.style.filter = `url(#${id}) ${e.style.filter}`.trim();
+    }
+
     function paintFootage(e: LayerEl, p: Record<string, any>, lt: number) {
       const fps = C.meta.fps;
       const t = (Number(p.in) || 0) + Math.max(0, lt - (Number(p.start) || 0)) * (p.rate === undefined ? 1 : Number(p.rate));
@@ -540,7 +576,12 @@ type Theme = 'light' | 'dark';
         worldEls.get(scene.id)!.style.transform =
           (drift ? `translateX(${drift}px) ` : '') +
           (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
-        for (const l of scene.layers) paintLayer(nodes.get(scene.id + '/' + l.id)!, l, layerProps(l, lt, C, theme), lt, cam || NO_CAM);
+        for (const l of scene.layers) {
+          const p = layerProps(l, lt, C, theme);
+          const e = nodes.get(scene.id + '/' + l.id)!;
+          paintLayer(e, l, p, lt, cam || NO_CAM);
+          if (l.motionBlur) motionBlur(e, l, p, lt, cam || NO_CAM);
+        }
       });
     }
 
