@@ -29,11 +29,14 @@ import {
   selection,
   send,
   timeline,
+  duration,
   versions,
   type Selection,
 } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
+import { beforeShift, comparing, spans } from './compare';
+import { whole } from './review';
 import { Chip } from '../ui/chip';
 import { spot, type Point } from '../ui/spot';
 import {
@@ -384,11 +387,11 @@ async function answer(n: Note | null) {
 export const zoom = signal(1);
 const width = signal(0);
 const left = signal(0);
-const pps = computed(() => (Math.max(width() - 16, 100) / (timeline()?.duration || 1)) * zoom());
-const extent = computed(() => (timeline()?.duration || 1) * pps() + 16);
+const pps = computed(() => (Math.max(width() - 16, 100) / (duration() || 1)) * zoom());
+const extent = computed(() => (duration() || 1) * pps() + 16);
 /** Zooms, keeping the playhead where it is on screen when it can. */
 export function zoomTo(z: number) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   const next = Math.max(1, Math.min(24, z));
   zoom.set(next);
   left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
@@ -396,7 +399,7 @@ export function zoomTo(z: number) {
 /** A wheel over the ruler and the lanes: up and down zoom about the playhead (a touchpad's two fingers too), sideways
  * (or with Shift) moves along the film. */
 function wheel(e: WheelEvent) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   const k = e.deltaMode === 'lines' ? 16 : 1;
   const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
   if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) {
@@ -414,7 +417,7 @@ function sideways(e: WheelEvent) {
 const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
 export function frameStretch(from: number, to: number) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   if (to <= from) return;
   const w = Math.min(d, (to - from) * 1.2);
   zoom.set(Math.max(1, d / w));
@@ -492,7 +495,7 @@ const pointerRow = (b: NonNullable<typeof brush>, e: At) => rows[b.track!].y + b
 const fps = () => timeline()?.fps ?? 30;
 /** Frame-exact: a mark names the frame a person saw. */
 const snap = (t: number) => {
-  const d = timeline()?.duration ?? 0;
+  const d = duration();
   return +(Math.round(Math.max(0, Math.min(d, t)) * fps()) / fps()).toFixed(4);
 };
 const rowAt = (y: number) => {
@@ -619,6 +622,33 @@ function Lane(props: {
         {props.children}
       </View>
     </View>
+  );
+}
+
+/** A compare tab on a whole step: where its changes lie on one side, a bar on a lane of its own (before over after), so
+ * a stretch that moved, grew or shrank (3 to 10 s before, 2 to 20 s after) reads at a glance. The before side's bar is
+ * where it plays on the one playhead (shifted when the changes are lined up). Press and drag to scrub, as on the ruler. */
+function Span(props: { side: 'before' | 'after'; pps: number; d: number }) {
+  const at = (x: number) => seek(Math.max(0, Math.min(props.d - 1 / 30, x / props.pps)));
+  const s = computed(() => spans()[props.side]);
+  const shift = () => (props.side === 'before' ? beforeShift() : 0);
+  const text = () => `${s()!.from.toFixed(1)}–${s()!.to.toFixed(1)} s`;
+  return (
+    <Lane row={ROW.lane} scrub={at} label={tr(props.side === 'before' ? 'compare.span_before' : 'compare.span_after')} testID={`compare-span-${props.side}`}>
+      <If when={s()}>
+        <View
+          class={`absolute top-(--space-1) bottom-(--space-1) justify-center overflow-hidden rounded-(--radius-sm) px-(--space-2) ${props.side === 'before' ? 'bg-surface-container-highest' : 'bg-primary-container'}`}
+          style={{ left: (s()!.from - shift()) * props.pps, width: Math.max(2, (s()!.to - s()!.from) * props.pps), pointerEvents: 'none' }}
+          testID={`span-${props.side}`}
+        >
+          <Text
+            class={`truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) ${props.side === 'before' ? 'text-muted-foreground' : 'text-on-primary-container'}`}
+          >
+            {text()}
+          </Text>
+        </View>
+      </If>
+    </Lane>
   );
 }
 
@@ -1216,7 +1246,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
 
 export function TimelinePanel() {
   const tl = timeline;
-  const d = computed(() => tl()?.duration || 1);
+  const d = computed(() => duration() || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
   // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
@@ -1292,10 +1322,18 @@ export function TimelinePanel() {
                 selected={showResolved()}
                 testID="show-resolved"
               />
+              <If when={comparing() && whole()}>
+                <HeaderCell title={tr('compare.span_before')} icon="rotate-ccw-clock" row={ROW.lane} testID="compare-span-before-header" />
+                <HeaderCell title={tr('compare.span_after')} icon="git-compare" row={ROW.lane} testID="compare-span-after-header" />
+              </If>
             </View>
             <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
               <Ruler pps={pps()} d={d()} tl={tl()!} />
               <Feedback items={feed()} pps={pps()} />
+              <If when={comparing() && whole()}>
+                <Span side="before" pps={pps()} d={d()} />
+                <Span side="after" pps={pps()} d={d()} />
+              </If>
             </View>
           </View>
           <Scroll

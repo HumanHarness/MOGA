@@ -5,6 +5,7 @@ import { EventEmitter } from 'events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Buffer } from 'buffer';
+import type { Encode } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import type { SiteCapture, SiteStyle } from '../../ops/sites.ts';
 import { StagePage, canvasPng, type Theme } from './stage.ts';
@@ -29,7 +30,10 @@ export type Job = {
 };
 /** What a program is here: work that starts when it is given a signal to stop it by. */
 type Task<A> = (signal?: AbortSignal) => Promise<A>;
-type VideoItem = { target: Target; options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean } };
+type VideoItem = {
+  target: Target;
+  options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean; encode?: Encode };
+};
 export class RenderError extends Error {}
 
 const desktopOnly = (what: string) => new Error(`${what} runs in the MOGA desktop app; on the web, use Export in the Studio`);
@@ -74,8 +78,16 @@ export class Renderer extends EventEmitter {
       let before = 0;
       const out: VideoResult[] = [];
       for (const it of items) {
-        const { range, theme, scale, fast } = it.options;
-        const r = await exportVideo(this.project, it.target, { theme, range, scale, draft: fast, signal, onProgress: (d) => onFrame?.(before + d, total) });
+        const { range, theme, scale, fast, encode } = it.options;
+        const r = await exportVideo(this.project, it.target, {
+          theme,
+          range,
+          scale,
+          draft: fast,
+          encode,
+          signal,
+          onProgress: (d) => onFrame?.(before + d, total),
+        });
         const file = r.ext === 'mp4' ? it.options.out : it.options.out.replace(/\.mp4$/, '') + '.' + r.ext;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, Buffer.from(await r.blob.arrayBuffer()));
