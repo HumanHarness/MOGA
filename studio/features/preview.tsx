@@ -108,6 +108,10 @@ const post = (m: object) => {
   if (!comparing()) web?.postMessage(JSON.stringify(m));
 };
 const ready = signal(false);
+/** The stage answered the last load with an error: the preview says it cannot open instead of loading forever. */
+const failed = signal(false);
+/** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
+let loadSeq = 0;
 const stageHtml = signal('');
 type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 let hitWaiter: ((r: Hit) => void) | null = null;
@@ -125,7 +129,7 @@ effect(() => {
 });
 
 function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: unknown[] };
+  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number };
   try {
     m = JSON.parse(data);
   } catch {
@@ -133,9 +137,14 @@ function onMessage(data: string) {
   }
   if (m.type === 'hello') load();
   else if (m.type === 'loaded') {
+    // a late answer to a load that a newer one replaced: the newer one answers for itself
+    if (m.seq !== undefined && m.seq !== loadSeq) return;
+    failed.set(false);
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
+  } else if (m.type === 'error' && m.seq !== undefined) {
+    if (m.seq === loadSeq) failed.set(true);
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
@@ -147,27 +156,29 @@ function onMessage(data: string) {
   }
 }
 function load() {
+  const seq = ++loadSeq;
   const l = lang() ? { lang: lang() } : {};
   if (reference()) {
     const ref = reference();
-    if (!WEB) return post({ type: 'load', reference: ref });
+    if (!WEB) return post({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app reads the video and hands it over
     return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
       .then((r) => r.json())
-      .then((r: { src?: string }) => ref === reference() && post({ type: 'load', reference: ref, src: r.src }))
-      .catch(() => post({ type: 'load', reference: ref }));
+      .then((r: { src?: string }) => seq === loadSeq && post({ type: 'load', reference: ref, src: r.src, seq }))
+      .catch(() => seq === loadSeq && post({ type: 'load', reference: ref, seq }));
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
-  const msg = { type: 'load', ...what, theme: mode(), ...l };
+  const msg = { type: 'load', ...what, theme: mode(), ...l, seq };
   if (!WEB) return post(msg);
   // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
   // its media inlined
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
   fetch(`${base()}/api/stage?${q}`)
     .then((r) => r.json())
-    .then((s: { doc: unknown; tokens: unknown }) => post({ ...msg, ...s }))
-    .catch(() => post(msg));
+    // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
+    .then((s: { doc: unknown; tokens: unknown }) => seq === loadSeq && post({ ...msg, ...s }))
+    .catch(() => seq === loadSeq && post(msg));
 }
 // keep the stage on the composition or asset, theme and time the app shows
 effect(() => {
@@ -177,6 +188,7 @@ effect(() => {
   lang();
   revision();
   ready.set(false);
+  failed.set(false);
   load();
 });
 effect(() => post({ type: 'theme', theme: mode() }));
@@ -1362,9 +1374,13 @@ export function PreviewPane() {
                       <If
                         when={ready()}
                         else={
-                          <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }} testID="stage-loading">
+                          <View
+                            class="absolute inset-0 items-center justify-center"
+                            style={{ pointerEvents: 'none' }}
+                            testID={failed() ? 'stage-failed' : 'stage-loading'}
+                          >
                             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                              {stageHtml() ? tr('preview.loading') : tr('preview.no_server')}
+                              {!stageHtml() ? tr('preview.no_server') : failed() ? tr('preview.failed') : tr('preview.loading')}
                             </Text>
                           </View>
                         }
