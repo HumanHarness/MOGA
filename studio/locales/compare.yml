@@ -34,6 +34,9 @@ compare.failed:
 compare.items:
   en: '%{n} items'
   zh: '%{n} 项'
+compare.labels:
+  en: 'Time labels'
+  zh: '时间标签'
 compare.look:
   en: 'Look at %{what}'
   zh: '看 %{what}'

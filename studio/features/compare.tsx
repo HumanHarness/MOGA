@@ -4,7 +4,7 @@
 // can look at the whole frame (an element's effect on the picture), only the element, or an asset on its own. Under
 // the frames, the change on the timeline: a bar for each element it touched (new, removed, changed), and for the one
 // looked at, what it did field by field and the buttons to keep it or take it back.
-import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
+import { computed, effect, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
 import { Slider } from 'nsh/base';
 import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, lang, mode, playhead, playing, revision, timeline } from '../store';
@@ -236,15 +236,25 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   );
 }
 
+/** Whether the frames carry their corner tags (side and time): off, the corners of the picture can be seen. */
+const labels = signal(true);
+void Storage.getItem('moga.compare-labels').then((v) => v === 'off' && labels.set(false));
+function toggleLabels() {
+  labels.set(!labels());
+  void Storage.setItem('moga.compare-labels', labels() ? 'on' : 'off');
+}
+
 /** A tag in a frame's corner: which side it is. */
 function Side(props: { label: string; right?: boolean }) {
   return (
-    <View
-      class={`absolute top-(--space-2) ${props.right ? 'right-(--space-2)' : 'left-(--space-2)'} rounded-(--radius-sm) bg-foreground px-(--space-2) py-(--space-1)`}
-      style={{ pointerEvents: 'none' }}
-    >
-      <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-background">{props.label}</Text>
-    </View>
+    <If when={labels()}>
+      <View
+        class={`absolute top-(--space-2) ${props.right ? 'right-(--space-2)' : 'left-(--space-2)'} rounded-(--radius-sm) bg-foreground px-(--space-2) py-(--space-1)`}
+        style={{ pointerEvents: 'none' }}
+      >
+        <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-background">{props.label}</Text>
+      </View>
+    </If>
   );
 }
 
@@ -433,6 +443,7 @@ export function CompareControls() {
           testID="align-span"
         />
       </If>
+      <Chip label={tr('compare.labels')} icon={labels() ? 'eye' : 'eye-off'} selected={labels()} onPress={toggleLabels} testID="compare-labels" />
       <Chip label={tr('chat.whole_frame')} icon="scan" selected={scope() === 'frame'} onPress={() => scope.set('frame')} testID="scope-frame" />
       <If when={unit()?.kind === 'layer' || unit()?.kind === 'asset'}>
         <Chip label={tr('compare.solo')} icon="focus" selected={scope() === 'solo'} onPress={() => scope.set('solo')} testID="scope-solo" />
