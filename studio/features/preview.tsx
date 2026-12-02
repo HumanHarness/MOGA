@@ -9,7 +9,6 @@ import {
   platform,
   Scroll,
   signal,
-  Storage,
   Text,
   untracked,
   View,
@@ -60,7 +59,6 @@ import {
   afterSaying,
   setAfterSaying,
   type AfterSaying,
-  listedAsNote,
   revision,
   refresh,
 } from '../store';
@@ -587,108 +585,9 @@ function RangeBar() {
   );
 }
 
-/** What is said about the picked part sits beside the preview, never over it: a side panel of the preview's own (not
- * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
- * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
- * to its moment. */
-const sideWidth = signal(460);
-void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(360, Math.min(640, +v || 460))));
-function FeedbackSide() {
-  let x0 = 0;
-  let w0 = 0;
-  return (
-    <View class="flex-row" style={{ width: sideWidth() }} testID="feedback-side">
-      {/* its edge: drag it to make the side wider or narrower */}
-      <View
-        class="w-3 items-center justify-center hover:bg-accent"
-        onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
-          x0 = e.pageX;
-          w0 = sideWidth();
-        }}
-        onResponderMove={(e) => sideWidth.set(Math.max(360, Math.min(640, w0 - (e.pageX - x0))))}
-        onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
-        accessibilityLabel={tr('range.resize')}
-        testID="feedback-side-edge"
-      >
-        <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
-      </View>
-      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
-        <Scroll class="flex-1" contentClass="gap-(--space-6) p-(--space-5)">
-          <FeedbackCard />
-          <Thread />
-        </Scroll>
-      </View>
-    </View>
-  );
-}
-
-/** What was said before about the picked elements (or scene), as one thread under the card. */
-function Thread() {
-  const said = computed(() => {
-    const s = selection();
-    const tl = timeline();
-    if (!s || !tl) return [];
-    const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
-    const at = (s.from ?? s.t ?? playhead()) as number;
-    const about = (layer?: string, layers?: string[], scene?: string) =>
-      names.size ? !!((layer && names.has(layer)) || layers?.some((l) => names.has(l))) : !!scene && scene === s.scene;
-    const rows = [
-      ...tl.notes
-        .filter((n) => listedAsNote(n) && about(n.layer, undefined, n.scene))
-        .map((n) => ({
-          key: 'n' + n.id,
-          t: n.t,
-          text: n.text,
-          who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'),
-          judge: n.author === 'judge',
-          verdict: n.verdict,
-          open: n.status !== 'resolved',
-        })),
-      ...tl.examples
-        .filter((e) => about(e.layer, e.layers, e.scene))
-        .map((e) => ({
-          key: 'e' + e.id,
-          t: e.t ?? e.from ?? 0,
-          text: e.note || (e.verdict === 'good' ? tr('common.good') : tr('common.bad')),
-          who: e.verdict === 'good' ? tr('common.good') : tr('common.bad'),
-          verdict: e.verdict,
-          open: e.status !== 'resolved',
-        })),
-    ];
-    return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
-  });
-  return (
-    <If when={said().length}>
-      <View class="gap-(--space-2)" testID="feedback-thread">
-        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-          {tr('range.said', { n: said().length })}
-        </Text>
-        {said().map((r) => (
-          <Press
-            onPress={() => seek(r.t)}
-            class="flex-row items-start gap-(--space-2) rounded-(--radius) px-(--space-2) py-(--space-1) hover:bg-accent"
-            accessibilityLabel={`${r.who}：${r.text}`}
-          >
-            <Icon
-              name={r.verdict === 'good' ? 'thumbs-up' : r.verdict === 'bad' ? 'thumbs-down' : r.who === tr('common.ai_review') ? 'sparkles' : 'message-square'}
-              size={16}
-              tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
-            />
-            <View class="flex-1">
-              <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
-                {r.text}
-              </Text>
-              <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
-            </View>
-          </Press>
-        ))}
-      </View>
-    </If>
-  );
-}
-
-function FeedbackCard() {
+/** What is said about the picked part: the card at the head of the feedback panel (features/comments.tsx), so the
+ * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
+export function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
     <View class="gap-(--space-5)" testID="feedback-card">
@@ -1477,10 +1376,6 @@ export function PreviewPane() {
               </View>
             </If>
           </View>
-        </If>
-        {/* what is said about the picked part, beside the picture so it never covers it */}
-        <If when={showing() && !mediaFile() && !comparing() && (selection() || writing())}>
-          <FeedbackSide />
         </If>
         {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
             always in a compare tab, where it holds how the two are looked at and the verdicts */}

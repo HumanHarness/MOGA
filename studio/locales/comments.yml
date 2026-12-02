@@ -291,3 +291,23 @@ comments.tried:
   de: 'Zurückgeschickte Änderungen: %{n}'
   fr: 'Modifications renvoyées : %{n}'
   pt: 'Mudanças devolvidas: %{n}'
+comments.here:
+  en: "About what's picked: %{n}"
+  zh: '关于选中的：%{n}'
+  zh-Hant: '關於選中的：%{n}'
+  ja: '選択中について：%{n}'
+  ko: '선택한 항목: %{n}'
+  es: 'Sobre lo seleccionado: %{n}'
+  de: 'Zur Auswahl: %{n}'
+  fr: 'Sur la sélection : %{n}'
+  pt: 'Sobre a seleção: %{n}'
+comments.pick_hint:
+  en: 'Pick a stretch on the preview or the timeline to say something about it'
+  zh: '在预览或时间线上圈选一段，就能写反馈'
+  zh-Hant: '在預覽或時間線上圈選一段，就能寫回饋'
+  ja: 'プレビューかタイムラインで範囲を選ぶと、フィードバックを書けます'
+  ko: '미리보기나 타임라인에서 구간을 선택하면 피드백을 쓸 수 있어요'
+  es: 'Selecciona un tramo en la vista previa o la línea de tiempo para comentarlo'
+  de: 'Wähle in der Vorschau oder Zeitleiste einen Abschnitt, um Feedback zu geben'
+  fr: "Sélectionnez un passage dans l'aperçu ou la timeline pour donner un avis"
+  pt: 'Selecione um trecho na prévia ou na linha do tempo para comentar'
