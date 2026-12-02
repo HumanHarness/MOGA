@@ -354,7 +354,10 @@ type Theme = 'light' | 'dark';
       img.style.objectFit = String(p.fit || 'cover');
       let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
       // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-      const dec = playing || scrubbing ? decoded.get(clip + '@' + fps) : undefined;
+      const key = clip + '@' + fps;
+      const dec = playing || scrubbing ? decoded.get(key) : undefined;
+      // scrubbing, a clip whose decoder is still opening waits for it rather than asking for a still it will not need
+      if (!dec && scrubbing && opening.has(key) && !stillsOnly.has(key)) return;
       if (dec) {
         if (!cv) {
           cv = document.createElement('canvas');
@@ -607,6 +610,29 @@ type Theme = 'light' | 'dark';
     });
   }
   /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
+  /** clips the page cannot decode (another codec, no hardware decoder): their layers show stills, scrubbing too */
+  const stillsOnly = new Set<string>();
+  /**
+   * Paints t from decoded frames, as scrub does, and resolves when every video layer shows its own frame (or its
+   * still, for a clip the page cannot decode), or after `wait` ms: the preview's first frame of a composition, with
+   * no still made for it (a 4K still takes ffmpeg a second, a decoder a tenth of that).
+   */
+  async function show(t: number, wait: number) {
+    const keys = [...new Set(view!.clips())];
+    scrub(t);
+    const end = performance.now() + wait;
+    const until = (ok: () => boolean) =>
+      new Promise<void>((done) => {
+        const tick = () => (ok() || performance.now() > end ? done() : setTimeout(tick, 8));
+        tick();
+      });
+    await until(() => keys.every((k) => decoded.has(k) || stillsOnly.has(k)));
+    if (keys.some((k) => stillsOnly.has(k))) {
+      const first = renderFrame(lastT);
+      if (first) await Promise.race([first, until(() => false)]);
+    }
+    await until(() => !repainting && held === 0);
+  }
   function scrub(t: number) {
     if (playing) pause();
     scrubbing = true;
@@ -615,11 +641,12 @@ type Theme = 'light' | 'dark';
       if (decoded.has(key)) continue;
       const at = key.lastIndexOf('@');
       openClip(key, at).then((f) => {
-        if (f && scrubbing && !f.closed && opening.get(key)) {
-          decoded.set(key, f);
-          keep();
-          repaintSoon();
-        }
+        if (!scrubbing || !opening.get(key)) return;
+        // a clip the page cannot decode shows its stills
+        if (!f) stillsOnly.add(key);
+        else if (!f.closed) decoded.set(key, f);
+        keep();
+        repaintSoon();
       });
     }
     renderFrame(t);
@@ -759,13 +786,15 @@ type Theme = 'light' | 'dark';
     for (const f of decoded.values()) f.close();
     decoded.clear();
     opening.clear();
+    stillsOnly.clear();
   }
 
   /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
    * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
    * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
-  async function load(doc: Doc, tokens: TokenTree, { wait }: { wait?: number } = {}) {
+  async function load(doc: Doc, tokens: TokenTree, { wait, live, at }: { wait?: number; live?: boolean; at?: number } = {}) {
     pause();
+    const loading = playGen;
     // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
     release();
     sounds.clear();
@@ -791,6 +820,10 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
+    if (at !== undefined) lastT = Math.min(at, window.TOTAL);
+    // the preview (live) shows its first frame as the playhead does when dragged: decoded in the page; unless
+    // playing began while the document loaded, which paints it
+    if (live) return playGen === loading ? show(lastT, wait ?? 3000) : undefined;
     const first = renderFrame(lastT);
     if (first) await (wait === undefined ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
   }

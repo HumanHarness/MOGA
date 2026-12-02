@@ -8,7 +8,12 @@
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
 export type Stage = {
-  load(doc: Doc, tokens: TokenTree, opts?: { wait?: number }): Promise<void>;
+  /**
+   * Loads a document and paints its first frame; `wait` caps how long that waits for video clips. `live` (the
+   * preview) paints it from frames decoded in the page, as scrub does, instead of waiting for stills. `at` is the
+   * time painted (default: the time painted last).
+   */
+  load(doc: Doc, tokens: TokenTree, opts?: { wait?: number; live?: boolean; at?: number }): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;
