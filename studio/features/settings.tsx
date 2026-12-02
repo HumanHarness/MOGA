@@ -1,11 +1,13 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
-// the colour scheme, the language the preview shows, the agent new conversations start with, shortcuts, rating
+// the colour scheme, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
 // dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
 // the latest errors with their references and the log packed for a report; and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
+import { Switch } from '../ui/switch';
+import { KINDS, kindsOff, notifyOn, notifyTest, permission, setKind, setNotify } from '../notify';
 import { Picker } from '../ui/select';
 import { BrandIcon, engineBrand, type Brand } from '../ui/brand';
 import { TextField } from '../ui/field';
@@ -201,12 +203,76 @@ function Folders() {
   );
 }
 
+/** Notifications: one switch for all of them, a test, and one switch per kind of event. */
+function NotificationsPage() {
+  const tested = signal<'' | 'shown' | 'not_shown'>('');
+  return (
+    <>
+      <Row title={tr('notify.setting')} body={tr('notify.setting_body')}>
+        <Switch checked={notifyOn()} onChange={setNotify} label={tr('notify.setting')} testID="settings-notify" />
+        <If when={notifyOn() && (permission() === 'denied' || permission() === 'unavailable')}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-notify-blocked">
+            {tr(permission() === 'denied' ? 'notify.denied' : 'notify.unavailable')}
+          </Text>
+        </If>
+        <View class="flex-row items-center gap-(--space-3)">
+          <Button
+            label={tr('notify.test')}
+            icon="bell"
+            variant="tonal"
+            size="sm"
+            onPress={async () => tested.set((await notifyTest({ title: tr('notify.test_title'), body: tr('notify.test_body') })) ? 'shown' : 'not_shown')}
+            testID="settings-notify-test"
+          />
+          <If when={tested()}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-notify-tested">
+              {tr(tested() === 'shown' ? 'notify.test_shown' : 'notify.test_not_shown')}
+            </Text>
+          </If>
+        </View>
+      </Row>
+      <Row title={tr('notify.kinds')} body={tr('notify.kinds_body')}>
+        <View class="gap-(--space-3)">
+          {KINDS.map((k) => (
+            <View class="flex-row items-center gap-(--space-4)" testID={`notify-kind-${k}`}>
+              <View class="flex-1 gap-(--space-1)">
+                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{tr(`notify.kind.${k}`)}</Text>
+                <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr(`notify.kind.${k}_body`)}</Text>
+              </View>
+              <Switch
+                checked={!kindsOff().includes(k)}
+                disabled={!notifyOn()}
+                onChange={(on) => setKind(k, on)}
+                label={tr(`notify.kind.${k}`)}
+                testID={`settings-notify-${k}`}
+              />
+            </View>
+          ))}
+        </View>
+      </Row>
+    </>
+  );
+}
+
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = scoped(false);
-export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'beta' | 'diagnostics' | 'about';
+export type Section =
+  | 'appearance'
+  | 'general'
+  | 'notifications'
+  | 'agent'
+  | 'usage'
+  | 'keys'
+  | 'rating'
+  | 'projects'
+  | 'panels'
+  | 'beta'
+  | 'diagnostics'
+  | 'about';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
+  ['notifications', 'bell'],
   ['agent', 'bot'],
   ['usage', 'chart-column-stacked'],
   ['keys', 'keyboard'],
@@ -306,6 +372,8 @@ function Page(props: { id: Section }) {
           </Row>
         </>
       );
+    case 'notifications':
+      return <NotificationsPage />;
     case 'agent':
       return (
         <>
@@ -515,32 +583,35 @@ export function SettingsScreen() {
   // sections down the left, the section's page on the right
   return (
     <View class="absolute inset-0 flex-row overflow-hidden rounded-(--radius-lg) bg-surface-container-low" testID="settings-screen">
-      <View class="w-64 gap-(--space-1) p-(--space-3)" testID="settings-nav">
+      <View class="w-64 min-h-0 p-(--space-3) pb-0">
         <View class="flex-row items-center gap-(--space-1) pb-(--space-3) pt-(--space-1)">
           <IconButton icon="chevron-left" label={tr('settings.back')} onPress={() => settingsOpen.set(false)} testID="settings-close" />
           <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">{tr('settings.title')}</Text>
         </View>
-        {SECTIONS.map((x) => (
-          <Press
-            ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
-            onPress={() => section.set(x.id)}
-            selected={section() === x.id}
-            accessibilityLabel={x.title}
-            class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
-            testID={`settings-nav-${x.id}`}
-          >
-            <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
-            <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
-              {x.title}
-            </Text>
-          </Press>
-        ))}
+        {/* the sections scroll when the window is too short for all of them, the title and back arrow stay */}
+        <Scroll class="min-h-0 flex-1" contentClass="gap-(--space-1) pb-(--space-3)" testID="settings-nav">
+          {SECTIONS.map((x) => (
+            <Press
+              ref={spot(`settings-nav-${x.id}`, () => () => section.set(x.id))}
+              onPress={() => section.set(x.id)}
+              selected={section() === x.id}
+              accessibilityLabel={x.title}
+              class="group h-14 flex-row items-center gap-(--space-4) rounded-(--radius-full) px-(--space-5) hover:bg-accent selected:bg-secondary-container"
+              testID={`settings-nav-${x.id}`}
+            >
+              <Icon name={x.icon} size={20} tone={section() === x.id ? 'on-secondary-container' : 'muted-foreground'} />
+              <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-muted-foreground group-selected:text-on-secondary-container">
+                {x.title}
+              </Text>
+            </Press>
+          ))}
+        </Scroll>
       </View>
-      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest my-(--space-3) mr-(--space-3)">
+      <View class="min-h-0 flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container-lowest my-(--space-3) mr-(--space-3)">
         <View class="h-(--panel-header) shrink-0 flex-row items-center px-(--space-6)">
           <Text class="flex-1 text-(length:--type-title-medium) leading-(--type-title-medium-line) font-semibold text-foreground">{title()}</Text>
         </View>
-        <Scroll class="flex-1" contentClass="max-w-3xl gap-(--space-3) px-(--space-6) pb-(--space-6)" testID="settings">
+        <Scroll class="min-h-0 flex-1" contentClass="max-w-3xl gap-(--space-3) px-(--space-6) pb-(--space-6)" testID="settings">
           {section() ? <Page id={section()} /> : null}
         </Scroll>
       </View>

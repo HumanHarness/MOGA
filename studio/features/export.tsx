@@ -23,6 +23,7 @@ import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
 import { GuideLayer } from './guide';
 import { spot } from '../ui/spot';
+import { askPermission, notify } from '../notify';
 
 export const EXPORTS = 'exports';
 
@@ -241,6 +242,7 @@ async function addToQueue() {
   const names = targets();
   const many = names.length > 1;
   if (!names.length || (!many && !FILE.test(file().trim()))) return;
+  void askPermission();
   const scene = single() && range() === 'scene' ? sceneNow() : undefined;
   const where = scene ? { scene: scene.id } : single() && range() === 'selection' && stretch() ? { from: stretch()!.from, to: stretch()!.to } : {};
   const part = scene ? tr('export.range_scene_of', { id: scene.id }) : 'from' in where ? tr('export.range_selection') : tr('export.range_whole');
@@ -307,11 +309,22 @@ async function drain() {
       .of(w)()
       .find((x) => x.status === 'waiting');
   let last: Entry | null = null;
+  const finished: Entry[] = [];
   try {
-    for (let e = next(); e; e = next()) last = await w.run(() => runEntry(e!));
+    for (let e = next(); e; e = next()) {
+      last = await w.run(() => runEntry(e!));
+      if (last.status === 'done') finished.push(last);
+    }
   } finally {
     w.run(() => (draining().on = false));
   }
+  // one notification for the queue, not one per video (a failure has said so on its own)
+  if (finished.length)
+    void notify('exportDone', {
+      id: 'export',
+      title: tr('notify.export_done'),
+      body: finished.length === 1 ? (finished[0].out ?? finished[0].file).split(/[\\/]/).pop()! : tr('notify.export_done_many', { n: finished.length }),
+    });
   // the desktop shows the last file once the queue is done, not a window per video
   if (last?.status === 'done' && last.out && !WEB) await op('reveal', { path: last.out }, w).catch(() => {});
 }
@@ -329,8 +342,10 @@ async function runEntry(e: Entry): Promise<Entry> {
       j = await op<Job>('jobs', { job: started.id }, w);
       p({ done: j.done, total: j.total });
     }
-    if (j.status !== 'done') p({ status: j.status, error: j.error });
-    else {
+    if (j.status !== 'done') {
+      p({ status: j.status, error: j.error });
+      if (j.status === 'failed') failed(e, j.error);
+    } else {
       const r = Array.isArray(j.result) ? j.result[0] : j.result;
       const out = r?.out;
       p({ status: 'done', done: j.total, out, took: r?.seconds, ...(r?.frames ? { frames: r.frames } : {}) });
@@ -338,6 +353,7 @@ async function runEntry(e: Entry): Promise<Entry> {
     }
   } catch (err) {
     p({ status: 'failed', error: (err as Error).message });
+    failed(e, (err as Error).message);
   }
   return (
     queue
@@ -345,6 +361,9 @@ async function runEntry(e: Entry): Promise<Entry> {
       .find((x) => x.key === e.key) ?? e
   );
 }
+
+const failed = (e: Entry, error?: string) =>
+  void notify('exportFailed', { id: `export:${e.key}`, title: tr('notify.export_failed'), body: error ? `${e.title}: ${error}` : e.title });
 
 async function delivered(e: Entry, out: string) {
   const w = here();
