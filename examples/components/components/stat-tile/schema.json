@@ -1,16 +1,28 @@
 {
   "title": "Stat tile",
-  "description": "A number that counts up on M3E springs, with its label, a filling bar and a morphing badge",
+  "description": "A number that counts up on M3E springs, with its label and a filling bar",
   "properties": {
-    "label": { "type": "string", "description": "What the number is", "default": "Videos rendered this week", "x-m3e-text": true },
-    "target": { "type": "number", "description": "The number it counts to", "default": 12480 },
-    "unit": { "type": "string", "description": "After the number (%, +, k…)", "default": "" },
-    "start": { "type": "number", "description": "Seconds into the scene the tile springs in", "default": 0.3, "minimum": 0 },
-    "shape": {
+    "label": {
       "type": "string",
-      "description": "The badge's shape once it has morphed",
-      "default": "sunny",
-      "enum": ["sunny", "flower", "clover-8", "soft-burst", "gem", "heart"]
+      "description": "What the number is",
+      "default": "Videos rendered this week",
+      "x-m3e-text": true
+    },
+    "target": {
+      "type": "number",
+      "description": "The number it counts to",
+      "default": 12480
+    },
+    "unit": {
+      "type": "string",
+      "description": "After the number (%, +, k…)",
+      "default": ""
+    },
+    "start": {
+      "type": "number",
+      "description": "Seconds into the scene the tile springs in",
+      "default": 0.3,
+      "minimum": 0
     }
   }
 }
