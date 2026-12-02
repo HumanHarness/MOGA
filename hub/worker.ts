@@ -12,6 +12,9 @@
 //   GET  /v1/previews/<hash>/<light|dark>.png
 //   POST /v1/packages                        publish: the .mogapkg as the body              (signed in)
 //   POST /v1/packages/<name>/<version>/yank  take a version down: { reason }               (signed in, owner)
+//   POST /v1/packages/<name>/unlist          take the whole package off: out of search, no downloads (owner)
+//   POST /v1/packages/<name>/relist          put it back                                    (signed in, owner)
+//   DELETE /v1/packages/<name>               delete it and its files; the name is free again (signed in, owner)
 //   POST /v1/auth/device                     start signing in: a code to confirm in the browser (WorkOS)
 //   POST /v1/auth/token  { device_code }     once confirmed: a session token for this computer
 //   POST /v1/auth/logout                     end this session                               (signed in)
@@ -33,6 +36,7 @@ type Obj = { arrayBuffer(): Promise<ArrayBuffer> };
 export type R2 = {
   get(key: string): Promise<Obj | null>;
   put(key: string, value: Uint8Array, o?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  delete(keys: string | string[]): Promise<unknown>;
 };
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 export type Env = {
@@ -51,7 +55,7 @@ type Ctx = { waitUntil(p: Promise<unknown>): void };
 const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type, x-moga-project',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
 };
 const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });
@@ -125,6 +129,7 @@ const card = (r: Row, base: string) => {
     size: r.size,
     imports: r.imports,
     projects: r.projects ?? 0,
+    listed: r.listed === undefined ? true : !!r.listed,
     publisher: r.owner === 'moga' ? { name: 'MOGA' } : r.owner ? { name: r.owner_name || 'someone', avatar: avatarUrl(r, base) } : undefined,
     updated: r.updated_at,
     previews: Object.fromEntries(previews.map((p) => [p.replace('.png', ''), `${base}/v1/previews/${r.hash}/${p}`])),
@@ -139,7 +144,7 @@ async function search(env: Env, u: URL): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT p.*, v.hash, v.size, v.previews, ${OWNER} FROM packages p JOIN versions v ON v.name = p.name AND v.version = p.latest
      LEFT JOIN users u ON u.id = p.owner
-     WHERE p.latest IS NOT NULL AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
+     WHERE p.latest IS NOT NULL AND p.listed = 1 AND (? = '' OR lower(p.name) LIKE ? ESCAPE '\\' OR lower(p.title) LIKE ? ESCAPE '\\'
        OR lower(p.description) LIKE ? ESCAPE '\\' OR lower(p.tag) LIKE ? ESCAPE '\\')
      ORDER BY p.updated_at DESC LIMIT ? OFFSET ?`,
   )
@@ -161,7 +166,7 @@ async function info(env: Env, u: URL, name: string): Promise<Response> {
       state: v.state,
       ...(v.reason ? { reason: v.reason } : {}),
       published: v.created_at,
-      url: v.state === 'listed' ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
+      url: v.state === 'listed' && p.listed ? `${u.origin}/v1/blobs/${v.hash}` : undefined,
     }));
   const head = results.find((v) => v.version === p.latest);
   return json({ ...card({ ...p, hash: head?.hash, size: head?.size, previews: head?.previews }, u.origin), versions });
@@ -175,9 +180,14 @@ async function manifest(env: Env, name: string, version: string): Promise<Respon
 
 async function blob(env: Env, ctx: Ctx, req: Request, hash: string): Promise<Response> {
   if (!/^sha256-[0-9a-f]{64}$/.test(hash)) return fail(400, 'not a package hash');
-  const v = await env.DB.prepare(`SELECT name, state, reason FROM versions WHERE hash = ? ORDER BY state = 'listed' DESC LIMIT 1`).bind(hash).first();
+  const v = await env.DB.prepare(
+    `SELECT v.name, v.state, v.reason, p.listed FROM versions v JOIN packages p ON p.name = v.name WHERE v.hash = ? ORDER BY v.state = 'listed' DESC LIMIT 1`,
+  )
+    .bind(hash)
+    .first();
   if (!v) return fail(404, 'no such package');
   if (v.state !== 'listed') return fail(410, `taken down${v.reason ? `: ${v.reason}` : ''}`);
+  if (!v.listed) return fail(410, 'its publisher took it off the hub');
   const o = await env.BLOBS.get(`blobs/${hash}.mogapkg`);
   if (!o) return fail(404, 'no such package');
   ctx.waitUntil(countImport(env, String(v.name), req.headers.get('x-moga-project')));
@@ -271,6 +281,38 @@ async function yank(env: Env, req: Request, who: Who, name: string, version: str
     .bind(reason || null, name, version)
     .run();
   return json({ name, version, state: 'yanked', latest: await refreshLatest(env, name) }, 200, 'no-store');
+}
+
+/** Only a package's publisher (or MOGA) may unlist, relist or delete it. */
+async function owned(env: Env, who: Who, name: string): Promise<Response | null> {
+  const p = await env.DB.prepare(`SELECT owner FROM packages WHERE name = ?`).bind(name).first<{ owner: string | null }>();
+  if (!p) return fail(404, `no package ${name}`);
+  if (p.owner !== who.id && !who.admin) return fail(403, `${name} belongs to someone else`);
+  return null;
+}
+
+async function setListed(env: Env, who: Who, name: string, listed: boolean): Promise<Response> {
+  const no = await owned(env, who, name);
+  if (no) return no;
+  await env.DB.prepare(`UPDATE packages SET listed = ?, updated_at = ? WHERE name = ?`)
+    .bind(listed ? 1 : 0, now(), name)
+    .run();
+  return json({ name, listed }, 200, 'no-store');
+}
+
+/** Deletes a package: its rows, its files and covers. Projects that imported it keep their copies. */
+async function remove(env: Env, who: Who, name: string): Promise<Response> {
+  const no = await owned(env, who, name);
+  if (no) return no;
+  const { results } = await env.DB.prepare(`SELECT hash, previews FROM versions WHERE name = ?`).bind(name).all<{ hash: string; previews: string | null }>();
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM versions WHERE name = ?`).bind(name),
+    env.DB.prepare(`DELETE FROM imports WHERE name = ?`).bind(name),
+    env.DB.prepare(`DELETE FROM packages WHERE name = ?`).bind(name),
+  ]);
+  const keys = results.flatMap((v) => [`blobs/${v.hash}.mogapkg`, ...(JSON.parse(v.previews ?? '[]') as string[]).map((f) => `previews/${v.hash}/${f}`)]);
+  if (keys.length) await env.BLOBS.delete(keys);
+  return json({ name, deleted: true, versions: results.length }, 200, 'no-store');
 }
 
 // Accounts. Signing in is WorkOS's device flow, as a CLI does it: MOGA asks for a code, the person confirms it in their
@@ -387,12 +429,15 @@ async function logout(env: Env, req: Request): Promise<Response> {
   return json({ ok: true }, 200, 'no-store');
 }
 
-/** <name>[/<version>[/yank]] after /v1/packages/, a name being @scope/name or name. */
+const PACKAGE_ACTIONS = ['unlist', 'relist'];
+
+/** <name>[/<version>[/yank]] or <name>/<unlist|relist> after /v1/packages/, a name being @scope/name or name. */
 function packagePath(rest: string): { name: string; version?: string; action?: string } | null {
   const s = rest.split('/').map(decodeURIComponent);
   const n = s[0].startsWith('@') ? 2 : 1;
   const name = s.slice(0, n).join('/');
   if (!NAME.test(name)) return null;
+  if (s.length === n + 1 && PACKAGE_ACTIONS.includes(s[n])) return { name, action: s[n] };
   const [version, action, ...more] = s.slice(n);
   if (more.length || (version !== undefined && !VERSION.test(version))) return null;
   return { name, version, action };
@@ -439,8 +484,16 @@ export default {
         if (u.pathname.startsWith('/v1/packages/')) {
           const p = packagePath(u.pathname.slice('/v1/packages/'.length));
           if (p?.version && p.action === 'yank') return await yank(env, req, who, p.name, p.version);
+          if (p && !p.version && p.action) return await setListed(env, who, p.name, p.action === 'relist');
         }
         return fail(404, 'not found');
+      }
+      if (req.method === 'DELETE') {
+        const p = u.pathname.startsWith('/v1/packages/') ? packagePath(u.pathname.slice('/v1/packages/'.length)) : null;
+        if (!p || p.version || p.action) return fail(404, 'not found');
+        const who = await whoIs(req, env);
+        if (!who) return fail(401, 'sign in first');
+        return await remove(env, who, p.name);
       }
       return fail(405, 'method not allowed');
     } catch (e) {

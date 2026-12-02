@@ -1045,7 +1045,71 @@ export const OPERATIONS: Operation[] = [
     description:
       'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
     input: { type: 'object', properties: {} },
-    run: () => hub.myPackages(),
+    run: async (ctx) => {
+      const r = await hub.myPackages();
+      // local: this project has the component under its tag, so hub_update can publish its next version from here
+      return { packages: r.packages.map((c) => ({ ...c, local: fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)) })) };
+    },
+  },
+  {
+    name: 'hub_update',
+    fr: 'FR1',
+    description:
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag) is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
+        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
+        version: { type: 'string', description: 'Default: the patch after the newest' },
+        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
+      },
+    },
+    positional: ['name'],
+    run: async (ctx, i) => {
+      const pkg = await hub.info(i.name);
+      const tag = i.tag ?? pkg.tag;
+      if (pkg.version) {
+        const now = packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+        const was = (await hub.manifestOf(i.name, pkg.version)).files;
+        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
+        if (same && !i.version) throw new Error(`${tag} has not changed since ${i.name}@${pkg.version}`);
+      }
+      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
+      const r = (await registry.run(
+        'hub_publish',
+        { tag, version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        ctx,
+      )) as Record<string, unknown>;
+      return { ...r, previous: pkg.version };
+    },
+  },
+  {
+    name: 'hub_unlist',
+    fr: 'FR1',
+    description:
+      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, false),
+  },
+  {
+    name: 'hub_relist',
+    fr: 'FR1',
+    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, true),
+  },
+  {
+    name: 'hub_delete',
+    fr: 'FR1',
+    description:
+      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.remove(i.name),
   },
   {
     name: 'taste',

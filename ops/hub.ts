@@ -51,6 +51,8 @@ export type HubCard = {
   imports: number;
   /** how many projects imported it */
   projects?: number;
+  /** false once its publisher took it off the Hub (hub_unlist) */
+  listed?: boolean;
   publisher?: { name: string; avatar?: string };
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
@@ -237,3 +239,31 @@ export async function setProfile(o: { name?: string; avatar?: Uint8Array | null 
 
 /** What the signed-in person published, with imports and the projects that imported each. */
 export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });
+
+const owner = (what: string) => {
+  if (!token()) throw new Error(`${what} needs an account: sign in first (hub_sign_in)`);
+  return authed();
+};
+
+/** Takes a whole package off the Hub (out of search, no more downloads), or puts it back. */
+export const setListed = (name: string, listed: boolean) =>
+  call<{ name: string; listed: boolean }>(`/v1/packages/${enc(name)}/${listed ? 'relist' : 'unlist'}`, {
+    method: 'POST',
+    headers: owner(listed ? 'putting a package back' : 'taking a package off'),
+  });
+
+/** Deletes a package from the Hub: every version and its covers. Copies already imported stay where they are. */
+export const remove = (name: string) =>
+  call<{ name: string; deleted: boolean; versions: number }>(`/v1/packages/${enc(name)}`, { method: 'DELETE', headers: owner('deleting a package') });
+
+/** The version after the newest one ever published (taken-down ones included, as their numbers stay used). */
+export function nextVersion(versions: string[]): string {
+  const top = versions
+    .map((v) => v.split('-')[0].split('.').map(Number))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])
+    .at(-1);
+  return top ? `${top[0]}.${top[1]}.${top[2] + 1}` : '1.0.0';
+}
+
+/** The manifest of one version (its files' hashes). */
+export const manifestOf = (name: string, version: string) => call<{ files: Record<string, string>; hash: string }>(`/v1/packages/${enc(name)}/${version}`);

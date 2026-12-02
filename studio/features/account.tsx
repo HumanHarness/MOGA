@@ -2,12 +2,17 @@
 // (Google or GitHub, through WorkOS: hub_sign_in, then hub_sign_in_check until it is confirmed); the session is kept in
 // the MOGA home, so the command line and agents are signed in too. A project component is published from its
 // right-click menu (startPublish): without an account the sign-in dialog comes first, then the publish dialog. The
-// name and picture shown on a person's packages are theirs to change (hub_profile); 我的 lists what they published,
-// with how often it was imported and by how many projects (hub_mine).
+// name and picture shown on a person's packages are theirs to change in Settings → 账号 (AccountPage, hub_profile),
+// where they also manage what they published (hub_mine): publish a next version from this project (hub_update), take a
+// package off the Hub and put it back (hub_unlist, hub_relist), or delete it (hub_delete, after a confirmation).
 import { Image, openUrl, Picker, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Button } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
+import { Chip } from '../ui/chip';
+import { ListCard, ListRow } from '../ui/list';
+import { Empty } from '../ui/surface';
+import { scopeEffect } from '../scope';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { dialogBox } from '../ui/dialog';
@@ -256,20 +261,35 @@ function PublishDialog() {
   );
 }
 
-// ---- the name and picture on a person's packages
+// ---- Settings → 账号: who is signed in, their name and picture, and the packages they published
 
-const profileOpen = signal(false);
+/** What 我的 lists, with whether this project has the component to publish a next version from (local). */
+export type MyPackage = {
+  name: string;
+  tag: string;
+  title: string;
+  version: string | null;
+  imports: number;
+  projects?: number;
+  listed?: boolean;
+  local?: boolean;
+  previews: Record<string, string>;
+};
+
 const profName = signal('');
-const profPicture = signal<string | null>(null);
+const profPicture = signal<string | null | undefined>(undefined);
 const profBusy = signal(false);
 const profError = signal('');
+const myPackages = signal<MyPackage[] | null>(null);
+const myError = signal('');
+const busy = signal('');
+const deleting = signal<MyPackage | null>(null);
 
-export function editProfile() {
-  profName.set(account()?.name ?? '');
-  profPicture.set(null);
-  profError.set('');
-  profileOpen.set(true);
-}
+export const loadMine = () =>
+  op<{ packages: MyPackage[] }>('hub_mine').then(
+    (r) => (myError.set(''), myPackages.set(r.packages)),
+    (e) => (myPackages.set([]), myError.set((e as Error).message)),
+  );
 
 async function choosePicture() {
   const [img] = await Picker.pickImages({ maxDimension: 256, quality: 0.9 }).catch(() => []);
@@ -280,16 +300,19 @@ async function choosePicture() {
   profPicture.set(btoa(bin));
 }
 
+const profileChanged = () => (!!profName().trim() && profName().trim() !== account()?.name) || profPicture() !== undefined;
+
 async function saveProfile() {
   profBusy.set(true);
   profError.set('');
   try {
     const user = await op<HubUser>('hub_profile', {
       ...(profName().trim() !== account()?.name ? { name: profName().trim() } : {}),
-      ...(profPicture() ? { avatar_data: profPicture() } : {}),
+      ...(profPicture() ? { avatar_data: profPicture() } : profPicture() === null ? { avatar: '' } : {}),
     });
     account.set(user);
-    profileOpen.set(false);
+    profPicture.set(undefined);
+    tell(tr('account.profile_saved'));
   } catch (e) {
     profError.set((e as Error).message);
   } finally {
@@ -297,33 +320,190 @@ async function saveProfile() {
   }
 }
 
-function ProfileDialog() {
+/** One of the package actions, with a busy mark on its row and a line saying what happened. */
+async function act(c: MyPackage, opName: string, said: (r: Record<string, unknown>) => string) {
+  busy.set(c.name);
+  try {
+    const r = await op<Record<string, unknown>>(opName, { name: c.name });
+    tell(said(r));
+    await loadMine();
+  } catch (e) {
+    tell((e as Error).message);
+  } finally {
+    busy.set('');
+  }
+}
+
+function PackageRow(props: { c: MyPackage; index: number; count: number }) {
+  const c = props.c;
+  const off = c.listed === false;
+  return (
+    <ListRow
+      index={props.index}
+      count={props.count}
+      icon="component"
+      badge={off ? { box: 'bg-surface-container-highest', ink: 'muted-foreground' } : undefined}
+      headline={c.title}
+      supporting={`${c.name} · ${tr('account.stats', { version: c.version ?? '—', imports: c.imports, projects: c.projects ?? 0 })}`}
+      dim={off}
+      fill="highest"
+      testID={`my-package-${c.name}`}
+      chips={
+        off || !c.local ? (
+          <View class="flex-row flex-wrap items-center gap-(--space-2)">
+            {off ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`my-unlisted-${c.name}`} /> : null}
+            {c.local ? null : (
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {tr('account.no_local', { tag: c.tag })}
+              </Text>
+            )}
+          </View>
+        ) : undefined
+      }
+      trailing={
+        <View class="flex-row items-center gap-(--space-1)">
+          {c.local ? (
+            <IconButton
+              icon="upload"
+              label={busy() === c.name ? tr('account.updating') : tr('account.update')}
+              size="sm"
+              disabled={!!busy()}
+              onPress={() => void act(c, 'hub_update', (r) => tr('account.updated', { name: c.name, version: String(r.version) }))}
+              testID={`my-update-${c.name}`}
+            />
+          ) : null}
+          <IconButton
+            icon={off ? 'eye' : 'eye-off'}
+            label={off ? tr('account.relist') : tr('account.unlist')}
+            size="sm"
+            disabled={!!busy()}
+            onPress={() => void act(c, off ? 'hub_relist' : 'hub_unlist', () => tr(off ? 'account.relisted_now' : 'account.unlisted_now', { name: c.name }))}
+            testID={`my-${off ? 'relist' : 'unlist'}-${c.name}`}
+          />
+          <IconButton icon="trash" label={tr('account.delete')} size="sm" disabled={!!busy()} onPress={() => deleting.set(c)} testID={`my-delete-${c.name}`} />
+        </View>
+      }
+    />
+  );
+}
+
+/** Settings → 账号. */
+export function AccountPage(props: { Row: (p: { title: string; body?: string; children?: JSX.Element }) => JSX.Element }) {
+  const Row = props.Row;
+  if (account() === undefined) void loadAccount();
+  // the page follows signing in and out while it is open
+  scopeEffect(() => {
+    const a = account();
+    profName.set(a?.name ?? '');
+    profPicture.set(undefined);
+    profError.set('');
+    if (a) void loadMine();
+    else myPackages.set(null);
+  });
+  return (
+    <View class="gap-(--space-4)">
+      <Row title={tr('account.page_title')} body={tr('account.page_body')}>
+        {account() ? (
+          <View class="gap-(--space-4)" testID="account-page">
+            <View class="flex-row items-center gap-(--space-4)">
+              <Avatar
+                user={{
+                  name: profName() || account()!.name,
+                  avatar: profPicture() ? `data:image/jpeg;base64,${profPicture()}` : profPicture() === null ? undefined : account()!.avatar,
+                }}
+                size={64}
+              />
+              <View class="min-w-0 flex-1 gap-(--space-1)">
+                <Text class="truncate text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-foreground">{account()!.name}</Text>
+                {account()!.email ? (
+                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{account()!.email}</Text>
+                ) : null}
+              </View>
+              <Button label={tr('account.sign_out')} icon="log-out" variant="text" size="sm" onPress={() => void signOut()} testID="account-page-sign-out" />
+            </View>
+            <View class="flex-row flex-wrap items-center gap-(--space-2)">
+              <Button
+                label={tr('account.change_picture')}
+                icon="image"
+                variant="tonal"
+                size="sm"
+                onPress={() => void choosePicture()}
+                testID="profile-picture"
+              />
+              {account()!.avatar || profPicture() ? (
+                <Button label={tr('account.remove_picture')} variant="text" size="sm" onPress={() => profPicture.set(null)} testID="profile-picture-remove" />
+              ) : null}
+            </View>
+            <Labeled label={tr('account.name')}>
+              <TextField value={profName()} onChange={profName.set} label={tr('account.name')} placeholder={tr('account.name')} testID="profile-name" />
+            </Labeled>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.profile_note')}</Text>
+            {profError() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{profError()}</Text> : null}
+            <View class="flex-row justify-end">
+              <Button
+                label={tr('account.save')}
+                icon="check"
+                disabled={profBusy() || !profileChanged()}
+                onPress={() => void saveProfile()}
+                testID="profile-save"
+              />
+            </View>
+          </View>
+        ) : (
+          <View class="flex-row items-center gap-(--space-3)" testID="account-page">
+            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.why_sign_in')}</Text>
+            <Button label={tr('account.sign_in')} icon="log-in" onPress={() => requireSignIn(() => {})} testID="account-page-sign-in" />
+          </View>
+        )}
+      </Row>
+      {account() ? (
+        <Row title={tr('account.manage_title')} body={tr('account.manage_body')}>
+          {myError() ? (
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{myError()}</Text>
+          ) : myPackages() && !myPackages()!.length ? (
+            <Empty icon="upload" title={tr('account.mine_empty_title')} body={tr('account.mine_empty_body')} />
+          ) : (
+            <ListCard testID="my-packages">
+              {(myPackages() ?? []).map((c, k, all) => (
+                <PackageRow c={c} index={k} count={all.length} />
+              ))}
+            </ListCard>
+          )}
+        </Row>
+      ) : null}
+    </View>
+  );
+}
+
+function DeleteDialog() {
   return (
     <Dialog
-      open={profileOpen()}
-      onOpenChange={({ open }) => !open && profileOpen.set(false)}
-      accessibilityLabel={tr('account.profile_title')}
-      style={dialogBox(420)}
+      open={!!deleting()}
+      onOpenChange={({ open }) => !open && deleting.set(null)}
+      accessibilityLabel={tr('account.delete_title', { name: deleting()?.name ?? '' })}
+      style={dialogBox(440)}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
-      testID="profile-dialog"
+      testID="delete-dialog"
     >
-      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('account.profile_title')}</Text>
-      <View class="flex-row items-center gap-(--space-4)">
-        <Avatar
-          user={{ name: profName() || account()?.name || '', avatar: profPicture() ? `data:image/jpeg;base64,${profPicture()}` : account()?.avatar }}
-          size={64}
-        />
-        <Button label={tr('account.change_picture')} icon="image" variant="tonal" size="sm" onPress={() => void choosePicture()} testID="profile-picture" />
-      </View>
-      <Labeled label={tr('account.name')}>
-        <TextField value={profName()} onChange={profName.set} label={tr('account.name')} placeholder={tr('account.name')} testID="profile-name" />
-      </Labeled>
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.profile_note')}</Text>
-      {profError() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{profError()}</Text> : null}
+      <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
+        {tr('account.delete_title', { name: deleting()?.name ?? '' })}
+      </Text>
+      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('account.delete_body')}</Text>
       <View class="flex-row justify-end gap-(--space-2)">
-        <Button label={tr('common.cancel')} variant="text" onPress={() => profileOpen.set(false)} testID="profile-cancel" />
-        <Button label={tr('account.save')} icon="check" disabled={profBusy() || !profName().trim()} onPress={() => void saveProfile()} testID="profile-save" />
+        <Button label={tr('common.cancel')} variant="text" onPress={() => deleting.set(null)} testID="delete-cancel" />
+        <Button
+          label={tr('account.delete')}
+          icon="trash"
+          variant="danger"
+          disabled={!!busy()}
+          onPress={() => {
+            const c = deleting();
+            deleting.set(null);
+            if (c) void act(c, 'hub_delete', () => tr('account.deleted_now', { name: c.name }));
+          }}
+          testID="delete-go"
+        />
       </View>
     </Dialog>
   );
@@ -335,7 +515,7 @@ export function AccountDialogs() {
     <>
       <SignInDialog />
       <PublishDialog />
-      <ProfileDialog />
+      <DeleteDialog />
     </>
   );
 }

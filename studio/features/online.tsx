@@ -1,8 +1,9 @@
 // The library's 在线 section: MOGA Hub's component packages, searched with the library's own field. A card shows the
 // package in the theme on screen, and its 导入 copies it into this project (hub_import), where it is a component like
 // any other. Offline, the section says so and nothing else changes: the project never reads the Hub to work. Above the
-// cards, the account: who is signed in (their name and picture, 编辑资料, 退出) and 我的, what they published with how
-// often it was imported; or, signed out, a line saying signing in is for publishing (account.tsx).
+// cards, the account: who is signed in (their name and picture) and 我的, what they published with how
+// often it was imported, and the way to Settings → 账号 to edit the profile or manage the packages; or, signed out, a line
+// saying signing in is for publishing (account.tsx).
 import { computed, Image, signal, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -13,8 +14,9 @@ import { concentric } from '../ui/shape';
 import { op } from '../api';
 import { mode, refresh, tell } from '../store';
 import { bind, here, scoped, scopeEffect } from '../scope';
-import { account, Avatar, editProfile, loadAccount, requireSignIn, signOut } from './account';
+import { account, Avatar, loadAccount, requireSignIn } from './account';
 import { IconButton } from '../ui/button';
+import { section, settingsOpen } from './settings';
 
 export type HubCard = {
   name: string;
@@ -24,6 +26,7 @@ export type HubCard = {
   version: string;
   imports: number;
   projects?: number;
+  listed?: boolean;
   publisher?: { name: string; avatar?: string };
   previews: Record<string, string>;
   imported?: { tag: string; version: string };
@@ -102,7 +105,12 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
         </View>
       )}
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        {props.mine ? null : c.imported && !newer() ? (
+        {props.mine ? (
+          <>
+            {c.listed === false ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`online-unlisted-${c.name}`} /> : null}
+            <Button label={tr('account.manage')} icon="settings" variant="text" size="sm" onPress={openAccount} testID={`online-manage-${c.name}`} />
+          </>
+        ) : c.imported && !newer() ? (
           <Chip label={tr('library.online.imported', { version: c.imported.version })} icon="check" testID={`online-imported-${c.name}`} />
         ) : (
           <Button
@@ -120,6 +128,12 @@ function OnlineCard(props: { c: HubCard; width: number; q: () => string; mine?: 
   );
 }
 
+/** Settings → 账号: the name and picture, signing out, and managing what one published. */
+const openAccount = () => {
+  section.set('account');
+  settingsOpen.set(true);
+};
+
 /** Who is signed in, or why one would sign in; and 我的, what they published. */
 function AccountBar(props: { q: () => string }) {
   const show = (m: boolean) => {
@@ -135,17 +149,7 @@ function AccountBar(props: { q: () => string }) {
           <Avatar user={account()} size={24} />
           <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{account()!.name}</Text>
           <Chip label={tr('account.mine')} icon="user" selected={mine()} onPress={() => show(!mine())} testID="account-mine" />
-          <IconButton icon="square-pen" label={tr('account.profile_title')} size="sm" onPress={editProfile} testID="account-edit" />
-          <IconButton
-            icon="log-out"
-            label={tr('account.sign_out')}
-            size="sm"
-            onPress={() => {
-              mine.set(false);
-              void signOut();
-            }}
-            testID="account-sign-out"
-          />
+          <IconButton icon="settings" label={tr('account.manage')} size="sm" onPress={openAccount} testID="account-manage" />
         </View>
       ) : (
         <View class="flex-row items-center gap-(--space-2) px-(--space-1)" testID="account-bar">
@@ -161,6 +165,10 @@ function AccountBar(props: { q: () => string }) {
 export function OnlinePane(props: { q: () => string }) {
   scopeEffect(() => {
     void searchOnline(props.q());
+  });
+  // signed out (in Settings, or elsewhere): 我的 has nobody to list
+  scopeEffect(() => {
+    if (account() === null && mine()) mine.set(false);
   });
   const width = signal(0);
   const GAP = 8;
