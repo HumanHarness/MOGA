@@ -175,13 +175,38 @@ function decide(p: Project, d: Omit<Decision, 'at'>) {
   fs.appendFileSync(reviewsFile(p), JSON.stringify({ at: new Date().toISOString(), ...d }) + '\n');
 }
 
-/** Where a layer or scene is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit, scene = u.scene): Place | undefined {
+/** A change to a scene that only touched how it comes in (its transition): looked at, it is the cut, not the scene. */
+const onlyTransition = (u: Unit) =>
+  u.kind === 'scene' && u.status === 'changed' && u.fields.length > 0 && u.fields.every((f) => f.path.startsWith(`/scenes/${u.scene}/transition`));
+/** How long the transition into a scene runs on one side (a cut, or none: 0). */
+const transitionDur = (s: { transition?: { type: string; dur?: number } }) => (s.transition && s.transition.type !== 'cut' ? (s.transition.dur ?? 0) : 0);
+/** How long the transition into the unit's scene runs in a version, compiled (its `dur` in frames or beats too). */
+function transitionAt(p: Project, version: Version, u: Unit): number {
+  try {
+    const c = MG.compile(stageDocAt(p, version, { composition: u.composition! }), p.tokens());
+    const s = c.scenes.find((x) => x.id === u.scene);
+    return s ? transitionDur(s) : 0;
+  } catch {
+    return 0;
+  }
+}
+/** Where a layer or scene is on the timeline of a composition in a version. A scene whose transition alone changed is
+ * placed on the cut into it, the transition and a little either side, as long as the longer of the two sides' (`dur`):
+ * the rest of the scene is the same on both. */
+function placeOf(p: Project, version: Version, u: Unit, scene = u.scene, dur?: number): Place | undefined {
   if (!u.composition || !scene) return undefined;
   try {
     const c = MG.compile(stageDocAt(p, version, { composition: u.composition }), p.tokens());
     const s = c.scenes.find((x) => x.id === scene);
     if (!s) return undefined;
+    if (onlyTransition(u)) {
+      const d = Math.max(dur ?? 0, transitionDur(s));
+      const pad = Math.max(0.25, d / 2);
+      const r = (x: number) => +x.toFixed(3);
+      // stop halfway through the transition, where the two ways in differ most (on a cut both ways: just after it)
+      const mid = Math.min(s.end - 1 / c.meta.fps, s.start + (d > 0 ? d / 2 : 2 / c.meta.fps));
+      return { start: r(Math.max(0, s.start - pad)), end: r(Math.min(s.end, s.start + d + pad)), enter: r(s.start), at: r(mid) };
+    }
     const l = u.layer ? s.layers.find((x) => x.id === u.layer) : undefined;
     if (u.layer && !l) return undefined;
     const steps = (l?.anim ?? []).map((a) => a.at);
@@ -290,8 +315,10 @@ export function changes(p: Project, from: string, to: Version = 'now') {
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene);
-        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u);
+        // a transition changed: both sides placed on the stretch of the longer one
+        const dur = onlyTransition(u) ? Math.max(transitionAt(p, fromId, u), transitionAt(p, toId, u)) : undefined;
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, u.was?.scene, dur);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, undefined, dur);
         const shown = after ?? before;
         return {
           ...u,
