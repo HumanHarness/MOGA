@@ -17,9 +17,8 @@ const node = (f: string) => path.join(web, 'src/node', f);
 function stagePage(): Plugin {
   const write = () => {
     const src = fs.readFileSync(path.join(repo, 'runtime/stage.html'), 'utf8');
+    // web/ sits beside runtime/, so the page's ../ paths hold as they are
     const out = src
-      .replace(/href="\.\.\//g, 'href="../')
-      .replace(/src="\.\.\//g, 'src="../')
       .replace(/src="(runtime|host)\.ts"/g, 'src="../runtime/$1.ts"')
       .replace(
         '</body>',

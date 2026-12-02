@@ -2055,7 +2055,7 @@ export const OPERATIONS: Operation[] = [
         };
       }
       // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
-      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
         '',
