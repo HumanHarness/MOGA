@@ -53,9 +53,19 @@ async function parts(): Promise<Uint8Array[]> {
 }
 
 // Windows: PowerShell with the script as -EncodedCommand (UTF-16LE, base64), so no path needs quoting for cmd or for
-// the way arguments reach a Windows program
+// the way arguments reach a Windows program. NSH 0.8.0 starts it with a stripped environment (PATHEXT cut to its last
+// entry, no APPDATA or LOCALAPPDATA), so the script first puts back what a new terminal would have: PATHEXT, the
+// machine's and the person's PATH, and the folders tools look for.
 const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const PS_ENV = `$m = [Environment]::GetEnvironmentVariable('PATHEXT', 'Machine'); if ($m) { $env:PATHEXT = $m }
+$p = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), $env:Path) | Where-Object { $_ }
+$env:Path = ($p -join ';')
+if (-not $env:APPDATA) { $env:APPDATA = [Environment]::GetFolderPath('ApplicationData') }
+if (-not $env:LOCALAPPDATA) { $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData') }
+if (-not $env:USERPROFILE) { $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile') }
+`;
 function powershell(script: string): [string, string[]] {
+  script = PS_ENV + script;
   let bin = '';
   for (let i = 0; i < script.length; i++) {
     const c = script.charCodeAt(i);
@@ -66,13 +76,15 @@ function powershell(script: string): [string, string[]] {
 
 const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
 
+const nodeIn = (dir: string) => (os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node'));
+
 /** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
  * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
  * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
 async function unpack(all: Uint8Array[]): Promise<string> {
   const root = join(proc.dataDir!, 'engine');
   const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
-  if (await exists(join(dir, '.ready'))) return dir;
+  if ((await exists(join(dir, '.ready'))) && (await exists(nodeIn(dir)))) return dir;
   engineState.set('unpacking');
   const pieces = join(root, 'pieces');
   await mkdir(pieces, { recursive: true });
@@ -91,20 +103,21 @@ async function unpack(all: Uint8Array[]): Promise<string> {
 foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
 $o.Close()
 & tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
+if (-not $?) { exit 1 }
 exit $LASTEXITCODE`),
           // no cwd: NSH 0.8.0 refused the data directory as a process's cwd on Windows though fs.write grants it; every path here is absolute
           { timeoutMs: 5 * 60_000 },
         )
       : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
   for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
-  if (r.code !== 0) throw new Error(`unpacking MOGA: ${r.stderr.trim() || `exit ${r.code}`}`);
+  if (r.code !== 0 || !(await exists(nodeIn(dir)))) throw new Error(`unpacking MOGA: ${r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`}`);
   await writeFile(join(dir, '.ready'), VERSION);
   return dir;
 }
 
 /** The command that runs MOGA's server from the unpacked engine, through the person's login shell. */
 function command(dir: string, port: string): [string, string[]] {
-  const node = os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node');
+  const node = nodeIn(dir);
   const cli = join(dir, 'moga', 'dist', 'moga.js');
   const args = [cli, 'serve', '--port', port, '--desktop'];
   if (os === 'windows')
