@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
+import { computed, untracked, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX, type PanEvent, type ViewRef } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -12,14 +12,16 @@ import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
-import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
+import { draftSkill, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
+import { Popover } from 'nsh/base';
+import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
-import { startPublish } from './account';
+import { startPublish, startPublishFolder } from './account';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -69,11 +71,7 @@ export function ExampleCard(props: { e: Example }) {
   const e = props.e;
 
   return (
-    <View
-      class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)"
-      {...dragProps(() => ({ kind: 'example', id: e.id, label: e.note }))}
-      testID={`example-${e.verdict}`}
-    >
+    <View class="flex-row gap-(--space-4) rounded-(--radius-lg) bg-card p-(--space-3)" testID={`example-${e.verdict}`}>
       <ExampleMedia e={e} class="w-28" />
       <View class="flex-1 gap-(--space-2)">
         <View class="flex-row flex-wrap items-center gap-(--space-2)">
@@ -209,6 +207,9 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     icon: 'globe',
   },
 ];
+/** What the filter menu offers for 素材: 代码 and 网站 are not kinds of 素材 to look for (a codebase or a site is
+ * something the product is built from, and code layers are elements like any other), so they keep their icon only. */
+const MEDIA_FILTERS = MEDIA.filter((m) => m.id !== 'code' && m.id !== 'web');
 const media = scoped<Media[]>([]);
 /** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
 const iconOf = (r: Row): IconName => (r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind]);
@@ -317,7 +318,9 @@ export function localDetail(detail: string) {
   }
   return detail;
 }
-const making = scoped(false);
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+/** The folder whose name is being typed (its path), as a new folder's is the moment it is made. */
+const renaming = scoped<string | null>(null);
 const newName = scoped('');
 export async function browse() {
   if (scope() === 'online') return;
@@ -544,17 +547,46 @@ async function moveRows(rows: Row[], to: string) {
 }
 /** The picked rows still listed here. */
 const pickedRows = () => items().filter((r) => picked().includes(keyOf(r)));
+/** 新建文件夹 makes the folder at once, named 新建文件夹 (in the Studio's language; 新建文件夹 1, 2… when that name
+ * is taken here), and opens its name to be typed over. */
 async function makeFolder() {
-  const n = newName().trim();
-  if (!n) return;
+  const base = tr('library.new_folder_name');
+  const taken = new Set((listing()?.folders ?? []).map((f) => f.name));
+  let name = base;
+  for (let i = 1; taken.has(name); i++) name = `${base} ${i}`;
+  const path = folder() ? `${folder()}/${name}` : name;
   const w = here();
-  await op('make_folder', { folder: folder() ? `${folder()}/${n}` : n });
-  await w.run(() => {
-    making.set(false);
-    newName.set('');
-    return browse();
+  await op('make_folder', { folder: path });
+  await w.run(async () => {
+    await browse();
+    newName.set(name);
+    renaming.set(path);
   });
 }
+/** The name typed (Enter, or the person going on to something else: another folder, a pick): the folder takes it. Empty or unchanged keeps the old one. */
+async function renameFolder() {
+  const from = renaming();
+  if (!from) return;
+  renaming.set(null);
+  const name = newName().trim().replaceAll('/', ' ');
+  const parent = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '';
+  if (!name || name === from.slice(parent ? parent.length + 1 : 0)) return;
+  const w = here();
+  try {
+    await op('rename_folder', { folder: from, to: parent ? `${parent}/${name}` : name });
+  } catch (e) {
+    w.run(() => tell(tr('library.rename_error', { why: (e as Error).message })));
+  }
+  await w.run(() => browse());
+}
+
+// going on to something else (another folder, other projects, a pick) settles the name being typed
+scopeEffect(() => {
+  folder();
+  scope();
+  picked();
+  untracked(() => renaming() && void renameFolder());
+});
 
 /** Every folder, for "移动到…". */
 const allFolders = scoped<string[]>([]);
@@ -583,8 +615,10 @@ function Crumbs() {
     <View class="flex-row flex-wrap items-center gap-(--space-1) px-(--space-4) pb-(--space-2)" testID="crumbs">
       <Press
         onPress={() => enter('')}
-        class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+        {...dropProps('', 'crumb')}
+        class={`rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${dropFill('')}`}
         accessibilityLabel={tr('library.back_to_top')}
+        testID="crumb-top"
       >
         <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) ${folder() ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>
           {info()?.name ?? tr('library.project')}
@@ -601,7 +635,17 @@ function Crumbs() {
                   .join('/'),
               )
             }
-            class="rounded-(--radius-sm) px-(--space-2) py-(--space-1) hover:bg-accent"
+            {...dropProps(
+              parts()
+                .slice(0, k + 1)
+                .join('/'),
+              'crumb',
+            )}
+            class={`rounded-(--radius-sm) px-(--space-2) py-(--space-1) ${dropFill(
+              parts()
+                .slice(0, k + 1)
+                .join('/'),
+            )}`}
             accessibilityLabel={tr('library.open_folder', { name: p })}
           >
             <Text
@@ -620,16 +664,53 @@ function Crumbs() {
  * way. */
 const DRAG_SIDEWAYS = platform.desktop ? undefined : { activeOffsetX: 10, failOffsetY: 10 };
 
-/** Dragging a row (or a mark) onto the conversation's composer references it there, as @ does. */
-export const dragProps = (ref: () => Ref | null) => ({
+/** The rows being dragged (the picked ones when the drag starts on one of them), and the folder under the pointer. */
+const carrying = scoped<Row[] | null>(null);
+const dropOn = scoped<string | null>(null);
+const carried = (r: Row) => !!carrying()?.some((x) => keyOf(x) === keyOf(r));
+/** The places a drag can be let go over (a folder, the row to go up, a crumb of the path), by the folder they stand for. */
+const drops = perScope(() => new Map<string, { to: string; ref: ViewRef }>());
+/** The folder whose place holds a point in the window, if any. */
+async function dropAt(p: { x: number; y: number }) {
+  for (const { to, ref } of drops().values()) {
+    const m = await ref.measure().catch(() => null);
+    if (!m) continue;
+    const { x, y } = m.pagePosition;
+    if (p.x >= x && p.y >= y && p.x <= x + m.bounds.size.width && p.y <= y + m.bounds.size.height) return to;
+  }
+  return null;
+}
+/** Dragging a row files it: let go over a folder, the row to go up, or a crumb of the path, and it moves there (the
+ * picked rows with it). Rows of another project stay where they are; let go anywhere else, nothing moves. */
+const dragProps = (r: Row) => ({
   panActivation: DRAG_SIDEWAYS,
-  onPanStart: () => dragging.set(ref()),
-  // the composer hears the release first; whatever was not dropped there is let go
-  onPanEnd: () => {
-    const set = dragging.set;
-    setTimeout(() => set(null), 0);
+  onPanStart: () => {
+    if (r.project) return;
+    const many = picked().includes(keyOf(r)) ? pickedRows().filter((x) => !x.project) : [];
+    carrying.set(many.length > 1 ? many : [r]);
+  },
+  onPanEnd: (e: PanEvent) => {
+    const rows = carrying();
+    carrying.set(null);
+    dropOn.set(null);
+    if (!rows || e.cancelled) return;
+    const w = here();
+    void dropAt({ x: e.origin.x + e.translation.x, y: e.origin.y + e.translation.y }).then((to) => {
+      const moving = to === null ? [] : rows.filter((x) => x.folder !== to);
+      if (to !== null && moving.length) w.run(() => void moveRows(moving, to));
+    });
   },
 });
+/** What a place takes a drag with: it files itself for dropAt, and is lit while a drag is over it. */
+const dropProps = (to: string, place = 'folder') => ({
+  ref: (v: ViewRef) => {
+    drops().set(`${place}:${to}`, { to, ref: v });
+  },
+  onMouseEnter: () => carrying() && dropOn.set(to),
+  onMouseLeave: () => dropOn() === to && dropOn.set(null),
+});
+/** A drop place's fill: quiet while something is dragged, stronger under the pointer, the hover's otherwise. */
+const dropFill = (to: string, idle = 'hover:bg-accent') => (carrying() ? (dropOn() === to ? 'bg-primary/25' : 'bg-primary/10') : idle);
 const refOf = (r: Row): Ref | null =>
   r.project || r.kind === 'skill' || r.kind === 'component'
     ? null
@@ -682,6 +763,9 @@ const menuOf = (r: Row) => (): MenuEntry[] => {
     : [r.name];
   return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
 };
+const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
+  { label: tr('account.publish_folder_menu'), onSelect: () => void startPublishFolder(f.path, f.name) },
+];
 const hasMenu = (r: Row) => (r.kind === 'composition' || r.kind === 'component') && !r.project;
 /** A row or card with its right-click menu, where it has one. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
@@ -697,8 +781,8 @@ function ItemRow(props: { r: Row }) {
     <WithMenu r={r}>
       <View
         onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
-        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-        {...dragProps(() => refOf(r))}
+        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        {...dragProps(r)}
         testID={`row-${r.kind}-${r.name}`}
       >
         <View
@@ -831,9 +915,9 @@ function ItemCard(props: { r: Row; width: number }) {
     <WithMenu r={r}>
       <View
         onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
-        class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+        class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${carried(r) ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
         style={{ width: props.width }}
-        {...dragProps(() => refOf(r))}
+        {...dragProps(r)}
         testID={`card-${r.kind}-${r.name}`}
       >
         <View
@@ -979,6 +1063,133 @@ function exportVia(v: string) {
   if (v === 'folder') return void exportProject();
 }
 
+/** How many of a kind the listing holds: 素材 counts the videos, media, codebases and sites under it too. */
+const countOf = (c: Partial<Record<Kind, number>> | undefined, k: Kind) =>
+  (c?.[k] ?? 0) + (k === 'asset' ? (c?.component ?? 0) + (c?.reference ?? 0) + (c?.media ?? 0) + (c?.codebase ?? 0) + (c?.site ?? 0) : 0);
+/** What narrows the list beyond the search: a kind, a kind of 素材 (only while 素材 is on), or other projects. */
+const filtersOn = () => (scope() !== 'here' ? 1 : 0) + kinds().length + (kinds().includes('asset') ? media().length : 0);
+const toggleMedia = (m: Media) => media.set(media().includes(m) ? media().filter((x) => x !== m) : [...media(), m]);
+const filtering = scoped(false);
+
+function FilterSection(props: { title: string; children: JSX.Element | JSX.Element[]; testID?: string }) {
+  return (
+    <View class="gap-(--space-2)" testID={props.testID}>
+      <Text class="px-(--space-1) text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{props.title}</Text>
+      <View class="flex-row flex-wrap gap-(--space-2)">{props.children}</View>
+    </View>
+  );
+}
+
+/** One button beside the search for everything that narrows the list, its menu in sections: the kinds, what kind of
+ * 素材 once 素材 is on, then which projects (this one, every project, what other projects use, or MOGA Hub online).
+ * The button is filled while anything is on, so a narrowed list never looks like the whole library. */
+function FilterMenu(props: { counts: Partial<Record<Kind, number>> | undefined; toggle: (k: Kind) => void }) {
+  const at = spot('library-filter', () => () => filtering.set(!filtering()));
+  const on = () => filtersOn() > 0;
+  return (
+    <Popover
+      open={filtering()}
+      onOpenChange={({ open }) => filtering.set(open)}
+      placement="bottom"
+      align="end"
+      offset={6}
+      popupClass="w-80 gap-(--space-4) rounded-(--radius) bg-surface-container-highest p-(--space-4) shadow-lg"
+      trigger={
+        <View
+          ref={at}
+          testID="library-filter"
+          accessibilityLabel={tr('library.filter')}
+          tooltip={<Hint>{tr('library.filter')}</Hint>}
+          class={`h-10 w-10 items-center justify-center rounded-(--radius-full) mb-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        >
+          <Icon name="list-filter" size={20} tone={on() ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+      }
+    >
+      <View class="gap-(--space-4)" testID="library-filters">
+        {/* online there are only components, and no folders: the kinds wait for this project or another */}
+        <If when={scope() !== 'online'}>
+          <FilterSection title={tr('library.filter.kinds')} testID="kinds">
+            {SHOWN.map((k) => (
+              <Chip
+                label={KIND_TITLE(k)}
+                count={countOf(props.counts, k) ? String(countOf(props.counts, k)) : undefined}
+                icon={KIND_ICON[k]}
+                selected={kinds().includes(k)}
+                onPress={() => props.toggle(k)}
+                testID={`kind-${k}`}
+              />
+            ))}
+          </FilterSection>
+        </If>
+        <If when={scope() !== 'online' && kinds().includes('asset')}>
+          <FilterSection title={tr('library.filter.media')} testID="media">
+            {MEDIA_FILTERS.map((m) => (
+              <Chip label={m.label} icon={m.icon} selected={media().includes(m.id)} onPress={() => toggleMedia(m.id)} testID={`media-${m.id}`} />
+            ))}
+          </FilterSection>
+        </If>
+        <FilterSection title={tr('library.filter.scope')} testID="scopes">
+          {SCOPES.map((x) => (
+            <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
+          ))}
+        </FilterSection>
+        <If when={on()}>
+          <View class="flex-row justify-end">
+            <Button label={tr('library.filter.clear')} icon="x" variant="text" size="sm" onPress={clearFilters} testID="library-filter-clear" />
+          </View>
+        </If>
+      </View>
+    </Popover>
+  );
+}
+function clearFilters() {
+  scope.set('here');
+  kinds.set([]);
+  media.set([]);
+}
+
+/** What the menu has on, under the search while the menu is shut: each a chip whose × takes it off. Nothing on, no row. */
+function ActiveFilters(props: { toggle: (k: Kind) => void }) {
+  const scoped_ = () => SCOPES.find((x) => x.id === scope() && x.id !== 'here');
+  return (
+    <If when={filtersOn() > 0}>
+      <View class="flex-row flex-wrap gap-(--space-2)" testID="active-filters">
+        {scoped_() ? (
+          <Chip label={scoped_()!.label} icon={scoped_()!.icon} selected onRemove={() => scope.set('here')} testID={`active-scope-${scope()}`} />
+        ) : null}
+        {kinds().map((k) => (
+          <Chip label={KIND_TITLE(k)} icon={KIND_ICON[k]} selected onRemove={() => props.toggle(k)} testID={`active-kind-${k}`} />
+        ))}
+        {kinds().includes('asset')
+          ? MEDIA_FILTERS.filter((m) => media().includes(m.id)).map((m) => (
+              <Chip label={m.label} icon={m.icon} selected onRemove={() => toggleMedia(m.id)} testID={`active-media-${m.id}`} />
+            ))
+          : null}
+      </View>
+    </If>
+  );
+}
+
+/** Grid or list, as two icons at the right of the library's header (App.tsx gives it to the panel). */
+export function LibraryViewSwitch() {
+  return (
+    <If when={scope() !== 'online'}>
+      <View>
+        <Segmented
+          value={view()}
+          onChange={setView}
+          testID="library-view"
+          items={[
+            { value: 'grid', label: tr('library.grid'), icon: 'layout-grid' },
+            { value: 'list', label: tr('library.list'), icon: 'list' },
+          ]}
+        />
+      </View>
+    </If>
+  );
+}
+
 export function AssetsPane() {
   // the guide's demo rows count with the project's
   const counts = computed(() => {
@@ -1005,7 +1216,19 @@ export function AssetsPane() {
       ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
       <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
-        <TextField value={query()} onChange={query.set} label={tr('library.search')} placeholder={tr('library.search_placeholder')} testID="browse-search" />
+        {/* the search, and beside it what narrows it: kinds, what kind of 素材 and which projects, in one menu */}
+        <View class="flex-row items-end gap-(--space-2)">
+          <View class="min-w-0 flex-1">
+            <TextField
+              value={query()}
+              onChange={query.set}
+              label={tr('library.search')}
+              placeholder={tr('library.search_placeholder')}
+              testID="browse-search"
+            />
+          </View>
+          <FilterMenu counts={counts()} toggle={toggle} />
+        </View>
         {/* what comes in and what goes out, each a word and an icon: 添加素材 picks files, its arrow the other ways in */}
         <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="library-actions">
           <SplitButton
@@ -1041,53 +1264,10 @@ export function AssetsPane() {
           />
           <View class="flex-1" />
           <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
-          <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
+          <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => void makeFolder()} testID="new-folder" />
         </View>
+        <ActiveFilters toggle={toggle} />
       </View>
-      {/* which projects: this one, every project (to import from), or what of this one other projects use */}
-      <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="scopes">
-        {SCOPES.map((x) => (
-          <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
-        ))}
-      </View>
-      {/* kinds as filter chips: none picked shows every kind (online there are only components, and no folders) */}
-      <If when={scope() !== 'online'}>
-        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
-          {SHOWN.map((k) => (
-            <Chip
-              label={`${KIND_TITLE(k)} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.component ?? 0) + (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
-              icon={KIND_ICON[k]}
-              selected={kinds().includes(k)}
-              onPress={() => toggle(k)}
-              testID={`kind-${k}`}
-            />
-          ))}
-          <View class="flex-1" />
-          <Segmented
-            value={view()}
-            onChange={setView}
-            testID="library-view"
-            items={[
-              { value: 'grid', label: tr('library.grid') },
-              { value: 'list', label: tr('library.list') },
-            ]}
-          />
-        </View>
-      </If>
-      {/* 素材 by what it is: code that moves, or media brought in */}
-      <If when={scope() !== 'online' && kinds().includes('asset')}>
-        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="media">
-          {MEDIA.map((m) => (
-            <Chip
-              label={m.label}
-              icon={m.icon}
-              selected={media().includes(m.id)}
-              onPress={() => media.set(media().includes(m.id) ? media().filter((x) => x !== m.id) : [...media(), m.id])}
-              testID={`media-${m.id}`}
-            />
-          ))}
-        </View>
-      </If>
       <If when={scope() !== 'online'}>
         <Crumbs />
       </If>
@@ -1107,48 +1287,59 @@ export function AssetsPane() {
           <Button label={tr('library.add')} icon="plus" size="sm" onPress={linkCodebase} testID="codebase-link" />
         </View>
       </If>
-      <If when={making()}>
-        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
-          <View class="flex-1">
-            <TextField
-              value={newName()}
-              onChange={newName.set}
-              onSubmit={makeFolder}
-              autoFocus
-              label={tr('library.folder_name')}
-              placeholder={tr('library.folder_placeholder')}
-              testID="folder-name"
-            />
-          </View>
-          <Button label={tr('library.create')} icon="check" size="sm" onPress={makeFolder} testID="folder-create" />
-        </View>
-      </If>
       <Picked />
       <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="browser">
         <If when={folder() && !query() && !kinds().length}>
           <Press
-            onPress={() => enter(folder().includes('/') ? folder().slice(0, folder().lastIndexOf('/')) : '')}
-            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
+            onPress={() => enter(parentOf(folder()))}
+            {...dropProps(parentOf(folder()), 'up')}
+            class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(parentOf(folder()))}`}
             accessibilityLabel={tr('library.up')}
+            testID="folder-up"
           >
             <Icon name="arrow-up" size={20} tone="muted-foreground" />
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('library.up')}</Text>
           </Press>
         </If>
-        {(scope() === 'online' ? [] : (listing()?.folders ?? [])).map((f) => (
-          <Press
-            onPress={() => enter(f.path)}
-            class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
-            accessibilityLabel={tr('library.open_folder', { name: f.name })}
-            testID={`folder-${f.path}`}
-          >
-            <Icon name="folder" size={20} tone="primary" />
-            <View class="flex-1">
-              <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+        {/* the folder being named comes first, where 新建文件夹 was pressed, not wherever its name sorts */}
+        {(scope() === 'online' ? [] : [...(listing()?.folders ?? [])].sort((a, b) => Number(b.path === renaming()) - Number(a.path === renaming()))).map((f) =>
+          renaming() === f.path ? (
+            <View class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-1)" testID={`folder-${f.path}`}>
+              <Icon name="folder" size={20} tone="primary" />
+              <View class="flex-1">
+                <TextField
+                  value={newName()}
+                  onChange={newName.set}
+                  onSubmit={() => void renameFolder()}
+                  onEscape={() => renaming.set(null)}
+                  autoFocus
+                  selectTextOnFocus
+                  label={tr('library.folder_name')}
+                  testID="folder-name"
+                />
+              </View>
             </View>
-            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
-          </Press>
-        ))}
+          ) : (
+            // a folder's right-click menu publishes it as a bundle: its components, skills and rules together
+            <RightMenu items={folderMenu(f)}>
+              <View onContextMenu={popMenu(folderMenu(f))}>
+                <Press
+                  onPress={() => enter(f.path)}
+                  {...dropProps(f.path)}
+                  class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(f.path)}`}
+                  accessibilityLabel={tr('library.open_folder', { name: f.name })}
+                  testID={`folder-${f.path}`}
+                >
+                  <Icon name="folder" size={20} tone="primary" />
+                  <View class="flex-1">
+                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+                  </View>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
+                </Press>
+              </View>
+            </RightMenu>
+          ),
+        )}
         {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
             they have loaded, not in a cut */}
         <If when={scope() === 'online'}>

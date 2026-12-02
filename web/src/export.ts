@@ -1,6 +1,6 @@
 // Export in the tab (DP9): every frame is painted by the stage (renderFrameIndex), pictured (stage-capture.ts) and
 // encoded with WebCodecs through Mediabunny into an MP4 (H.264) or, where the browser cannot encode H.264, a WebM, with
-// meta.sounds mixed in Web Audio as the desktop mixes them with ffmpeg.
+// the audio elements (compiled into meta.sounds) mixed in Web Audio as the desktop mixes them with ffmpeg.
 // Frame-exact like the desktop render: frame n is painted at n / fps, never at an accumulated time. The approach
 // follows ClipCombo's export (Mediabunny CanvasSource, keyframes every 2 s, backpressure on add).
 import {
@@ -75,7 +75,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     output.addVideoTrack(video, { frameRate: fps });
     const first = o.range?.fromFrame ?? 0;
     const total = Math.max(1, (o.range?.toFrame ?? Math.round(duration * fps)) - first);
-    // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): meta.sounds over the range
+    // the sound track, mixed as the desktop mixes it (ops/render.ts mixSounds): every audio element over the range
     const sounds = (project.compiled(tg).meta.sounds ?? []) as Sound[];
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
     const audioCodec =
@@ -110,7 +110,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
   }
 }
 
-/** meta.sounds over [from, from + len) seconds as one stereo buffer: each sound trimmed (in, dur), faded, at its
+/** The sound track (compiled meta.sounds) over [from, from + len) seconds as one stereo buffer: each sound trimmed (in, dur), faded, at its
  * volume and placed at its time, summed without normalising, the filter graph mixSounds gives ffmpeg on the desktop. */
 async function mixSounds(dir: string, sounds: Sound[], from: number, len: number): Promise<AudioBuffer | null> {
   const rate = 48000;

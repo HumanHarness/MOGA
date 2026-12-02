@@ -31,66 +31,6 @@ timeline.agent_says_fixed:
   de: 'Der Agent sagt, es ist behoben. Was meinst du?'
   fr: "L'agent dit que c'est corrigé. Qu'en pensez-vous ?"
   pt: 'O agente diz que está corrigido. O que você acha?'
-timeline.agree:
-  en: 'Agree'
-  zh: '同意'
-  zh-Hant: '同意'
-  ja: '同意'
-  ko: '동의'
-  es: 'De acuerdo'
-  de: 'Stimmt'
-  fr: "D'accord"
-  pt: 'Concordo'
-timeline.agree_because:
-  en: 'Agree, because'
-  zh: '同意，因为'
-  zh-Hant: '同意，因為'
-  ja: '同意。理由は'
-  ko: '동의, 이유는'
-  es: 'De acuerdo, porque'
-  de: 'Stimmt, weil'
-  fr: "D'accord, car"
-  pt: 'Concordo, porque'
-timeline.agreed_bad:
-  en: 'Agreed: kept as a bad example, waiting for a fix'
-  zh: '同意：记成了反例，等着修'
-  zh-Hant: '同意：記成了反例，等著修'
-  ja: '同意：NG 例として記録し、修正待ちです'
-  ko: '동의: 나쁜 예로 기록, 수정 대기'
-  es: 'De acuerdo: se guarda como mal ejemplo, pendiente de arreglo'
-  de: 'Zugestimmt: als schlechtes Beispiel gespeichert, wartet auf Korrektur'
-  fr: "D'accord : gardé comme mauvais exemple, en attente de correction"
-  pt: 'Concordou: guardado como exemplo ruim, esperando correção'
-timeline.agreed_good:
-  en: 'Agreed: kept as a good example'
-  zh: '同意：记成了正例'
-  zh-Hant: '同意：記成了正例'
-  ja: '同意：OK 例として記録しました'
-  ko: '동의: 좋은 예로 기록'
-  es: 'De acuerdo: se guarda como buen ejemplo'
-  de: 'Zugestimmt: als gutes Beispiel gespeichert'
-  fr: "D'accord : gardé comme bon exemple"
-  pt: 'Concordou: guardado como bom exemplo'
-timeline.ai_thinks_bad:
-  en: "The AI thinks this doesn't work. Do you agree?"
-  zh: 'AI 觉得这里不好，你同意吗？'
-  zh-Hant: 'AI 覺得這裡不好，你同意嗎？'
-  ja: 'AI はここがよくないと考えています。同意しますか？'
-  ko: 'AI는 여기가 별로라고 봅니다. 동의하나요?'
-  es: 'La IA cree que esto no funciona. ¿Estás de acuerdo?'
-  de: 'Die KI meint, das passt nicht. Stimmst du zu?'
-  fr: "L'IA pense que ça ne marche pas. Êtes-vous d'accord ?"
-  pt: 'A IA acha que isto não funciona. Você concorda?'
-timeline.ai_thinks_good:
-  en: 'The AI thinks this works. Do you agree?'
-  zh: 'AI 觉得这里好，你同意吗？'
-  zh-Hant: 'AI 覺得這裡好，你同意嗎？'
-  ja: 'AI はここがいいと考えています。同意しますか？'
-  ko: 'AI는 여기가 좋다고 봅니다. 동의하나요?'
-  es: 'La IA cree que esto funciona. ¿Estás de acuerdo?'
-  de: 'Die KI meint, das passt. Stimmst du zu?'
-  fr: "L'IA pense que ça marche. Êtes-vous d'accord ?"
-  pt: 'A IA acha que isto funciona. Você concorda?'
 timeline.ask_options:
   en: 'Not sure how to say it? Ask the agent for a few options'
   zh: '说不清？让 Agent 出几个方案'
@@ -141,36 +81,6 @@ timeline.cluster_hint:
   de: 'Feedback: %{n}, drücken zum Hineinzoomen'
   fr: 'Avis : %{n}, appuyez pour zoomer'
   pt: 'Feedback: %{n}, pressione para aproximar'
-timeline.disagree:
-  en: 'Disagree'
-  zh: '不同意'
-  zh-Hant: '不同意'
-  ja: '同意しない'
-  ko: '동의 안 함'
-  es: 'En desacuerdo'
-  de: 'Stimmt nicht'
-  fr: "Pas d'accord"
-  pt: 'Discordo'
-timeline.disagree_because:
-  en: 'Disagree, because'
-  zh: '不同意，因为'
-  zh-Hant: '不同意，因為'
-  ja: '同意しない。理由は'
-  ko: '동의 안 함, 이유는'
-  es: 'En desacuerdo, porque'
-  de: 'Stimmt nicht, weil'
-  fr: "Pas d'accord, car"
-  pt: 'Discordo, porque'
-timeline.disagreed:
-  en: "Disagreed: the next review won't say this again"
-  zh: '不同意：下次评审不会再这样说'
-  zh-Hant: '不同意：下次評審不會再這樣說'
-  ja: '同意しない：次回のレビューでは同じ指摘をしません'
-  ko: '동의 안 함: 다음 리뷰에서 같은 말을 하지 않습니다'
-  es: 'En desacuerdo: la próxima revisión no volverá a decirlo'
-  de: 'Widersprochen: Die nächste Prüfung sagt das nicht wieder'
-  fr: "Pas d'accord : la prochaine revue ne le redira pas"
-  pt: 'Discordou: a próxima revisão não vai dizer isso de novo'
 timeline.fixed:
   en: 'Good now'
   zh: '好了'
@@ -271,16 +181,6 @@ timeline.note_label:
   de: '%{who}: %{text}'
   fr: '%{who} : %{text}'
   pt: '%{who}: %{text}'
-timeline.optional:
-  en: 'Optional'
-  zh: '可以不写'
-  zh-Hant: '可以不寫'
-  ja: '任意'
-  ko: '선택 사항'
-  es: 'Opcional'
-  de: 'Optional'
-  fr: 'Facultatif'
-  pt: 'Opcional'
 timeline.options_prompt:
   en: "This comment isn't fixed yet. I can't say how to fix it. Read the trail first and don't go back to anything I rejected; give me 2 or 3 fixes that go in different directions, save each as a version (snapshot), say what each one changed, and I'll pick."
   zh: '这条批注还没改好。我说不清该怎么调。先读 trail，别回到我否定过的样子，给我 2 到 3 个方向不同的改法，每个存成一个版本（snapshot），说清楚各自改了什么，我来挑。'

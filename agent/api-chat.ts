@@ -8,13 +8,20 @@ import { compactResult } from './results.ts';
 import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
-export type Tools = { list(): Promise<Tool[]>; call(name: string, input: unknown): Promise<{ ok: boolean; text: string }>; close(): void };
+/** A picture a tool answered with (look): base64 data and its type. */
+export type Image = { mimeType: string; data: string };
+export type Tools = {
+  list(): Promise<Tool[]>;
+  call(name: string, input: unknown): Promise<{ ok: boolean; text: string; images?: Image[] }>;
+  close(): void;
+};
 /** `provider` names the service in the usage ledger (a ProviderId). */
 export type Api = { url: string; key: string; model: string; provider: string; headers?: Record<string, string> };
 
+type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 type Msg = {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | Part[] | null;
   tool_calls?: unknown[];
   tool_call_id?: string;
   reasoning_content?: string;
@@ -24,6 +31,12 @@ const STEPS = 48;
 /** A tool answer longer than this is made one line once its turn is over. */
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
+  // a picture is read once, in its turn: later turns know what it showed from what the agent did and said
+  if (Array.isArray(m.content))
+    return {
+      ...m,
+      content: `(${m.content.filter((p) => p.type === 'image_url').length} image from look, seen in an earlier turn: look again for what is current)`,
+    };
   if (m.role !== 'tool' || !m.content || m.content.length <= KEEP) return m;
   const call = all
     .flatMap((x) => (x.tool_calls ?? []) as { id: string; function: { name: string; arguments?: string } }[])
@@ -117,6 +130,9 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         continue;
       }
       let edited = false;
+      // pictures the step's tools answered with: shown to the model after every answer of the step (an API takes
+      // images only in a user message, and a tool answer must follow its call)
+      const seen: Image[] = [];
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -136,7 +152,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           name = String(rec(input).name ?? '');
           input = rec(input).input ?? {};
         }
-        const r = set.has(name)
+        const r: { ok: boolean; text: string; images?: Image[] } = set.has(name)
           ? await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }))
           : { ok: false, text: `no operation "${name}": ${LOAD} lists them` };
         // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
@@ -146,7 +162,16 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (r.ok && touch(touched, name, input)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
+        if (r.images?.length) seen.push(...r.images);
       }
+      if (seen.length)
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: `What ${seen.length > 1 ? 'those calls' : 'that call'} showed:` },
+            ...seen.map((im) => ({ type: 'image_url' as const, image_url: { url: `data:${im.mimeType};base64,${im.data}` } })),
+          ],
+        });
       if (edited) pending = lintReport((n, x) => tools.call(n, x), new Map(touched));
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };

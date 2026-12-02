@@ -9,7 +9,6 @@
   },
   "type": "module",
   "scripts": {
-    "m3e:sync": "node scripts/sync-m3e.ts",
     "serve": "node cli/moga.ts serve --project examples/tobs",
     "hub:local": "node scripts/hub-local.ts",
     "studio": "cd studio && nsh run --port 8795",

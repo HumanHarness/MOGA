@@ -1,0 +1,81 @@
+{
+  "title": "Button",
+  "description": "Common button in five sizes; squishes on press, morphs round↔square when it toggles.",
+  "properties": {
+    "label": {
+      "type": "string",
+      "description": "Label text",
+      "default": "Get started",
+      "x-m3e-text": true
+    },
+    "icon": {
+      "type": "string",
+      "description": "Lucide icon name, e.g. \"plus\", \"heart\", \"send\"",
+      "default": ""
+    },
+    "variant": {
+      "type": "string",
+      "description": "Colour style",
+      "default": "filled",
+      "enum": [
+        "filled",
+        "tonal",
+        "outlined",
+        "elevated",
+        "text"
+      ]
+    },
+    "size": {
+      "type": "string",
+      "description": "Size",
+      "default": "s",
+      "enum": [
+        "xs",
+        "s",
+        "m",
+        "l",
+        "xl"
+      ]
+    },
+    "shape": {
+      "type": "string",
+      "description": "Resting shape",
+      "default": "round",
+      "enum": [
+        "round",
+        "square"
+      ]
+    },
+    "toggle": {
+      "type": "boolean",
+      "description": "Toggle button (selected state morphs the shape)",
+      "default": false
+    },
+    "selected": {
+      "type": "number",
+      "description": "Toggle selection 0→1",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "x-m3e-interaction": "toggle"
+    },
+    "pressed": {
+      "type": "number",
+      "description": "Press progress 0→1 (shape squish and state layer)",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true,
+      "x-m3e-interaction": "press"
+    },
+    "hovered": {
+      "type": "number",
+      "description": "Hover state layer 0→1",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}

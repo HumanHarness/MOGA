@@ -1,6 +1,7 @@
 // The library's + brings files in, each as what it is: a picture under 素材 · 图片, a skill under 技能.
 // Picking files needs the headless host: nsh test test/import.test.tsx (no --target), against a freshly seeded demo.
 import { expect, open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -28,8 +29,8 @@ test('import a picture and a skill from the library', async () => {
   await app.waitFor('text:poster.png', { timeout: 5000 });
   await app.waitFor('text:/calm', { timeout: 5000 });
   // under 素材, the pictures
-  await app.press('id:kind-asset');
-  await app.press('id:media-image');
+  await pickFilter(app, 'kind-asset');
+  await pickFilter(app, 'media-image');
   await app.waitFor('text:poster.png');
   expect(app.shows('id:browser >> text:botCard')).toBe(false);
 }, 60000);

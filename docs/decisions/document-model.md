@@ -12,3 +12,14 @@ A composition document holds `elements`, drawn in order (the last on top). Each 
 Why: a scene was a second kind of container with its own time window, background, camera and transition, so every tool that edits an element took a scene too, and the data had two ways to say "a stretch of the video". A nested composition already did all of that. With one container, an element can start and end anywhere, the timeline shows one row per element under the composition it is in, feedback points at element ids, and agents name an element by its id alone.
 
 Enforced by: `test/migrate.test.ts`, the duplicate-id check every edit runs, and the render goldens, which did not change.
+
+## 2. Sound is an element, and a box is a shape
+
+<a id="element-types"></a>
+_Accepted with PR 2 of the scene removal._
+
+Music, a voice-over or an effect is an element of type `audio` (props `src`, `in`, `volume`, `fadeIn`, `fadeOut`), placed by `start` and `end` like any element; one in a nested composition stops when it does. Compiling the composition collects every audio element into the sound track the render mixes and the Studio plays (`meta.sounds` on the compiled form only). A rectangle is a `shape` with no path: a shape with `d` is an SVG path, one without is a box (`fill`, `radius`, `stroke`). A document's old `meta.sounds` list is read as audio elements named after their files, and an element of type `rect` as a shape, so every frame and the mixed sound stay as they were.
+
+Why: a sound beside the picture in `meta` was a second timeline with its own fields (`at`, `dur`) that the timeline, feedback and nesting could not reach, and `rect` and `shape` were two names for "a drawn shape". With one kind of element per kind of thing, the element types are video, audio, text, image, code (with components) and shape, plus nested compositions.
+
+Enforced by: `test/migrate.test.ts` (the sound track and its mix, an audio element draws nothing), the `add_sound` test, and the render goldens, which did not change.

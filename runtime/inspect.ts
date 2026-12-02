@@ -201,7 +201,8 @@ function spacing(placed: Placed[], px: number): Issue[] {
               });
           }
         }
-        if (l.type === 'rect' && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
+        // a box (a shape with no path) filled with a colour is a surface
+        if (l.type === 'shape' && !p.d && isColor(p.fill) && p.opacity > 0.9) rects.push({ box, fill: p.fill });
         // footage, a picture or a nested composition under text: its colours are not tokens, so contrast against it is not judged from them
         if ((l.type === 'video' || l.type === 'image' || l.type === 'composition') && p.opacity > 0.9) rects.push({ box, fill: '' });
         // a filled M3E shape is a surface too (a number on a cookie badge)

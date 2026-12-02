@@ -104,7 +104,12 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
           .map((r) => (r as { file?: string })?.file)
           .filter((f): f is string => !!f)
           .slice(0, 4);
-        for (const f of files) content.push({ type: 'image', mimeType: 'image/png', data: fs.readFileSync(path.resolve(dir, f)).toString('base64') });
+        for (const f of files)
+          content.push({
+            type: 'image',
+            mimeType: /\.jpe?g$/i.test(f) ? 'image/jpeg' : 'image/png',
+            data: fs.readFileSync(path.resolve(dir, f)).toString('base64'),
+          });
       }
       return { content };
     } catch (e) {

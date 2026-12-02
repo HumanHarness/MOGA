@@ -2,6 +2,7 @@
 // and skills opened to be read in a document tab.
 // nsh test --target web test/rule-shots.test.tsx, against `moga serve` with a project whose TASTE.md has rules.
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -31,7 +32,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`library-${colorScheme}`));
-    await app.press('id:kind-rule');
+    await pickFilter(app, 'kind-rule');
     await app.wait(1200);
     await app.screenshot(out(`library-rules-${colorScheme}`));
     // each opens to be read: a taste rule as a page, a code rule as its source, a skill as its Markdown
@@ -42,8 +43,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:open-rule-brand-share');
     await app.wait(1200);
     await app.screenshot(out(`doc-code-${colorScheme}`));
-    await app.press('id:kind-rule');
-    await app.press('id:kind-skill');
+    await pickFilter(app, 'kind-rule');
+    await pickFilter(app, 'kind-skill');
     await app.wait(800);
     await app.press('id:open-skill-rule');
     await app.wait(1200);

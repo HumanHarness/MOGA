@@ -2,6 +2,7 @@
 // with a project that has a chat, examples, notes and a template (see "Desktop app" in AGENTS.md).
 // nsh test --target web test/shots.test.tsx
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -50,7 +51,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     // a comment on a stretch, opened from its lane: the overlapping ones gather; pressing them zooms in
     await app.press('label:取消选中');
     await app.press('id:feed-cluster-2.20');
-    await app.press('label:AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作');
+    await app.press('id:feed-chooser >> label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.wait(1500);
     await app.screenshot(out(`comment-${colorScheme}`));
 
@@ -91,8 +92,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:browser', { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`assets-${colorScheme}`));
-    await app.press('id:kind-asset');
-    await app.press('id:media-video');
+    await pickFilter(app, 'kind-asset');
+    await pickFilter(app, 'media-video');
     await app.wait(800);
     await app.screenshot(out(`library-${colorScheme}`));
 

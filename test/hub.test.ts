@@ -16,6 +16,9 @@ import { tmpProject } from './helpers.ts';
 const people: Record<string, { id: string; email: string; first_name: string; last_name: string; profile_picture_url: string }> = {
   'code-ana': { id: 'user_ana', email: 'ana@example.com', first_name: 'Ana', last_name: 'Lima', profile_picture_url: 'https://example.com/ana.png' },
   'code-bo': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
+  'code-cy': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
+  'code-cy2': { id: 'user_cy', email: 'cy@example.com', first_name: 'Cy', last_name: '', profile_picture_url: '' },
+  'code-bo2': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
 };
 const asked = new Map<string, number>();
 let nextCode = 'code-ana';
@@ -197,4 +200,93 @@ test('people sign in to publish; a name is theirs; the card shows who made it an
   } finally {
     process.env.MOGA_HUB_TOKEN = 'secret';
   }
+});
+
+test('publishers manage their own packages: a next version, off and back on the Hub, deleted', async () => {
+  delete process.env.MOGA_HUB_TOKEN;
+  try {
+    const mine = createContext(tmpProject());
+    const other = createContext(tmpProject());
+    writeTile(mine.project.dir, 'Cy');
+    await signInAs('code-cy');
+    await run(mine, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'cy-price', preview: false });
+    await run(other, 'hub_import', { name: 'cy-price' });
+    const copy = fs.readFileSync(path.join(other.project.dir, 'components', 'price-tag', 'component.js'), 'utf8');
+
+    // an update is the next patch, from this project's copy, and only when it changed
+    await assert.rejects(run(mine, 'hub_update', { name: 'cy-price', preview: false }), /has not changed since cy-price@1\.0\.0/);
+    writeTile(mine.project.dir, 'Cy v2');
+    const up = await run(mine, 'hub_update', { name: 'cy-price', preview: false });
+    assert.equal(up.version, '1.0.1');
+    assert.equal(up.previous, '1.0.0');
+    let [card] = (await run(mine, 'hub_mine')).packages;
+    assert.equal(card.version, '1.0.1');
+    assert.equal(card.local, true);
+    // what was imported before stays as it was
+    assert.equal(fs.readFileSync(path.join(other.project.dir, 'components', 'price-tag', 'component.js'), 'utf8'), copy);
+    assert.equal((await run(other, 'hub_outdated'))[0].latest, '1.0.1');
+
+    // off the Hub: out of search, no downloads, still in 我的; back on: as before
+    await run(mine, 'hub_unlist', { name: 'cy-price' });
+    assert.ok(!(await run(other, 'hub_search', { query: 'cy-price' })).packages.length);
+    await assert.rejects(run(createContext(tmpProject()), 'hub_import', { name: 'cy-price' }), /took it off/);
+    [card] = (await run(mine, 'hub_mine')).packages;
+    assert.equal(card.listed, false);
+    await run(mine, 'hub_relist', { name: 'cy-price' });
+    assert.equal((await run(other, 'hub_search', { query: 'cy-price' })).packages[0].listed, true);
+
+    // nobody else may take it off or delete it
+    await run(mine, 'hub_sign_out');
+    await signInAs('code-bo2');
+    await assert.rejects(run(mine, 'hub_unlist', { name: 'cy-price' }), /belongs to someone else/);
+    await assert.rejects(run(mine, 'hub_delete', { name: 'cy-price' }), /belongs to someone else/);
+    await run(mine, 'hub_sign_out');
+
+    // deleted: gone from the Hub with its files; the imported copy is the project's own
+    await signInAs('code-cy2');
+    const hashes = (await run(other, 'hub_info', { name: 'cy-price' })).versions.map((v: { hash: string }) => v.hash);
+    assert.deepEqual(await run(mine, 'hub_delete', { name: 'cy-price' }), { name: 'cy-price', deleted: true, versions: 2 });
+    await assert.rejects(run(other, 'hub_info', { name: 'cy-price' }), /no package cy-price/);
+    assert.ok(!bucket.keys().some((k) => hashes.some((h: string) => k.includes(h))));
+    assert.equal(fs.readFileSync(path.join(other.project.dir, 'components', 'price-tag', 'component.js'), 'utf8'), copy);
+    assert.deepEqual((await run(mine, 'hub_mine')).packages, []);
+    await run(mine, 'hub_sign_out');
+  } finally {
+    process.env.MOGA_HUB_TOKEN = 'secret';
+  }
+});
+
+test('a library folder goes to the Hub as a bundle: its card counts what it holds, and it imports whole', async () => {
+  const kit = createContext(tmpProject());
+  writeTile(kit.project.dir, 'Kit');
+  fs.mkdirSync(path.join(kit.project.dir, 'skills', 'price-kit'), { recursive: true });
+  fs.writeFileSync(path.join(kit.project.dir, 'skills', 'price-kit', 'SKILL.md'), '---\nname: price-kit\ndescription: Prices\n---\nUse price-tag.\n');
+  await run(kit, 'move_to_folder', {
+    folder: 'prices',
+    items: [
+      { kind: 'component', name: 'price-tag' },
+      { kind: 'skill', name: 'price-kit' },
+    ],
+  });
+  const r = await run(kit, 'hub_publish', { folder: 'prices', version: '1.0.0', name: 'price-kit', preview: false });
+  assert.equal(r.version, '1.0.0');
+  const [card] = (await run(user, 'hub_search', { query: 'price-kit' })).packages;
+  assert.equal(card.kind, 'bundle');
+  assert.deepEqual(card.contents, { component: 1, skill: 1 });
+  assert.equal(card.folder, 'prices');
+
+  const other = createContext(tmpProject());
+  const got = await run(other, 'hub_import', { name: 'price-kit' });
+  assert.deepEqual(got.added.sort(), ['component:price-tag', 'skill:price-kit']);
+  assert.deepEqual((await run(other, 'hub_search', { query: 'price-kit' })).packages[0].imported, { tag: 'prices', version: '1.0.0' });
+
+  // a next version from the same folder; the copy imported before stays as it was, and hub_outdated says so
+  await assert.rejects(run(kit, 'hub_update', { name: 'price-kit', preview: false }), /folder prices has not changed/);
+  writeTile(kit.project.dir, 'Kit 2');
+  assert.equal((await run(kit, 'hub_update', { name: 'price-kit', preview: false })).version, '1.0.1');
+  assert.match(fs.readFileSync(path.join(other.project.dir, 'components/price-tag/component.js'), 'utf8'), /'Kit '/);
+  const [o] = await run(other, 'hub_outdated');
+  assert.deepEqual([o.name, o.latest, o.bundle, o.tag], ['price-kit', '1.0.1', true, 'prices']);
+  // a name stays one kind
+  await assert.rejects(run(kit, 'hub_publish', { tag: 'price-tag', version: '9.0.0', name: 'price-kit', preview: false }), /is a bundle/);
 });

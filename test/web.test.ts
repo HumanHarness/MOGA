@@ -61,3 +61,27 @@ test("the tab's build gives Node's import.meta.dirname a value: without it ops/t
   const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../web/vite.config.ts', import.meta.url), 'utf8'));
   assert.match(src, /'import\.meta\.dirname':/);
 });
+
+test('without esbuild (the tab), a component in TypeScript draws from the build made for its exact files', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { addPrebuilt, contentKey, moduleCode } = await import('../ops/components.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-prebuilt-'));
+  const folder = path.join(dir, 'components', 'x-ts');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'component.ts'), 'export default class extends HTMLElement { renderAt(t: number) {} }\n');
+  const proc = process as { getBuiltinModule?: unknown };
+  const real = proc.getBuiltinModule;
+  proc.getBuiltinModule = undefined;
+  try {
+    assert.throws(() => moduleCode(dir, 'x-ts'), /desktop app/);
+    addPrebuilt({ [contentKey(folder)]: 'export default class {}' });
+    assert.equal(moduleCode(dir, 'x-ts'), 'export default class {}');
+    // a change to any of its files is a different component: the old build does not stand in for it
+    fs.appendFileSync(path.join(folder, 'component.ts'), '// changed\n');
+    assert.throws(() => moduleCode(dir, 'x-ts'), /desktop app/);
+  } finally {
+    proc.getBuiltinModule = real;
+  }
+});

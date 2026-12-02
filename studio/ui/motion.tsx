@@ -1,4 +1,4 @@
-// Motion: the M3 Expressive springs (md.sys.motion.spring.*, vendor/m3e-kit/tokens.json), and a view that comes in on
+// Motion: the M3 Expressive springs (md.sys.motion.spring.*, tokens/m3e.json), and a view that comes in on
 // one. Spatial springs move things (a card rising into place, may overshoot a little); effects springs fade them (no
 // overshoot). What appears on screen comes in on one of these rather than in a cut: a card, a snack bar, a list once its
 // data arrives. Each one moves only its own view; switching a panel's tabs is a plain cut, and nothing animates the window.

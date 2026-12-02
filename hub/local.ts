@@ -25,6 +25,7 @@ export function r2(): R2 & { keys: () => string[] } {
   return {
     get: async (k) => (m.has(k) ? { arrayBuffer: async () => m.get(k)!.slice().buffer } : null),
     put: async (k, v) => void m.set(k, v),
+    delete: async (k) => void (Array.isArray(k) ? k : [k]).forEach((x) => m.delete(x)),
     keys: () => [...m.keys()],
   };
 }
