@@ -15,8 +15,14 @@ export type TurnEvent =
   | { kind: 'answered'; id: string; allow: boolean }
   /** What one model call used, as soon as it is known (a turn stopped half-way has still spent it). */
   | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' };
+/** An API conversation as the model last read it (DP8): every message so far (the system prompt first, then each
+ * turn's request, tool calls and answers) and the tools sent with them. A turn appends to it and sends it whole, so
+ * the provider's prefix cache covers everything before the new message; it changes only when it is compacted. */
+export type Transcript = { messages: unknown[]; tools: string[] };
 export type TurnInput = {
   system: string;
+  /** The api engines: the conversation to go on from (none: start one). */
+  transcript?: Transcript;
   prompt: string;
   session?: string;
   conversation: string;
@@ -33,4 +39,4 @@ export type TurnInput = {
   /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
   ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
 };
-export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string };
+export type TurnResult = { text: string; session?: string; tools: ToolCall[]; model?: string; transcript?: Transcript };

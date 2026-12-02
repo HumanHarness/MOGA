@@ -3,7 +3,7 @@
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
-import { LOAD, toolset } from './toolset.ts';
+import { LOAD, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -20,15 +20,35 @@ type Msg = {
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 const STEPS = 48;
+/** A tool answer longer than this is made one line once its turn is over. */
+const KEEP = 600;
+function settled(m: Msg, all: Msg[]): Msg {
+  if (m.role !== 'tool' || !m.content || m.content.length <= KEEP) return m;
+  const call = all
+    .flatMap((x) => (x.tool_calls ?? []) as { id: string; function: { name: string; arguments?: string } }[])
+    .find((c) => c.id === m.tool_call_id);
+  let name = call?.function.name;
+  try {
+    if (name === RUN) name = String(rec(JSON.parse(call!.function.arguments || '{}')).name);
+  } catch {
+    // broken arguments: named as run
+  }
+  return { ...m, content: `(${name ?? 'tool'} answered ${m.content.length} characters, read in an earlier turn: call it again for what is current)` };
+}
 
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {
-    // the operations editing needs, the rest one line each until the model loads them (toolset.ts)
-    const set = toolset(await tools.list(), i.prompt);
+    // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
+    // goes on with the same functions and every message it had, byte for byte, so the provider's cache covers them
+    const set = toolset(await tools.list(), i.prompt, i.transcript?.tools);
     const messages: Msg[] = [
-      { role: 'system', content: i.system },
+      ...(i.transcript?.messages.length ? (i.transcript.messages as Msg[]) : [{ role: 'system' as const, content: i.system }]),
       { role: 'user', content: i.prompt },
     ];
+    const start = messages.length;
+    // what the next turn goes on from: this turn's long answers made one line (the agent has acted on them, and they
+    // would be read again on every later turn; a read is cheaper than carrying a stale one), its edits kept whole
+    const transcript = () => ({ messages: messages.map((m, k) => (k >= start ? settled(m, messages) : m)), tools: set.loaded() });
     const calls: ToolCall[] = [];
     let text = '';
     for (let step = 0; step < STEPS; step++) {
@@ -61,7 +81,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         text += (text ? '\n\n' : '') + msg.content;
         on({ kind: 'text', text: msg.content });
       }
-      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model };
+      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model, transcript: transcript() };
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -69,27 +89,30 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         } catch {
           // the model sent broken arguments: the tool reports it
         }
-        const name = String(tc.function.name);
+        let name = String(tc.function.name);
         if (name === LOAD) {
           const names = Array.isArray(rec(input).names) ? (rec(input).names as unknown[]).map(String) : [];
-          const r = set.load(names);
-          messages.push({
-            role: 'tool',
-            tool_call_id: tc.id,
-            content: `loaded: ${r.loaded.join(', ') || '(already loaded)'}${r.unknown.length ? `; no such operation: ${r.unknown.join(', ')}` : ''}`,
-          });
+          messages.push({ role: 'tool', tool_call_id: tc.id, content: set.load(names) || '(no names)' });
           continue;
         }
-        // an operation called before it was loaded runs, and is sent from the next step on
-        if (set.has(name)) set.load([name]);
-        const r = await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }));
+        // an operation that is not one of the functions: run names it (a model that calls it directly gets it run too)
+        const viaRun = name === RUN;
+        if (viaRun) {
+          name = String(rec(input).name ?? '');
+          input = rec(input).input ?? {};
+        }
+        const r = set.has(name)
+          ? await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }))
+          : { ok: false, text: `no operation "${name}": ${LOAD} lists them` };
+        // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
+        if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
       }
     }
-    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model };
+    return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {
     tools.close();
   }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
-import { APP_ONLY, CORE, LOAD, REPLACED, gist, toolset } from '../agent/toolset.ts';
+import { APP_ONLY, CORE, LOAD, REPLACED, RUN, gist, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
@@ -18,27 +18,33 @@ test('a turn starts with the core operations, read and load_tools; the app-only 
   // a message about code brings every file tool from the start
   const code = names(toolset(all, '<mention kind="code" codebase="web" path="/src/Button.tsx" role="component"/>'));
   for (const t of FILE_TOOLS) assert.ok(code.includes(t.name), t.name);
-  assert.equal(sent.at(-1), LOAD);
+  assert.deepEqual(sent.slice(-2), [LOAD, RUN]);
   for (const n of APP_ONLY) assert.ok(!sent.includes(n), n);
   // a fraction of every schema
   assert.ok(JSON.stringify(s.functions()).length < JSON.stringify(all).length / 4);
   // every operation that is not sent is listed in load_tools, with what it does
-  const loader = s.functions().at(-1)!.function.description!;
+  const loader = s.functions().at(-2)!.function.description!;
   for (const o of registry.operations)
     if (!sent.includes(o.name) && !APP_ONLY.has(o.name) && !(o.name in REPLACED)) assert.match(loader, new RegExp(`\\b${o.name} \\(`));
   for (const n of ['chat_send', 'beta_redeem']) assert.doesNotMatch(loader, new RegExp(`\\b${n}\\b`));
 });
 
-test('an operation the prompt names is sent from the start; one loaded or called later joins the next request', () => {
+test('an operation the prompt names is sent from the start; the others are read with load_tools and called with run, and the functions never change', () => {
   const s = toolset(all, '<skill name="rule">… list_features, then pick_variant …</skill>');
   assert.ok(names(s).includes('list_features') && names(s).includes('pick_variant'));
   assert.ok(!names(s).includes('distill'));
-  const before = s.functions().at(-1);
-  assert.deepEqual(s.load(['distill', 'nope', 'set_props']), { loaded: ['distill'], unknown: ['nope'] });
-  assert.ok(names(s).includes('distill'));
-  // load_tools' text does not change, so the cached prefix of the request holds
-  assert.deepEqual(s.functions().at(-1), before);
+  const before = JSON.stringify(s.functions());
+  const said = s.load(['distill', 'nope', 'set_props']);
+  assert.match(said, /^distill: /);
+  assert.match(said, /input: \{"type":"object"/);
+  assert.match(said, /set_props \(one of your functions: call it directly\)/);
+  assert.match(said, /no such operation: nope/);
+  // loading sends nothing new: the request's prefix, tools first, stays the same and the provider's cache holds
+  assert.equal(JSON.stringify(s.functions()), before);
   assert.ok(s.has('render') && !s.has('chat_send'));
+  // the next turn of the conversation sends exactly what the first one did, whatever its message names
+  const next = toolset(all, 'now distill', s.loaded());
+  assert.equal(JSON.stringify(next.functions()), before);
 });
 
 test('gist keeps the first sentence, cut short', () => {
@@ -68,7 +74,7 @@ test("an edit's answer leaves out the document it saved and keeps what lint foun
 
 test('operations another covers are not listed, and still run when named', () => {
   const s = toolset(all);
-  const loader = s.functions().at(-1)!.function.description!;
+  const loader = s.functions().at(-2)!.function.description!;
   for (const [old, by] of Object.entries(REPLACED)) {
     assert.doesNotMatch(loader, new RegExp(`\\b${old} \\(`), old);
     assert.ok(
