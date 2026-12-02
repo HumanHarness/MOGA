@@ -256,7 +256,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
           {it.text ? (
             <Text class="line-clamp-3 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it.text}</Text>
           ) : null}
-          <View class="min-w-0 justify-center gap-(--space-1)" style={{ minHeight: slot ? 32 : 0, paddingRight: slot }}>
+          <View class="min-w-0 gap-(--space-1)" style={{ minHeight: slot ? 32 : 0, paddingRight: slot }}>
             <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
             <If when={tagged()}>
               <View class="flex-row flex-wrap items-center gap-(--space-1)">
@@ -295,7 +295,8 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
       {/* the row's buttons, one column centred beside where-and-when and the tags (under what was said, which keeps the
           whole width): ✓ always, quoting it and making it a rule while the pointer is on the row. Their room is kept
           either way, so nothing moves when they show. right and bottom are the row's and the press's padding (8 + 4,
-          8 + 2), the picture's column (64 + 2), and half the 10 px the two lines are taller than a button */}
+          8 + 2), the picture's column (64 + 2), and half the 10 px the two lines are taller than a button. One line sits
+          right under what was said, at the top of the button's height, so every row keeps the same gap there */}
       <View
         class="absolute flex-row items-center"
         style={{ right: 12 + (media ? 66 : 0), bottom: 10 + (tagged() ? 5 : 0) }}

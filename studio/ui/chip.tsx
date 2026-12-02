@@ -1,5 +1,6 @@
 // M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter. A chip never
-// grows past the line it is in: in a wrapping row a long one takes a line of its own, and its label wraps inside it.
+// grows past the line it is in: in a wrapping row a long one takes a line of its own, and its label wraps inside it
+// (plain wrapping: a line clamp makes the browser measure the label a little narrow, so a chip that fits wraps).
 import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
@@ -52,7 +53,7 @@ export function Chip(props: {
         </View>
       ) : null}
       <Text
-        class={`min-w-0 shrink line-clamp-3 ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
+        class={`min-w-0 shrink ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
       >
         {props.label}
       </Text>
