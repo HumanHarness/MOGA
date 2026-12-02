@@ -7,6 +7,8 @@ import { FILE_TOOLS } from '../agent/files.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, gist, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
 import { apiTurn } from '../agent/api-chat.ts';
+import { lintedTurn } from '../agent/engines.ts';
+import type { TurnInput } from '../agent/turn.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
 const names = (s: ReturnType<typeof toolset>) => s.functions().map((f) => f.function.name);
@@ -162,4 +164,32 @@ test('a turn that changed a composition is linted once at its end, and errors on
   assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on intro\/headline: overlaps "sub" \(Move one\)/);
   assert.doesNotMatch(back.content, /cta/);
   assert.equal(asked.length, 4);
+});
+
+test('a Claude Code or Codex turn is linted at its end, and errors on what it touched go back in the same session', async () => {
+  const prompts: [string, string | undefined][] = [];
+  const turns = [
+    { text: '放大了', session: 's1', tools: [{ name: 'set_props', input: { composition: 'teaser', layer: 'headline' } }] },
+    { text: '挪开了', session: 's1', tools: [{ name: 'set_props', input: { composition: 'teaser', layer: 'headline' }, ok: true }] },
+  ];
+  const run = async (i: TurnInput) => {
+    prompts.push([i.prompt, i.session]);
+    return turns[prompts.length - 1];
+  };
+  let lints = 0;
+  const lintTools = () => ({
+    list: async () => [],
+    call: async () => {
+      const issues = lints++ === 0 ? [{ rule: 'layout/collision', severity: 'error', scene: 'intro', layer: 'headline', message: 'overlaps "sub"' }] : [];
+      return { ok: true, text: JSON.stringify({ issues }) };
+    },
+    close() {},
+  });
+  const r = await lintedTurn(run, { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' }, () => {}, lintTools);
+  assert.equal(lints, 2);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1][0], /<lint composition="teaser" errors="1">\n- layout\/collision on intro\/headline/);
+  assert.equal(prompts[1][1], 's1');
+  assert.equal(r.text, '放大了\n\n挪开了');
+  assert.equal(r.tools.length, 2);
 });
