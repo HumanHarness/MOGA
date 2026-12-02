@@ -7,7 +7,7 @@ import { open, test } from 'nsh/test';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 // the demo's agent remakes the teaser (examples/showcase) and makes the end logo bigger; either is a step to look at
-const STEP = process.env.MOGA_STEP ?? '换成实拍素材、纹理和光效，镜头慢推';
+const STEP = '换成实拍素材、纹理和光效，镜头慢推';
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`a whole step, before and after (${colorScheme})`, async () => {

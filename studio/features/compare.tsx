@@ -10,7 +10,7 @@ import { base, WEB, type Unit } from '../api';
 import { activeTab, compareLength, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changedSpan, changes, focused, leaf, momentOf, openCompare, unitName, unitWhat, whole } from './review';
+import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
@@ -352,10 +352,8 @@ export function CompareControls() {
   const toWhole = () => {
     whole.set(true);
     focused.set(null);
-    const s = spans();
-    const from = Math.min(s.after?.from ?? Infinity, s.before?.from ?? Infinity);
     playing.set(false);
-    playhead.set(Number.isFinite(from) ? from : 0);
+    playhead.set(stepMoment(here()));
   };
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">

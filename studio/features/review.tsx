@@ -96,6 +96,16 @@ export function changedSpan(units: Unit[], side: 'before' | 'after') {
   if (!places.length) return null;
   return { from: Math.min(...places.map((p) => p.start)), to: Math.max(...places.map((p) => p.end)) };
 }
+/** Where to stop on a whole step: where its first change has landed (a scene's first frame is often still blank),
+ * else where its changes start on either side. */
+export function stepMoment(units: Unit[]) {
+  const landed = units.flatMap((u) => (u.at !== undefined ? [u.at] : []));
+  if (landed.length) return Math.min(...landed);
+  const a = changedSpan(units, 'after'),
+    b = changedSpan(units, 'before');
+  const from = Math.min(a?.from ?? Infinity, b?.from ?? Infinity);
+  return Number.isFinite(from) ? from : 0;
+}
 /** Where to stop on an element: landed; moved in time, at a moment that tells the two apart: between one side's
  * landing and the other's entrance when they don't overlap, else halfway between the two entrances. */
 export function momentOf(u: Unit) {
@@ -130,15 +140,12 @@ export function openCompare(c: CompareTarget) {
   if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
-  // the whole step: start where its changes start, on the side that has them first
+  // the whole step: stop where its first change has landed
   void load.then((all) => {
     if (!whole() || focused()) return;
     const here = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
-    const a = changedSpan(here, 'after'),
-      b = changedSpan(here, 'before');
-    const from = Math.min(a?.from ?? Infinity, b?.from ?? Infinity);
     playing.set(false);
-    playhead.set(Number.isFinite(from) ? from : 0);
+    playhead.set(stepMoment(here));
   });
 }
 
