@@ -18,7 +18,7 @@ export const STAGE_URL = new URL('stage.html', document.baseURI).href;
 export function stagePayload(project: Project, tg: Target, theme?: Theme) {
   const doc = tg.asset ? project.assetDoc(tg.asset, tg.lang) : project.stageDoc(tg.composition || '', tg.lang);
   if (theme) doc.meta = { ...doc.meta, theme };
-  return { doc, tokens: project.tokens() };
+  return { doc, tokens: tg.asset ? project.tokens() : project.tokensFor(tg.composition) };
 }
 
 export class StagePage {

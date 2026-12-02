@@ -277,6 +277,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         ]) as Encoder;
         let stderr = '';
         ff.stderr.on('data', (d) => (stderr += d));
+        // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
+        ff.stdin.on('error', () => {});
         ff.finished = new Promise((r) => ff.on('close', (code) => r({ code, stderr })));
         return ff;
       }),

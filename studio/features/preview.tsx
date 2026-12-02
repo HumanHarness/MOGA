@@ -96,6 +96,7 @@ import {
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
+import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
 import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
 import { t as tr } from 'nsh/i18n';
@@ -1132,6 +1133,9 @@ function Toolbar() {
       <ReviewChip />
       <If when={showing() && !reference() && !mediaFile()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
+      </If>
+      <If when={composition() && !reference() && !mediaFile()}>
+        <ExportButton />
       </If>
     </PanelHeader>
   );
