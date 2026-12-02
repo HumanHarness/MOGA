@@ -54,6 +54,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Palette } from './features/palette';
@@ -335,6 +336,8 @@ async function start(first: Win) {
   } finally {
     splashReady();
   }
+  // a build in the beta opens only for invited people: nothing else is asked over the lock
+  await untilUnlocked();
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent
@@ -374,6 +377,8 @@ function App() {
       <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
+      {/* the beta: an invite code and an email, or the waitlist, before anything else (released builds only), in every window */}
+      <BetaLock />
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />

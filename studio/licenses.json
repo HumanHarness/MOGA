@@ -26,6 +26,12 @@
       "url": "https://github.com/ajv-validator/ajv"
     },
     {
+      "name": "altcha-lib",
+      "version": "2.8.0",
+      "license": "MIT",
+      "url": "https://github.com/altcha-org/altcha-lib"
+    },
+    {
       "name": "@anthropic-ai/claude-agent-sdk",
       "version": "0.3.332",
       "license": "SEE LICENSE IN README.md",

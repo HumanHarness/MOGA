@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
+import { BetaPage } from './beta';
 import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
@@ -200,7 +201,7 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = scoped(false);
-export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'diagnostics' | 'about';
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'beta' | 'diagnostics' | 'about';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -210,6 +211,7 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
+  ['beta', 'ticket'],
   ['diagnostics', 'wrench'],
   ['about', 'info'],
 ];
@@ -358,6 +360,8 @@ function Page(props: { id: Section }) {
       );
     case 'usage':
       return <UsagePage />;
+    case 'beta':
+      return <BetaPage />;
     case 'diagnostics':
       return <DiagnosticsPage />;
     case 'about':

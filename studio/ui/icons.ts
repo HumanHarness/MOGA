@@ -29,6 +29,7 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
+import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -70,13 +71,12 @@ import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
+import chevronUp from '../icons/chevron-up.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
-import chevronUp from '../icons/chevron-up.svg';
-import skipForward from '../icons/skip-forward.svg';
 import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
@@ -85,6 +85,9 @@ import panelsTopLeft from '../icons/panels-top-left.svg';
 import download from '../icons/download.svg';
 import info from '../icons/info.svg';
 import externalLink from '../icons/external-link.svg';
+import ticket from '../icons/ticket.svg';
+import logOut from '../icons/log-out.svg';
+import mailCheck from '../icons/mail-check.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -117,6 +120,7 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
+  'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,
@@ -158,13 +162,12 @@ export const ICONS = {
   'panel-bottom': panelBottom,
   video: video,
   'chevron-right': chevronRight,
+  'chevron-up': chevronUp,
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
-  'chevron-up': chevronUp,
-  'skip-forward': skipForward,
   copy: copy,
   star: star,
   server: server,
@@ -173,5 +176,8 @@ export const ICONS = {
   download: download,
   info: info,
   'external-link': externalLink,
+  ticket: ticket,
+  'log-out': logOut,
+  'mail-check': mailCheck,
 };
 export type IconName = keyof typeof ICONS;

@@ -83,8 +83,6 @@ export const ICONS = [
   'keyboard',
   'chart-column-stacked',
   'refresh-cw',
-  'chevron-up',
-  'skip-forward',
   'copy',
   'star',
   'server',
@@ -93,6 +91,9 @@ export const ICONS = [
   'download',
   'info',
   'external-link',
+  'ticket',
+  'log-out',
+  'mail-check',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
