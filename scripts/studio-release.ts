@@ -19,7 +19,10 @@
 //       Once every OS has uploaded: downloads the release's archives, writes latest.json signed with the update key,
 //       puts the archives and notes on R2, then releases.json, then latest.json last (so no app or page sees a
 //       version whose files are missing), and publishes the GitHub release. Without --notes, the notes are this
-//       version's entry in studio/changelog.json, in Chinese and English. R2 goes through wrangler's own login.
+//       version's entry in studio/changelog.json, in Chinese and English, and the GitHub release's body is
+//       that entry in English first, then Chinese (`release-notes`).
+//   node scripts/studio-release.ts release-notes [<version>]
+//       Prints that body, to fix a published release by hand: `… release-notes | gh release edit v<version> --notes-file -`. R2 goes through wrangler's own login.
 //
 // Add the version to studio/changelog.json, then raise "version" and "build" in studio/nsh.json before packaging:
 // the updater offers only a newer version.
@@ -120,12 +123,21 @@ function toR2(version: string, bucket: string, archives: string[], written: stri
   r2Put(bucket, 'latest.json', path.join(OUT, 'latest.json'), 'application/json', fresh);
 }
 
+type ChangelogEntry = { version: string; date: string; summary: Record<'zh' | 'en', string>; changes: Record<'zh' | 'en', string>[] };
+function changelogEntry(version: string) {
+  const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: ChangelogEntry[] };
+  return log.versions.find((x) => x.version === version) ?? fail(`studio/changelog.json has no ${version}: add what it brings first, or give --notes`);
+}
+
+/** The GitHub release's body: this version's changelog entry in English first, then Chinese. */
+function releaseBody(v: ChangelogEntry) {
+  const part = (lang: 'en' | 'zh', heading: string) => `## ${heading}\n\n${v.summary[lang]}\n\n${v.changes.map((c) => `- ${c[lang]}`).join('\n')}\n`;
+  return `${part('en', 'English')}\n${part('zh', '中文')}`;
+}
+
 /** This version's entry in studio/changelog.json as notes files, Chinese first (the release's own notes), then English. */
 function changelogNotes(version: string) {
-  type Entry = { version: string; date: string; summary: Record<'zh' | 'en', string>; changes: Record<'zh' | 'en', string>[] };
-  const log = JSON.parse(fs.readFileSync(path.join(STUDIO, 'changelog.json'), 'utf8')) as { versions: Entry[] };
-  const v = log.versions.find((x) => x.version === version);
-  if (!v) fail(`studio/changelog.json has no ${version}: add what it brings first, or give --notes`);
+  const v = changelogEntry(version);
   fs.mkdirSync(OUT, { recursive: true });
   return (['zh', 'en'] as const).map((lang) => {
     const file = path.join(OUT, `CHANGES.${lang}.md`);
@@ -203,7 +215,13 @@ if (command === 'keys') {
   const repo = repoOf(a);
   const tag = `v${a.version}`;
   const notes = flags('notes');
-  if (!notes.length) notes.push(...changelogNotes(a.version));
+  // without --notes the GitHub release gets the changelog entry in English first, then Chinese
+  let body: string | undefined;
+  if (!notes.length) {
+    notes.push(...changelogNotes(a.version));
+    body = path.join(OUT, 'RELEASE.md');
+    fs.writeFileSync(body, releaseBody(changelogEntry(a.version)));
+  }
   if (!fs.existsSync(`${UPDATE_KEY}.secret`)) fail(`no update key at ${UPDATE_KEY}.secret: run \`keys\` on the machine that has it, or set MOGA_KEYS`);
   fs.mkdirSync(OUT, { recursive: true });
   run('gh', ['release', 'download', tag, '-R', repo, '--dir', OUT, '--clobber', '--pattern', `*-${a.version}-*`]);
@@ -226,8 +244,10 @@ if (command === 'keys') {
   const written = fs.readdirSync(OUT).filter((f) => f === 'latest.json' || f === 'latest.json.sig' || /^notes\..+\.md$/.test(f));
   toR2(a.version, flag('bucket') ?? BUCKET, files, written);
   run('gh', ['release', 'upload', tag, '-R', repo, '--clobber', ...written.map((f) => path.join(OUT, f))]);
-  run('gh', ['release', 'edit', tag, '-R', repo, '--draft=false', '--latest', '--notes-file', path.resolve(notes.find((n) => !n.includes('=')) ?? notes[0])]);
+  run('gh', ['release', 'edit', tag, '-R', repo, '--draft=false', '--latest', '--notes-file', body ?? path.resolve(notes.find((n) => !n.includes('=')) ?? notes[0])]);
   console.log(`published ${tag}: installed copies find it at their next check`);
+} else if (command === 'release-notes') {
+  process.stdout.write(releaseBody(changelogEntry(rest[0] ?? app().version)));
 } else {
   console.log(
     fs
