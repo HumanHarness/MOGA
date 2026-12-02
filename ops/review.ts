@@ -58,6 +58,8 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** How sure the agent said it was, the least sure of the commits that changed it; none when no commit said. */
+  confidence?: history.Confidence;
 };
 /** A piece of feedback a change answers, with enough to show it beside the change. */
 export type FeedbackLink = {
@@ -203,8 +205,22 @@ function compiledAt(p: Project, version: Version, composition: string, cache: Co
   return cache.get(key) ?? undefined;
 }
 
-/** Where an element (or a nested composition) is on the timeline of a composition in a version. */
-function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Map()): Place | undefined {
+/** A change to a nested composition that only touched how it comes in (its transition): looked at, it is the cut, not
+ * the whole of it. */
+const onlyTransition = (u: Unit) =>
+  u.kind === 'layer' && u.status === 'changed' && u.fields.length > 0 && u.fields.every((f) => f.path.startsWith(`${u.path}/transition`));
+/** How long the transition into a nested composition runs on one side (a cut, or none: 0). */
+const transitionDur = (s: { transition?: { type: string; dur?: number } }) => (s.transition && s.transition.type !== 'cut' ? (s.transition.dur ?? 0) : 0);
+/** How long the transition into the unit's nested composition runs in a version, compiled (its `dur` in frames or beats too). */
+function transitionAt(p: Project, version: Version, u: Unit, cache: Compiled): number {
+  const c = compiledAt(p, version, u.composition!, cache);
+  const g = c && u.layer ? MG.groupOf(c, u.layer) : undefined;
+  return g ? transitionDur(g) : 0;
+}
+/** Where an element (or a nested composition) is on the timeline of a composition in a version. A nested composition
+ * whose transition alone changed is placed on the cut into it, the transition and a little either side, as long as the
+ * longer of the two sides' (`dur`): the rest of it is the same on both. */
+function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Map(), dur?: number): Place | undefined {
   if (!u.composition || !u.layer) return undefined;
   try {
     const c = compiledAt(p, version, u.composition, cache);
@@ -213,6 +229,14 @@ function placeOf(p: Project, version: Version, u: Unit, cache: Compiled = new Ma
     const l = g ? undefined : MG.layerOf(c, u.layer);
     const s = g ?? l;
     if (!s) return undefined;
+    if (g && onlyTransition(u)) {
+      const d = Math.max(dur ?? 0, transitionDur(g));
+      const pad = Math.max(0.25, d / 2);
+      const r = (x: number) => +x.toFixed(3);
+      // stop halfway through the transition, where the two ways in differ most (on a cut both ways: just after it)
+      const mid = Math.min(g.end - 1 / c.meta.fps, g.start + (d > 0 ? d / 2 : 2 / c.meta.fps));
+      return { start: r(Math.max(0, g.start - pad)), end: r(Math.min(g.end, g.start + d + pad)), enter: r(g.start), at: r(mid) };
+    }
     const steps = (l?.anim ?? []).map((a) => a.at);
     // when it comes in: its first step (never before it starts)
     const enter = s.start + Math.max(0, steps.length ? Math.min(...steps) : 0);
@@ -302,6 +326,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
   }
   pairMoves(units);
   const links = linksOf(p, fromId, toId, units);
+  const sure = confidenceOf(p, fromId, toId, units);
   const basis = basisOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
@@ -319,8 +344,10 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
         const at = (x: FieldChange) => (x.path === '/' ? doc : valueAt(doc, x.path));
         const now = u.fields.every((x) => same(at(x), x.after)) ? 'after' : u.fields.every((x) => same(at(x), x.before)) ? 'before' : 'moved';
         const dec = said.get(u.id);
-        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, compiled);
-        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, compiled);
+        // a transition changed: both sides placed on the stretch of the longer one
+        const dur = onlyTransition(u) ? Math.max(transitionAt(p, fromId, u, compiled), transitionAt(p, toId, u, compiled)) : undefined;
+        const before = u.status === 'added' ? undefined : placeOf(p, fromId, u, compiled, dur);
+        const after = u.status === 'removed' ? undefined : placeOf(p, toId, u, compiled, dur);
         const shown = after ?? before;
         return {
           ...u,
@@ -330,6 +357,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+          ...(sure.has(u.id) ? { confidence: sure.get(u.id) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
       })
@@ -570,6 +598,23 @@ const linkOf = (e: Example | undefined): FeedbackLink[] =>
         },
       ]
     : [];
+
+/** How sure the agent was of each element of from..to: the least sure of the commits that touched it and said. */
+function confidenceOf(p: Project, from: string, to: string, units: Map<string, Unit>) {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  const out = new Map<string, history.Confidence>();
+  for (const c of all.slice(ix(from) + 1, ix(to) + 1)) {
+    if (!c.confidence) continue;
+    for (const id of touched(p, c)) {
+      const u = units.get(id) ?? [...units.values()].find((x) => x.was && id === `c:${x.composition}/${x.was.scene}/${x.layer}`);
+      if (!u) continue;
+      const was = out.get(u.id);
+      if (!was || history.CONFIDENCE.indexOf(c.confidence) > history.CONFIDENCE.indexOf(was)) out.set(u.id, c.confidence);
+    }
+  }
+  return out;
+}
 
 /**
  * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit

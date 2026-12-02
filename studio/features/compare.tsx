@@ -12,25 +12,27 @@ import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
-import { bind, onScope, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
+import { bind, onScope, perScope, scoped, scopeEffect } from '../scope';
 
 /** The tab in front is a compare tab. */
-export const comparing = scopedComputed(() => activeTab()?.kind === 'compare');
-export const target = scopedComputed(() => activeTab()?.compare ?? null);
-export const units = scopedComputed(() => {
+export const comparing = () => activeTab()?.kind === 'compare';
+// these read straight off the tab, not kept in computeds of their own: one made from activeTab could keep the tab it
+// saw while a compare tab was opening, and show no change (nor its stages) once it was in front
+export const target = () => activeTab()?.compare ?? null;
+export const units = () => {
   const t = target();
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
-});
-const unit = scopedComputed(() => (whole() ? null : (units().find((u) => u.id === focused()) ?? null)));
+};
+const unit = () => (whole() ? null : (units().find((u) => u.id === focused()) ?? null));
 /** The step's elements on what the tab shows (its composition, or its asset). */
-const stepUnits = scopedComputed(() => {
+const stepUnits = () => {
   const t = target();
   return units().filter((u) => (t?.composition ? u.composition === t.composition : !t?.asset || u.asset === t.asset));
-});
+};
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
-export const spans = scopedComputed(() => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') }));
+export const spans = () => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') });
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
-const touched = scopedComputed(() => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))]);
+const touched = () => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))];
 
 type Look = 'side' | 'wipe' | 'onion';
 const look = scoped<Look>('side');
@@ -73,19 +75,19 @@ scopeEffect(() => {
   align.set('clock');
 });
 /** How much earlier or later the before side plays than the after side. */
-const delta = scopedComputed(() => {
+const delta = () => {
   const u = unit();
   const s = spans();
   if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
   return align() === 'element' && moved(u) ? u!.before!.enter - u!.after!.enter : 0;
-});
+};
 /** How far the before side's times sit from the playhead's (the timeline draws its changes there). */
 export const beforeShift = () => delta();
 /** The changes start at different times on the two sides: lining them up is worth offering. */
-const shifted = scopedComputed(() => {
+const shifted = () => {
   const s = spans();
   return !!s.before && !!s.after && Math.abs(s.before.from - s.after.from) > 0.001;
-});
+};
 const clock = (t: number) => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
@@ -123,13 +125,13 @@ scopeEffect(() => {
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
-const soloLayers = scopedComputed(() => {
+const soloLayers = () => {
   const u = unit();
   if (scope() !== 'solo' || !u) return [];
   if (u.kind === 'layer') return [u.layer!];
   if (u.kind === 'asset') return (timeline()?.tracks ?? []).filter((t) => t.asset === u.asset).flatMap((t) => t.parts.map((p) => p.layer));
   return [];
-});
+};
 
 /** One version on its own stage page. */
 function Stage(props: { version: string; side: 'before' | 'after'; testID: string; delta?: number }) {

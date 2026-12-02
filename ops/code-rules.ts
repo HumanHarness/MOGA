@@ -48,7 +48,13 @@ export type RuleInput = {
   groups: Compiled['groups'];
   /** Every feature of an element (as features lists it), or of a group (or the composition, ""). */
   features(element: string): Features;
-  color: { oklch: typeof oklch; deltaE: typeof deltaE; contrast: typeof contrastRatio; family: (hex: string) => string };
+  /** Colour helpers; a colour is a hex string or a pixel as frames give it ([r, g, b] or [r, g, b, a], 0–255). */
+  color: {
+    oklch: (c: Color) => ReturnType<typeof oklch>;
+    deltaE: (a: Color, b: Color) => number;
+    contrast: (a: Color, b: Color) => number;
+    family: (c: Color) => string;
+  };
   /** A layer's box at rest in composition pixels (text estimated), or null. */
   box(layer: string): { x: number; y: number; w: number; h: number } | null;
   /** The painted frames the rule asked for; empty when lint runs without rendering. */
@@ -65,11 +71,46 @@ export type CodeRule = {
 };
 
 const SEVERITIES = ['error', 'warn', 'review'];
+type Color = string | readonly number[];
+/** A colour as the helpers take it: a hex string as it is, a pixel ([r, g, b(, a)]) as its hex. */
+export function hexOf(c: Color): string {
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c) && c.length >= 3)
+    return (
+      '#' +
+      c
+        .slice(0, 3)
+        .map((v) =>
+          Math.max(0, Math.min(255, Math.round(Number(v))))
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')
+    );
+  throw new Error(`a colour is a hex string ("#1a73e8") or a pixel ([r, g, b]), not ${JSON.stringify(c)}`);
+}
+
+/** The rule's module. Node imports the file (stripping its types); the web version's files live in browser storage,
+ * which import() cannot reach, so it imports the file's text instead, as JavaScript: a tab has no TypeScript. */
+async function importRule(file: string): Promise<{ default?: any }> {
+  if (import.meta.url.startsWith('file:')) return import(/* @vite-ignore */ pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  const url = URL.createObjectURL(new Blob([fs.readFileSync(file, 'utf8')], { type: 'text/javascript' }));
+  try {
+    return await import(/* @vite-ignore */ url);
+  } catch (e) {
+    const why = (e as Error).message.split('\n')[0];
+    throw new Error(
+      `it does not run as JavaScript (${why}). The web version runs lint/<id>.ts as plain JavaScript: leave out type annotations, interfaces, \`as\` casts and imports (everything the rule needs comes in check's argument)`,
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 /** Load one rule module (fresh each time its file changes). Throws with what is wrong with it. */
 export async function loadRule(file: string): Promise<CodeRule> {
   const id = path.basename(file, '.ts');
-  const m = await import(pathToFileURL(file).href + '?v=' + fs.statSync(file).mtimeMs);
+  const m = await importRule(file);
   const r = m.default;
   if (!r || typeof r !== 'object') throw new Error('it must `export default { description, check }`');
   if (typeof r.check !== 'function') throw new Error('check must be a function returning a list of issues');
@@ -159,7 +200,12 @@ export async function runCodeRules(
       if (!l) throw new Error(`no element "${id}"`);
       return features(c, groupOf(c, l.group)!, l);
     },
-    color: { oklch, deltaE, contrast: contrastRatio, family: (hex) => hueFamily(oklch(hex)) },
+    color: {
+      oklch: (c) => oklch(hexOf(c)),
+      deltaE: (a, b) => deltaE(hexOf(a), hexOf(b)),
+      contrast: (a, b) => contrastRatio(hexOf(a), hexOf(b)),
+      family: (c) => hueFamily(oklch(hexOf(c))),
+    },
     box: (id) => {
       const l = layerOf(c, id);
       const b = l ? layerBox(c, l) : null;

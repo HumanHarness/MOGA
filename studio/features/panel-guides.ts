@@ -1,5 +1,5 @@
 // Every panel's own guide: how it is used, shown by the onboarding's pointer on the real panel (guide.tsx plays them).
-// The ⓘ that fades in beside a panel's tab when the pointer is over it plays the panel's guide (ui/panel.tsx), and an
+// A panel's tab's right-click menu plays the panel's guide (ui/panel.tsx), and an
 // agent can ask for one by the panel's id (show_in_studio { guide: 'library' }). Each task is a demo only: the pointer
 // does it, the caption says how the same goes with a mouse, a touchpad or a finger, and the guide goes on.
 //
@@ -13,7 +13,6 @@ import { registerGuide, type Guide } from './guides';
 import { hideDemoRows, libraryView, setView, showDemoRows } from './assets';
 import { frameAll, panTo, timeLeft, zoom, zoomTo } from './timeline';
 import { noteFocused, seek } from './feedback';
-import { resetComments } from './comments';
 import { historyHere, resetHistory } from './history';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
 
@@ -420,16 +419,20 @@ const CHAT: Guide = {
   ],
 };
 
-// ---- feedback: everything said about the film, in one list
-const COMMENTS: Guide = {
-  id: 'comments',
+// ---- feedback and history: what was said about the film, and every change it led to, by a person or an agent
+let historyWasHere = true;
+const HISTORY: Guide = {
+  id: 'history',
   panel: true,
   get title() {
-    return tr('guide.comments.title');
+    return tr('guide.history.title');
   },
-  enter: keep,
+  enter: () => {
+    keep();
+    historyWasHere = historyHere();
+  },
   leave: () => {
-    resetComments();
+    resetHistory(historyWasHere);
     noteFocused.set(null);
     putBack();
   },
@@ -444,22 +447,6 @@ const COMMENTS: Guide = {
       },
       blocked: noFilm,
       demo: [{ do: 'point', target: 'feedback-hint', say: () => tr('guide.comments.say.say1'), skip: () => !!selection() }],
-    },
-    {
-      id: 'narrow',
-      get title() {
-        return tr('guide.comments.narrow.title');
-      },
-      get why() {
-        return tr('guide.comments.narrow.title');
-      },
-      demo: [
-        { do: 'press', target: 'comments-kind-bad', say: () => tr('guide.comments.narrow.say1') },
-        { do: 'press', target: 'comments-kind-bad', say: () => tr('guide.comments.narrow.say2') },
-        { do: 'press', target: 'comments-done', say: () => tr('guide.comments.narrow.say3') },
-        { do: 'press', target: 'comments-open', say: () => tr('guide.comments.narrow.say4') },
-      ],
-      reset: resetComments,
     },
     {
       id: 'go',
@@ -479,20 +466,6 @@ const COMMENTS: Guide = {
         putBack();
       },
     },
-  ],
-};
-
-// ---- history: every change, by a person or an agent
-let historyWasHere = true;
-const HISTORY: Guide = {
-  id: 'history',
-  panel: true,
-  get title() {
-    return tr('guide.history.title');
-  },
-  enter: () => (historyWasHere = historyHere()),
-  leave: () => resetHistory(historyWasHere),
-  tasks: [
     {
       id: 'read',
       get title() {
@@ -596,4 +569,4 @@ const EXPORTS: Guide = {
   ],
 };
 
-for (const g of [LIBRARY, TIMELINE, PREVIEW, CHAT, COMMENTS, HISTORY, EXPORTS]) registerGuide(g);
+for (const g of [LIBRARY, TIMELINE, PREVIEW, CHAT, HISTORY, EXPORTS]) registerGuide(g);

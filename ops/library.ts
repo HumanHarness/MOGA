@@ -51,6 +51,8 @@ export type Example = {
   mentions?: string[];
   /** The vaguer note or example this one makes precise (an agent naming the asset a person meant). */
   refines?: string;
+  /** The change (commit) it is about: feedback written on a step of the history. */
+  about?: string;
   tags: string[];
   /** Scores from 1 to 5 on the library's dimensions (library/dimensions.json), e.g. { 可读性: 2 }. */
   scores?: Record<string, number>;

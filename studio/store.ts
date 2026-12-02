@@ -9,6 +9,7 @@ import {
   projectId,
   type Chat,
   type Commit,
+  type Confidence,
   type ChatSummary,
   type Engine,
   type ModelGroup,
@@ -808,16 +809,28 @@ function follow(id: string) {
   };
   setTimeout(tick, 500);
 }
-// ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
-// as it finishes (each still shows, and can still be taken back), and lets the agent go on with what it asks first (a
-// command, a read outside the project): it is allowed as soon as it is asked. Kept on this device.
-export const autoApprove = signal(false);
+// ---- keeping by default, by how sure the agent was: each change carries the agent's own confidence (high, medium,
+// low), and the person picks the least sure one that still stands by itself. Below it, a change waits for 同意; at or
+// above it, it is kept as its reply finishes (it still shows, and can still be taken back). Only 'all' also lets the
+// agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
+// this device; the old on/off setting reads as 'all' or 'none'.
+export type Threshold = 'none' | 'high' | 'medium' | 'all';
+export const autoAccept = signal<Threshold>('medium');
 void Storage.getItem('moga.review').then((v) => {
-  if (v) autoApprove.set((JSON.parse(v) as { auto?: boolean }).auto === true);
+  if (!v) return;
+  const saved = JSON.parse(v) as { auto?: boolean | Threshold };
+  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'medium'));
 });
-export function setAutoApprove(on: boolean) {
-  autoApprove.set(on);
-  void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
+export function setAutoAccept(t: Threshold) {
+  autoAccept.set(t);
+  void Storage.setItem('moga.review', JSON.stringify({ auto: t }));
+}
+/** Whether a change this sure stands by itself under the person's threshold; one that said nothing counts as medium. */
+export function stands(c: Confidence | undefined, t: Threshold = autoAccept()) {
+  if (t === 'all') return true;
+  if (t === 'none') return false;
+  const sure = c ?? 'medium';
+  return sure === 'high' || (t === 'medium' && sure === 'medium');
 }
 // the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();
@@ -827,7 +840,7 @@ function askedNow(c: Chat, asks: Message['asks']) {
   for (const a of asks ?? []) {
     if (a.allow !== undefined || asked.has(a.id)) continue;
     asked.add(a.id);
-    if (autoApprove()) {
+    if (autoAccept() === 'all') {
       allowNow(c.id, a.id);
       continue;
     }
@@ -843,7 +856,7 @@ function allowNow(id: string, ask: string) {
 }
 // turned on while the agent waits on a question: it goes on at once
 scopeEffect(() => {
-  if (!autoApprove()) return;
+  if (autoAccept() !== 'all') return;
   const c = chat();
   const last = c?.messages.at(-1);
   if (!c || last?.role !== 'agent' || last.status !== 'running') return;

@@ -1,7 +1,7 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { platform, reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { platform, reduceMotion, Text, View, type JSX, type ViewRef } from 'nsh';
 import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
@@ -71,30 +71,26 @@ export function PanelHeader(props: {
       {props.stack && props.stack.length > 1 ? (
         <View ref={(r: ViewRef) => (tabRow = r)} class="flex-row items-center gap-(--space-1)" testID={`tabs-${key}`}>
           {props.stack.map((t) => (
-            <WithGuide id={t.id} title={t.title} on={t.id === props.front}>
-              <Handle
-                id={t.id}
-                icon={t.icon}
-                title={t.title}
-                front={t.id === props.front}
-                compact={t.id !== props.front}
-                tab
-                onPress={() => {
-                  // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
-                  if (t.id === props.front) return;
-                  // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
-                  // to its icon; only this row moves, and the panel's content switches at once
-                  if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
-                  open(t.id);
-                }}
-              />
-            </WithGuide>
+            <Handle
+              id={t.id}
+              icon={t.icon}
+              title={t.title}
+              front={t.id === props.front}
+              compact={t.id !== props.front}
+              tab
+              onPress={() => {
+                // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
+                if (t.id === props.front) return;
+                // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
+                // to its icon; only this row moves, and the panel's content switches at once
+                if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
+                open(t.id);
+              }}
+            />
           ))}
         </View>
       ) : props.handle ? (
-        <WithGuide id={props.handle} title={props.title ?? ''} on>
-          <Handle id={props.handle} icon={props.icon} title={props.title} front />
-        </WithGuide>
+        <Handle id={props.handle} icon={props.icon} title={props.title} front />
       ) : (
         label
       )}
@@ -104,33 +100,9 @@ export function PanelHeader(props: {
   );
 }
 
-/** Hover hands: a pointer that can hover gets the guide's button only while it is over the tab; a finger, always. */
-const HOVERS = platform.desktop || platform.os === 'web';
-/** The panel's front tab, and beside it, while the pointer is over it, an ⓘ that fades in and plays the panel's guide
- * (how it is used with a mouse, a touchpad or a finger). `on`: this tab is the one showing; the others offer none. */
-function WithGuide(props: { id: string; title: string; on?: boolean; children: JSX.Element }) {
-  const over = signal(false);
-  const offered = () => !!props.on && panelGuide.has(props.id) && (over() || !HOVERS);
-  return (
-    <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => over.set(true)} onMouseLeave={() => over.set(false)}>
-      {props.children}
-      <If when={offered()}>
-        <Enter from="grow">
-          <IconButton
-            icon="info"
-            label={tr('guide.panel.open', { name: props.title })}
-            size="sm"
-            onPress={() => panelGuide.start(props.id)}
-            testID={`panel-guide-${props.id}`}
-          />
-        </Enter>
-      </If>
-    </View>
-  );
-}
-
 /** A panel's icon and title: dragged, it moves the panel (to another place's header as a tab, beside a place, or to
- * the window's edge); pressed, `onPress`; right-clicked, a menu that closes it and makes the same moves. `compact`: the icon alone. */
+ * the window's edge); pressed, `onPress`; right-clicked, a menu that plays the panel's guide (how it is used with a
+ * mouse, a touchpad or a finger), closes it and makes the same moves. `compact`: the icon alone. */
 function Handle(props: { id: string; icon?: IconName; title?: string; front?: boolean; compact?: boolean; tab?: boolean; onPress?: () => void }) {
   const name = () => (
     <Text
@@ -170,9 +142,22 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
       </Press>
     </DragSource>
   );
-  // the browser has no menus of the system's: a drawn one, that closes the panel (moving it is the drag's there)
+  // the browser has no menus of the system's: a drawn one, that plays the guide and closes the panel (moving it is the
+  // drag's there)
   return WEB ? (
     <ContextMenu trigger={handle} popupClass="min-w-40 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg">
+      {panelGuide.has(props.id) ? (
+        <DrawnItem
+          onSelect={() => panelGuide.start(props.id)}
+          class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent"
+          testID={`panel-guide-${props.id}`}
+        >
+          <Icon name="info" size={18} tone="foreground" />
+          <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">
+            {tr('guide.panel.open', { name: props.title ?? '' })}
+          </Text>
+        </DrawnItem>
+      ) : null}
       <DrawnItem
         onSelect={() => hide(props.id)}
         class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent"
@@ -218,11 +203,19 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
 
 const SIDE = (e: Edge) => tr(`layout.side.${e}`);
 const WINDOW = (e: Edge) => tr(`layout.window.${e}`);
-/** The moves a right click offers: into another place as a tab, beside a place, to the window's edge, into a window
- * of its own, or away. A popped-out panel's: back into the main window, or away. */
+/** The panel's guide, first in its right-click menu, when it has one. */
+function guideItems(id: string): MenuItem[] {
+  return panelGuide.has(id)
+    ? ([{ label: tr('guide.panel.open', { name: titleOf(id) }), onSelect: () => panelGuide.start(id) }, { type: 'separator' }] as MenuItem[])
+    : [];
+}
+
+/** What a right click offers: the panel's guide, then its moves: into another place as a tab, beside a place, to the
+ * window's edge, into a window of its own, or away. A popped-out panel's: back into the main window, or away. */
 export function placeMenu(id: string): MenuItem[] {
   if (isFloating(id))
     return [
+      ...guideItems(id),
       { label: tr('layout.dock_back'), onSelect: () => dockBack(id) },
       { type: 'separator' },
       { label: tr('layout.hide'), onSelect: () => hide(id) },
@@ -232,6 +225,7 @@ export function placeMenu(id: string): MenuItem[] {
   const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
+    ...guideItems(id),
     { label: tr('layout.hide'), onSelect: () => hide(id) },
     ...(canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []),
     { type: 'separator' },

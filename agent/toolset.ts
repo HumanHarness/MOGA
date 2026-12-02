@@ -68,10 +68,37 @@ export function gist(description = ''): string {
   const s = description.replace(/\s+/g, ' ').trim();
   const end = s.search(/[.;](\s|$)/);
   const first = end > 0 ? s.slice(0, end) : s;
-  return first.length > 56 ? first.slice(0, 53).replace(/\s+\S*$/, '') + '…' : first;
+  return first.length > 44 ? first.slice(0, 41).replace(/\s+\S*$/, '') + '…' : first;
 }
 
 export const RUN = 'run';
+
+/** The same words for the parameters every edit takes, said once in the system prompt instead of in each schema. */
+const SHARED: Record<string, string> = {
+  message: 'One line on why',
+  feedback: 'Ids of the feedback this change answers',
+  basis: 'Refs a tool answer gave you that shaped this change',
+};
+/** A schema as the agent reads it: the operation checks the full one, so patterns and repeated words can go. */
+export function lean(v: unknown, key = ''): unknown {
+  if (Array.isArray(v)) return v.map((x) => lean(x));
+  if (!v || typeof v !== 'object') return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (k === 'pattern' || k === 'additionalProperties' || k === 'maxItems') continue;
+    if (k === 'description' && SHARED[key]) out[k] = SHARED[key];
+    else if (k === 'properties' && x && typeof x === 'object')
+      out[k] = Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([p, y]) => [p, lean(y, p)]));
+    else out[k] = lean(x);
+  }
+  // a batch (layers: [{ …same fields }]) names the fields the single form already describes instead of repeating them
+  const props = out.properties as Record<string, Record<string, any>> | undefined;
+  const each = props?.layers?.items?.properties as Record<string, unknown> | undefined;
+  if (props && each)
+    for (const [f, y] of Object.entries(each))
+      if (f in props && JSON.stringify(props[f]) === JSON.stringify(y) && JSON.stringify(y).length > 40) each[f] = { description: `as ${f} above` };
+  return out;
+}
 
 export type Toolset = {
   /** The functions to send: the same on every request of a conversation, so its cached prefix holds (tools come
@@ -124,7 +151,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     functions: () => [
       ...[...on].map((n) => {
         const t = byName.get(n)!;
-        return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } };
+        return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: lean(t.inputSchema) } };
       }),
       ...(rest.length
         ? [
@@ -140,7 +167,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
       return [
         ...known.map((n) => {
           const t = byName.get(n)!;
-          return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(t.inputSchema)}`;
+          return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(lean(t.inputSchema))}`;
         }),
         ...(unknown.length ? [`no such operation: ${unknown.join(', ')}`] : []),
       ].join('\n\n');

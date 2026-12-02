@@ -5,6 +5,7 @@ import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
 import { LOAD, RUN, toolset } from './toolset.ts';
 import { compactResult } from './results.ts';
+import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
 export type Tools = { list(): Promise<Tool[]>; call(name: string, input: unknown): Promise<{ ok: boolean; text: string }>; close(): void };
@@ -36,6 +37,20 @@ function settled(m: Msg, all: Msg[]): Msg {
   return { ...m, content: `(${name ?? 'tool'} answered ${m.content.length} characters, read in an earlier turn: call it again for what is current)` };
 }
 
+// A busy service (429) or one that failed for a moment (5xx) is asked again, waiting as it says (Retry-After) or longer
+// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it.
+export const RETRY = { tries: 8, ms: 2000 };
+async function post(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+  for (let n = 1; ; n++) {
+    const res = await send();
+    if ((res.status !== 429 && res.status < 500) || n >= RETRY.tries || signal?.aborted) return res;
+    const after = Number(res.headers.get('retry-after'));
+    const wait = Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : RETRY.ms * 2 ** (n - 1));
+    await res.body?.cancel().catch(() => {});
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
+
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
@@ -50,20 +65,29 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     // would be read again on every later turn; a read is cheaper than carrying a stale one), its edits kept whole
     const transcript = () => ({ messages: messages.map((m, k) => (k >= start ? settled(m, messages) : m)), tools: set.loaded() });
     const calls: ToolCall[] = [];
+    let lintRounds = 0;
+    // what the turn has changed since its last lint
+    let touched: Touched = new Map();
+    // the lint of the latest state, started as soon as an edit lands, so it runs while the model writes its reply
+    let pending: Promise<string> | undefined;
     let text = '';
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
-      const res = await fetch(`${api.url}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${api.key}`,
-          'x-opencode-session': `moga-chat-${i.conversation}`,
-          ...api.headers,
-        },
-        body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto' }),
-        signal: i.signal,
-      });
+      const res = await post(
+        () =>
+          fetch(`${api.url}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${api.key}`,
+              'x-opencode-session': `moga-chat-${i.conversation}`,
+              ...api.headers,
+            },
+            body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto' }),
+            signal: i.signal,
+          }),
+        i.signal,
+      );
       const body = rec(await res.json().catch(() => ({})));
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);
@@ -81,7 +105,18 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         text += (text ? '\n\n' : '') + msg.content;
         on({ kind: 'text', text: msg.content });
       }
-      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model, transcript: transcript() };
+      if (!msg.tool_calls?.length) {
+        // the turn is done: lint what it changed once, rendered (overflow, overlap, safe area), and send back the
+        // errors on what it touched, so a change made over several steps is judged whole
+        const found = lintRounds < LINT_ROUNDS && pending ? await pending : '';
+        pending = undefined;
+        if (!found) return { text, tools: calls, model: api.model, transcript: transcript() };
+        lintRounds++;
+        touched = new Map();
+        messages.push({ role: 'user', content: found });
+        continue;
+      }
+      let edited = false;
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -108,9 +143,11 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
+        if (r.ok && touch(touched, name, input)) edited = true;
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
       }
+      if (edited) pending = lintReport((n, x) => tools.call(n, x), new Map(touched));
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {

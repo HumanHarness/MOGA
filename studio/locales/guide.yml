@@ -1262,15 +1262,15 @@ guide.panel.again:
   fr: 'Revoir'
   pt: 'Ver de novo'
 guide.panel.done_body:
-  en: 'Nothing in your project changed. To see it again, hover the tab and click ⓘ.'
-  zh: '你的工程没有任何改动。想再看一遍，把鼠标放到标签上，点 ⓘ。'
-  zh-Hant: '你的專案沒有任何改動。想再看一遍，把滑鼠放到標籤上，點 ⓘ。'
-  ja: 'プロジェクトは何も変わっていません。もう一度見るには、タブにポインターを置いて ⓘ をクリックします。'
-  ko: '프로젝트는 바뀌지 않았습니다. 다시 보려면 탭에 포인터를 올리고 ⓘ를 누르세요.'
-  es: 'Tu proyecto no ha cambiado. Para verlo otra vez, pasa el puntero por la pestaña y haz clic en ⓘ.'
-  de: 'An deinem Projekt hat sich nichts geändert. Um es noch einmal zu sehen, zeig auf den Tab und klick auf ⓘ.'
-  fr: "Votre projet n'a pas changé. Pour revoir ce guide, survolez l'onglet et cliquez sur ⓘ."
-  pt: 'Nada mudou no seu projeto. Para ver de novo, passe o ponteiro na aba e clique em ⓘ.'
+  en: "Nothing in your project changed. To see it again, right-click the panel's name."
+  zh: '你的工程没有任何改动。想再看一遍，右键点面板的名字。'
+  zh-Hant: '你的專案沒有任何改動。想再看一遍，右鍵點面板的名字。'
+  ja: 'プロジェクトは何も変わっていません。もう一度見るには、パネル名を右クリックします。'
+  ko: '프로젝트는 바뀌지 않았습니다. 다시 보려면 패널 이름을 오른쪽 클릭하세요.'
+  es: 'Tu proyecto no ha cambiado. Para verlo otra vez, haz clic derecho en el nombre del panel.'
+  de: 'An deinem Projekt hat sich nichts geändert. Um es noch einmal zu sehen, klick mit der rechten Maustaste auf den Namen des Panels.'
+  fr: "Votre projet n'a pas changé. Pour revoir ce guide, faites un clic droit sur le nom du panneau."
+  pt: 'Nada mudou no seu projeto. Para ver de novo, clique com o botão direito no nome do painel.'
 guide.panel.done_title:
   en: 'That is %{name}'
   zh: '%{name}就这些'

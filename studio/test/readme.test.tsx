@@ -316,8 +316,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:media-video');
         await shot(app, 'library-media', lang, scheme, 800);
 
-        await app.press('id:rail-comments');
-        await app.waitFor('id:comments');
+        await app.press('id:rail-history');
+        await app.waitFor('id:history');
         await shot(app, 'comments', lang, scheme, 800);
 
         await app.press('id:rail-history');

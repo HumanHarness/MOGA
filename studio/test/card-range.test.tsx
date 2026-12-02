@@ -54,7 +54,7 @@ test('the side panel holds what was said before about the picked element', async
   // a tap on the element's block on the timeline picks it
   await app.drag('id:part-action-cta', { x: 1 });
   await app.waitFor('id:feedback-compose', { timeout: 5000 });
-  await app.waitFor('id:comments-here-card', { timeout: 5000 });
+  await app.waitFor('id:history', { timeout: 5000 });
   // the picture keeps its room: the feedback panel comes up right of the preview, not inside it
   const side = app.layout('id:feedback-compose')!,
     frame = app.layout('id:stage-frame')!;

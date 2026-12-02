@@ -208,6 +208,29 @@ test('layers_at says what is on screen at a time and where; a region narrows it;
   assert.equal(assets.find((a: any) => a.name === 'ctaButton').bad.length, 1);
 });
 
+test('layers_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
+  const two = await run('layers_at', { composition: 'teaser', t: [1, '80f'] });
+  assert.deepEqual(
+    two.map((x: any) => x.compositions),
+    // 80f is the first frame of the push into team: both show
+    [['intro'], ['intro', 'team']],
+  );
+  // during the push from intro to team: both compositions' elements, each once, with when it shows and where it went
+  const push = await run('layers_at', { composition: 'teaser', t: 2.3, to: 3.3 });
+  assert.deepEqual(push.compositions, ['intro', 'team']);
+  const headline = push.layers.find((l: any) => l.layer === 'headline');
+  assert.ok(headline.from <= 2.3 && headline.to < 3.3 && headline.boxTo.x < headline.box.x);
+  for (const l of push.layers) assert.ok(l.box.x < 1920 && l.box.x + l.box.w > 0, `${l.layer} is on the frame`);
+  await assert.rejects(run('layers_at', { composition: 'teaser', t: [1, 2], to: 3 }), /with to, t is one time/);
+});
+
+test('a Chromium that went away is launched again on the next page', async () => {
+  await run('layers_at', { composition: 'teaser', t: 1 });
+  await (await ctx.renderer.browser()).close();
+  const again = await run('layers_at', { composition: 'teaser', t: 1 });
+  assert.deepEqual(again.compositions, ['intro']);
+});
+
 test('MCP returns rendered frames as images', async () => {
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(

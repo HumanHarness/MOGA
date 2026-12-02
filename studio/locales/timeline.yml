@@ -571,3 +571,13 @@ timeline.close_group:
   de: '%{name} zuklappen'
   fr: 'Replier %{name}'
   pt: 'Recolher %{name}'
+timeline.feedback_lane:
+  en: 'Feedback'
+  zh: '反馈'
+  zh-Hant: '反饋'
+  ja: '意見'
+  ko: '피드백'
+  es: 'Notas'
+  de: 'Feedback'
+  fr: 'Avis'
+  pt: 'Feedback'

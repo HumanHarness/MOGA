@@ -13,6 +13,9 @@ export type Context = {
   surface?: Surface;
   /** The conversation turn an agent works for (moga mcp --by <chat>:<message>), kept on the commits it makes. */
   by?: { chat: string; message: string };
+  /** An agent whose turn is linted once at its end (the api loop): an edit answers without lint, so a change made
+   * over several steps is not judged half-done. */
+  lintAtEnd?: boolean;
   /** An agent outside MOGA's conversations: the program it runs in (from MCP initialize) and its connection. */
   client?: string;
   session?: string;

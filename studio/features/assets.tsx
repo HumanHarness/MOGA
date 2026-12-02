@@ -18,6 +18,7 @@ import { isOpen, openSide } from '../panels';
 import { sounding, toggleSound } from './listen';
 import { concentric } from '../ui/shape';
 import { Segmented } from '../ui/tabs';
+import { OnlinePane } from './online';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -227,7 +228,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   example: 'quote',
 };
 
-type Scope = 'here' | 'all' | 'shared';
+type Scope = 'here' | 'all' | 'shared' | 'online';
 const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
   {
     id: 'here',
@@ -249,6 +250,14 @@ const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
       return tr('library.scope.shared');
     },
     icon: 'folder-input',
+  },
+  // MOGA Hub: packages other people made, to import (online.tsx)
+  {
+    id: 'online',
+    get label() {
+      return tr('library.scope.online');
+    },
+    icon: 'globe',
   },
 ];
 const scope = scoped<Scope>('here');
@@ -309,6 +318,7 @@ export function localDetail(detail: string) {
 const making = scoped(false);
 const newName = scoped('');
 export async function browse() {
+  if (scope() === 'online') return;
   const set = listing.set;
   set(
     await op<Listing>('browse', {
@@ -1029,30 +1039,32 @@ export function AssetsPane() {
           <Chip label={x.label} icon={x.icon} selected={scope() === x.id} onPress={() => scope.set(x.id)} testID={`scope-${x.id}`} />
         ))}
       </View>
-      {/* kinds as filter chips: none picked shows every kind */}
-      <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
-        {SHOWN.map((k) => (
-          <Chip
-            label={`${KIND_TITLE(k)} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
-            icon={KIND_ICON[k]}
-            selected={kinds().includes(k)}
-            onPress={() => toggle(k)}
-            testID={`kind-${k}`}
+      {/* kinds as filter chips: none picked shows every kind (online there are only components, and no folders) */}
+      <If when={scope() !== 'online'}>
+        <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="kinds">
+          {SHOWN.map((k) => (
+            <Chip
+              label={`${KIND_TITLE(k)} ${(counts()?.[k] ?? 0) + (k === 'asset' ? (counts()?.reference ?? 0) + (counts()?.media ?? 0) + (counts()?.codebase ?? 0) + (counts()?.site ?? 0) : 0) || ''}`}
+              icon={KIND_ICON[k]}
+              selected={kinds().includes(k)}
+              onPress={() => toggle(k)}
+              testID={`kind-${k}`}
+            />
+          ))}
+          <View class="flex-1" />
+          <Segmented
+            value={view()}
+            onChange={setView}
+            testID="library-view"
+            items={[
+              { value: 'grid', label: tr('library.grid') },
+              { value: 'list', label: tr('library.list') },
+            ]}
           />
-        ))}
-        <View class="flex-1" />
-        <Segmented
-          value={view()}
-          onChange={setView}
-          testID="library-view"
-          items={[
-            { value: 'grid', label: tr('library.grid') },
-            { value: 'list', label: tr('library.list') },
-          ]}
-        />
-      </View>
+        </View>
+      </If>
       {/* 素材 by what it is: code that moves, or media brought in */}
-      <If when={kinds().includes('asset')}>
+      <If when={scope() !== 'online' && kinds().includes('asset')}>
         <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="media">
           {MEDIA.map((m) => (
             <Chip
@@ -1065,7 +1077,9 @@ export function AssetsPane() {
           ))}
         </View>
       </If>
-      <Crumbs />
+      <If when={scope() !== 'online'}>
+        <Crumbs />
+      </If>
       <If when={linking()}>
         <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
           <View class="flex-1">
@@ -1110,7 +1124,7 @@ export function AssetsPane() {
             <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('library.up')}</Text>
           </Press>
         </If>
-        {(listing()?.folders ?? []).map((f) => (
+        {(scope() === 'online' ? [] : (listing()?.folders ?? [])).map((f) => (
           <Press
             onPress={() => enter(f.path)}
             class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
@@ -1126,7 +1140,10 @@ export function AssetsPane() {
         ))}
         {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once
             they have loaded, not in a cut */}
-        <If when={!!listing()}>
+        <If when={scope() === 'online'}>
+          <OnlinePane q={query} />
+        </If>
+        <If when={!!listing() && scope() !== 'online'}>
           <Enter class="gap-(--space-1)">
             {(() => {
               const rows = items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
@@ -1146,7 +1163,7 @@ export function AssetsPane() {
             })()}
           </Enter>
         </If>
-        <If when={listing() && !listing()!.folders.length && !items().length}>
+        <If when={scope() !== 'online' && listing() && !listing()!.folders.length && !items().length}>
           <Empty
             icon="folder"
             title={
