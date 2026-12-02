@@ -1007,6 +1007,8 @@ export const OPERATIONS: Operation[] = [
       properties: {
         tag: { type: 'string' },
         folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
+        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
+        cover_data: { type: 'string', description: 'The cover itself, base64' },
         version: { type: 'string' },
         name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
         title: { type: 'string' },
@@ -1020,7 +1022,14 @@ export const OPERATIONS: Operation[] = [
       if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
       const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}), ...(packed.skipped ? { skipped: packed.skipped } : {}) };
+      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
+      return {
+        ...r,
+        file: packed.file,
+        ...(cover ? { cover } : {}),
+        ...(packed.warnings ? { warnings: packed.warnings } : {}),
+        ...(packed.skipped ? { skipped: packed.skipped } : {}),
+      };
     },
   },
   {
@@ -1163,6 +1172,42 @@ export const OPERATIONS: Operation[] = [
         ctx,
       )) as Record<string, unknown>;
       return { ...r, previous: pkg.version };
+    },
+  },
+  {
+    name: 'hub_cover',
+    fr: 'FR1',
+    description:
+      "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string' },
+        image: { type: 'string', description: 'A picture file' },
+        image_data: { type: 'string', description: 'The picture itself, base64' },
+        reset: { type: 'boolean', default: false },
+      },
+    },
+    positional: ['name', 'image'],
+    run: (ctx, i) => {
+      if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
+      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
+    },
+  },
+  {
+    name: 'read_picture',
+    fr: 'FR1',
+    description:
+      'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
+    positional: ['path'],
+    run: (ctx, i) => {
+      const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
+      const type = pictureType(bytes);
+      if (!type) throw new Error(`${path.basename(i.path)} is not a PNG, JPEG or WebP picture`);
+      if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
+      return { type, size: bytes.length, data: bytes.toString('base64') };
     },
   },
   {
@@ -5479,6 +5524,13 @@ const LINT_AFTER = new Set([
   'set_motion',
   'stagger_layers',
 ]);
+
+/** A chosen cover's bytes, from a file or base64. */
+/** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
+const pictureType = (b: Uint8Array) =>
+  b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
+const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
+  new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
 
 /** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
  * shows the component whole. A failure is a warning: the package goes without a cover. */
