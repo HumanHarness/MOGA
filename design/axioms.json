@@ -51,6 +51,7 @@
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/exchange.ts",
+        "ops/packages.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts"
@@ -65,7 +66,7 @@
         {
           "id": "FR1.2",
           "fr": "Reuse an element, a part of a timeline or a whole video in other videos.",
-          "dp": "DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time."
+          "dp": "DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time; a component packed into one file anyone imports into another project, copied in and pinned by its content hash."
         },
         {
           "id": "FR1.3",
