@@ -15,6 +15,7 @@ import part4 from '../engine/engine-4.tar.gz?url';
 import part5 from '../engine/engine-5.tar.gz?url';
 import part6 from '../engine/engine-6.tar.gz?url';
 import part7 from '../engine/engine-7.tar.gz?url';
+import sizeUrl from '../engine/engine-size.txt?url';
 import { note } from '../log';
 import { server, WEB } from '../api';
 import { VERSION } from './changelog';
@@ -87,14 +88,14 @@ const nodeIn = (dir: string) => (os === 'windows' ? join(dir, 'node', 'node.exe'
 /** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
  * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
  * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
-async function unpack(all: Uint8Array[]): Promise<string> {
+async function unpack(total: number): Promise<string> {
   const root = join(proc.dataDir!, 'engine');
-  const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
+  const dir = join(root, `${VERSION}-${total}`);
   if ((await exists(join(dir, '.ready'))) && (await exists(nodeIn(dir)))) return dir;
   engineState.set('unpacking');
-  const total = all.reduce((n, b) => n + b.length, 0);
-  let written = 0;
   engineStep.set({ step: 'files', value: 0, first: true });
+  const all = await parts();
+  let written = 0;
   const pieces = join(root, 'pieces');
   await mkdir(pieces, { recursive: true });
   await mkdir(dir, { recursive: true });
@@ -170,19 +171,23 @@ async function start(): Promise<boolean> {
     engineSince.set(Date.now());
     engineStep.set({ step: 'boot', value: null, first: false });
     engineState.set('starting');
-    const all = await parts();
-    if (!all.length) {
+    // the archive's size names this build's folder; a build from source carries none
+    const total = Number(await (await fetch(sizeUrl)).text()) || 0;
+    if (!total) {
       engineState.set('idle');
       return false;
     }
-    const dir = await unpack(all);
+    const dir = await unpack(total);
     engineStep.set({ step: 'boot', value: null, first: engineStep().first });
     engineState.set('starting');
     const [cmd, args] = command(dir, port);
     child?.kill();
     child = spawn(cmd, args, { lines: true });
     const tail: string[] = [];
-    const keep = (l: string) => void (tail.push(l), tail.length > 20 && tail.shift());
+    // the server says when it listens ("MOGA → http://…"): asked before that, a refused connection costs ~2 s on Windows
+    let heard: () => void = () => {};
+    const listening = new Promise<void>((r) => (heard = r));
+    const keep = (l: string) => void (tail.push(l), tail.length > 20 && tail.shift(), l.includes('MOGA →') && heard());
     child.on('stdout', keep).on('stderr', keep);
     child.on('exit', (e) => {
       note('warn', 'studio.engine.exit', {
@@ -198,13 +203,15 @@ async function start(): Promise<boolean> {
         engineState.set('failed');
       }
     });
-    for (let k = 0; k < 120 && child; k++) {
+    const until = Date.now() + 60_000;
+    while (child && Date.now() < until) {
+      await Promise.race([listening, new Promise((r) => setTimeout(r, 2000))]);
       if (await answers()) {
         engineState.set('running');
-        note('info', 'studio.engine.started', { data: { dir } });
+        note('info', 'studio.engine.started', { data: { dir, ms: Date.now() - engineSince() } });
         return true;
       }
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 100));
     }
     if (engineState() !== 'failed') {
       engineProblem.set(tail.slice(-6).join('\n') || 'MOGA did not answer within a minute');
