@@ -16,7 +16,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
@@ -71,27 +71,30 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
     DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`, `runtime/camera.html`)
+- **FR14** Let people find, take and share pieces others made, beyond one computer.
+  DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does. (`hub/`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
   DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach. (`web/`)
 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP13 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP14 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |
-| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |
-| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |
-| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |
-| **FR9** | X | X | X |  |  | X |  | X | X | X | X | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP13 | DP6 | DP7 | DP14 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |  |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |  |  |
+| **FR13** | X |  |  |  |  |  |  |  |  | **X** |  |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | X | **X** |  |  |  |
+| **FR7** | X | X |  |  |  |  |  |  |  |  | X | **X** |  |  |
+| **FR14** | X |  |  |  |  |  |  |  |  |  |  |  | **X** |  |
+| **FR9** | X | X | X |  |  | X |  | X | X | X | X | X |  | **X** |
