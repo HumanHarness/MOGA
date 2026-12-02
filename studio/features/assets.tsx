@@ -10,7 +10,7 @@ import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
 import { Picker } from '../ui/select';
-import { op, base, type Example } from '../api';
+import { op, fileUrl, outUrl, type Example } from '../api';
 import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
@@ -41,9 +41,9 @@ export function ExampleMedia(props: { e: Example; class: string }) {
         class="absolute inset-0 items-center justify-center"
       >
         {watching() && e.clip ? (
-          <Video src={`${base()}/${e.clip}`} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
+          <Video src={fileUrl(e.clip)} muted repeat class="absolute inset-0 h-full w-full" testID={`example-clip-${e.id}`} />
         ) : e.still ? (
-          <Image src={`${base()}/${e.still}`} class="absolute inset-0 h-full w-full object-cover" />
+          <Image src={fileUrl(e.still)} class="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <Icon name="film" tone="muted-foreground" />
         )}
@@ -584,7 +584,7 @@ function RowMedia(props: { r: Row }) {
         class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
         testID={`thumb-${r.name}`}
       >
-        <Image src={`${base()}/${r.name}`} class="h-full w-full object-cover" />
+        <Image src={fileUrl(r.name)} class="h-full w-full object-cover" />
       </Press>
     );
   const sound = r.kind === 'media' && r.media === 'audio';
@@ -727,14 +727,14 @@ const setView = (v: View_) => {
 const frames = signal<Record<string, string>>({});
 const asked = new Set<string>();
 function frameOf(r: Row): string {
-  if (r.kind === 'media' && r.media === 'image') return `${base()}/${r.name}`;
+  if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
   const k = keyOf(r);
   const got = frames()[k];
   if (got !== undefined || r.project || asked.has(k)) return got ?? '';
   if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
   asked.add(k);
   // rendered frames live under out/, which the server hands out as /files/
-  const keep = (file?: string) => frames.set({ ...frames(), [k]: file ? `${base()}/files/${file.replace(/^out\//, '')}` : '' });
+  const keep = (file?: string) => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' });
   // a frame part way in, where something is usually on screen
   const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   (r.kind === 'reference'

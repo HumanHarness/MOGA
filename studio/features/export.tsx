@@ -16,7 +16,7 @@ import { Segmented } from '../ui/tabs';
 import { dialogBox } from '../ui/dialog';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
-import { base, op, WEB, type Timeline } from '../api';
+import { fileUrl, op, WEB, type Timeline } from '../api';
 import { composition, info, mode, playhead, selection, tabs, tell, timeline } from '../store';
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -351,7 +351,7 @@ export async function download(out: string, name: string) {
   };
   const g = globalThis as unknown as { top?: Win | null } & Win;
   const win = g.top ?? g;
-  const res = await fetch(`${base()}/files/${rel.split(/[\\/]/).map(encodeURIComponent).join('/')}`);
+  const res = await fetch(fileUrl(`files/${rel}`));
   if (!res.ok) throw new Error(`${res.status}`);
   const url = win.URL.createObjectURL(await res.blob());
   const a = win.document.createElement('a');

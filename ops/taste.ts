@@ -12,6 +12,7 @@ import { parse as parseYaml } from 'yaml';
 import { BASE_LIMITS, mergeTokens } from '../core/core.ts';
 import { parseDocument } from 'yaml';
 import type { MotionLimits, MotionPreset, MotionRole, TasteRule, TokenTree } from '../core/types.ts';
+import { relPath } from './rel.ts';
 
 export const DEFAULT_STYLE = 'm3-expressive';
 const ROLES: MotionRole[] = ['enter', 'exit', 'emphasis', 'hold', 'progress'];
@@ -152,7 +153,7 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition', 'code'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
@@ -268,7 +269,7 @@ export function readTaste(projectDir: string): Taste {
   const ownRules = rules(own.front.rules, 'TASTE.md', diag);
   const styleRules = rules(st.front.rules, sw, diag).filter((r) => !ownRules.some((o) => o.id === r.id));
   return {
-    style: { ...style, dir: path.relative(projectDir, style.dir) || '.' },
+    style: { ...style, dir: relPath(projectDir, style.dir) || '.' },
     ...(pin ? { pin } : {}),
     file: has ? file : null,
     seed: pick('seed'),

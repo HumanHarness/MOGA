@@ -75,6 +75,9 @@ import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
 import chartColumnStacked from '../icons/chart-column-stacked.svg';
 import refreshCw from '../icons/refresh-cw.svg';
+import chevronUp from '../icons/chevron-up.svg';
+import skipForward from '../icons/skip-forward.svg';
+import copy from '../icons/copy.svg';
 import star from '../icons/star.svg';
 import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
@@ -160,6 +163,9 @@ export const ICONS = {
   keyboard: keyboard,
   'chart-column-stacked': chartColumnStacked,
   'refresh-cw': refreshCw,
+  'chevron-up': chevronUp,
+  'skip-forward': skipForward,
+  copy: copy,
   star: star,
   server: server,
   'sliders-horizontal': slidersHorizontal,
