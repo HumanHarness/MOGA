@@ -95,6 +95,13 @@
               "at": "367f",
               "dur": 0.75,
               "ease": "inCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "412f",
+              "dur": 5.233,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -121,6 +128,13 @@
               "at": "726f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "726f",
+              "dur": 7.283,
+              "ease": "inOutSine"
             },
             {
               "prop": "opacity",
@@ -161,6 +175,13 @@
               "at": "1163f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "1163f",
+              "dur": 8.567,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -187,6 +208,13 @@
               "at": "1677f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "1677f",
+              "dur": 2.983,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -213,6 +241,13 @@
               "at": "1856f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "1856f",
+              "dur": 6.433,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -239,6 +274,13 @@
               "at": "2242f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "2242f",
+              "dur": 2.967,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -265,6 +307,13 @@
               "at": "2420f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "2420f",
+              "dur": 6.917,
+              "ease": "inOutSine"
             },
             {
               "prop": "opacity",
@@ -305,6 +354,13 @@
               "at": "2835f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "2835f",
+              "dur": 5.95,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -331,6 +387,13 @@
               "at": "3192f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "3192f",
+              "dur": 2.967,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -357,6 +420,13 @@
               "at": "3370f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "3370f",
+              "dur": 5.467,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -383,6 +453,13 @@
               "at": "3698f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "3698f",
+              "dur": 4.917,
+              "ease": "inOutSine"
             },
             {
               "prop": "opacity",
@@ -423,6 +500,13 @@
               "at": "3993f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "3993f",
+              "dur": 12.367,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -449,6 +533,13 @@
               "at": "4735f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "4735f",
+              "dur": 3.4,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -475,6 +566,13 @@
               "at": "4939f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "scale",
+              "to": 1.03,
+              "at": "4939f",
+              "dur": 12,
+              "ease": "inOutSine"
             }
           ],
           "allow": {
@@ -491,7 +589,7 @@
             "w": 1920,
             "h": 1080,
             "start": 0,
-            "in": 0.6333,
+            "in": 1.0333,
             "opacity": 0
           },
           "anim": [

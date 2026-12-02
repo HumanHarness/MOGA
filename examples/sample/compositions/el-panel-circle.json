@@ -80,20 +80,48 @@
           ]
         },
         {
-          "id": "s-h1",
-          "type": "rect",
+          "id": "s-mark",
+          "type": "component",
           "props": {
-            "x": 656.530612244898,
-            "y": 487.3469387755102,
-            "w": 333.46938775510205,
-            "h": 31.591836734693878,
-            "fill": "{md.sys.color.on-surface}",
-            "radius": "{md.sys.shape.corner.full}"
+            "tag": "m3e-shape",
+            "x": 340.61224489795916,
+            "y": 504.8979591836735,
+            "w": 86,
+            "h": 86,
+            "attrs": {
+              "from": "soft-burst",
+              "to": "soft-burst",
+              "width": 86,
+              "height": 86,
+              "color": "{md.sys.color.on-primary-container}"
+            },
+            "attr:morph": 0,
+            "attr:rotation": 0
           },
+          "anim": [
+            {
+              "prop": "attr:morph",
+              "to": 1,
+              "at": "27f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:rotation",
+              "to": 0,
+              "at": "27f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            },
+            {
+              "prop": "scale",
+              "to": 1.45,
+              "at": "426f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ],
           "motion": [
             {
-              "use": "draw",
-              "at": "30f"
+              "use": "grow",
+              "at": "27f"
             }
           ],
           "allow": {
@@ -101,25 +129,68 @@
           }
         },
         {
-          "id": "s-sub",
-          "type": "rect",
+          "id": "s-t",
+          "type": "text",
           "props": {
-            "x": 612.6530612244898,
-            "y": 540,
-            "w": 245.7142857142857,
-            "h": 19.30612244897959,
-            "fill": "{md.sys.color.outline-variant}",
-            "radius": "{md.sys.shape.corner.full}"
+            "text": "你的审美",
+            "x": 647.7551020408164,
+            "y": 478.57142857142856,
+            "fontSize": 47.38775510204081,
+            "color": "{md.sys.color.on-surface}",
+            "fontWeight": 700,
+            "font": "flex",
+            "w": 368.57142857142856,
+            "align": "left"
           },
           "motion": [
             {
-              "use": "draw",
-              "at": "36f"
+              "use": "fade",
+              "at": "30f"
             }
           ],
           "allow": {
             "overlap": "inside the frame"
-          }
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "to": 707.7551020408164,
+              "at": "426f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        },
+        {
+          "id": "s-ts",
+          "type": "text",
+          "props": {
+            "text": "AI 记得住",
+            "x": 647.7551020408164,
+            "y": 531.2244897959183,
+            "fontSize": 26.3265306122449,
+            "color": "{md.sys.color.on-surface-variant}",
+            "fontWeight": 500,
+            "font": "flex",
+            "w": 368.57142857142856,
+            "align": "left"
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "33f"
+            }
+          ],
+          "allow": {
+            "overlap": "inside the frame"
+          },
+          "anim": [
+            {
+              "prop": "x",
+              "to": 707.7551020408164,
+              "at": "426f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
         },
         {
           "id": "s-play",
@@ -167,10 +238,10 @@
           "id": "s-head",
           "type": "rect",
           "props": {
-            "x": 472.2448979591837,
+            "x": 289.1836734693877,
             "y": 797.3469387755102,
-            "w": 7.020408163265306,
-            "h": 38.61224489795918,
+            "w": 8,
+            "h": 44,
             "fill": "{md.sys.color.primary}",
             "radius": 4
           },
@@ -180,8 +251,125 @@
               "at": "45f"
             }
           ],
+          "anim": [
+            {
+              "prop": "x",
+              "to": 901.0204081632653,
+              "at": "48f",
+              "dur": 8,
+              "ease": "linear"
+            }
+          ],
           "allow": {
-            "overlap": "inside the frame"
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "s-key",
+          "type": "rect",
+          "props": {
+            "x": 771,
+            "y": 797.3469387755102,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "426f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
+          "id": "cv-bg",
+          "type": "rect",
+          "props": {
+            "x": 771,
+            "y": 677.3469387755102,
+            "w": 260,
+            "h": 150,
+            "fill": "{md.sys.color.inverse-surface}",
+            "radius": 18
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "420f"
+            },
+            {
+              "use": "fade-out",
+              "at": "516f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "cv-t",
+          "type": "text",
+          "props": {
+            "text": "弹簧 · expressive",
+            "x": 761,
+            "y": 625.3469387755102,
+            "fontSize": 24,
+            "color": "{md.sys.color.inverse-on-surface}",
+            "fontWeight": 500,
+            "font": "flex",
+            "w": 200,
+            "align": "left"
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "423f"
+            },
+            {
+              "use": "fade-out",
+              "at": "516f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "cv",
+          "type": "shape",
+          "props": {
+            "x": 771,
+            "y": 692.3469387755102,
+            "w": 220,
+            "h": 90,
+            "fill": "none",
+            "stroke": "{md.sys.color.inverse-primary}",
+            "strokeWidth": 5,
+            "draw": 0,
+            "d": "M4 86 C40 86 52 2 96 6 C130 9 128 26 150 22 C170 18 180 14 216 16"
+          },
+          "anim": [
+            {
+              "prop": "draw",
+              "to": 1,
+              "at": "426f",
+              "dur": 0.55,
+              "ease": "outCubic"
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade-out",
+              "at": "516f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
           }
         },
         {
@@ -2855,6 +3043,161 @@
           ],
           "allow": {
             "overlap": "the pointer works on the panel"
+          }
+        },
+        {
+          "id": "ptr-tag",
+          "type": "rect",
+          "props": {
+            "w": 60,
+            "h": 46,
+            "fill": "{md.sys.color.primary}",
+            "radius": 14
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 982.6,
+              "y": 1117.5
+            },
+            {
+              "at": "54f",
+              "x": 442.6,
+              "y": 637.5
+            },
+            {
+              "at": "78f",
+              "x": 423.6,
+              "y": 497.5
+            },
+            {
+              "at": "120f",
+              "x": 442.6,
+              "y": 487.5
+            },
+            {
+              "at": "192f",
+              "x": 1198.6,
+              "y": 679.5
+            },
+            {
+              "at": "270f",
+              "x": 1479.6,
+              "y": 773.5
+            },
+            {
+              "at": "287f",
+              "x": 1439.6,
+              "y": 773.5
+            },
+            {
+              "at": "309f",
+              "x": 1370.6,
+              "y": 773.5
+            },
+            {
+              "at": "326f",
+              "x": 1410.6,
+              "y": 773.5
+            },
+            {
+              "at": "339f",
+              "x": 1340.1,
+              "y": 843.5
+            },
+            {
+              "at": "360f",
+              "x": 1756.6,
+              "y": 587.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
+          }
+        },
+        {
+          "id": "ptr-tagt",
+          "type": "text",
+          "props": {
+            "text": "你",
+            "x": 0,
+            "y": 0,
+            "fontSize": 28,
+            "color": "{md.sys.color.on-primary}",
+            "fontWeight": 600,
+            "font": "flex"
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 982.6,
+              "y": 1117.5
+            },
+            {
+              "at": "54f",
+              "x": 442.6,
+              "y": 637.5
+            },
+            {
+              "at": "78f",
+              "x": 423.6,
+              "y": 497.5
+            },
+            {
+              "at": "120f",
+              "x": 442.6,
+              "y": 487.5
+            },
+            {
+              "at": "192f",
+              "x": 1198.6,
+              "y": 679.5
+            },
+            {
+              "at": "270f",
+              "x": 1479.6,
+              "y": 773.5
+            },
+            {
+              "at": "287f",
+              "x": 1439.6,
+              "y": 773.5
+            },
+            {
+              "at": "309f",
+              "x": 1370.6,
+              "y": 773.5
+            },
+            {
+              "at": "326f",
+              "x": 1410.6,
+              "y": 773.5
+            },
+            {
+              "at": "339f",
+              "x": 1340.1,
+              "y": 843.5
+            },
+            {
+              "at": "360f",
+              "x": 1756.6,
+              "y": 587.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
           }
         }
       ]

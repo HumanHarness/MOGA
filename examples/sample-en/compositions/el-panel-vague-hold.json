@@ -584,9 +584,9 @@
           "type": "rect",
           "props": {
             "x": 1440,
-            "y": 380,
+            "y": 330,
             "w": 860,
-            "h": 560,
+            "h": 480,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 32
           },
@@ -602,9 +602,9 @@
           "type": "rect",
           "props": {
             "x": 1440,
-            "y": 380,
+            "y": 330,
             "w": 800,
-            "h": 500,
+            "h": 420,
             "fill": "{md.sys.color.surface-container-lowest}",
             "radius": 20
           },
@@ -623,7 +623,7 @@
           "type": "rect",
           "props": {
             "x": 1220,
-            "y": 400,
+            "y": 350,
             "w": 150,
             "h": 150,
             "fill": "{md.sys.color.primary-container}",
@@ -641,7 +641,7 @@
           "anim": [
             {
               "prop": "y",
-              "to": 290,
+              "to": 240,
               "at": "234f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
@@ -653,7 +653,7 @@
           "props": {
             "tag": "m3e-shape",
             "x": 1220,
-            "y": 400,
+            "y": 350,
             "w": 98,
             "h": 98,
             "attrs": {
@@ -669,13 +669,13 @@
           "anim": [
             {
               "prop": "y",
-              "to": 305,
+              "to": 255,
               "at": "129f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
-              "to": 290,
+              "to": 240,
               "at": "234f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             }
@@ -696,7 +696,7 @@
           "props": {
             "text": "Your taste",
             "x": 1520,
-            "y": 370,
+            "y": 320,
             "fontSize": 56,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 700,
@@ -720,7 +720,7 @@
           "props": {
             "text": "AI remembers",
             "x": 1520,
-            "y": 436,
+            "y": 386,
             "fontSize": 32,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 500,
@@ -739,11 +739,169 @@
           }
         },
         {
+          "id": "tl",
+          "type": "rect",
+          "props": {
+            "x": 1440,
+            "y": 650,
+            "w": 860,
+            "h": 100,
+            "fill": "{md.sys.color.surface-container-low}",
+            "radius": 24
+          },
+          "motion": [
+            {
+              "use": "tile-in",
+              "at": "18f"
+            }
+          ]
+        },
+        {
+          "id": "tl-n",
+          "type": "text",
+          "props": {
+            "text": "logo",
+            "x": 1096,
+            "y": 650,
+            "fontSize": 24,
+            "color": "{md.sys.color.on-surface-variant}",
+            "fontWeight": 600,
+            "font": "flex",
+            "w": 120,
+            "align": "left"
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "24f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "tl-l",
+          "type": "rect",
+          "props": {
+            "x": 1510,
+            "y": 650,
+            "w": 640,
+            "h": 44,
+            "fill": "{md.sys.color.surface-container-highest}",
+            "radius": 12
+          },
+          "motion": [
+            {
+              "use": "draw",
+              "at": "27f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "tl-c",
+          "type": "rect",
+          "props": {
+            "x": 1510,
+            "y": 650,
+            "w": 560,
+            "h": 30,
+            "fill": "{md.sys.color.primary-container}",
+            "radius": 10
+          },
+          "motion": [
+            {
+              "use": "draw",
+              "at": "33f"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "tl-h",
+          "type": "rect",
+          "props": {
+            "x": 1190,
+            "y": 650,
+            "w": 6,
+            "h": 76,
+            "fill": "{md.sys.color.primary}",
+            "radius": 3
+          },
+          "motion": [
+            {
+              "use": "fade",
+              "at": "30f"
+            }
+          ],
+          "anim": [
+            {
+              "prop": "x",
+              "to": 1830,
+              "at": "30f",
+              "dur": 6.4,
+              "ease": "linear"
+            }
+          ],
+          "allow": {
+            "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "tl-k0",
+          "type": "rect",
+          "props": {
+            "x": 1355,
+            "y": 650,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "129f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
+          "id": "tl-k1",
+          "type": "rect",
+          "props": {
+            "x": 1530,
+            "y": 650,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "234f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
           "id": "fl0",
           "type": "shape",
           "props": {
             "x": 1220,
-            "y": 305,
+            "y": 255,
             "w": 130,
             "h": 130,
             "fill": "none",
@@ -777,7 +935,7 @@
           "type": "shape",
           "props": {
             "x": 1220,
-            "y": 290,
+            "y": 240,
             "w": 210,
             "h": 210,
             "fill": "none",
