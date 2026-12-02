@@ -2,7 +2,7 @@
 // server (Node, MOGA's bundled CLI and its packages, ffmpeg: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
 // may be, which `scripts/engine-build.ts` writes for each OS and architecture) and starts it when nothing answers at the server's address. The archive is
 // unpacked once per app version into the app's data directory, and the server runs through the person's login shell
-// so it finds what they installed (Claude Code, Codex, ffmpeg) as it would in a terminal. It ends with the app.
+// so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
 import { signal } from 'nsh';
 import { exists, mkdir, unlink, writeFile } from 'fs/promises';
@@ -48,11 +48,23 @@ async function parts(): Promise<Uint8Array[]> {
   return all;
 }
 
+// Windows: PowerShell with the script as -EncodedCommand (UTF-16LE, base64), so no path needs quoting for cmd or for
+// the way arguments reach a Windows program
+const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
+function powershell(script: string): [string, string[]] {
+  let bin = '';
+  for (let i = 0; i < script.length; i++) {
+    const c = script.charCodeAt(i);
+    bin += String.fromCharCode(c & 0xff, c >> 8);
+  }
+  return ['powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(bin)]];
+}
+
 const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
 
 /** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
- * slices: each is written in pieces, the pieces joined by the shell and the whole unpacked by tar, which every desktop
- * has (macOS, Linux, and Windows 10 and later in System32). */
+ * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
+ * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
 async function unpack(all: Uint8Array[]): Promise<string> {
   const root = join(proc.dataDir!, 'engine');
   const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
@@ -70,10 +82,14 @@ async function unpack(all: Uint8Array[]): Promise<string> {
     }
   const r =
     os === 'windows'
-      ? await run('cmd', ['/d', '/s', '/c', `"copy /b /y ${names.join('+')} engine.tar.gz >nul && tar -xzf engine.tar.gz -C "${dir}""`], {
-          cwd: pieces,
-          timeoutMs: 5 * 60_000,
-        })
+      ? await run(
+          ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, 'engine.tar.gz'))})
+foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
+$o.Close()
+& tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
+exit $LASTEXITCODE`),
+          { cwd: pieces, timeoutMs: 5 * 60_000 },
+        )
       : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
   for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
   if (r.code !== 0) throw new Error(`unpacking MOGA: ${r.stderr.trim() || `exit ${r.code}`}`);
@@ -86,7 +102,9 @@ function command(dir: string, port: string): [string, string[]] {
   const node = os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node');
   const cli = join(dir, 'moga', 'dist', 'moga.js');
   const args = [cli, 'serve', '--port', port, '--desktop'];
-  if (os === 'windows') return ['cmd', ['/d', '/s', '/c', `"${[node, ...args].map((a) => `"${a}"`).join(' ')}"`]];
+  if (os === 'windows')
+    return powershell(`& ${[node, ...args].map(ps).join(' ')}
+exit $LASTEXITCODE`);
   const shell = os === 'macos' ? '/bin/zsh' : '/bin/bash';
   return [shell, ['-lc', 'exec "$0" "$@"', node, ...args]];
 }

@@ -25,7 +25,7 @@
     "application": true,
     "homeDir": true,
     "process": {
-      "execute": ["tar", "/bin/zsh", "/bin/bash", "cmd"]
+      "execute": ["tar", "/bin/zsh", "/bin/bash", "powershell"]
     },
     "fs": {
       "read": ["${dataDir}"],
