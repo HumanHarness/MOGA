@@ -21,6 +21,7 @@ import type { Sound } from '../../core/types.ts';
 import { ENCODE_DEFAULTS, type Encode } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
+import { say } from './words.ts';
 
 export type ExportOptions = {
   theme?: Theme;
@@ -59,7 +60,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const e = o.encode ?? {};
     const mp4 = await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
     const codec = mp4 ?? (await getFirstEncodableVideoCodec(['vp9', 'vp8', 'av1'], { width: W, height: H }));
-    if (!codec) throw new Error('这个浏览器不能编码视频（没有 WebCodecs 编码器）。请换用新版 Chrome、Edge 或 Safari。');
+    if (!codec) throw new Error(say('web.export_no_codec'));
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -87,7 +88,7 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
       const n = first + k;
       if (o.signal?.aborted) {
         await output.cancel();
-        throw new Error('已取消导出');
+        throw new Error(say('web.export_cancelled'));
       }
       const shot = await page.capture(n, scale);
       g.clearRect(0, 0, W, H);

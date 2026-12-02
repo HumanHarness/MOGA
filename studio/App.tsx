@@ -39,7 +39,7 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, info, launching, loadChats, loadProject, mode, notice, type Notice } from './store';
+import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
 import { projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
@@ -409,13 +409,13 @@ function Snackbar() {
 /** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
 const windowTitle = () => {
   const name = launching() ? '' : info()?.name;
-  return name ? `${name} · MOGA` : WEB ? 'MOGA · 在浏览器里试用' : 'MOGA';
+  return name ? `${name} · MOGA` : WEB ? tr('web.title') : 'MOGA';
 };
 
 mount(() => (
   <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
     {/* on the web the window is the browser tab: its title */}
-    <Head title={windowTitle()} />
+    <Head title={windowTitle()} lang={uiLangTag()} />
     <App />
   </Window>
 ));

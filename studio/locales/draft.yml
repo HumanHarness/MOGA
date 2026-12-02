@@ -1,6 +1,13 @@
-# The Studio's words for draft, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for draft, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 draft.quote:
   en: 'Quote: %{label}'
   zh: '引用 %{label}'
+  zh-Hant: '引用 %{label}'
+  ja: '引用：%{label}'
+  ko: '인용: %{label}'
+  es: 'Cita: %{label}'
+  de: 'Zitat: %{label}'
+  fr: 'Citation : %{label}'
+  pt: 'Citação: %{label}'

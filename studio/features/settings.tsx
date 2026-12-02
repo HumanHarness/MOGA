@@ -125,7 +125,9 @@ const HOW: Record<string, { via?: Brand; ok: string; missing: string }> = {
   },
   deepseek: {
     via: 'opencode',
-    ok: 'API key · OpenCode Go',
+    get ok() {
+      return tr('settings.how.deepseek_ok');
+    },
     get missing() {
       return tr('settings.how.deepseek_missing');
     },
