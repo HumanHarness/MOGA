@@ -2,6 +2,8 @@
 
 Project-specific guidance for AI coding agents.
 
+[GLOSSARY.md](GLOSSARY.md) owns the product's words: use its terms in code, operations, docs and replies, and never a word it lists under _Avoid_. When a term is new, unclear or changes, follow the domain-modeling skill: settle the term, update the glossary in the same change, and record a hard-to-reverse decision as a section of a topic document in `docs/decisions/` (no new numbered ADR files).
+
 ## MOGA rules
 
 - **Operation first.** Every capability is an operation in `ops/registry.ts` (name, `fr`, description, JSON Schema, run). The CLI (`cli/moga.ts`), the MCP server (`mcp/server.ts`) and the HTTP API the Studio calls (`POST /api/ops/<name>`) are generated from it. Never add a feature only to the UI, and never give the UI a private endpoint.
