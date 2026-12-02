@@ -52,49 +52,133 @@ fs.writeFileSync(
 );
 const code = (left: number, right: number) => Math.round((left - 16) / 16) + 14 * Math.round((right - 16) / 16);
 const server = await listen(createStageHandler(ctx.project), 0);
-const browser = await chromium.launch();
+// sound plays without a click first, as in the Studio (the press of Play is the app's, not the page's)
+const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 after(async () => {
   await browser.close();
   server.close();
 });
 
-test('playing shows, at every frame, the frame its still shows', async () => {
+for (const draw of ['2d', 'webgl'])
+  test(`playing shows, at every frame, the frame its still shows (frames drawn by ${draw})`, async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+    await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any&draw=${draw}`);
+    await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*'));
+    await page.waitForFunction(() => typeof window.TOTAL === 'number');
+    const seen = await page.evaluate(async () => {
+      const out: { n: number; target: number; painted: boolean; left: number; right: number }[] = [];
+      document.addEventListener('moga:frame', (e) => {
+        const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
+        const cv = (e.target as HTMLElement).querySelector('canvas')!;
+        // read through a 2D copy, whatever context the layer's canvas has
+        const copy = document.createElement('canvas');
+        [copy.width, copy.height] = [cv.width, cv.height];
+        copy.getContext('2d')!.drawImage(cv, 0, 0);
+        const at = (x: number) => copy.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
+        out.push({ n: d.n, target: d.target, painted: d.painted, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
+      });
+      await new Promise<void>((done) => window.MOGA.play(0, (t) => t === null && done()));
+      return out;
+    });
+    const painted = seen.filter((s) => s.painted);
+    assert.ok(painted.length > 40, `${painted.length} frames painted while playing`);
+    // the picture is always the frame of the still it says it is, and almost always the one the clock wanted (a
+    // late one stays up a moment instead)
+    assert.ok(seen.filter((s) => s.n === s.target).length >= 0.9 * seen.length, 'on time');
+    for (const s of painted) {
+      // the still, two pixels wide: the left half's grey and the right half's
+      const px = execFileSync('ffmpeg', [
+        '-v',
+        'error',
+        '-i',
+        footageFrame(dir, 'media/coded.mp4', FPS, s.n),
+        '-vf',
+        'scale=2:1:flags=area,format=gray',
+        '-f',
+        'rawvideo',
+        '-',
+      ]);
+      assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
+    }
+    // paused, the layer is back on its still
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
+    await page.close();
+  });
+
+test('playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact', async () => {
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', path.join(dir, 'media', 'tone.wav')]);
+  const doc = JSON.parse(fs.readFileSync(path.join(dir, 'compositions', 'coded.json'), 'utf8'));
+  doc.meta.sounds = [
+    { src: '/media/tone.wav', at: 0.5, in: 1, volume: 0.5, fadeIn: 0.2 },
+    { src: '/media/tone.wav', at: 0, dur: 0.6 },
+  ];
+  fs.writeFileSync(path.join(dir, 'compositions', 'coded-sound.json'), JSON.stringify(doc));
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  // every sound the page starts: when (on the sound card's clock), from where in the file, for how long
+  await page.addInitScript(() => {
+    const started: number[][] = ((window as any).__started = []);
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, offset = 0, duration?: number) {
+      started.push([when - this.context.currentTime, offset, duration ?? -1]);
+      return start.call(this, when, offset, duration);
+    };
+  });
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
+  await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded-sound' }), '*'));
+  await page.waitForFunction(() => typeof window.TOTAL === 'number');
+  // from 0.3 s: the first sound starts 0.2 s later, 1 s into its file; the second is 0.3 s in, with 0.3 s left
+  const r = await page.evaluate(async () => {
+    const seen: number[] = [];
+    await new Promise<void>((done) => window.MOGA.play(0.3, (t) => (t === null ? done() : seen.push(t))));
+    return { seen, started: (window as any).__started as number[][] };
+  });
+  assert.equal(r.started.length, 2);
+  const [a, b] = r.started;
+  assert.ok(Math.abs(a[0] - b[0] - 0.2) < 0.01, 'the first sound waits for its at');
+  assert.ok(Math.abs(a[1] - 1) < 1e-6 && Math.abs(b[1] - 0.3) < 1e-6, 'each starts at its place in the file');
+  assert.ok(Math.abs(b[2] - 0.3) < 1e-6, 'the second plays out the rest of its dur');
+  // the clock still counts whole frames from the playhead, every one of them reached
+  const frames = r.seen.map((t) => Math.round(t * 30));
+  assert.equal(frames[0], 9);
+  assert.equal(frames.at(-1), 59);
+  await page.close();
+});
+
+test('a stage stopped for a while lets its decoders go, and plays again from where it is asked', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  // every decoder the page opens, and whether it is closed yet
+  await page.addInitScript(() => {
+    const open = ((window as any).__open = new Set<VideoDecoder>());
+    const Dec = VideoDecoder;
+    (window as any).VideoDecoder = class extends Dec {
+      constructor(init: VideoDecoderInit) {
+        super(init);
+        open.add(this);
+      }
+      close() {
+        open.delete(this);
+        super.close();
+      }
+    };
+    (window as any).VideoDecoder.isConfigSupported = Dec.isConfigSupported.bind(Dec);
+  });
   await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
   await page.evaluate(() => postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*'));
   await page.waitForFunction(() => typeof window.TOTAL === 'number');
+  const open = () => page.evaluate(() => ((window as any).__open as Set<unknown>).size);
+  await page.evaluate(() => new Promise<void>((done) => window.MOGA.play(1.5, (t) => t === null && done())));
+  assert.ok((await open()) >= 1, 'a decoder while it played');
+  await page.waitForFunction(() => ((window as any).__open as Set<unknown>).size === 0, null, { timeout: 5000 });
+  // playing again opens it again, and the frames are still the stills'
   const seen = await page.evaluate(async () => {
-    const out: { n: number; target: number; painted: boolean; left: number; right: number }[] = [];
-    document.addEventListener('moga:frame', (e) => {
-      const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
-      const cv = (e.target as HTMLElement).querySelector('canvas')!;
-      const at = (x: number) => cv.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
-      out.push({ n: d.n, target: d.target, painted: d.painted, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
-    });
-    await new Promise<void>((done) => window.MOGA.play(0, (t) => t === null && done()));
+    const out: { n: number; target: number }[] = [];
+    document.addEventListener('moga:frame', (e) => out.push((e as CustomEvent).detail));
+    await new Promise<void>((done) => window.MOGA.play(1.5, (t) => t === null && done()));
     return out;
   });
-  const painted = seen.filter((s) => s.painted);
-  assert.ok(painted.length > 40, `${painted.length} frames painted while playing`);
-  // the picture is always the frame of the still it says it is, and almost always the one the clock wanted (a
-  // late one stays up a moment instead)
-  assert.ok(seen.filter((s) => s.n === s.target).length >= 0.9 * seen.length, 'on time');
-  for (const s of painted) {
-    // the still, two pixels wide: the left half's grey and the right half's
-    const px = execFileSync('ffmpeg', [
-      '-v',
-      'error',
-      '-i',
-      footageFrame(dir, 'media/coded.mp4', FPS, s.n),
-      '-vf',
-      'scale=2:1:flags=area,format=gray',
-      '-f',
-      'rawvideo',
-      '-',
-    ]);
-    assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
-  }
-  // paused, the layer is back on its still
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-layer=clip] img')!).display !== 'none');
+  assert.ok(
+    seen.some((s) => s.n === s.target && s.n >= 0),
+    'frames painted after reopening',
+  );
   await page.close();
 });

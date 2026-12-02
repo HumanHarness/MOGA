@@ -21,6 +21,7 @@ import { MG, REPO, type Project, type Target } from './project.ts';
 import type { SiteCapture, SiteStyle } from './sites.ts';
 import { hideConsent, readSiteStyle } from './site-style.ts';
 import { openGrabber } from './frame-grab.ts';
+import * as diag from '../runtime/diag.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
@@ -57,7 +58,7 @@ export type Encode = {
 export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
 /** What final and draft are, so the Studio can show them and a person start from one. */
 export const ENCODE_DEFAULTS = {
-  final: { codec: 'h264', crf: 18, preset: 'medium', keyframe: 2, audio: 192 },
+  final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
 } as const;
 /** ffmpeg's video arguments for an encode. */
@@ -318,7 +319,12 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         ff.finished = new Promise((r) => ff.on('close', (code) => r({ code, stderr })));
         return ff;
       }),
-      (ff) => Effect.sync(() => void (ff.exitCode === null && ff.kill('SIGKILL'))),
+      // wait for the killed encoder to exit, so a cancel that returns has nothing left running
+      (ff) =>
+        Effect.promise(async () => {
+          if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
+          await ff.finished;
+        }),
     );
   }
 
@@ -326,7 +332,16 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   // Render frames [range) into the frame cache, on up to `workers` pages in parallel.
   renderToCache(
     target: Target,
-    o: { range: Range; theme?: Theme; scale: number; quality: number; workers: number; onFrame?: Progress },
+    o: {
+      range: Range;
+      theme?: Theme;
+      scale: number;
+      quality: number;
+      workers: number;
+      onFrame?: Progress;
+      /** each frame's file as it is ready (k counts from the range's first frame), cached ones first */
+      onFile?: (k: number, file: string) => void;
+    },
   ): Effect.Effect<{ files: string[]; rendered: number; cached: number }, RenderError> {
     return Effect.gen({ self: this }, function* () {
       const c = this.project.compiled(target);
@@ -336,31 +351,44 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       fs.mkdirSync(dir, { recursive: true });
       const file = (k: string) => path.join(dir, k + '.jpg');
       const missing = frames.map((n, k) => ({ n, key: keys[k] })).filter((x) => !fs.existsSync(file(x.key)));
+      // positions of each key in the range, so a picture is handed on for every frame that shows it
+      const at = new Map<string, number[]>();
+      keys.forEach((key, k) => (at.get(key) ?? at.set(key, []).get(key)!).push(k));
+      const ready = (key: string) => at.get(key)!.forEach((k) => o.onFile?.(k, file(key)));
+      for (const key of at.keys()) if (fs.existsSync(file(key))) ready(key);
       // the same picture can appear at many frames (a hold); render each key once
       const todo = [...new Map(missing.map((x) => [x.key, x])).values()];
       let done = frames.length - missing.length;
       o.onFrame?.(done, frames.length);
       const n = Math.max(1, Math.min(o.workers, Math.ceil(todo.length / 10)));
-      const per = Math.ceil(todo.length / n);
-      const chunks = Array.from({ length: n }, (_, w) => todo.slice(w * per, (w + 1) * per)).filter((x) => x.length);
-      const renderChunk = (chunk: typeof todo) =>
-        Effect.scoped(
+      // workers take the next frame in order, so frames are finished about in order and the encoder can follow them
+      let next = 0;
+      const renderWorker = () => {
+        // the frame this worker was on when its page crashed is the first it does on a fresh page
+        let mine = -1;
+        return Effect.scoped(
           Effect.gen({ self: this }, function* () {
             const grab = yield* this.grabberR(target, o.theme, o.scale);
-            for (const { n: f, key } of chunk) {
+            for (let i = mine >= 0 ? mine : next++; i < todo.length; i = next++) {
+              mine = i;
+              const { n: f, key } = todo[i];
               if (fs.existsSync(file(key))) continue; // a retry resumes where it stopped
               yield* attempt(`frame ${f}`, async () => {
-                const buf = await grab(f, o.quality);
+                const buf = await diag.span('render.capture', () => grab(f, o.quality));
                 const tmp = `${file(key)}.${process.pid}.tmp`;
                 fs.writeFileSync(tmp, buf);
                 fs.renameSync(tmp, file(key));
               });
+              mine = -1;
+              ready(key);
               done++;
               o.onFrame?.(Math.min(done, frames.length), frames.length);
             }
+            mine = -1;
           }),
         ).pipe(Effect.retry(Schedule.recurs(1))); // a crashed page gets one fresh page
-      yield* Effect.forEach(chunks, renderChunk, { concurrency: n, discard: true });
+      };
+      yield* Effect.all(Array.from({ length: n }, renderWorker), { concurrency: n, discard: true });
       o.onFrame?.(frames.length, frames.length);
       return { files: keys.map(file), rendered: todo.length, cached: frames.length - missing.length };
     });
@@ -390,22 +418,45 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       const range = o.range ?? MG.frameRange(c);
       const fast = !!o.fast;
       const t0 = Date.now();
-      const r = yield* this.renderToCache(target, {
-        range,
-        theme: o.theme,
-        scale: o.scale ?? 1,
-        quality: fast ? 80 : 95,
-        workers: o.workers ?? 3,
-        onFrame: o.onFrame,
-      });
-      const encoded = yield* Effect.scoped(
+      // the encoder takes the frames in order while later ones are still being painted
+      const total = range.toFrame - range.fromFrame;
+      const files: (string | undefined)[] = Array.from({ length: total });
+      let wake: (() => void) | null = null;
+      let failed = false;
+      const { r, encoded } = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
           const ff = yield* this.encoderR(o.out, c.meta.fps, fast, o.encode);
-          yield* attempt('encode', async () => {
-            for (const f of r.files) if (!ff.stdin.write(fs.readFileSync(f))) await new Promise((res) => ff.stdin.once('drain', res));
+          const feed = (async () => {
+            for (let k = 0; k < total; k++) {
+              while (!files[k]) {
+                if (failed) return;
+                await new Promise<void>((res) => (wake = res));
+              }
+              if (!diag.span('render.write', () => ff.stdin.write(fs.readFileSync(files[k]!)))) await new Promise((res) => ff.stdin.once('drain', res));
+            }
             ff.stdin.end();
-          });
-          return yield* Effect.promise(() => ff.finished);
+          })();
+          const r = yield* this.renderToCache(target, {
+            range,
+            theme: o.theme,
+            scale: o.scale ?? 1,
+            quality: fast ? 80 : 95,
+            workers: o.workers ?? 3,
+            onFrame: o.onFrame,
+            onFile: (k, f) => {
+              files[k] = f;
+              wake?.();
+            },
+          }).pipe(
+            Effect.tapError(() =>
+              Effect.sync(() => {
+                failed = true;
+                wake?.();
+              }),
+            ),
+          );
+          yield* attempt('encode', () => diag.span('render.encode', () => feed));
+          return { r, encoded: yield* Effect.promise(() => ff.finished) };
         }),
       );
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });

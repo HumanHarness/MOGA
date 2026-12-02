@@ -21,6 +21,7 @@
 //                                                            again); hidden layers stay hidden either way
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
+import * as diag from './diag.ts';
 
 type Msg = {
   type: string;
@@ -184,7 +185,7 @@ async function handle(m: Msg) {
       if (at === null) return reply({ type: 'ended' });
       t = at;
       applySolo();
-      reply({ type: 'time', t: at });
+      diag.span('host.time', () => reply({ type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {
     t = window.MOGA.pause();
