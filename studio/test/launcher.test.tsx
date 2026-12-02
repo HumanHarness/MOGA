@@ -49,9 +49,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     expect(app.shows('id:timeline')).toBe(false);
     await app.screenshot(out(`launcher-simple-studio-${colorScheme}`));
-    // back to it from the projects panel: confirmed once, the look stays in Settings
-    await app.press('id:rail-projects');
-    await app.press('id:project-launcher');
+    // back to it from the rail's 全部工程: confirmed once, the look stays in Settings
+    await app.press('id:rail-home');
     await app.waitFor('id:launch-recent');
     expect(app.shows('id:launch-look')).toBe(false);
   }, 90000);

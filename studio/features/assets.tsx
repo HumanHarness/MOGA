@@ -9,8 +9,9 @@ import { Empty } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
 import { IconButton } from '../ui/button';
-import { Picker } from '../ui/select';
+import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
+import { base64 } from '../file-url';
 import { draftSkill, dragging, examples, info, mention, openTab, playhead, playing, quote, refresh, send, tell, templates, unmention } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide } from '../panels';
@@ -26,6 +27,7 @@ import { SCOPE, where } from './describe';
 import { spot } from '../ui/spot';
 import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
 import { openExport } from './export';
+import { exportProject, packProject } from './projects';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 
@@ -327,11 +329,6 @@ scopeEffect(() => {
   void browse();
 });
 /** Bytes as base64, a chunk at a time (a long argument list would overflow the stack). */
-export function base64(bytes: Uint8Array) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'asset' | 'skill'; name: string; path: string };
 /** What an imported file is, as a reference a message can take along (a skill goes as /name instead). */
@@ -821,12 +818,16 @@ function ItemCard(props: { r: Row; width: number }) {
           role="button"
           onPress={(e) => {
             const k = keyOf(r);
-            // Shift or ⌘ adds it to what is picked; a plain press picks it and opens it to look at or play
+            // Shift or ⌘ adds it to what is picked
             if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+            // a press picks it (a sound plays in place); a double click opens it in a tab, as a row does
+            if (e.clickCount >= 2) {
+              open(r);
+              if (r.kind === 'reference') playing.set(true);
+              return;
+            }
             picked.set([k]);
-            if (sound) return toggleSound(r.name);
-            open(r);
-            if (r.kind === 'reference') playing.set(true);
+            if (sound) toggleSound(r.name);
           }}
           accessibilityLabel={
             plays ? `${on() ? tr('preview.pause') : tr('preview.play')} ${r.title}` : tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })
@@ -936,6 +937,26 @@ function Picked() {
   );
 }
 
+const pickFiles = () => void importPicked().catch((e: Error) => tell(tr('library.import_error', { why: e.message })));
+/** The other ways in, from 添加素材's arrow: files, a folder (a codebase, a Git repository or a website) linked where
+ * it is, or what another project has. */
+function addVia(v: string) {
+  if (v === 'files') return pickFiles();
+  if (v === 'folder') return linking.set(true);
+  if (v === 'project') scope.set('all');
+}
+/** What goes out: the picked compositions (or the one in the preview) as video, or the whole project. */
+function exportVia(v: string) {
+  if (v === 'video')
+    return openExport(
+      pickedRows()
+        .filter((r) => r.kind === 'composition' && !r.project)
+        .map((r) => r.name),
+    );
+  if (v === 'pack') return void packProject();
+  if (v === 'folder') return void exportProject();
+}
+
 export function AssetsPane() {
   // the guide's demo rows count with the project's
   const counts = computed(() => {
@@ -949,7 +970,7 @@ export function AssetsPane() {
   const over = signal(false);
   return (
     <View
-      class={`flex-1 rounded-(--radius-lg) ${over() ? 'bg-primary/10' : ''}`}
+      class="flex-1 rounded-(--radius-lg)"
       // files dropped on the library come in as + brings them: by their bytes (the web) or where they are (the desktops)
       onFileDragEnter={() => over.set(true)}
       onFileDragLeave={() => over.set(false)}
@@ -961,18 +982,44 @@ export function AssetsPane() {
       testID="library-drop"
       ref={spot('library-drop', undefined, { drop: (name, bytes) => void importBytes(name, bytes) })}
     >
-      <View class="flex-row items-center gap-(--space-2) px-(--space-4) pb-(--space-2)">
-        <View class="flex-1">
-          <TextField value={query()} onChange={query.set} label={tr('library.search')} placeholder={tr('library.search_placeholder')} testID="browse-search" />
+      <View class="gap-(--space-2) px-(--space-4) pb-(--space-2)">
+        <TextField value={query()} onChange={query.set} label={tr('library.search')} placeholder={tr('library.search_placeholder')} testID="browse-search" />
+        {/* what comes in and what goes out, each a word and an icon: 添加素材 picks files, its arrow the other ways in */}
+        <View class="flex-row flex-wrap items-center gap-(--space-2)" testID="library-actions">
+          <SplitButton
+            size="sm"
+            label={tr('library.add_assets')}
+            icon="plus"
+            onPress={pickFiles}
+            items={[
+              { value: 'files', title: tr('library.add_files'), icon: 'plus' },
+              { value: 'folder', title: tr('library.add_folder_ref'), icon: 'folder-code' },
+              { value: 'project', title: tr('library.add_from_project'), icon: 'folder-input' },
+            ]}
+            value=""
+            onChange={addVia}
+            menuLabel={tr('library.add_more')}
+            align="start"
+            testID="import"
+            menuTestID="import-more"
+          />
+          <Picker
+            outlined
+            lead="download"
+            label={tr('library.export')}
+            placeholder={tr('library.export')}
+            value={null}
+            items={[
+              { value: 'video', title: tr('library.export_video'), icon: 'film' },
+              { value: 'pack', title: tr('library.export_pack'), icon: 'box' },
+              { value: 'folder', title: tr('library.export_folder'), icon: 'arrow-up' },
+            ]}
+            onChange={exportVia}
+            testID="library-export"
+          />
+          <View class="flex-1" />
+          <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
         </View>
-        <IconButton
-          icon="plus"
-          label={tr('library.import_hint')}
-          onPress={() => void importPicked().catch((e: Error) => tell(tr('library.import_error', { why: e.message })))}
-          testID="import"
-        />
-        <IconButton icon="folder-code" label={tr('library.add_code_hint')} onPress={() => linking.set(!linking())} testID="link-codebase" />
-        <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
       </View>
       {/* which projects: this one, every project (to import from), or what of this one other projects use */}
       <View class="flex-row flex-wrap gap-(--space-2) px-(--space-4) pb-(--space-2)" testID="scopes">
@@ -1121,6 +1168,24 @@ export function AssetsPane() {
           />
         </If>
       </Scroll>
+      {/* files or a folder dragged over: it says what letting go does */}
+      <If when={over()}>
+        <View
+          class="absolute inset-0 items-center justify-center rounded-(--radius-lg) bg-primary/10"
+          style={{ pointerEvents: 'none' }}
+          testID="library-drop-hint"
+        >
+          <View class="max-w-80 items-center gap-(--space-2) rounded-(--radius-xl) bg-primary-container px-(--space-6) py-(--space-5) shadow-lg">
+            <Icon name="download" size={24} tone="on-primary-container" />
+            <Text class="text-center text-(length:--type-title-medium) leading-(--type-title-medium-line) font-medium text-on-primary-container">
+              {tr('library.drop_here')}
+            </Text>
+            <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-on-primary-container">
+              {tr('library.drop_body')}
+            </Text>
+          </View>
+        </View>
+      </If>
     </View>
   );
 }

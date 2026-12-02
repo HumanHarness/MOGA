@@ -33,7 +33,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:card-open-media-media/music.mp3');
     await app.waitFor('label:暂停 music.mp3', { timeout: 5000 });
     await app.press('id:card-open-media-media/music.mp3');
-    // a picture opens in its tab
+    // a picture opens in its tab on a double click
+    await app.press('id:card-open-media-media/coffee.webp');
     await app.press('id:card-open-media-media/coffee.webp');
     await app.waitFor('id:media-image', { timeout: 5000 });
     // 列表 goes back to rows

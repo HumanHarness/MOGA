@@ -32,18 +32,17 @@ export const beginnerTour: { id: string; title: string; steps: TourStep[] } = {
   id: 'beginner',
   title: '第一次用 MOGA',
   steps: [
-    { id: 'projects', target: 'id:rail-projects', title: '打开工程', body: '先点左边的「工程」。', action: 'press', waitFor: 'id:projects', hold: 1500 },
+    { id: 'projects', target: 'id:rail-home', title: '打开工程', body: '先点左上角的「全部工程」。', action: 'press', waitFor: 'id:launch-recent', hold: 1500 },
     {
       id: 'open-project',
-      target: 'id:projects',
+      target: 'id:launch-recent',
       title: '打开工程',
       body: '点一个工程，这个窗口就换到它。',
       after: '片子打开了。',
-      open: 'projects',
       action: 'press',
       waitFor: 'id:stage-ready',
       hold: 2000,
-      recorder: { at: 'id:projects >> label:打开工程 Tobs' },
+      recorder: { at: 'id:launch-recent >> label:打开工程 Tobs' },
     },
     {
       id: 'library',
@@ -54,7 +53,7 @@ export const beginnerTour: { id: string; title: string; steps: TourStep[] } = {
       waitFor: 'id:browser',
       hold: 1500,
     },
-    { id: 'import', target: 'id:import', title: '放进素材', body: '点 + 从电脑里选文件。', open: 'library', action: 'none', hold: 1600 },
+    { id: 'import', target: 'id:import', title: '放进素材', body: '点「添加素材」从电脑里选文件。', open: 'library', action: 'none', hold: 1600 },
     {
       id: 'drop',
       target: 'id:browser',

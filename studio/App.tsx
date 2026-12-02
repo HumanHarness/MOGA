@@ -21,7 +21,6 @@ import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { CommentsPane } from './features/comments';
 import { HistoryPane } from './features/history';
-import { ProjectsPane } from './features/projects';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -68,16 +67,6 @@ import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
 onScope(() => {
-  registerPanel({
-    id: 'projects',
-    get title() {
-      return tr('panel.projects');
-    },
-    icon: 'folder-open',
-    place: 'side',
-    order: 5,
-    render: () => <ProjectsPane />,
-  });
   registerPanel({
     id: 'chat',
     get title() {

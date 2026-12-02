@@ -61,16 +61,6 @@ panel.preview:
   de: 'Vorschau'
   fr: 'Aperçu'
   pt: 'Prévia'
-panel.projects:
-  en: 'Projects'
-  zh: '工程'
-  zh-Hant: '專案'
-  ja: 'プロジェクト'
-  ko: '프로젝트'
-  es: 'Proyectos'
-  de: 'Projekte'
-  fr: 'Projets'
-  pt: 'Projetos'
 panel.timeline:
   en: 'Timeline'
   zh: '时间线'
