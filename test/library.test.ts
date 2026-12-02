@@ -412,3 +412,21 @@ test('show_in_studio points the Studio at a moment without changing the project'
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8')).guide, g.guide);
   await assert.rejects(run('show_in_studio', { guide: 'nope' }));
 });
+
+test('search finds Chinese names by pinyin, media files, and keeps a list of kinds (the Studio palette)', async () => {
+  await run('put_asset', { name: 'heroCard', asset: { description: '首页卡片', type: 'text', props: { text: '你好' } } });
+  fs.mkdirSync(path.join(ctx.project.dir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'media', '背景音乐.mp3'), Buffer.alloc(16));
+  const ids = async (q: string, kind?: unknown) => (await run('search', { q, ...(kind ? { kind } : {}) })).map((h: any) => `${h.kind}:${h.id}`);
+  // as written, by whole pinyin, by initials, two characters (no trigram) and three or more (the index)
+  for (const q of ['卡片', 'kapian', 'kp', 'shouye kapian', 'syk']) assert.ok((await ids(q)).includes('asset:heroCard'), q);
+  assert.ok((await ids('beijing')).includes('media:media/背景音乐.mp3'));
+  assert.ok((await ids('bjyy', 'media')).includes('media:media/背景音乐.mp3'));
+  const mixed = await ids('teaser', ['composition', 'asset']);
+  assert.ok(mixed.includes('composition:teaser'));
+  assert.ok(mixed.every((x: string) => /^(composition|asset):/.test(x)));
+  assert.deepEqual(await ids('zzzzqq'), []);
+  // a change to the project is in the next search (the index is built again)
+  await run('put_asset', { name: 'endTitle', asset: { description: '片尾标题', type: 'text', props: { text: 'bye' } } });
+  assert.ok((await ids('pianwei')).includes('asset:endTitle'));
+});

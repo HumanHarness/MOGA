@@ -6,23 +6,21 @@
 // looked at, what it did field by field and the buttons to keep it or take it back.
 import { computed, effect, signal, Text, View, WebView, type WebViewRef } from 'nsh';
 import { Slider } from 'nsh/base';
-import { Button as Press } from 'nsh/base';
-import { base, type Unit } from '../api';
+import { base, WEB, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, focused, leaf, momentOf, RejectCard, rejecting, unitName, unitState, unitWhat, Verdict } from './review';
+import { changes, focused, leaf, unitName, unitWhat } from './review';
 import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
-const target = computed(() => activeTab()?.compare ?? null);
-const units = computed(() => {
+export const target = computed(() => activeTab()?.compare ?? null);
+export const units = computed(() => {
   const t = target();
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 });
 const unit = computed(() => units().find((u) => u.id === focused()) ?? null);
-const state = computed(() => (unit() ? unitState(unit()!) : null));
 
 type Look = 'side' | 'wipe' | 'onion';
 const look = signal<Look>('side');
@@ -61,11 +59,15 @@ const clock = (t: number) => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
 };
+/** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
+const lengths = { before: signal(Infinity), after: signal(Infinity) };
 /** The words in a frame's corner: which side, at what time, or that it is not there. */
 const sideLabel = (side: 'before' | 'after') => {
   const u = unit();
   const name = side === 'before' ? tr('compare.before') : tr('compare.after');
-  const at = `${name} · ${clock(Math.max(0, playhead() + (side === 'before' ? delta() : 0)))}`;
+  const t = Math.max(0, playhead() + (side === 'before' ? delta() : 0));
+  const end = lengths[side]();
+  const at = t >= end ? `${name} · ${clock(end)} · ${tr('compare.ended')}` : `${name} · ${clock(t)}`;
   if (u?.change === 'added' && side === 'before') return `${at} · ${tr('compare.not_yet', { name: unitName(u) })}`;
   if (u?.change === 'removed' && side === 'after') return `${at} · ${tr('compare.deleted', { name: unitName(u) })}`;
   return at;
@@ -89,43 +91,70 @@ const soloLayers = computed(() => {
 });
 
 /** One version on its own stage page. */
-function Stage(props: { version: string; testID: string; delta?: number }) {
+function Stage(props: { version: string; side: 'before' | 'after'; testID: string; delta?: number }) {
   const t = () => Math.max(0, playhead() + (props.delta ?? 0));
   let web: WebViewRef | null = null;
   const ready = signal(false);
-  const missing = signal(false);
+  /** Why nothing shows yet: still loading, the version has no such thing, or it could not be loaded. */
+  const why = signal<'loading' | 'missing' | 'failed'>('loading');
+  /** The version's length: past its end (a scene deleted, the video shorter) it holds its last frame, not a blank. */
+  const length = () => lengths[props.side]();
+  const at = () => Math.max(0, Math.min(t(), length() - 1 / 30));
+  let tries = 0;
   const post = (m: object) => web?.postMessage(JSON.stringify(m));
   const load = () => {
     const t = target();
     if (!t) return;
     const alone = (scope() === 'alone' && t.asset) || !t.composition;
-    post({
+    const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
+    const n = ++tries;
+    why.set('loading');
+    // the before side changes the element looked at alone: everything else as it is after
+    const only: Record<string, string> = props.side === 'before' && props.version !== 'now' && focused() && t.to ? { unit: focused()!, on: t.to } : {};
+    const msg = {
       type: 'load',
-      ...(alone ? { asset: t.asset } : { composition: t.composition }),
+      ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
+      ...only,
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
-    });
-    // a version without it (an element, a composition that is new) never says loaded
-    setTimeout(() => missing.set(!ready()), 2500);
+    };
+    if (!WEB) post(msg);
+    // on the web the stage's frame has no origin of its own and cannot fetch: the app hands it the version's document,
+    // as the preview does (features/preview.tsx)
+    else
+      void fetch(
+        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...only, ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
+      )
+        .then(async (r) => {
+          const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
+          // the server answers 404 when the version has no such composition or asset
+          if (s.doc) post({ ...msg, ...s });
+          else if (n === tries) why.set(r.status === 404 ? 'missing' : 'failed');
+        })
+        .catch(() => n === tries && why.set('failed'));
+    // slow or stuck: say so, rather than claim the version lacks it
+    setTimeout(() => n === tries && !ready() && why() === 'loading' && why.set('failed'), 10000);
   };
   effect(() => {
     target();
+    if (props.side === 'before') focused();
     scope();
     lang();
     revision();
     ready.set(false);
+    lengths[props.side].set(Infinity);
     load();
   });
   effect(() => post({ type: 'theme', theme: mode() }));
   effect(() => {
-    if (ready()) post({ type: 'frame', t: t() });
+    if (ready()) post({ type: 'frame', t: at() });
   });
   effect(() => {
     if (ready()) post({ type: 'solo', layers: soloLayers(), hidden: [] });
   });
   const message = (data: string) => {
-    let m: { type: string };
+    let m: { type: string; duration?: number; message?: string };
     try {
       m = JSON.parse(data);
     } catch {
@@ -133,11 +162,11 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
     }
     if (m.type === 'hello') load();
     else if (m.type === 'loaded') {
+      lengths[props.side].set(m.duration && m.duration > 0 ? m.duration : Infinity);
       ready.set(true);
-      missing.set(false);
-      post({ type: 'frame', t: t() });
+      post({ type: 'frame', t: at() });
       post({ type: 'solo', layers: soloLayers(), hidden: [] });
-    }
+    } else if (m.type === 'error') why.set((m.message ?? '').includes('not found:') ? 'missing' : 'failed');
   };
   return (
     <View class="absolute inset-0 overflow-hidden bg-surface-container-lowest">
@@ -155,7 +184,7 @@ function Stage(props: { version: string; testID: string; delta?: number }) {
       <If when={!ready()}>
         <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: 'none' }}>
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {missing() ? tr('compare.missing') : tr('common.loading')}
+            {why() === 'missing' ? tr('compare.missing') : why() === 'failed' ? tr('compare.failed') : tr('common.loading')}
           </Text>
         </View>
       </If>
@@ -175,7 +204,7 @@ function Side(props: { label: string; right?: boolean }) {
   );
 }
 
-function Frames(props: { width: number; height: number }) {
+function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
@@ -183,31 +212,31 @@ function Frames(props: { width: number; height: number }) {
     <If
       when={look() !== 'side'}
       else={
-        <View class="flex-row gap-(--space-4)" testID="compare-side">
+        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
           <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+            <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             <Side label={sideLabel('before')} />
           </View>
           <View style={{ width: w(), height: h() }}>
-            <Stage version={target()!.to} testID="stage-after" />
+            <Stage version={target()!.to} side="after" testID="stage-after" />
             <Side label={sideLabel('after')} />
           </View>
         </View>
       }
     >
       <View style={{ width: w(), height: h() }} testID={`compare-${look()}`}>
-        <Stage version={target()!.to} testID="stage-after" />
+        <Stage version={target()!.to} side="after" testID="stage-after" />
         <If
           when={look() === 'wipe'}
           else={
             <View class="absolute inset-0" style={{ opacity: split(), pointerEvents: 'none' }}>
-              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             </View>
           }
         >
           <View class="absolute left-0 top-0 overflow-hidden" style={{ width: Math.round(w() * split()), height: h(), pointerEvents: 'none' }}>
             <View style={{ width: w(), height: h() }}>
-              <Stage version={target()!.from} testID="stage-before" delta={delta()} />
+              <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             </View>
           </View>
           {/* a light core in a dark sleeve: seen on a frame of any colour */}
@@ -239,7 +268,6 @@ function Frames(props: { width: number; height: number }) {
   );
 }
 
-const STRIP_ROW = 28;
 /** A value in a few characters: motion by its presets' names (pop, press), never raw JSON for a list of steps. */
 const short = (v: unknown): string => {
   if (v === undefined) return tr('compare.none');
@@ -251,7 +279,8 @@ const short = (v: unknown): string => {
   return s.length > 14 ? s.slice(0, 13) + '…' : s;
 };
 /** The words on an element's chip: its name and, for one field, the value before and after. */
-function chipText(u: Unit) {
+/** What a change did to an element, in a line: logo · fontSize 160 → 200, sub · 入场 0:00.6 → 0:01.2. */
+export function chipText(u: Unit) {
   if (u.change === 'added') return `${unitName(u)} · ${tr('review.added')}`;
   if (u.change === 'removed') return `${unitName(u)} · ${tr('review.removed')}`;
   if (u.was) return `${unitName(u)} · ${u.was.scene} → ${u.scene}`;
@@ -263,112 +292,33 @@ function chipText(u: Unit) {
     ? `${unitName(u)} · ${leaf(f.path).replace(/^props\./, '')} ${short(f.before)} → ${short(f.after)}`
     : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
-const chipIcon = (u: Unit) => (u.change === 'added' ? 'plus' : u.change === 'removed' ? 'trash' : u.change === 'restyled' ? 'sliders-horizontal' : 'clock');
-const CHIP_MIN = 200;
 
-/** The change on the timeline: a chip for each element it touched, where it is, saying what changed; the playhead
- * runs across them. A change of how it looks and a change of when read differently (sliders, clock). */
-function Strip() {
-  const width = signal(0);
-  const d = computed(() => timeline()?.duration || 1);
-  const placed = computed(() => units().filter((u) => u.start !== undefined && u.end !== undefined && u.composition === target()?.composition));
-  const tint = (u: Unit) =>
-    u.id === focused()
-      ? 'bg-primary'
-      : unitState(u)
-        ? 'bg-surface-container-highest'
-        : u.status === 'added'
-          ? 'bg-good'
-          : u.status === 'removed'
-            ? 'bg-bad'
-            : 'bg-primary-container';
-  const ink = (u: Unit) =>
-    u.id === focused()
-      ? 'text-primary-foreground'
-      : unitState(u)
-        ? 'text-muted-foreground'
-        : u.status === 'added'
-          ? 'text-good-foreground'
-          : u.status === 'removed'
-            ? 'text-bad-foreground'
-            : 'text-on-primary-container';
-  const tone = (u: Unit) =>
-    u.id === focused()
-      ? 'primary-foreground'
-      : unitState(u)
-        ? 'muted-foreground'
-        : u.status === 'added'
-          ? 'good-foreground'
-          : u.status === 'removed'
-            ? 'bad-foreground'
-            : 'on-primary-container';
-  return (
-    <If when={placed().length}>
-      <View class="gap-(--space-1) self-stretch" onLayout={(e) => width.set(e.bounds.size.width)} testID="compare-strip">
-        {placed().map((u) => {
-          const w = Math.max(CHIP_MIN, ((u.end! - u.start!) / d()) * width());
-          const left = Math.max(0, Math.min((u.start! / d()) * width(), width() - w));
-          // the old entrance's mark: on its chip it takes the chip's ink, beside it (another scene) the page's
-          const mark = moved(u) ? Math.max(0, Math.min((u.before!.enter / d()) * width(), width() - 24)) : 0;
-          const onChip = mark >= left && mark + 24 <= left + Math.min(w, width());
-          return (
-            <View style={{ height: STRIP_ROW }}>
-              <Press
-                onPress={() => {
-                  focused.set(u.id);
-                  rejecting.set(false);
-                  playing.set(false);
-                  playhead.set(momentOf(u));
-                }}
-                accessibilityLabel={tr('compare.look', { what: chipText(u) })}
-                class={`absolute top-0 bottom-0 flex-row items-center gap-(--space-1) overflow-hidden rounded-(--radius-sm) px-(--space-2) ${tint(u)}`}
-                style={{ left, width: Math.min(w, width()) }}
-                testID={`bar-${u.id}`}
-              >
-                <Icon name={chipIcon(u)} size={16} tone={tone(u) as never} />
-                <Text class={`flex-1 truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) font-medium ${ink(u)}`}>
-                  {chipText(u)}
-                </Text>
-                {unitState(u) ? <Icon name={unitState(u)!.icon} size={16} tone={tone(u) as never} /> : null}
-              </Press>
-              {/* moved in time: a thin mark under the chip where it came in before */}
-              {moved(u) && Math.abs(u.before!.enter - u.after!.enter) > 0.001 ? (
-                <View
-                  class={`absolute bottom-0 h-1 rounded-(--radius-sm) ${u.id === focused() && onChip ? 'bg-primary-foreground' : 'bg-foreground'}`}
-                  style={{ left: mark, width: 24, pointerEvents: 'none' }}
-                />
-              ) : null}
-            </View>
-          );
-        })}
-      </View>
-    </If>
-  );
-}
-
-/** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
-function Controls() {
+/** How the two versions are looked at: in the review side panel beside the preview, so the frames keep the height. */
+export function CompareControls() {
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
       <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
       <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
       <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-      <If when={look() !== 'side'}>
-        <View class="w-28">
-          <Slider
-            value={split()}
-            min={0}
-            max={1}
-            step={0.01}
-            onChange={({ value }) => split.set(value as number)}
-            accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
-            class="h-8 justify-center"
-            trackClass="h-1 rounded-(--radius-full) bg-muted"
-            rangeClass="rounded-(--radius-full) bg-primary"
-            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-          />
-        </View>
-      </If>
+      {/* the slider keeps its room in side by side too, so the chips and the list under them hold still */}
+      <View class="w-28" style={{ opacity: look() === 'side' ? 0 : 1, pointerEvents: look() === 'side' ? 'none' : 'auto' }}>
+        <If when={look() !== 'side'}>
+          <View class="w-full">
+            <Slider
+              value={split()}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={({ value }) => split.set(value as number)}
+              accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
+              class="h-8 justify-center"
+              trackClass="h-1 rounded-(--radius-full) bg-muted"
+              rangeClass="rounded-(--radius-full) bg-primary"
+              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+            />
+          </View>
+        </If>
+      </View>
       <If when={moved(unit())}>
         <Chip
           label={tr('compare.align_enter')}
@@ -393,45 +343,33 @@ function Controls() {
       <If when={target()?.asset}>
         <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
-      <View class="flex-1" />
-      <If when={unit() && target()}>
-        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-          {unit() ? unitName(unit()!) : ''}
-        </Text>
-        {/* the element can go between two reads while the tab switches to another change: never read it as there */}
-        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        {unit() && target() ? <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled /> : null}
-      </If>
     </View>
   );
 }
 
-/** What the preview shows in a compare tab, in the room the stage would have: the frames get all the height the
- * chips and the controls over the play bar leave. */
+/** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
 export function CompareStage(props: { room: { width: number; height: number } }) {
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    const rows = units().filter((u) => u.start !== undefined && u.composition === target()?.composition).length;
-    const h = Math.max(80, props.room.height - rows * (STRIP_ROW + 4) - 48 - 24);
-    const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
-    const k = Math.max(0, Math.min(w / aw, h / ah));
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
+    // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
+    const H = Math.max(80, props.room.height - 24),
+      W = props.room.width;
+    const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
+    if (look() !== 'side') {
+      const k = fit(W, H);
+      return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
+    }
+    // side by side, or one over the other: whichever gives the two frames more room
+    const row = fit((W - 16) / 2, H),
+      col = fit(W, (H - 16) / 2);
+    const k = Math.max(row, col);
+    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
   });
   return (
     <If when={target()}>
-      <View class="flex-1 justify-end gap-(--space-3) self-stretch" style={{ width: props.room.width }} testID="compare">
-        <View class="flex-1 items-center justify-center">
-          <Frames width={frame().width} height={frame().height} />
-        </View>
-        <Strip />
-        <Controls />
-        <If when={rejecting() && unit() && target()}>
-          {/* not agreeing: the reason floats over the preview from the buttons, taking no room from the frames */}
-          <View class="absolute right-0" style={{ bottom: 48 }}>
-            {unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}
-          </View>
-        </If>
+      <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
+        <Frames width={frame().width} height={frame().height} stacked={frame().stacked} />
       </View>
     </If>
   );

@@ -8,7 +8,10 @@
 //                                                            frame painted, { type: "ended" } at the end
 //   → { type: "pause" }                                      ← { type: "paused", t } the frame it stopped on
 //   → { type: "theme", theme }                               light or dark
-//   → { type: "hit", t, region: { x, y, w, h } }             ← { type: "hit", scene, layers } (composition pixels)
+//   → { type: "hit", t, region: { x, y, w, h }, to? }        ← { type: "hit", scene, layers, boxes } (composition pixels):
+//                                                            the layers drawn in the region at t, and where each is; with
+//                                                            `to`, every layer in it on any frame from t to to (no boxes),
+//                                                            the stage left on the frame it showed
 //   → { type: "pick", x, y, hover? }                        ← { type: "pick", hover, scene, layers: [{ layer, box }] }
 //                                                              every layer under the point, topmost first
 //   → { type: "solo", layer | null, layers?, hidden? }      shows only that layer, or those layers (null / []: all of them
@@ -26,8 +29,13 @@ type Msg = {
   lang?: string;
   /** A commit: the composition or asset as it was then (a change seen before and after). */
   version?: string;
+  /** With `version`: only this element as it was then, in the version `on` (one element before, the rest after). */
+  unit?: string;
+  on?: string;
   theme?: 'light' | 'dark';
   t?: number;
+  /** A hit's last frame: the layers in the region on any frame from `t` to it. */
+  to?: number;
   region?: { x: number; y: number; w: number; h: number };
   x?: number;
   y?: number;
@@ -66,7 +74,7 @@ const visible = (l: HTMLElement) => {
   return b.width > 0 && b.height > 0 && getComputedStyle(l).opacity !== '0' && getComputedStyle(l).visibility !== 'hidden';
 };
 function applySolo() {
-  for (const l of document.querySelectorAll<HTMLElement>('.layer')) {
+  for (const l of document.querySelectorAll<HTMLElement>('[data-layer]')) {
     const name = l.dataset.layer ?? '';
     l.style.visibility = (solo.length && !solo.includes(name)) || hidden.includes(name) ? 'hidden' : '';
   }
@@ -138,9 +146,19 @@ async function handle(m: Msg) {
   if (m.type === 'load') {
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
-    const at = (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') + (m.version ? '&version=' + encodeURIComponent(m.version) : '');
+    const at =
+      (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') +
+      (m.version ? '&version=' + encodeURIComponent(m.version) : '') +
+      (m.version && m.unit && m.on ? '&unit=' + encodeURIComponent(m.unit) + '&on=' + encodeURIComponent(m.on) : '');
     // the web version has no stage server: it sends the document itself
-    const { doc, tokens } = m.doc ? { doc: m.doc, tokens: m.tokens } : await fetch('../api/stage?' + key + at).then((r) => r.json());
+    const { doc, tokens } = m.doc
+      ? { doc: m.doc, tokens: m.tokens }
+      : await fetch('../api/stage?' + key + at).then(async (r) => {
+          const s = await r.json();
+          // 404: the version has no such composition or asset (the compare says so, rather than "could not load")
+          if (!s.doc) throw new Error(r.status === 404 ? 'not found: ' + (s.error || '') : s.error || 'no document');
+          return s;
+        });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
     await window.MOGA.load(doc, tokens);
@@ -174,33 +192,53 @@ async function handle(m: Msg) {
     const layers: { layer: string; box: { x: number; y: number; w: number; h: number } }[] = [];
     let scene = '';
     for (const el of document.elementsFromPoint(m.x * k, m.y * k)) {
-      const l = (el as HTMLElement).closest<HTMLElement>('.layer');
+      const l = (el as HTMLElement).closest<HTMLElement>('[data-layer]');
       if (!l?.dataset.layer || layers.some((x) => x.layer === l.dataset.layer) || !visible(l)) continue;
-      scene ||= l.closest<HTMLElement>('.scene')?.dataset.scene ?? '';
+      scene ||= l.closest<HTMLElement>('[data-scene]')?.dataset.scene ?? '';
       const b = l.getBoundingClientRect();
       layers.push({ layer: l.dataset.layer, box: { x: b.left / k, y: b.top / k, w: b.width / k, h: b.height / k } });
     }
     reply({ type: 'pick', hover: !!m.hover, scene, layers });
   } else if (m.type === 'hit' && m.region) {
-    if (typeof m.t === 'number') window.renderFrame((t = m.t));
-    const k = innerWidth / window.MOGA.compiled.meta.width;
     const r = m.region;
-    const layers: string[] = [];
-    let scene = '';
-    for (const el of document.querySelectorAll<HTMLElement>('.scene')) {
-      if (el.style.display === 'none') continue;
-      scene = el.dataset.scene || scene;
-      for (const l of el.querySelectorAll<HTMLElement>('.layer')) {
-        const b = l.getBoundingClientRect();
-        if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
-        const x = b.left / k,
-          y = b.top / k,
-          w = b.width / k,
-          h = b.height / k;
-        if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) layers.push(l.dataset.layer);
+    const k = innerWidth / window.MOGA.compiled.meta.width;
+    type Box = { x: number; y: number; w: number; h: number };
+    /** The layers drawn in the region on the frame shown now, each with its box. */
+    const inRegion = () => {
+      const boxes: Record<string, Box> = {};
+      let scene = '';
+      for (const el of document.querySelectorAll<HTMLElement>('[data-scene]')) {
+        if (el.style.display === 'none') continue;
+        scene = el.dataset.scene || scene;
+        for (const l of el.querySelectorAll<HTMLElement>('[data-layer]')) {
+          const b = l.getBoundingClientRect();
+          if (!b.width || !b.height || getComputedStyle(l).opacity === '0') continue;
+          const x = b.left / k,
+            y = b.top / k,
+            w = b.width / k,
+            h = b.height / k;
+          if (x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y && l.dataset.layer) boxes[l.dataset.layer] ??= { x, y, w, h };
+        }
       }
+      return { scene, boxes };
+    };
+    if (typeof m.t === 'number' && typeof m.to === 'number' && m.to > m.t) {
+      // a stretch: every frame of it, then back to the frame on screen
+      const step = 1 / (window.MOGA.compiled.meta.fps || 30);
+      const seen = new Set<string>();
+      let first = '';
+      for (let at = m.t; at <= m.to + 1e-6; at += step) {
+        window.renderFrame(at);
+        const { scene, boxes } = inRegion();
+        first ||= scene;
+        for (const l of Object.keys(boxes)) seen.add(l);
+      }
+      window.renderFrame(t);
+      return reply({ type: 'hit', scene: first, layers: [...seen], boxes: {} });
     }
-    reply({ type: 'hit', scene, layers: [...new Set(layers)] });
+    if (typeof m.t === 'number') window.renderFrame((t = m.t));
+    const { scene, boxes } = inRegion();
+    reply({ type: 'hit', scene, layers: Object.keys(boxes), boxes });
   }
 }
 addEventListener('message', (e) => {

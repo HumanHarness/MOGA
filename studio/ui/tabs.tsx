@@ -28,7 +28,8 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
 }
 
 /** M3 segmented buttons, for a filter or a mode inside a pane. */
-export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void }) {
+/** testID: each segment is `<testID>-<value>` (default `segment`), so two in one view stay apart. */
+export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void; testID?: string }) {
   return (
     <View class="h-8 flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)">
       {props.items.map((it) => (
@@ -36,7 +37,7 @@ export function Segmented<T extends string>(props: { value: T; items: { value: T
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
           accessibilityLabel={it.label}
-          testID={`segment-${it.value}`}
+          testID={`${props.testID ?? 'segment'}-${it.value}`}
           class="group justify-center rounded-(--radius-full) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container"
         >
           <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">

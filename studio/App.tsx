@@ -6,6 +6,7 @@
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import { Head } from 'nsh/web';
 import { area, bodies, follow, parts, Panel, PanelBody, PanelHeader, windowSize } from './ui/panel';
 import { Icon } from './ui/icon';
 import { SPRING } from './ui/motion';
@@ -37,13 +38,15 @@ import {
   type Stack,
   type Target,
 } from './panels';
-import { error, loadChats, loadProject, mode, notice, type Notice } from './store';
-import { projectId } from './api';
+import { error, info, launching, loadChats, loadProject, mode, notice, type Notice } from './store';
+import { projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
+import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
+import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
 import { t as tr } from 'nsh/i18n';
@@ -97,6 +100,16 @@ registerPanel({
   place: 'side',
   order: 30,
   render: () => <HistoryPane />,
+});
+registerPanel({
+  id: EXPORTS,
+  get title() {
+    return tr('panel.exports');
+  },
+  icon: 'download',
+  place: 'side',
+  order: 35,
+  render: () => <ExportsPane />,
 });
 registerPanel({
   id: PREVIEW,
@@ -326,6 +339,9 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      <ExportDialog />
+      {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
+      <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
       <ChangelogDialog />
@@ -388,8 +404,16 @@ function Snackbar() {
   );
 }
 
+/** The window's title (the browser tab's, on the web): the open project's name, or MOGA on the start screen. */
+const windowTitle = () => {
+  const name = launching() ? '' : info()?.name;
+  return name ? `${name} · MOGA` : WEB ? 'MOGA · 在浏览器里试用' : 'MOGA';
+};
+
 mount(() => (
-  <Window id="main" title="MOGA" defaultSize={{ width: 1440, height: 900 }}>
+  <Window id="main" title={windowTitle()} defaultSize={{ width: 1440, height: 900 }}>
+    {/* on the web the window is the browser tab: its title */}
+    <Head title={windowTitle()} />
     <App />
   </Window>
 ));

@@ -24,7 +24,7 @@ import {
   quote,
   refresh,
   replyNote,
-  resolveNote,
+  settleNote,
   reviewNote,
   selection,
   send,
@@ -298,9 +298,29 @@ function NoteCard() {
             </View>
           </If>
         </If>
+        {/* a person's own feedback: they say when it is handled, and can take that back */}
         <If when={!judge() && note()!.status === 'open'}>
           <View class="flex-row justify-end">
-            <Button label={tr('timeline.resolve')} icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+            <Button
+              label={tr('comments.resolve')}
+              icon="check-check"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'resolved')}
+              testID="resolve-note"
+            />
+          </View>
+        </If>
+        <If when={!judge() && note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+          <View class="flex-row justify-end">
+            <Button
+              label={tr('comments.reopen')}
+              icon="rotate-ccw-clock"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'open')}
+              testID="reopen-note"
+            />
           </View>
         </If>
       </View>
@@ -480,7 +500,7 @@ function brushEnd() {
 const brushed = (track?: number) => {
   const s = selection();
   const t = track === undefined ? undefined : timeline()?.tracks[track];
-  return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+  return !!t && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
 let scrubFrom = { x: 0, page: 0 };
@@ -727,8 +747,13 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
   const good = e.verdict === 'good';
   return (
     <Press
-      onPress={() => seek(props.it.t)}
-      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
+      onPress={() => {
+        // a mark is a note too (the same record): its card says when it is handled
+        if (timeline()?.notes.some((n) => n.id === e.id)) focused.set(e.id);
+        seek(props.it.t);
+      }}
+      selected={focused() === e.id}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${e.status === 'resolved' ? 'opacity-50' : ''} ${props.class}`}
       style={props.style}
       accessibilityLabel={tr('timeline.note_label', { who: good ? tr('common.good_example') : tr('common.bad_example'), text: e.note })}
       testID={`verdict-${e.id}`}
@@ -850,6 +875,12 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
+  // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
+  if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {
+    const from = s.from ?? s.t ?? 0,
+      to = s.to ?? from;
+    return p.start === undefined || p.end === undefined || (p.start <= to + 1e-3 && p.end >= from - 1e-3);
+  }
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
@@ -982,6 +1013,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             onMouseEnter={() => hoverPart.set(p)}
             onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
           >
+            {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
+            <If when={picked(p)}>
+              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+            </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
               <View
@@ -1124,10 +1159,12 @@ export function TimelinePanel() {
   // a mark that is listed as a note (an agreed finding) is not listed again as an example
   const marks = computed(() => {
     const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
-    return (tl()?.examples ?? []).filter((e) => !said.has(e.id));
+    return (tl()?.examples ?? []).filter((e) => !said.has(e.id) && (showResolved() || e.status !== 'resolved'));
   });
   const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
-  const settled = computed(() => notes().filter((n) => !live(n)).length);
+  const settled = computed(
+    () => notes().filter((n) => !live(n)).length + (tl()?.examples ?? []).filter((e) => e.status === 'resolved' && !notes().some((n) => n.id === e.id)).length,
+  );
   const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
   const feed = computed<FeedItem[]>(() => {
     const t = tl();

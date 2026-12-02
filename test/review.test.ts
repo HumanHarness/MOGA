@@ -118,6 +118,20 @@ test('the stage can paint a version as it was', async () => {
   assert.ok(then.assets && Object.keys(then.assets).length, 'with the assets of that version');
 });
 
+test('one element before, the rest after: a change compared element by element', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 210 } }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.3 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const was = stageDocAt(ctx.project, from, { composition: 'teaser' });
+  const only = stageDocAt(ctx.project, from, { composition: 'teaser', only: { unit: 'c:teaser/endcard/logo', on: to } });
+  const get = (d: typeof only, scene: string, id: string) => d.scenes!.find((s) => s.id === scene)!.layers!.find((l) => l.id === id)!.props;
+  assert.equal(get(only, 'endcard', 'logo')?.fontSize, get(was, 'endcard', 'logo')?.fontSize, 'the element looked at as it was');
+  assert.equal(get(only, first.id, a)?.opacity, 0.3, 'everything else as it is after');
+});
+
 test('each change says what kind it is: restyled, or retimed with where it comes in before and after', async () => {
   const from = (await run('history', { limit: 1 }))[0].id;
   const scenes = doc().scenes!;
@@ -171,4 +185,40 @@ test('a layer taken from one scene to another is one move, compared across scene
     order,
   );
   assert.ok(!doc().scenes![j]!.layers!.some((l) => l.id === 'logo'));
+});
+
+test("an agent outside MOGA's conversations: its run of commits is one batch to review, until anyone else changes something", async () => {
+  const outside = { ...createContext(ctx.project.dir), surface: 'mcp' as const, client: 'claude-code', session: 'sA' };
+  const other = { ...createContext(ctx.project.dir), surface: 'mcp' as const, client: 'cursor', session: 'sB' };
+  // everything before is decided, so only what follows waits
+  for (const b of await run('pending_changes', {})) await run('review_change', { from: b.from, to: b.to, decision: 'accept' });
+  assert.deepEqual(await run('pending_changes', {}), []);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 190 } }, outside);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'url', props: { fontSize: 28 } }, outside);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { y: 470 } }); // the person
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'url', props: { fontSize: 32 } }, other);
+  const b = await run('pending_changes', {});
+  assert.equal(b.length, 2);
+  assert.equal(b[0].client, 'cursor', 'newest first');
+  // two layers; url was changed again since by the other agent, so only the logo still waits on this batch
+  assert.equal(b[1].units, 2);
+  assert.deepEqual(
+    b[1].pending.map((u: { id: string }) => u.id),
+    ['c:teaser/endcard/logo'],
+  );
+  assert.equal(b[1].client, 'claude-code');
+  assert.equal(b[1].surface, 'mcp');
+  const later = await run('changes', { from: b[1].from, to: b[1].to });
+  assert.equal(later.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/url').now, 'moved');
+  await run('review_change', { from: b[0].from, to: b[0].to, decision: 'accept' });
+  assert.deepEqual(
+    (await run('pending_changes', {})).map((x: { client?: string }) => x.client),
+    ['claude-code'],
+  );
+  // kept from the history, one step at a time: it counts in the batch too
+  const [left] = await run('pending_changes', {});
+  await run('review_change', { commit: left.commits[0], decision: 'accept' });
+  assert.deepEqual(await run('pending_changes', {}), []);
+  outside.renderer.close();
+  other.renderer.close();
 });

@@ -147,6 +147,8 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     v: CACHE_VERSION,
     code: stageCodeHash(),
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
+    // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
+    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.scenes.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
@@ -275,6 +277,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         ]) as Encoder;
         let stderr = '';
         ff.stderr.on('data', (d) => (stderr += d));
+        // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
+        ff.stdin.on('error', () => {});
         ff.finished = new Promise((r) => ff.on('close', (code) => r({ code, stderr })));
         return ff;
       }),

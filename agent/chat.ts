@@ -73,6 +73,10 @@ export type Message = {
   engine?: EngineId;
   model?: string;
   tools?: ToolCall[];
+  /** What the model thought, each at the length of the text and the number of tools that came before it. */
+  thinking?: { text: string; at: number; tools: number }[];
+  /** Once done: tokens in and out, and how long the reply took (ms). */
+  usage?: { input?: number; output?: number; ms?: number };
   /** What the agent asked the person before doing something their settings do not allow by themselves; `allow` once answered. */
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
@@ -383,11 +387,15 @@ When the person says something is good or bad, record it with mark_example (scop
             }),
         },
         (e) => {
-          // what a model call used goes to the usage ledger, not into the conversation
-          if (e.kind === 'usage')
+          // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
+          if (e.kind === 'usage') {
+            const u = reply.usage ?? {};
+            reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
             return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+          }
           if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
-          else if (e.kind === 'tool') reply.tools!.push(e.call);
+          else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
+          else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
           live.events.push(e);
           tell();
           flush();
@@ -395,8 +403,10 @@ When the person says something is good or bad, record it with mark_example (scop
       )
       .then((r: TurnResult) => {
         reply.text = r.text || reply.text;
-        reply.tools = r.tools;
+        // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
+        reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
         reply.status = 'done';
+        reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
         if (r.model) reply.model = r.model;
         if (r.session) c.session = r.session;
       })
@@ -432,6 +442,11 @@ When the person says something is good or bad, record it with mark_example (scop
               writer.write({ type: 'text-start', id: tid });
               writer.write({ type: 'text-delta', id: tid, delta: e.text });
               writer.write({ type: 'text-end', id: tid });
+            } else if (e.kind === 'thinking') {
+              const rid = `${live.reply}-r${n++}`;
+              writer.write({ type: 'reasoning-start', id: rid });
+              writer.write({ type: 'reasoning-delta', id: rid, delta: e.text });
+              writer.write({ type: 'reasoning-end', id: rid });
             } else if (e.kind === 'ask') {
               writer.write({ type: 'data-ask', id: e.ask.id, data: e.ask });
             } else if (e.kind === 'answered') {

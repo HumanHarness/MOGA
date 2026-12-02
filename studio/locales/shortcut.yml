@@ -73,3 +73,6 @@ shortcut.zoom_in:
 shortcut.zoom_out:
   en: 'Zoom timeline out'
   zh: '时间线缩小'
+shortcut.palette:
+  en: 'Search (assets, compositions, panels, settings)'
+  zh: '搜索（素材、合成、面板、设置）'

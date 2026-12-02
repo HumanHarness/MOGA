@@ -25,9 +25,6 @@ format.height:
 format.height_label:
   en: 'Height (pixels)'
   zh: '高（像素）'
-format.landscape:
-  en: 'Landscape 1920×1080'
-  zh: '横屏 1920×1080'
 format.name:
   en: 'Name'
   zh: '名字'
@@ -40,18 +37,12 @@ format.name_placeholder:
 format.new:
   en: 'New composition'
   zh: '新建合成'
-format.portrait:
-  en: 'Portrait 1080×1920'
-  zh: '竖屏 1080×1920'
 format.save:
   en: 'Save'
   zh: '保存'
 format.size:
   en: 'Size'
   zh: '画幅'
-format.square:
-  en: 'Square 1080×1080'
-  zh: '方形 1080×1080'
 format.title:
   en: 'Size and frame rate'
   zh: '画幅和帧率'
@@ -64,3 +55,18 @@ format.width:
 format.width_label:
   en: 'Width (pixels)'
   zh: '宽（像素）'
+format.swap:
+  en: 'Swap'
+  zh: '横竖互换'
+format.fps_label:
+  en: 'Frames per second'
+  zh: '每秒帧数'
+format.summary_wide:
+  en: '%{size} · %{ratio} landscape'
+  zh: '%{size} · %{ratio} 横屏'
+format.summary_tall:
+  en: '%{size} · %{ratio} vertical'
+  zh: '%{size} · %{ratio} 竖屏'
+format.summary_square:
+  en: '%{size} · %{ratio} square'
+  zh: '%{size} · %{ratio} 方形'

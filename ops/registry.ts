@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
-import { MG, applyPatch, type Project, type Target } from './project.ts';
+import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -15,7 +15,7 @@ import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, 
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
@@ -37,6 +37,11 @@ import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
+import { matching } from './search-index.ts';
+import { textScore } from './search-text.ts';
+
+/** What search finds. */
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -66,9 +71,29 @@ function allCases(ctx: Context): Case[] {
 function evenSides(i: { width?: number; height?: number }) {
   for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
 }
+/** A size from a named format (and an orientation that turns it), else width × height as given, else the fallback. */
+function formatSize(i: { format?: string; orientation?: string; width?: number; height?: number }, fallback: { width: number; height: number }) {
+  const f = i.format ? MG.FORMATS[i.format] : undefined;
+  if (i.format && !f) throw new Error(`unknown format "${i.format}" (${Object.keys(MG.FORMATS).join(', ')})`);
+  let width = i.width ?? f?.width ?? fallback.width,
+    height = i.height ?? f?.height ?? fallback.height;
+  if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
+  return { width, height };
+}
 const S = {
   side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second: 24, 25, 30, 50 or 60' },
+  format: {
+    type: 'string',
+    enum: Object.keys(MG.FORMATS),
+    description:
+      'A named size: ' +
+      Object.entries(MG.FORMATS)
+        .map(([k, f]) => `${k} = ${f.label}`)
+        .join('; ') +
+      '. width / height given too win.',
+  },
+  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
+  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
@@ -266,7 +291,8 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
   // a new name starts from an empty document (put_composition creates)
   const draft: Doc = ctx.project.list('compositions').includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { scenes: [] };
   const next = fn(draft) || draft;
-  MG.compile({ ...next, assets: ctx.project.assets() }, ctx.project.tokens()); // throws on a broken doc
+  // throws on a broken doc, or one that nests itself (through the compositions it nests)
+  MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
 }
 /**
@@ -337,6 +363,7 @@ export const OPERATIONS: Operation[] = [
           width: c.meta.width,
           height: c.meta.height,
           fps: c.meta.fps,
+          nests: MG.nestedNames(c.doc),
           openNotes: notesOf(ctx.project, n).filter((x) => x.status !== 'resolved' && !(x as { mark?: boolean }).mark).length,
         };
       }),
@@ -394,7 +421,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'list_compositions',
     fr: 'FR1',
-    description: 'List compositions with title, duration and open review notes.',
+    description: 'List compositions with title, duration, size (width × height, fps), the compositions each nests, and open review notes.',
     input: { type: 'object', properties: {} },
     run: async (ctx) => ((await OPS.info.run(ctx, {})) as { compositions: unknown[] }).compositions,
   },
@@ -539,17 +566,19 @@ export const OPERATIONS: Operation[] = [
     name: 'new_composition',
     fr: 'FR1',
     description:
-      'Start an empty composition with its format: size in pixels (1920x1080 landscape, 1080x1920 vertical, 1080x1080 square, 3840x2160 4K) and frame rate (24, 25, 30, 50, 60). The format sets how the preview steps and what render writes. One empty scene of `duration` seconds to start from.',
+      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. One empty scene of `duration` seconds to start from. Nest it in another composition with nest_composition.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['name', 'width', 'height', 'fps'],
+      required: ['name'],
       properties: {
         name: S.name,
         title: { type: 'string' },
+        format: S.format,
+        orientation: S.orientation,
         width: S.side,
         height: S.side,
-        fps: S.fps,
+        fps: { ...S.fps, default: 30 },
         duration: { type: 'number', exclusiveMinimum: 0, maximum: 3600, default: 5 },
         theme: { enum: ['light', 'dark'], default: 'light' },
       },
@@ -557,10 +586,11 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (ctx, i) => {
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
-      evenSides(i);
+      const size = formatSize(i, { width: 1920, height: 1080 });
+      evenSides(size);
       const doc = mutateComposition(ctx, i.name, () => ({
         version: 1,
-        meta: { ...(i.title ? { title: i.title } : {}), width: i.width, height: i.height, fps: i.fps, theme: i.theme ?? 'light' },
+        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, theme: i.theme ?? 'light' },
         scenes: [{ id: 'scene-1', start: 0, end: i.duration ?? 5, layers: [] }],
       }));
       return { name: i.name, meta: doc.meta };
@@ -570,16 +600,76 @@ export const OPERATIONS: Operation[] = [
     name: 'set_format',
     fr: 'FR1',
     description:
-      "Change a composition's size (width, height in pixels) or frame rate. Times stay in seconds, so scenes keep their length; frames are counted at the new rate.",
+      "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so scenes keep their length; frames are counted at the new rate. Layers keep their pixel positions: move them for the new frame.",
     mutates: true,
-    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, width: S.side, height: S.side, fps: S.fps } },
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: { composition: S.composition, format: S.format, orientation: S.orientation, width: S.side, height: S.side, fps: S.fps },
+    },
     positional: ['composition'],
     run: (ctx, i) => {
-      evenSides(i);
+      const cur = ctx.project.compiled({ composition: i.composition }).meta;
+      const size = formatSize(i, { width: cur.width, height: cur.height });
+      evenSides(size);
       const doc = mutateComposition(ctx, i.composition, (d) => {
-        d.meta = { ...d.meta, ...(i.width ? { width: i.width } : {}), ...(i.height ? { height: i.height } : {}), ...(i.fps ? { fps: i.fps } : {}) };
+        d.meta = { ...d.meta, ...size, ...(i.fps ? { fps: i.fps } : {}) };
       });
       return { composition: i.composition, meta: doc.meta };
+    },
+  },
+  {
+    name: 'nest_composition',
+    fr: 'FR1',
+    description:
+      'Place one composition inside another as a layer (a precomp, as in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, scenes and camera and plays from the layer\'s `start` (scene seconds) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any layer), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The layer is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'nested'],
+      properties: {
+        composition: S.composition,
+        nested: { type: 'string', description: 'The composition to place inside (list_compositions)' },
+        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
+        id: { type: 'string', description: "Layer id (default: the nested composition's name)" },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: "Box width in px (default: the nested composition's width)" },
+        h: { type: 'number', exclusiveMinimum: 0, description: "Box height in px (default: the nested composition's height)" },
+        scale: { type: 'number', exclusiveMinimum: 0 },
+        fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
+        in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the layer's start" },
+        start: { type: 'number', minimum: 0, description: 'Scene seconds it starts playing (held on its first frame before)' },
+        rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
+        loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition', 'nested'],
+    run: (ctx, i) => {
+      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (list_compositions)`);
+      const outer = ctx.project.compiled({ composition: i.composition }).meta;
+      const id = i.id ?? i.nested;
+      const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
+      for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      mutateComposition(ctx, i.composition, (d) => {
+        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
+        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
+        s.layers = s.layers || [];
+        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
+        s.layers.push({ id, type: 'composition', props: props as Layer['props'] });
+      });
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
+      const l = scene.layers.find((x) => x.id === id)!;
+      const n = c.nested![i.nested].meta;
+      return {
+        composition: i.composition,
+        scene: scene.id,
+        layer: id,
+        nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
+        box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
+      };
     },
   },
   {
@@ -1013,6 +1103,22 @@ export const OPERATIONS: Operation[] = [
       }),
   },
   {
+    name: 'set_note_status',
+    fr: 'FR7',
+    description:
+      'A person marks a piece of feedback on a composition (a note or a good / bad mark) handled, or open again: handled ones leave the preview and the timeline unless shown.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition', 'id', 'status'],
+      properties: { composition: S.composition, id: { type: 'string' }, status: { enum: ['open', 'resolved'] } },
+    },
+    run: (ctx, i) =>
+      onNote(ctx, i.composition, i.id, (note) => {
+        note.status = i.status;
+      }),
+  },
+  {
     name: 'reply_note',
     fr: 'FR7',
     description: "Add to a note's thread: a follow-up, a question, or why something was done.",
@@ -1400,18 +1506,21 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag); "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. Best matches first.',
+      'Find anything in the project by words: compositions, assets, reference videos, pictures, sounds and subtitles under media/, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
     input: {
       type: 'object',
       required: ['q'],
       properties: {
         q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
-        kind: { enum: ['composition', 'asset', 'reference', 'example', 'template', 'phrase'] },
+        kind: {
+          anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
+          description: 'One kind, or a list of kinds',
+        },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
     positional: ['q'],
-    run: (ctx, i) => {
+    run: async (ctx, i) => {
       const lib = new Library(ctx.project);
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
@@ -1455,6 +1564,7 @@ export const OPERATIONS: Operation[] = [
           address: r.path,
           detail: `${r.duration} s · ${r.width}×${r.height}`,
         })),
+        ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
         ...lib.examples().map((e) => ({
           kind: 'example',
           id: e.id,
@@ -1476,20 +1586,30 @@ export const OPERATIONS: Operation[] = [
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
       ];
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
+      // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
-        const fields = [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])].map((x) => x.toLowerCase());
         let s = 0;
-        for (const w of terms) {
-          const best = Math.max(...fields.map((f, k) => (f === w ? 4 : f.startsWith(w) ? 3 : f.includes(w) ? (k < 3 ? 2 : 1) : 0)));
-          if (!best) return 0;
-          s += best;
-        }
+        for (const w of terms)
+          s += Math.max(
+            ...fieldsOf(h).map((f, k) => {
+              const v = textScore(f, w);
+              return k >= 3 && v === 2 ? 1 : v;
+            }),
+          );
         return s || 1;
       };
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+      const found = await matching(
+        ctx.project.dir,
+        all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
+        terms,
+      );
       return all
-        .filter((h) => (!i.kind || h.kind === i.kind) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+        .filter((h) => found.has(keyOf(h)))
+        .filter((h) => (!kinds || kinds.has(h.kind)) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
         .map((h) => ({ ...h, score: score(h) }))
-        .filter((h) => h.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, i.limit ?? 20);
     },
@@ -2783,10 +2903,27 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'pin',
+    fr: 'FR4',
+    description:
+      'Freeze a composition as it is now, for a render later: returns a name (<composition>@<n>) that render takes as its composition and that keeps showing this version, whatever is edited after (its assets, translations and tokens too). A render of a pin releases it when it finishes; release=true drops one unused. Pins last while the server runs.',
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: { composition: S.composition, lang: S.lang, release: { type: 'boolean', default: false } },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      if (i.release) return { released: ctx.project.unpin(i.composition) };
+      ctx.project.get('compositions', i.composition); // fails when there is no such composition
+      return { pin: ctx.project.pin(i.composition, i.lang) };
+    },
+  },
+  {
     name: 'render',
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, full size, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). For a quick look use preview.',
+      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
@@ -2797,6 +2934,8 @@ export const OPERATIONS: Operation[] = [
         to: S.time,
         theme: S.theme,
         lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
+        quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+        scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
         background: S.background,
@@ -2806,18 +2945,46 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const all = i.lang === 'all';
       if (all && i.out) throw new Error('out names one file; with lang "all" the videos go to out/<name>-<lang>.mp4');
+      const pinned = ctx.project.isPinned(i.composition);
+      if (all && pinned) throw new Error('a pin is in one language: pin each language and render each pin');
+      const name = Project.unpinned(i.composition);
       const langs: (string | undefined)[] = all ? ctx.project.langs() : [i.lang];
+      // the composition as it is now: edits made while it renders do not change it
+      const pins: string[] = [];
       const items = langs.map((lang) => {
-        const one = { ...i, lang };
+        const composition = pinned ? i.composition : ctx.project.pin(i.composition, lang);
+        pins.push(composition);
+        // a pin is already in its language
+        const one = { ...i, composition, lang: undefined };
         const rg = range(ctx, one);
         const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
-        const suffix = all ? '-' + lang : langSuffix(one);
-        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${i.composition}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
-        return { rg, target: target(one), options: { out, workers: i.workers || 3, theme: i.theme, range: rg } };
+        const pinLang = Project.pinLang(composition);
+        const suffix = pinLang ? '-' + pinLang : '';
+        const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
+        return {
+          rg,
+          target: target(one),
+          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft' },
+        };
       });
+      const release = () => pins.forEach((p) => ctx.project.unpin(p));
       const program = (onFrame?: Progress) => ctx.renderer.videosE(items, onFrame);
-      if (background(ctx, i)) return ctx.renderer.start('render', i, program);
-      const rs = await ctx.renderer.run(program());
+      if (background(ctx, i)) {
+        const job = ctx.renderer.start('render', i, program);
+        const done = (j: { id: string; status: string }) => {
+          if (j.id !== job.id || j.status === 'running') return;
+          ctx.renderer.off('job', done);
+          release();
+        };
+        ctx.renderer.on('job', done);
+        return job;
+      }
+      let rs;
+      try {
+        rs = await ctx.renderer.run(program());
+      } finally {
+        release();
+      }
       const out = rs.map((r, k) => ({
         ...r,
         ...(all ? { lang: langs[k] } : {}),
@@ -3012,6 +3179,55 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
   },
   {
+    name: 'pack_project',
+    fr: 'FR1',
+    description:
+      'Write this project as one .moga file (its folder zipped, all but out/) to out/<name>.moga, to send or to open in MOGA elsewhere: the desktop app or trymoga.app open it with open_pack. Returns the file and its size.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) => {
+      const bytes = projects.packProject(ctx.project.dir);
+      const file = path.join(ctx.outDir, `${ctx.project.name.replace(/[\\/:*?"<>|]/g, '-')}.moga`);
+      fs.mkdirSync(ctx.outDir, { recursive: true });
+      fs.writeFileSync(file, bytes);
+      return { file, bytes: bytes.length };
+    },
+  },
+  {
+    name: 'reveal',
+    fr: 'FR4',
+    description:
+      "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
+    run: (ctx, i) => {
+      const f = path.resolve(ctx.project.dir, i.path);
+      if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
+      const [cmd, args] =
+        process.platform === 'darwin'
+          ? ['open', ['-R', f]]
+          : process.platform === 'win32'
+            ? ['explorer.exe', [`/select,${f}`]]
+            : ['xdg-open', [path.dirname(f)]];
+      spawn(cmd, args, { detached: true, stdio: 'ignore' })
+        .on('error', () => {})
+        .unref();
+      return { path: f };
+    },
+  },
+  {
+    name: 'open_pack',
+    fr: 'FR1',
+    description:
+      'Open a .moga project file (pack_project, from the desktop app or trymoga.app) as a new project in the MOGA home: data is its bytes in base64, or path where it is. name names the copy (default: the name it was packed with; a taken name gets -2). Returns the project; open it in the Studio by its id.',
+    input: {
+      type: 'object',
+      properties: { data: { type: 'string', description: 'The file, base64' }, path: { type: 'string' }, name: { type: 'string', maxLength: 80 } },
+    },
+    run: (_ctx, i) => {
+      if (!i.data && !i.path) throw new Error('give the bytes (data) or where the file is (path)');
+      return projects.openPack(i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path), i.name);
+    },
+  },
+  {
     name: 'new_project',
     fr: 'FR1',
     description:
@@ -3161,6 +3377,14 @@ export const OPERATIONS: Operation[] = [
       const r = stretch(ctx, i);
       return review.changes(ctx.project, r.from, r.to);
     },
+  },
+  {
+    name: 'pending_changes',
+    fr: 'FR1',
+    description:
+      "What agents changed that no one has looked at yet, newest first: each batch is one agent's run of commits (a reply in a MOGA conversation, or an agent connected over MCP or the CLI, named by its program in client) up to anyone else's commit, with from..to for changes and review_change and the units still waiting for a decision. all=true lists decided batches too.",
+    input: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, default: 20 }, all: { type: 'boolean' } } },
+    run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
   },
   {
     name: 'review_change',
@@ -3314,6 +3538,8 @@ function commitOf(ctx: Context, op: string, i: In) {
       kind: ctx.surface === 'mcp' || ctx.surface === 'cli' ? ('agent' as const) : ('person' as const),
       ...(ctx.surface ? { surface: ctx.surface } : {}),
       ...(ctx.by ? { by: ctx.by } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+      ...(ctx.session ? { session: ctx.session } : {}),
     },
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),

@@ -254,3 +254,59 @@ test('the agent asks before what the person has not allowed, and goes on with th
     ENGINES.claude = real;
   }
 });
+
+test('a reply keeps its thoughts and tool calls where they came in the text, streams them in order, and says what it took', async () => {
+  const { createHandler } = await import('../server/http.ts');
+  const { registry } = await import('../ops/registry.ts');
+  const { ENGINES } = await import('../agent/engines.ts');
+  const real = ENGINES.claude;
+  ENGINES.claude = {
+    ...real,
+    available: () => ({ ok: true, detail: 'stub' }),
+    async turn(_i, on) {
+      on({ kind: 'thinking', text: 'look first' });
+      const a = { name: 'still', input: { composition: 'teaser' }, ok: true };
+      on({ kind: 'tool', call: a });
+      on({ kind: 'text', text: 'found it' });
+      const b = { name: 'set_props', ok: true };
+      on({ kind: 'tool', call: b });
+      on({ kind: 'text', text: 'fixed' });
+      const used = { provider: 'anthropic', model: 'stub', input: 20, output: 30, cacheRead: 100, cacheWrite: 0 };
+      on({ kind: 'usage', usage: used, billing: 'subscription' });
+      return { text: 'found it\n\nfixed', tools: [a, b] };
+    },
+  };
+  const server = http.createServer(createHandler(ctxRef.project, { registry, ctx: ctxRef }));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const chat = await run('new_chat', { engine: 'claude' });
+    const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ops/chat_send`, {
+      method: 'POST',
+      body: JSON.stringify({ chat: chat.id, text: '看看', stream: true }),
+    });
+    const kinds = (await res.text())
+      .split('\n')
+      .map((l) => /"type":"(reasoning-start|text-start|tool-input-available)"/.exec(l)?.[1])
+      .filter(Boolean);
+    assert.deepEqual(
+      kinds,
+      ['reasoning-start', 'tool-input-available', 'text-start', 'tool-input-available', 'text-start'],
+      'streamed in the order it happened',
+    );
+    const saved = (await run('get_chat', { id: chat.id })).messages.at(-1);
+    assert.deepEqual(
+      saved.tools.map((t: any) => [t.name, t.at]),
+      [
+        ['still', 0],
+        ['set_props', 'found it'.length],
+      ],
+    );
+    assert.deepEqual(saved.thinking, [{ text: 'look first', at: 0, tools: 0 }]);
+    assert.equal(saved.usage.input, 120);
+    assert.equal(saved.usage.output, 30);
+    assert.ok(saved.usage.ms >= 0, 'how long it took');
+  } finally {
+    server.close();
+    ENGINES.claude = real;
+  }
+});

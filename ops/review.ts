@@ -75,7 +75,12 @@ function assetsAt(p: Project, version: Version): Record<string, Asset> {
 }
 
 /** What the stage paints for a composition or an asset as it was in a version. */
-export function stageDocAt(p: Project, version: Version, target: { composition?: string; asset?: string; lang?: string }): Doc {
+export function stageDocAt(
+  p: Project,
+  version: Version,
+  target: { composition?: string; asset?: string; lang?: string; only?: { unit: string; on: Version } },
+): Doc {
+  if (target.only) return stageDocOnly(p, version, target.only.on, target.only.unit, target);
   if (target.asset) {
     const a = assetsAt(p, version)[target.asset];
     if (!a) throw new Error(`asset "${target.asset}" is not in version ${version}`);
@@ -83,7 +88,35 @@ export function stageDocAt(p: Project, version: Version, target: { composition?:
   }
   const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
   if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
-  return p.stageDocOf(doc, assetsAt(p, version), target.lang);
+  return p.stageDocOf(doc, assetsAt(p, version), target.lang, target.composition);
+}
+
+/** One element before, everything else after: the version `on` with only that element of the change from..on as it
+ * was at `from`. Before and after then differ in that element alone, however much else the change did. An element that
+ * is a whole file (or a file that is new or gone) is the version `from` itself. */
+function stageDocOnly(p: Project, from: Version, on: Version, id: string, target: { composition?: string; asset?: string; lang?: string }): Doc {
+  const plain = { composition: target.composition, asset: target.asset, lang: target.lang };
+  const u = changes(p, from, on).units.find((x) => x.id === id);
+  if (!u || u.fields.some((x) => x.path === '/')) return stageDocAt(p, from, plain);
+  const assets = { ...assetsAt(p, on) };
+  const file = rel('compositions', target.composition || '');
+  let doc = fileAt(p, on, file) as Doc | undefined;
+  const before = fileAt(p, from, u.file);
+  if (u.kind === 'asset' && u.asset) {
+    const a = structuredClone(assets[u.asset]) as unknown;
+    for (const x of u.fields) setAt(a, x.path, valueAt(before, x.path), before);
+    assets[u.asset] = a as Asset;
+  } else if (u.file === file && doc) {
+    doc = structuredClone(doc);
+    for (const x of u.fields) setAt(doc, x.path, valueAt(before, x.path), before);
+  } else return stageDocAt(p, on, plain);
+  if (target.asset) {
+    const a = assets[target.asset];
+    if (!a) throw new Error(`asset "${target.asset}" is not in version ${on}`);
+    return p.assetDoc(target.asset, target.lang, a);
+  }
+  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${on}`);
+  return p.stageDocOf(doc, assets, target.lang);
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -112,9 +145,14 @@ function decisions(p: Project, from: string, to: string): Map<string, Decision> 
   const f = reviewsFile(p);
   const out = new Map<string, Decision>();
   if (!fs.existsSync(f)) return out;
+  // a decision counts on any stretch that shares a commit with the one it was made on: kept in one step of the history,
+  // it is kept in the agent's whole batch too, and the other way round (the latest decision wins)
+  const at = new Map(history.commits(p).map((c, k) => [c.id, k] as const));
+  const ix = (v: string) => (v === 'now' ? Infinity : (at.get(v) ?? -1));
+  const [a, b] = [ix(from), ix(to)];
   for (const l of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
     const d = JSON.parse(l) as Decision;
-    if (d.from === from && d.to === to) out.set(d.unit, d);
+    if ((d.from === from && d.to === to) || (ix(d.from) < b && ix(d.to) > a)) out.set(d.unit, d);
   }
   return out;
 }
@@ -352,7 +390,9 @@ export function rollback(p: Project, from: string, to: Version, ids: string[]) {
 
 /** Records what a person decided about elements of a change. */
 export function record(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], notes: Record<string, string> = {}) {
-  for (const unit of ids) decide(p, { from, to, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
+  // "now" is the version at the time of deciding: a later change is not covered by it
+  const end = to === 'now' ? (history.head(p)?.id ?? to) : to;
+  for (const unit of ids) decide(p, { from, to: end, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
 }
 
 /** Words for an element, for messages and the Studio. */
@@ -362,4 +402,61 @@ export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' |
   if (u.kind === 'composition') return `${u.composition} 整体`;
   if (u.kind === 'asset') return `素材 ${u.asset}`;
   return u.file;
+}
+
+// ---- batches: an agent's run of commits, reviewed as one change (a reply in MOGA's conversation, or what an agent
+// connected over MCP or the CLI did between two things anyone else did)
+export type Batch = {
+  from: string;
+  to: string;
+  at: string;
+  /** Who: in a MOGA conversation (chat and turn), or an agent outside it (its program and surface). */
+  by: { chat: string; message: string } | null;
+  client?: string;
+  surface?: string;
+  /** Its commits and what each said it did, oldest first. */
+  commits: string[];
+  messages: string[];
+  units: number;
+  /** Units no one has decided on yet and still as the agent left them. */
+  pending: Unit[];
+};
+const NOT_WORK = new Set(['undo', 'redo', 'restore', 'review_change', 'start', 'outside', 'snapshot']);
+const keyOf = (a: history.Author) => (a.by ? `turn:${a.by.chat}/${a.by.message}` : a.session ? `session:${a.session}` : `${a.surface ?? ''}:${a.client ?? ''}`);
+/** The agent's batches, newest first: each run of commits by one agent turn or connection, broken by anyone else's. */
+export function batches(p: Project, o: { limit?: number; pending?: boolean } = {}): Batch[] {
+  const all = history.commits(p);
+  const runs: history.Commit[][] = [];
+  for (const c of all) {
+    const work = c.author.kind === 'agent' && !NOT_WORK.has(c.op) && c.changes.length > 0;
+    const last = runs.at(-1);
+    if (!work) {
+      if (last && last.length) runs.push([]);
+      continue;
+    }
+    if (last && last.length && keyOf(last.at(-1)!.author) === keyOf(c.author)) last.push(c);
+    else runs.push([c]);
+  }
+  const out: Batch[] = [];
+  for (const run of runs.filter((r) => r.length && r[0]!.parent).reverse()) {
+    if (out.length >= (o.limit ?? 20)) break;
+    const first = run[0]!,
+      last = run.at(-1)!;
+    const c = changes(p, first.parent!, last.id);
+    const pending = c.units.filter((u) => !u.decision && u.now === 'after');
+    if (o.pending && !pending.length) continue;
+    out.push({
+      from: c.from,
+      to: c.to,
+      at: last.at,
+      by: last.author.by ?? null,
+      ...(last.author.client ? { client: last.author.client } : {}),
+      ...(last.author.surface ? { surface: last.author.surface } : {}),
+      commits: run.map((x) => x.id),
+      messages: run.map((x) => x.message),
+      units: c.units.length,
+      pending,
+    });
+  }
+  return out;
 }

@@ -10,6 +10,7 @@ import { projectById } from '../../ops/projects.ts';
 import { footage, ready } from './media.ts';
 import fs, { written } from './node/fs.ts';
 import type { Context } from '../../ops/context.ts';
+import { stageDocAt } from '../../ops/review.ts';
 import type { registry as Registry } from '../../ops/registry.ts';
 
 export type Wire = { method: string; url: string; headers: Record<string, string>; body?: ArrayBuffer };
@@ -157,7 +158,18 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       const lang = u.searchParams.get('lang') || undefined;
       const asset = u.searchParams.get('asset');
       try {
-        const doc = asset ? p.assetDoc(asset, lang) : p.stageDoc(u.searchParams.get('composition') || '', lang);
+        const composition = u.searchParams.get('composition') || '';
+        // an older version (a commit), for a change before and after (studio/features/compare.tsx)
+        const version = u.searchParams.get('version');
+        // one element of a change before, the rest after (studio/features/compare.tsx)
+        const unit = u.searchParams.get('unit'),
+          on = u.searchParams.get('on');
+        const only = unit && on ? { only: { unit, on } } : {};
+        const doc = version
+          ? stageDocAt(p, version, { ...(asset ? { asset } : { composition }), lang, ...only })
+          : asset
+            ? p.assetDoc(asset, lang)
+            : p.stageDoc(composition, lang);
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ doc: inlineMedia(doc, o.projectDir), tokens: p.tokens() }));
       } catch (e) {

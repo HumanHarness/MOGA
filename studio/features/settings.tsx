@@ -26,6 +26,7 @@ import {
   refresh,
   saveSettings,
   scheme,
+  sendKey,
   setAfterSaying,
   type AfterSaying,
   uiLang,
@@ -194,7 +195,7 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
-type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -205,7 +206,7 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
 ];
-const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
+export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
   id,
   icon,
   get title() {
@@ -356,6 +357,16 @@ function Page(props: { id: Section }) {
               label={tr('settings.engine')}
               outlined
               testID="settings-engine"
+            />
+          </Row>
+          <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
+            <Segmented
+              value={sendKey()}
+              items={[
+                { value: 'enter', label: keymap.label('enter') },
+                { value: 'mod-enter', label: keymap.label('mod+enter') },
+              ]}
+              onChange={(v) => saveSettings({ send: v })}
             />
           </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>

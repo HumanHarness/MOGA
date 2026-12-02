@@ -70,6 +70,9 @@ history.start:
 history.this_tab:
   en: 'This tab'
   zh: '这个标签'
+history.waiting:
+  en: 'Waiting for a look'
+  zh: '待看'
 history.whole_project:
   en: 'Whole project'
   zh: '整个工程'

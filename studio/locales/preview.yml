@@ -112,6 +112,15 @@ preview.set_to:
 preview.solo:
   en: 'Only this'
   zh: '只看这个'
+preview.tab_close:
+  en: 'Close'
+  zh: '关闭'
+preview.tab_close_others:
+  en: 'Close other tabs'
+  zh: '关闭其他标签页'
+preview.tab_close_right:
+  en: 'Close tabs to the right'
+  zh: '关闭右侧标签页'
 preview.tabs_back:
   en: 'Earlier tabs'
   zh: '前面的标签'

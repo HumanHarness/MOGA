@@ -13,3 +13,6 @@ rail.close_settings_hint:
 rail.settings:
   en: 'Settings'
   zh: '设置'
+rail.search:
+  en: 'Search'
+  zh: '搜索'
