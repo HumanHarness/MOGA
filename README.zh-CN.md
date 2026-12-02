@@ -11,10 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://trymoga.app"><b>在浏览器里试用</b></a> ·
+  <a href="#下载"><b>下载 0.1.0</b></a> ·
+  <a href="https://app.trymoga.app">在浏览器里试用</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#在-claude-code-或-codex-里用">MCP</a> ·
   <a href="docs/taste.md">品味如何变成规则</a> ·
+  <a href="#社区">社区</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -30,6 +32,20 @@
 每条宣传视频都从零开始。同样的话要说一遍又一遍（「卡片弹得太厉害」「这里落得太早」），AI 这条改好了，下一条又犯同样的错。
 
 MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
+
+## 下载
+
+**MOGA 0.1.0** 是第一个版本（[更新了什么](https://trymoga.app/changelog#v0.1.0)）。
+
+| 平台              | 下载                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| macOS，Apple 芯片 | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz)（已签名、已公证） |
+| macOS，Intel      | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz)（已签名、已公证）   |
+| Windows x64       | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                       |
+| Linux x64         | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                     |
+| 浏览器            | [app.trymoga.app](https://app.trymoga.app)，不用安装                                                                     |
+
+所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。公测期间打开 app 要输入邀请码；没有邀请码，可以在锁屏上或 [trymoga.app](https://trymoga.app) 加入候补名单。
 
 ## Agent 做视频
 
@@ -385,6 +401,13 @@ golden/                   CI 的基准帧
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
 pnpm check        # push 前：再加渲染测试、场景 CI、无头 Studio 测试
 ```
+
+## 社区
+
+- Discord：[discord.gg/RVgbsjwgs9](https://discord.gg/RVgbsjwgs9)
+- X：[@DoodleBear_Kuma](https://x.com/DoodleBear_Kuma)
+- B 站：[space.bilibili.com/12236936](https://space.bilibili.com/12236936)
+- QQ 群：768722529
 
 ## 许可
 
