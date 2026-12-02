@@ -19,7 +19,7 @@ export type Tone =
   | 'on-tertiary'
   | 'on-tertiary-container';
 
-export function Icon(props: { name: IconName; size?: 16 | 18 | 20 | 24; tone?: Tone }) {
+export function Icon(props: { name: IconName; size?: 14 | 16 | 18 | 20 | 24; tone?: Tone }) {
   const size = props.size ?? 20;
   return <Image src={ICONS[props.name]} style={{ width: size, height: size, tintColor: token(props.tone ?? 'foreground') }} />;
 }

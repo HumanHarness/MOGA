@@ -31,6 +31,7 @@ import {
   saveSettings,
   scheme,
   sendKey,
+  replySteps,
   setAfterSaying,
   type AfterSaying,
 } from '../store';
@@ -335,6 +336,17 @@ function Page(props: { id: Section }) {
                 { value: 'mod-enter', label: keymap.label('mod+enter') },
               ]}
               onChange={(v) => saveSettings({ send: v })}
+            />
+          </Row>
+          <Row title={tr('settings.reply_steps')} body={tr('settings.reply_steps_body')}>
+            <Segmented
+              value={replySteps()}
+              items={[
+                { value: 'card', label: tr('settings.reply_steps_card') },
+                { value: 'line', label: tr('settings.reply_steps_line') },
+              ]}
+              onChange={(v) => saveSettings({ steps: v })}
+              testID="settings-reply-steps"
             />
           </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>
