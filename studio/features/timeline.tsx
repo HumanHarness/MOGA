@@ -404,6 +404,12 @@ export function frameAll() {
   zoom.set(1);
   left.set(0);
 }
+/** The time at the lanes' left edge, and moving it there (as a sideways swipe does), kept inside the video. */
+export const timeLeft = () => left();
+export function panTo(t: number) {
+  const d = duration() || 1;
+  left.set(Math.max(0, Math.min(d - d / zoom(), t)));
+}
 
 // ---- comment mode: press and drag to brush a stretch (WeftCut's marquee, on time only); the preview follows the pointer
 const GAP = 4; // mb-(--space-1) under every lane
@@ -1301,7 +1307,7 @@ export function TimelinePanel() {
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        <View class="relative flex-1" onPinch={pinch}>
+        <View class="relative flex-1" onPinch={pinch} ref={spot('timeline-lanes')}>
           {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
           <View class="flex-row" onWheel={bind(wheel)}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>

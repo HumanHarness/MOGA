@@ -9,9 +9,11 @@ export type Point = { locationX: number; locationY: number; pageX: number; pageY
 /** A view's own drag handlers (its responder's grant, move and release), so the guide's drag runs the same code. */
 export type Drag = { grant: (e: Point) => void; move: (e: Point) => void; release: (e: Point) => void };
 
+/** Keys held through a press (Shift adds a row to what is picked). */
+export type Keys = { shift?: boolean };
 export type Spot = {
   ref: ViewRef;
-  press?: () => void;
+  press?: (keys?: Keys) => void;
   /** A field: what it holds, and the text to put in it. */
   value?: () => string;
   type?: (text: string) => void;
@@ -29,7 +31,7 @@ export const spots = perScope(() => new Map<string, Spot>());
 type Acts = Omit<Spot, 'ref' | 'press'>;
 
 /** A ref that files the view under `id` while it is mounted; `press` reads the control's current action. */
-export function spot(id: string | undefined, press?: () => (() => void) | undefined, acts: Acts = {}) {
+export function spot(id: string | undefined, press?: () => ((keys?: Keys) => void) | undefined, acts: Acts = {}) {
   if (!id) return undefined;
   let mine: Spot | undefined;
   const all = spots();
@@ -37,7 +39,7 @@ export function spot(id: string | undefined, press?: () => (() => void) | undefi
     if (mine && all.get(id) === mine) all.delete(id);
   });
   return (ref: ViewRef) => {
-    mine = { ref, press: press && (() => press()?.()), ...acts };
+    mine = { ref, press: press && ((keys) => press()?.(keys)), ...acts };
     all.set(id, mine);
   };
 }

@@ -51,6 +51,10 @@ export function unregisterPanel(id: string) {
 }
 const def = (id: string) => panels().find((p) => p.id === id);
 
+/** A panel's own guide (features/panel-guides.ts): whether there is one, and playing it. The guide fills these in, so
+ * a header can offer it without depending on the guide. */
+export const panelGuide = { has: (_id: string) => false, start: (_id: string) => {} };
+
 export const PREVIEW = 'preview';
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 export type Stack = { t: 'stack'; id: string; tabs: string[] };

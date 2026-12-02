@@ -18,10 +18,14 @@ type Common = {
   /** Leave this beat out when it is true (already so, or not possible here). */
   skip?: () => boolean;
 };
+/** A touchpad or mouse move, drawn as the hand makes it: two fingertips side by side (swipe), two that spread apart
+ * (pinch), or a mouse beside the pointer with its wheel rolling up or down (wheel). */
+export type Gesture = 'swipe' | 'pinch' | 'wheel';
 export type Beat = Common &
   (
     | { do: 'point'; target: Target }
-    | { do: 'press'; target: Target }
+    /** `shift`: with Shift held, as a person adds to what is picked. */
+    | { do: 'press'; target: Target; shift?: boolean }
     | { do: 'type'; target: Target; text: string | (() => string) }
     /** A menu: the pointer clicks it and the item is picked, as the menu does. */
     | { do: 'choose'; target: Target; value: string | (() => string); item: string | (() => string) }
@@ -31,6 +35,20 @@ export type Beat = Common &
     | { do: 'drop'; target: Target; file: string; bytes: () => Uint8Array }
     /** Waits (the pointer resting on `target`, if any) until `until` holds. */
     | { do: 'wait'; target?: Target; until: () => boolean; timeout?: number }
+    /** A gesture over `target`, from one point to another (fractions of its box; a pinch spreads about `from`). `act`
+     * names it beside the pointer; `make`, called as it starts, returns what it does at each point of it (0…1), the
+     * same change the real gesture makes, so the panel answers as it does to a hand. */
+    | {
+        do: 'gesture';
+        target: Target;
+        gesture: Gesture;
+        /** A wheel's way: up or down (the mouse drawn beside the pointer rolls that way). */
+        wheel?: 'up' | 'down';
+        from: [number, number];
+        to: [number, number];
+        act: () => string;
+        make?: () => ((s: number) => void) | null;
+      }
   );
 
 export type Task = {
@@ -44,7 +62,19 @@ export type Task = {
   yours?: { say: string | (() => string); target: Target; open?: string; done: () => unknown };
   /** Why this task cannot run here, if it cannot (said instead, and the guide goes on). */
   blocked?: () => string | null;
+  /** Put back what the demo changed that the person did not ask for (a search typed, a zoom), once the task ends. */
+  reset?: () => void;
 };
+
+/** A guide: the onboarding, or one panel's (its id is the panel's). `enter` sets up what the demos need (rows to show
+ * that are never saved) and `leave` takes it away again, however the guide ends. */
+export type Guide = { id: string; title: string; tasks: Task[]; panel?: boolean; enter?: () => void; leave?: () => void };
+const GUIDES = new Map<string, Guide>();
+/** Adds a guide (a panel's, from features/panel-guides.ts). */
+export const registerGuide = (g: Guide) => void GUIDES.set(g.id, g);
+/** The guide by name: a panel's id, or the onboarding (onboarding, studio, or anything else). */
+export const guideNamed = (name: string): Guide => GUIDES.get(name) ?? ONBOARDING_GUIDE;
+export const hasGuide = (name: string) => GUIDES.has(name);
 
 const firstFree = (base: string) => {
   const names = new Set((info()?.compositions ?? []).map((c) => c.name));
@@ -242,4 +272,13 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
       yours: { say: () => tr('guide.mention.say7'), target: 'composer-box', open: 'chat', done: answered },
     },
   ],
+};
+const ONBOARDING_GUIDE: Guide = {
+  id: 'onboarding',
+  get title() {
+    return ONBOARDING.title;
+  },
+  get tasks() {
+    return ONBOARDING.tasks;
+  },
 };
