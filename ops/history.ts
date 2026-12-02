@@ -136,6 +136,8 @@ export function record(
   const { tree, bodies } = treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot) return null;
+  // a project copied without its history (an example) starts one here
+  fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   for (const [h, b] of bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }
