@@ -244,7 +244,16 @@ export type Doc = {
    * when the document is handed to the stage (Project.stageDoc); never written to a file.
    */
   precomps?: Record<string, Doc>;
+  /**
+   * The project's own components this document uses (components/<tag>/, ops/components.ts), by tag: their code and
+   * prop types, so the stage draws them wherever it runs. Filled in when the document is handed to the stage; never
+   * written to a file.
+   */
+  components?: Record<string, StageComponent>;
 };
+
+/** A project component as the stage loads it: the module's code, a version of it, and each prop's type and default. */
+export type StageComponent = { code: string; v: string; props: Record<string, { type: string; default?: unknown }> };
 
 export type Token = { type?: string; value: any; dark?: any };
 export type Tokens = Record<string, Token>;
@@ -299,7 +308,7 @@ export type EaseSpec =
 export type Severity = 'error' | 'warn' | 'review';
 export type Issue = { rule: string; severity: Severity; message: string; fix: string; scene?: string; layer?: string; t?: number; [k: string]: unknown };
 
-/** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json). */
+/** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json); a project's own components use the same form. */
 export type PropSchema = {
   type: 'number' | 'string' | 'boolean' | 'array';
   description?: string;
@@ -313,5 +322,12 @@ export type PropSchema = {
   /** Element schema of an array prop (a list of labels marks its items x-m3e-text). */
   items?: { type: string; 'x-m3e-text'?: boolean; 'x-m3e-animatable'?: boolean };
 };
-export type ComponentSchema = { $id: string; title: string; description: string; properties: Record<string, PropSchema> };
+export type ComponentSchema = {
+  $id: string;
+  title: string;
+  description: string;
+  properties: Record<string, PropSchema>;
+  /** project: one of the project's own (components/<tag>/); absent for the kit's. */
+  'x-moga-source'?: 'project';
+};
 export type Components = Record<string, ComponentSchema>;
