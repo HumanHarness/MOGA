@@ -34,13 +34,15 @@ import {
 } from '../store';
 import { noteFocused, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
 // ---- what a change did, loaded once per from..to and again after every decision
-export const changes = signal<Record<string, Changes>>({});
+export const changes = scoped<Record<string, Changes>>({});
 const keyOf = (from: string, to: string) => `${from}..${to}`;
 export async function loadChanges(from: string, to: string) {
+  const w = here();
   const c = await op<Changes>('changes', { from, to }).catch(() => null);
-  if (c) changes.set({ ...changes(), [keyOf(from, to)]: c });
+  if (c) w.run(() => changes.set({ ...changes(), [keyOf(from, to)]: c }));
   return c;
 }
 
@@ -90,10 +92,10 @@ export type CompareTarget = {
   instead?: boolean;
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
-export const focused = signal<string | null>(null);
+export const focused = scoped<string | null>(null);
 /** The compare tab looks at the whole step: every element it changed at once, the before side the whole old version
  * (unchanged parts too, at its own length) and the after side the whole new one. Off, it looks at one element. */
-export const whole = signal(false);
+export const whole = scoped(false);
 /** Where a step's changes lie on each side: from the first changed stretch's start to the last one's end. */
 export function changedSpan(units: Unit[], side: 'before' | 'after') {
   const places = units.map((u) => u[side]).filter((p): p is NonNullable<Unit['before']> => !!p);
@@ -144,13 +146,16 @@ export function openCompare(c: CompareTarget) {
   if (u) return;
   const ready = changes()[keyOf(c.from, c.to)];
   const load = ready ? Promise.resolve(ready) : loadChanges(c.from, c.to);
+  const w = here();
   // the whole step: stop where its first change has landed
-  void load.then((all) => {
-    if (!whole() || focused()) return;
-    const here = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
-    playing.set(false);
-    playhead.set(stepMoment(here));
-  });
+  void load.then((all) =>
+    w.run(() => {
+      if (!whole() || focused()) return;
+      const landed = (all?.units ?? []).filter((x) => !composition || x.composition === composition);
+      playing.set(false);
+      playhead.set(stepMoment(landed));
+    }),
+  );
 }
 
 /** An error's own words, out of the server's JSON when it came wrapped in it. */
@@ -164,13 +169,17 @@ const why = (e: string) => {
 
 // ---- what agents changed that no one has looked at yet, batch by batch (a reply here, or an agent outside over MCP or
 // the CLI), newest first: the stack over the preview, and the queue the compare tab walks through
-export const batches = signal<Batch[]>([]);
+export const batches = scoped<Batch[]>([]);
 /** The first answer about what waits has come (until then, an empty list says nothing). */
-export const pendingLoaded = signal(false);
+export const pendingLoaded = scoped(false);
 export async function loadPending() {
+  const w = here();
   const b = await op<Batch[]>('pending_changes', {}).catch(() => null);
-  if (b) batches.set(b);
-  if (b) pendingLoaded.set(true);
+  if (b)
+    w.run(() => {
+      batches.set(b);
+      pendingLoaded.set(true);
+    });
 }
 const CLIENTS: Record<string, string> = {
   'claude-code': 'Claude Code',
@@ -195,13 +204,17 @@ const batchOf = (from: string, to: string) => batches().find((b) => (b.from === 
 /** A changed stretch made by an agent outside MOGA's conversations: its feedback is a note it reads, not a message. */
 const outside = (from: string, to: string) => !!batchOf(from, to) && !batchOf(from, to)!.by;
 /** Every element still waiting, in the order to look at them: newest batch first, each batch's elements in order. */
-export const queue = computed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
+export const queue = scopedComputed(() => batches().flatMap((b) => b.pending.map((u) => ({ b, u }))));
 /** After a verdict in the compare tab: on to the next element waiting, in this change first, then the next batch. */
 export async function advance(from: string, to: string) {
+  const w = here();
   await loadPending();
-  const here = (changes()[keyOf(from, to)]?.units ?? []).filter(pending);
-  if (here.length) {
-    const u = here[0]!;
+  w.run(() => advanced(from, to));
+}
+function advanced(from: string, to: string) {
+  const left = (changes()[keyOf(from, to)]?.units ?? []).filter(pending);
+  if (left.length) {
+    const u = left[0]!;
     focused.set(u.id);
     whole.set(false);
     rejecting.set(false);
@@ -228,17 +241,19 @@ async function after(from: string, to: string) {
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
+  const w = here();
   const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]);
+  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]));
   // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
   const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
-  if (kept.length) tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) }));
+  if (kept.length) w.run(() => tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) })));
 }
 /** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
 export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
+  const w = here();
   await op('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' });
-  await Promise.all([loadChanges(from, to), loadPending(), refresh()]);
-  tell(tr('review.toast_resolved', { text: clip(f.text) }));
+  await w.run(() => Promise.all([loadChanges(from, to), loadPending(), refresh()]));
+  w.run(() => tell(tr('review.toast_resolved', { text: clip(f.text) })));
 }
 
 // ---- which feedback a change answers: the agent names it on the change; once the change is kept, the person marks it resolved
@@ -283,6 +298,7 @@ export function ForFeedback(props: { u: Unit; from: string; to: string }) {
   );
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
+  const w = here();
   const r = await op<{ notes: Record<string, string> }>('review_change', {
     from,
     to,
@@ -290,21 +306,27 @@ export async function rollback(from: string, to: string, units: Unit[], feedback
     decision: 'rollback',
     ...(feedback ? { feedback } : {}),
   });
-  await after(from, to);
+  await w.run(() => after(from, to));
+  await w.run(() => sendBack(from, to, units, r.notes, feedback));
+}
+async function sendBack(from: string, to: string, units: Unit[], notes: Record<string, string>, feedback?: string) {
+  const w = here();
   const names = units.map(unitName).join(tr('common.list_sep'));
   if (!feedback) return tell(tr('review.toast_rolled_back', { names }));
   // an agent outside reads the project's notes (list_notes): its feedback waits there, no conversation here to send to
   if (outside(from, to)) return tell(tr('review.toast_noted_outside', { names }));
   // the reason goes to the agent with the notes it became, so it tries again from them
   for (const u of units) {
-    const id = r.notes[u.id];
+    const id = notes[u.id];
     if (id && u.composition) mention({ kind: 'note', id, composition: u.composition, label: tr('review.feedback_on', { name: unitName(u) }) });
   }
   error.set('');
   await send(tr('review.send_back_prompt', { names, feedback }));
   // the reason is kept as a note either way; say plainly when the agent did not get it
-  if (error()) tell(tr('review.toast_not_sent', { names, why: why(error()) }));
-  else tell(tr('review.toast_sent', { names }));
+  w.run(() => {
+    if (error()) tell(tr('review.toast_not_sent', { names, why: why(error()) }));
+    else tell(tr('review.toast_sent', { names }));
+  });
 }
 
 // ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
@@ -319,7 +341,7 @@ export function setAutoApprove(on: boolean) {
 }
 // agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
 // when it finishes, in its own card)
-effect(() => {
+scopeEffect(() => {
   if (!autoApprove()) return;
   for (const b of batches()) if (!b.by && b.pending.length) void accept(b.from, b.to, b.pending);
 });
@@ -343,13 +365,16 @@ export function ApprovalPicker() {
 }
 
 /** Not agreeing with an element: its popover is open in the compare tab (a reason is optional). */
-export const rejecting = signal(false);
+export const rejecting = scoped(false);
 /** Agree or not, for one element. Not agreeing opens it before and after, with a popover for the reason. */
 export function Verdict(props: { from: string; to: string; u: Unit; title: string; where?: 'card' | 'focus'; labelled?: boolean }) {
   // the same element has buttons in the reply's card and in the compare tab: each place its own ids
   const id = (what: string) => `${props.where === 'focus' ? 'focus-' : ''}${what}-${props.u.id}`;
   // in the compare tab a verdict moves on to the next element waiting
-  const agree = () => void accept(props.from, props.to, [props.u]).then(() => (props.where === 'focus' ? advance(props.from, props.to) : undefined));
+  const agree = () => {
+    const w = here();
+    void accept(props.from, props.to, [props.u]).then(() => (props.where === 'focus' ? w.run(() => advance(props.from, props.to)) : undefined));
+  };
   const disagree = () => {
     if (props.where !== 'focus') openCompare({ from: props.from, to: props.to, title: props.title, unit: props.u });
     rejecting.set(true);
@@ -393,8 +418,9 @@ export function RejectCard(props: { from: string; to: string; u: Unit }) {
   const back = async () => {
     const t = text().trim();
     done();
+    const w = here();
     await rollback(props.from, props.to, [props.u], t || undefined);
-    await advance(props.from, props.to);
+    await w.run(() => advance(props.from, props.to));
   };
   return (
     <View class="gap-(--space-3) self-stretch rounded-(--radius-lg) bg-surface-container-high px-(--space-4) py-(--space-3)" testID="reject-card">

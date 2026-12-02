@@ -1,7 +1,7 @@
 // Feedback on what a person points at: a component picked on the preview, a block or lane on the timeline, a circled
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
-import { computed, effect, signal, untracked } from 'nsh';
+import { untracked } from 'nsh';
 import { op, type Region, type Timeline } from '../api';
 import {
   active,
@@ -25,9 +25,10 @@ import {
 } from '../store';
 import { t as tr } from 'nsh/i18n';
 import type { IconName } from '../ui/icon';
+import { here, scoped, scopedComputed, scopeEffect } from '../scope';
 
 /** The note open on the timeline, under its lane. */
-export const noteFocused = signal<string | null>(null);
+export const noteFocused = scoped<string | null>(null);
 
 export const seek = (t: number) => {
   playing.set(false);
@@ -104,7 +105,7 @@ export function pickFrame(t = playhead()) {
 }
 
 /** The levels around a selection, from the component out to the whole video: the breadcrumb a person climbs. */
-export const levels = computed(() => {
+export const levels = scopedComputed(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return [];
@@ -139,7 +140,7 @@ export const levels = computed(() => {
 });
 
 /** The stretch a selection is about: its own, or the playhead's frame. */
-export const span = computed(() => {
+export const span = scopedComputed(() => {
   const s = selection();
   if (s?.from !== undefined) return { from: s.from, to: s.to ?? s.from };
   const t = s?.t ?? playhead();
@@ -161,7 +162,7 @@ export function setEnd(end: 'from' | 'to', t: number) {
   seek(v);
 }
 /** When what is picked is on screen: its elements' (or its scene's) time in the film, the band a stretch is chosen in. */
-export const life = computed<{ start: number; end: number } | null>(() => {
+export const life = scopedComputed<{ start: number; end: number } | null>(() => {
   const s = selection();
   const tl = timeline();
   if (!s || !tl) return null;
@@ -172,7 +173,7 @@ export const life = computed<{ start: number; end: number } | null>(() => {
   return sc ? { start: sc.start, end: sc.end } : null;
 });
 /** The stretch in film seconds; on part of an element, its own seconds first ("headline 0.40 – 1.00 s · 片中 2.90 – 3.50 s"). */
-export const spanText = computed(() => {
+export const spanText = scopedComputed(() => {
   const { from, to } = span();
   const s = selection();
   const tl = timeline();
@@ -182,13 +183,13 @@ export const spanText = computed(() => {
 });
 
 // ---- saying something about it
-export const writing = signal<'note' | 'good' | 'bad' | null>(null);
-export const draft = signal('');
+export const writing = scoped<'note' | 'good' | 'bad' | null>(null);
+export const draft = scoped('');
 /** Reusable phrases picked for this mark (ids), and its scores on the library's dimensions. */
-export const picked = signal<string[]>([]);
-export const scores = signal<Record<string, number>>({});
+export const picked = scoped<string[]>([]);
+export const scores = scoped<Record<string, number>>({});
 /** Tags say what the thing is (风格化, 标题动画, 实拍), never how good: how good is a score on a dimension. */
-export const tagged = signal<string[]>([]);
+export const tagged = scoped<string[]>([]);
 const reset = () => {
   writing.set(null);
   draft.set('');
@@ -197,13 +198,13 @@ const reset = () => {
   tagged.set([]);
 };
 // a half-written comment belongs to the tab it was started in
-effect(() => {
+scopeEffect(() => {
   active();
   reset();
 });
 
 /** Phrases to offer while writing: those holding every typed word, else the most used for this verdict; picked ones left out. */
-export const offered = computed(() => {
+export const offered = scopedComputed(() => {
   const w = writing();
   if (!w) return [];
   const words = draft()
@@ -228,7 +229,7 @@ export const pick = (id: string) => {
 };
 
 /** Tags to offer: known ones holding a typed #word (or every typed word), and a new one for a #word nobody used yet. */
-export const offeredTags = computed(() => {
+export const offeredTags = scopedComputed(() => {
   if (!writing()) return [];
   const raw = draft().split(/\s+/).filter(Boolean);
   const hashed = raw.filter((x) => x.startsWith('#') && x.length > 1).map((x) => x.slice(1));
@@ -266,7 +267,7 @@ const said = () =>
 /** A note's words are its own: picked phrases say them for it. */
 const noteText = () => [said(), ...picked().map((id) => phrases().find((p) => p.id === id)?.text ?? '')].filter(Boolean).join('；');
 /** A thumb alone says enough; a note needs words, and a composition to sit on. */
-export const canSubmit = computed(() => {
+export const canSubmit = scopedComputed(() => {
   const w = writing();
   if (w === 'good' || w === 'bad') return true;
   return !!composition() && (!!said() || picked().length > 0);
@@ -281,8 +282,9 @@ export async function create(kind: 'tag' | 'dimension', name: string) {
   if (!n) return;
   if (kind === 'tag') return void tagged.set([...new Set([...tagged(), n])]);
   if (!dimensions().some((d) => d.id === n || d.name === n)) {
-    await op('set_dimension', { id: n.replace(/\s+/g, '-').slice(0, 32), name: n });
-    await refresh();
+    const w = here();
+    await op('set_dimension', { id: n.replace(/\s+/g, '-').slice(0, 32), name: n }, w);
+    await w.run(refresh);
   }
 }
 
@@ -294,15 +296,18 @@ export async function submit(how: AfterSaying = afterSaying()) {
   const text = w === 'note' ? noteText() : said();
   const s = selection() ?? { scope: 'frame' as const, t: +playhead().toFixed(3), label: '' };
   const rating = { scores: scores(), phrases: picked(), tags: tagged() };
+  const at = here();
   if (w === 'note') await addNote({ t: span().from, ...(span().to > span().from ? { to: span().to } : {}), scene: s.scene, layer: s.layer }, text, rating);
   else await markExample(s, w, text, rating);
-  reset();
-  // the card stays open on what is picked, ready for the next thing to say about it
-  if (selection()) writing.set('note');
-  await followUp(text, how);
+  await at.run(() => {
+    reset();
+    // the card stays open on what is picked, ready for the next thing to say about it
+    if (selection()) writing.set('note');
+    return followUp(text, how);
+  });
 }
 // something picked is something to say about: the card opens ready to write, its dimensions and tags in sight
-effect(() => {
+scopeEffect(() => {
   if (selection() && !untracked(writing)) writing.set('note');
 });
 
@@ -322,15 +327,15 @@ export function quoteSelection(s: Selection | null) {
 }
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
-export const solo = signal<string | null>(null);
+export const solo = scoped<string | null>(null);
 /** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
-export const hiddenTracks = signal<string[]>([]);
-export const soloTracks = signal<string[]>([]);
+export const hiddenTracks = scoped<string[]>([]);
+export const soloTracks = scoped<string[]>([]);
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
 export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
 /** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
-export const looking = computed(() => {
+export const looking = scopedComputed(() => {
   const tl = timeline();
   const layersOf = (tracks: string[]) => (tl?.tracks ?? []).filter((t) => tracks.includes(t.track)).flatMap((t) => t.parts.map((p) => p.layer));
   return { layers: [...(solo() ? [solo()!] : []), ...layersOf(soloTracks())], hidden: layersOf(hiddenTracks()) };

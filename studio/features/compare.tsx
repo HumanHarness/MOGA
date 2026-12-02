@@ -12,32 +12,33 @@ import { Chip, ChipGroup } from '../ui/chip';
 import { Icon } from '../ui/icon';
 import { changedSpan, changes, focused, leaf, momentOf, openCompare, stepMoment, unitName, unitWhat, whole } from './review';
 import { t as tr } from 'nsh/i18n';
+import { bind, onScope, perScope, scoped, scopedComputed, scopeEffect } from '../scope';
 
 /** The tab in front is a compare tab. */
-export const comparing = computed(() => activeTab()?.kind === 'compare');
-export const target = computed(() => activeTab()?.compare ?? null);
-export const units = computed(() => {
+export const comparing = scopedComputed(() => activeTab()?.kind === 'compare');
+export const target = scopedComputed(() => activeTab()?.compare ?? null);
+export const units = scopedComputed(() => {
   const t = target();
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 });
-const unit = computed(() => (whole() ? null : (units().find((u) => u.id === focused()) ?? null)));
+const unit = scopedComputed(() => (whole() ? null : (units().find((u) => u.id === focused()) ?? null)));
 /** The step's elements on what the tab shows (its composition, or its asset). */
-const here = computed(() => {
+const stepUnits = scopedComputed(() => {
   const t = target();
   return units().filter((u) => (t?.composition ? u.composition === t.composition : !t?.asset || u.asset === t.asset));
 });
 /** Where the step's changes lie, on each side: drawn on the timeline, and what "align the changes" lines up. */
-export const spans = computed(() => ({ before: changedSpan(here(), 'before'), after: changedSpan(here(), 'after') }));
+export const spans = scopedComputed(() => ({ before: changedSpan(stepUnits(), 'before'), after: changedSpan(stepUnits(), 'after') }));
 /** The compositions the step changed: a step that reached several is looked at one composition at a time. */
-const touched = computed(() => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))]);
+const touched = scopedComputed(() => [...new Set(units().flatMap((u) => (u.composition ? [u.composition] : [])))]);
 
 type Look = 'side' | 'wipe' | 'onion';
-const look = signal<Look>('side');
+const look = scoped<Look>('side');
 /** Where the wipe is (0–1 of the frame from the left), or how much of the old one shows over the new. */
-const split = signal(0.5);
+const split = scoped(0.5);
 /** The whole frame, only the element looked at, or an asset alone. */
-const scope = signal<'frame' | 'solo' | 'alone'>('frame');
-effect(() => {
+const scope = scoped<'frame' | 'solo' | 'alone'>('frame');
+scopeEffect(() => {
   // a new element looked at: back to the whole frame, unless it is an asset seen alone
   focused();
   if (scope() === 'alone' && !target()?.asset) scope.set('frame');
@@ -45,34 +46,34 @@ effect(() => {
 
 /** A change that moved in time is played from each side's own entrance (element), or at the same clock time; a whole
  * step from the start of each side's changes (span), so a stretch that moved or grew starts together on both. */
-const align = signal<'element' | 'clock' | 'span'>('clock');
+const align = scoped<'element' | 'clock' | 'span'>('clock');
 const moved = (u: Unit | null) => !!u && (u.change === 'retimed' || u.change === 'both') && !!u.before && !!u.after;
 // each kind of change has its own way of being compared: the same moment looking different lies one over the other;
 // a move in time, something new or something gone sit side by side, a move played from each side's own entrance
-let applied = '';
-effect(() => {
+const applied = perScope(() => ({ key: '' }));
+scopeEffect(() => {
   const u = unit();
   const t = target();
   // the whole step: side by side, at the same clock time, once per step looked at
   if (whole()) {
     const key = t ? `${t.from}..${t.to}:${t.composition ?? t.asset ?? ''}` : '';
-    if (key === applied) return;
-    applied = key;
+    if (key === applied().key) return;
+    applied().key = key;
     look.set('side');
     align.set('clock');
     if (scope() === 'solo') scope.set('frame');
     return;
   }
   // once per element looked at: a reload of the changes keeps what the person chose since
-  if (!u || u.id === applied) return;
-  applied = u.id;
+  if (!u || u.id === applied().key) return;
+  applied().key = u.id;
   look.set(u.change === 'restyled' ? 'onion' : 'side');
   split.set(0.5);
   // a move in time is seen at one moment where one side has it and the other not yet (or no more)
   align.set('clock');
 });
 /** How much earlier or later the before side plays than the after side. */
-const delta = computed(() => {
+const delta = scopedComputed(() => {
   const u = unit();
   const s = spans();
   if (whole()) return align() === 'span' && s.before && s.after ? s.before.from - s.after.from : 0;
@@ -81,7 +82,7 @@ const delta = computed(() => {
 /** How far the before side's times sit from the playhead's (the timeline draws its changes there). */
 export const beforeShift = () => delta();
 /** The changes start at different times on the two sides: lining them up is worth offering. */
-const shifted = computed(() => {
+const shifted = scopedComputed(() => {
   const s = spans();
   return !!s.before && !!s.after && Math.abs(s.before.from - s.after.from) > 0.001;
 });
@@ -90,10 +91,10 @@ const clock = (t: number) => {
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, '0')}`;
 };
 /** Each side's length: past it, a side holds its last frame (a scene deleted makes the video shorter). */
-const lengths = { before: signal(Infinity), after: signal(Infinity) };
+const lengths = { before: scoped(Infinity), after: scoped(Infinity) };
 // the playhead runs to the end of the longer side (the before side shifted by how it is lined up), so a step that made
 // the video longer or shorter is seen to its end on both
-effect(() => {
+scopeEffect(() => {
   if (!target()) return compareLength.set(0);
   const b = lengths.before(),
     a = lengths.after();
@@ -112,16 +113,17 @@ const sideLabel = (side: 'before' | 'after') => {
   return at;
 };
 
-const html = signal('');
-effect(() => {
+const html = scoped('');
+scopeEffect(() => {
+  const set = html.set;
   fetch(`${base()}/runtime/stage.html`)
     .then((r) => r.text())
-    .then(html.set)
-    .catch(() => html.set(''));
+    .then(set)
+    .catch(() => set(''));
 });
 
 /** The layers to solo: the element looked at, or every layer an asset is used by. */
-const soloLayers = computed(() => {
+const soloLayers = scopedComputed(() => {
   const u = unit();
   if (scope() !== 'solo' || !u) return [];
   if (u.kind === 'layer') return [u.layer!];
@@ -220,7 +222,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
           html={html()}
           baseUrl={`${base()}/runtime/stage.html`}
           scrollable={false}
-          onMessage={(e) => message(e.data)}
+          onMessage={bind((e) => message(e.data))}
           class="absolute inset-0"
           testID={props.testID}
         />
@@ -237,8 +239,8 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
 }
 
 /** Whether the frames carry their corner tags (side and time): off, the corners of the picture can be seen. */
-const labels = signal(true);
-void Storage.getItem('moga.compare-labels').then((v) => v === 'off' && labels.set(false));
+const labels = scoped(true);
+onScope((w) => void Storage.getItem('moga.compare-labels').then((v) => v === 'off' && labels.of(w).set(false)));
 function toggleLabels() {
   labels.set(!labels());
   void Storage.setItem('moga.compare-labels', labels() ? 'on' : 'off');
@@ -351,7 +353,7 @@ export function chipText(u: Unit) {
 export function CompareControls() {
   /** One element: the first the step changed on what the tab shows, where it is. */
   const toElement = () => {
-    const u = here().find((x) => x.at !== undefined) ?? here()[0] ?? units()[0];
+    const u = stepUnits().find((x) => x.at !== undefined) ?? stepUnits()[0] ?? units()[0];
     if (!u) return;
     focused.set(u.id);
     whole.set(false);
@@ -363,7 +365,7 @@ export function CompareControls() {
     whole.set(true);
     focused.set(null);
     playing.set(false);
-    playhead.set(stepMoment(here()));
+    playhead.set(stepMoment(stepUnits()));
   };
   return (
     <View class="gap-(--space-2) self-stretch" testID="compare-controls">

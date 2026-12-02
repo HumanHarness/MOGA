@@ -1,6 +1,7 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
-import { computed, signal, Storage } from 'nsh';
+import { signal, Storage } from 'nsh';
 import { note, noteError } from './log';
+import { here, scoped, scopedComputed, type Win } from './scope';
 import { outPath, urlPath } from './file-url';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
@@ -14,18 +15,20 @@ if (WEB) (globalThis as { fetch: typeof fetch }).fetch = (input, init) => (page 
 export const server = signal(DEFAULT_SERVER);
 if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 /** The project this window works on: the server serves each at /p/<id>; empty is the one it started with. */
-export const projectId = signal('');
+export const projectId = scoped('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
-export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
+export const base = scopedComputed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 /** A file of the project (media/…, library/…, a path an operation returned) at its URL. */
 export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
 /** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
 export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
-export async function op<T>(name: string, input: object = {}): Promise<T> {
+/** Runs an operation on the project of scope `s` (the window it is asked from: pass the scope taken before an await). */
+export async function op<T>(name: string, input: object = {}, s: Win = here()): Promise<T> {
   const t0 = Date.now();
+  const at = base.of(s)();
   try {
-    const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const r = await fetch(`${at}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
     const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
     if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
     // the export carries the Studio's own log: it would only repeat itself

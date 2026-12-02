@@ -1,9 +1,10 @@
-// Projects (FR1): every project this computer remembers, the one this window works on marked. Pressing another moves
-// the window to it (its tabs, conversation and library); a new project starts empty under the MOGA home. Projects in the
+// Projects (FR1): every project this computer remembers, the one this window works on marked. Pressing another opens
+// it in a window of its own (or brings its window forward: every project is a window); on the web, where there is one
+// window, the window moves to it. A new project starts empty under the MOGA home. Projects in the
 // folders indexed in Settings are listed too; exporting copies this one into the first of them. A project also goes
 // out as one .moga file (saved beside the renders on the desktop, downloaded on the web) and a .moga file opens as a
 // new project, so a project moves between the desktop app and the web version either way.
-import { effect, Picker as Files, Scroll, signal, Text, View } from 'nsh';
+import { Picker as Files, Scroll, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -14,47 +15,60 @@ import { download, reveal } from './export';
 import { info, showLauncher, switchProject, tell } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopeEffect } from '../scope';
+import { moved, openProject, windowOf } from '../windows';
 
-const all = signal<ProjectEntry[]>([]);
-const making = signal(false);
-const opening = signal(false);
-const openPath = signal('');
-const newName = signal('');
-const problem = signal('');
+const all = scoped<ProjectEntry[]>([]);
+const making = scoped(false);
+const opening = scoped(false);
+const openPath = scoped('');
+const newName = scoped('');
+const problem = scoped('');
 
-const load = () => op<ProjectEntry[]>('list_projects').then(all.set, () => all.set([]));
-effect(() => {
+const load = () => {
+  const set = all.set;
+  return op<ProjectEntry[]>('list_projects').then(set, () => set([]));
+};
+scopeEffect(() => {
   info(); // the list's opened order changes when a project opens
   void load();
 });
 
+/** Moves this window to a project (its start screen does): its tabs, conversation and library are that project's. */
 export async function goTo(id: string) {
+  const w = here();
+  // a project open in another window is not opened twice: that window comes forward, and this one stays as it was
+  const other = windowOf(id);
+  if (other && other !== w) return void (await openProject(id));
   await switchProject(id);
-  await loadPlugins();
-  await load();
+  moved();
+  await w.run(loadPlugins);
+  await w.run(load);
 }
+/** Opens a project from the list: in its own window. */
+const opens = (id: string) => openProject(id).then(() => undefined);
 
 function Row(props: { p: ProjectEntry }) {
   const p = props.p;
-  const here = () => info()?.id === p.id;
+  const current = () => info()?.id === p.id;
   return (
     <Press
-      onPress={() => (p.missing || here() ? undefined : void goTo(p.id))}
-      selected={here()}
+      onPress={() => (p.missing || current() ? undefined : void opens(p.id))}
+      selected={current()}
       disabled={p.missing}
       class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent selected:bg-secondary-container"
-      accessibilityLabel={here() ? tr('projects.current', { name: p.name }) : tr('projects.open_one', { name: p.name })}
+      accessibilityLabel={current() ? tr('projects.current', { name: p.name }) : tr('projects.open_one', { name: p.name })}
       testID={`project-${p.id}`}
     >
       <View class="h-8 w-8 items-center justify-center rounded-(--radius) bg-surface-container-high">
-        <Icon name={here() ? 'folder-open' : 'folder'} size={16} tone={here() ? 'primary' : 'muted-foreground'} />
+        <Icon name={current() ? 'folder-open' : 'folder'} size={16} tone={current() ? 'primary' : 'muted-foreground'} />
       </View>
       <View class="flex-1 gap-(--space-1)">
         <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{p.name}</Text>
         <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-clamp-1">
           {p.missing
             ? tr('projects.missing', { dir: p.dir })
-            : here()
+            : current()
               ? tr('projects.in_use', { dir: p.dir })
               : p.found
                 ? tr('projects.found', { dir: p.dir })
@@ -69,60 +83,73 @@ export function ProjectsPane() {
   const create = async () => {
     const n = newName().trim();
     if (!n) return;
+    const w = here();
     try {
       const p = await op<ProjectEntry>('new_project', { name: n });
-      making.set(false);
-      newName.set('');
-      problem.set('');
-      await goTo(p.id);
+      w.run(() => {
+        making.set(false);
+        newName.set('');
+        problem.set('');
+      });
+      await opens(p.id);
+      await w.run(load);
     } catch (e) {
-      problem.set((e as Error).message);
+      w.run(() => problem.set((e as Error).message));
     }
   };
   const exportHere = async () => {
+    const w = here();
     try {
       const e = await op<ProjectEntry>('export_project', {});
-      tell(tr('projects.exported', { dir: e.dir }));
-      await load();
+      w.run(() => tell(tr('projects.exported', { dir: e.dir })));
+      await w.run(load);
     } catch (e) {
-      tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message);
+      w.run(() =>
+        tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message),
+      );
     }
   };
   const packHere = async () => {
+    const w = here();
     try {
       const r = await op<{ file: string }>('pack_project', {});
       const name = r.file.split(/[\\/]/).pop()!;
       if (WEB) {
-        await download(r.file, name);
-        tell(tr('projects.packed_web', { file: name }));
-      } else tell(tr('projects.packed', { file: name }), { label: tr('export.show'), run: () => void reveal(r.file) });
+        await w.run(() => download(r.file, name));
+        w.run(() => tell(tr('projects.packed_web', { file: name })));
+      } else w.run(() => tell(tr('projects.packed', { file: name }), { label: tr('export.show'), run: () => void reveal(r.file) }));
     } catch (e) {
-      tell((e as Error).message);
+      w.run(() => tell((e as Error).message));
     }
   };
   const openPackFile = async () => {
+    const w = here();
     const [f] = await Files.pickFiles({ filters: [{ name: tr('projects.pack_filter'), extensions: ['moga', 'zip'] }] });
     if (!f) return;
-    if (!f.file) return tell(tr('projects.pack_too_large', { name: f.name }));
+    if (!f.file) return w.run(() => tell(tr('projects.pack_too_large', { name: f.name })));
     try {
-      const p = await op<ProjectEntry>('open_pack', { data: base64(new Uint8Array(await f.file.arrayBuffer())) });
-      await goTo(p.id);
-      tell(tr('projects.pack_opened', { name: p.name }));
+      const data = base64(new Uint8Array(await f.file.arrayBuffer()));
+      const p = await op<ProjectEntry>('open_pack', { data }, w);
+      const s = await openProject(p.id);
+      s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
     } catch (e) {
-      tell((e as Error).message);
+      w.run(() => tell((e as Error).message));
     }
   };
   const openDir = async () => {
     const d = openPath().trim();
     if (!d) return;
+    const w = here();
     try {
       const p = await op<ProjectEntry>('open_project', { dir: d });
-      opening.set(false);
-      openPath.set('');
-      problem.set('');
-      await goTo(p.id);
+      w.run(() => {
+        opening.set(false);
+        openPath.set('');
+        problem.set('');
+      });
+      await opens(p.id);
     } catch (e) {
-      tell((e as Error).message);
+      w.run(() => tell((e as Error).message));
     }
   };
   return (

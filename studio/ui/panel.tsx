@@ -1,7 +1,7 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { platform, reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { platform, reduceMotion, Text, View, type JSX, type ViewRef } from 'nsh';
 import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
@@ -26,6 +26,7 @@ import {
   type Target,
 } from '../panels';
 import { Icon, type IconName } from './icon';
+import { bind, here, perScope, scoped } from '../scope';
 import { t as tr } from 'nsh/i18n';
 
 export function Panel(props: { children?: JSX.Element; testID?: string }) {
@@ -62,7 +63,7 @@ export function PanelHeader(props: {
   const lit = () => !!key && dropAt()?.header === key;
   return (
     <View
-      ref={(r: ViewRef) => key && headers.set(key, r)}
+      ref={bind((r: ViewRef) => key && refs().headers.set(key, r))}
       class={`h-(--panel-header) shrink-0 flex-row items-center gap-(--space-3) ${props.inset ? '' : 'px-(--space-5)'} ${lit() ? 'bg-primary/25' : ''}`}
       testID={key ? `header-${key}` : undefined}
     >
@@ -114,7 +115,7 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
   const handle = (
     <DragSource id={props.id}>
       <Press
-        ref={(r: ViewRef) => handles.set(props.id, r)}
+        ref={bind((r: ViewRef) => refs().handles.set(props.id, r))}
         onPress={props.onPress}
         onContextMenu={WEB ? undefined : (e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
         class={`h-8 flex-row items-center overflow-hidden ${
@@ -167,7 +168,8 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
       onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && !isFloating(props.id) && Math.hypot(g.dx, g.dy) > 4}
       onResponderGrant={(e) => {
         draggingPanel.set(props.id);
-        void measure().then(() => follow({ x: e.pageX, y: e.pageY }));
+        const w = here();
+        void measure().then(() => w.run(() => follow({ x: e.pageX, y: e.pageY })));
         follow({ x: e.pageX, y: e.pageY });
       }}
       onResponderMove={(e) => follow({ x: e.pageX, y: e.pageY })}
@@ -216,15 +218,17 @@ export function placeMenu(id: string): MenuItem[] {
 // area. A drop over a header goes in as a tab between the tabs it is between; over a body, on the side it is nearest
 // (its middle: a tab); within EDGE of the layout's edge, a whole column or row there.
 type Rect = { id: string; x: number; y: number; w: number; h: number };
-const headers = new Map<string, ViewRef>();
-const handles = new Map<string, ViewRef>();
-/** Where each place is drawn: its first tab → its view. */
-export const bodies = new Map<string, ViewRef>();
-/** Each part of a split, where it is drawn: `<split id>:<index>` → its view, so where two meet can take a drop. */
-export const parts = new Map<string, ViewRef>();
-/** The layout's whole area (right of the rail). */
-export const area = { ref: null as ViewRef | null };
-const seen = signal<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null }>({
+/** A window's layout as drawn: its headers (by first tab), its tabs' handles, where each place is drawn (its first tab
+ * → its view), each part of a split (`<split id>:<index>` → its view, so where two meet can take a drop) and the
+ * layout's whole area (right of the rail). */
+export const refs = perScope(() => ({
+  headers: new Map<string, ViewRef>(),
+  handles: new Map<string, ViewRef>(),
+  bodies: new Map<string, ViewRef>(),
+  parts: new Map<string, ViewRef>(),
+  area: null as ViewRef | null,
+}));
+const seen = scoped<{ headers: Rect[]; handles: Rect[]; bodies: Rect[]; parts: Rect[]; area: Rect | null }>({
   headers: [],
   handles: [],
   bodies: [],
@@ -237,14 +241,16 @@ async function rect(id: string, r: ViewRef): Promise<Rect | null> {
 }
 const all = async (of: Map<string, ViewRef>) => (await Promise.all([...of].map(([id, r]) => rect(id, r)))).filter((x): x is Rect => !!x);
 async function measure() {
-  const [h, t, b, p, a] = await Promise.all([all(headers), all(handles), all(bodies), all(parts), area.ref ? rect('area', area.ref) : null]);
-  seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a });
+  const w = here();
+  const { headers, handles, bodies, parts, area } = refs();
+  const [h, t, b, p, a] = await Promise.all([all(headers), all(handles), all(bodies), all(parts), area ? rect('area', area) : null]);
+  w.run(() => seen.set({ headers: h, handles: t, bodies: b, parts: p, area: a }));
 }
 const inside = (r: Rect, p: { x: number; y: number }) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 const titleOf = (id: string) => panels().find((p) => p.id === id)?.title ?? '';
 const EDGE = 24;
 /** The window's size, for what is placed in it (the guide's card). */
-export const windowSize = signal({ width: 1440, height: 900 });
+export const windowSize = scoped({ width: 1440, height: 900 });
 
 /** Where the dragged panel `id` lands with the pointer at `p`, drawn as the room it would take, or nowhere. */
 export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
@@ -321,9 +327,10 @@ export function dropFor(id: string, p: { x: number; y: number }): Drop | null {
 
 /** Holds a drag of `id` at `at` (a picture of the drop indicator, where a drag cannot be held). */
 export async function holdDrag(id: string, at: { x: number; y: number }) {
+  const w = here();
   draggingPanel.set(id);
   await measure();
-  follow(at);
+  w.run(() => follow(at));
 }
 /** The meeting line of two parts of a split under the pointer (a few points either side of the gap count). */
 function gapAt(ps: Rect[], p: { x: number; y: number }) {

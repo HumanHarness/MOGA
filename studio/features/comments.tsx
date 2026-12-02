@@ -1,7 +1,7 @@
 // Feedback, all of it in one list (as Figma's comments panel): people's comments, the model's findings and good / bad
 // marks on the open composition, newest first. A search and a few chips narrow it when there is a lot; a row takes the
 // timeline to where it was said and opens it there; a person's open comment can be settled from its row.
-import { computed, effect, Scroll, signal, Text, untracked, View } from 'nsh';
+import { computed, Scroll, Text, untracked, View } from 'nsh';
 import { Enter } from '../ui/motion';
 import { Button as Press } from 'nsh/base';
 import { FloatingToolbar, IconButton } from '../ui/button';
@@ -19,6 +19,7 @@ import { seek, writing } from './feedback';
 import { FeedbackCard } from './preview';
 import { focused, NoteDetail, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped, scopeEffect } from '../scope';
 
 type Kind = 'judge' | 'comment' | 'good' | 'bad';
 type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
@@ -46,9 +47,9 @@ const BADGE: Record<Kind, { box: string; ink: Tone }> = {
 };
 const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (typeof KINDS)[number]>;
 
-const query = signal('');
-const state = signal<'open' | 'done' | 'all'>('open');
-const kinds = signal<Kind[]>([]);
+const query = scoped('');
+const state = scoped<'open' | 'done' | 'all'>('open');
+const kinds = scoped<Kind[]>([]);
 
 const whereOf = (x: { scene?: string; layer?: string; track?: string; scope?: string }) =>
   x.layer
@@ -94,7 +95,7 @@ function items(): Item[] {
 }
 
 // something picked is something to say about: the panel comes up (shown again if hidden, in front of its tabs)
-effect(() => {
+scopeEffect(() => {
   if (selection()) untracked(() => openSide('comments'));
 });
 
@@ -208,7 +209,7 @@ export function CommentsPane() {
 }
 
 /** The row the pointer is over: its toolbar floats over it. */
-const hovered = signal<string | null>(null);
+const hovered = scoped<string | null>(null);
 
 /**
  * One piece of feedback, whatever made it (a comment, a finding, a good or bad mark), a row of a list card. The first
@@ -287,7 +288,10 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
           {
             icon: 'shield-check' as const,
             label: tr('comments.to_rule'),
-            onPress: () => void send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e!.id })),
+            onPress: () => {
+              const w = here();
+              void send(tr('comments.to_rule_prompt'), 'lesson').then(() => w.run(() => quote({ kind: 'example', id: e!.id })));
+            },
             testID: `rule-${e!.id}`,
           },
         ]

@@ -12,6 +12,7 @@ import { Hint } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { agentModels, engineLabel, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
+import { scopedComputed } from '../scope';
 
 const SEP = '\u0001';
 /** A row's id: the engine, the service (api), the model. */
@@ -41,7 +42,7 @@ const groupOf = (groups: ModelGroup[], engine: string | null, pick: Pick) =>
   groups.find((g) => g.engine === engine && (engine !== 'api' || (pick.provider ? g.provider === pick.provider : g.active)));
 
 /** What the composer answers with now: its model's id and name, its mark, and who serves it. */
-export const answering = computed(() => {
+export const answering = scopedComputed(() => {
   let engine = sendingTo();
   let pick = sendingPick();
   if (engine === 'deepseek') {

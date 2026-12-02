@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
+import { computed, Image, Picker as Files, platform, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -27,6 +27,7 @@ import { spot } from '../ui/spot';
 import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
 import { openExport } from './export';
 import { t as tr } from 'nsh/i18n';
+import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
 export function ExampleMedia(props: { e: Example; class: string }) {
@@ -92,7 +93,10 @@ export function ExampleCard(props: { e: Example }) {
                 icon="shield-check"
                 variant="text"
                 size="sm"
-                onPress={() => send(tr('library.make_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
+                onPress={() => {
+                  const w = here();
+                  void send(tr('library.make_rule_prompt'), 'lesson').then(() => w.run(() => quote({ kind: 'example', id: e.id })));
+                }}
               />
             )
           ) : null}
@@ -200,7 +204,7 @@ const MEDIA: { id: Media; label: string; icon: IconName }[] = [
     icon: 'globe',
   },
 ];
-const media = signal<Media[]>([]);
+const media = scoped<Media[]>([]);
 /** A row's icon: a 素材 by what it is (a sound, a picture), anything else by its kind. */
 const iconOf = (r: Row): IconName => (r.kind === 'media' && r.media ? (MEDIA.find((m) => m.id === r.media)?.icon ?? KIND_ICON.media) : KIND_ICON[r.kind]);
 /** A kind in a sentence ("open composition intro"), and as a heading over a list of them. */
@@ -244,13 +248,13 @@ const SCOPES: { id: Scope; label: string; icon: IconName }[] = [
     icon: 'folder-input',
   },
 ];
-const scope = signal<Scope>('here');
-const folder = signal('');
-const kinds = signal<Kind[]>([]);
-const query = signal('');
-const listing = signal<Listing | null>(null);
+const scope = scoped<Scope>('here');
+const folder = scoped('');
+const kinds = scoped<Kind[]>([]);
+const query = scoped('');
+const listing = scoped<Listing | null>(null);
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
-const picked = signal<string[]>([]);
+const picked = scoped<string[]>([]);
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
 export const libraryRows = () => listing()?.items ?? [];
 /** A row's detail as the server words it (in Chinese), in the language Studio shows: its kind, and the words around
@@ -277,10 +281,11 @@ export function localDetail(detail: string) {
   }
   return detail;
 }
-const making = signal(false);
-const newName = signal('');
+const making = scoped(false);
+const newName = scoped('');
 export async function browse() {
-  listing.set(
+  const set = listing.set;
+  set(
     await op<Listing>('browse', {
       folder: folder(),
       scope: scope(),
@@ -290,7 +295,7 @@ export async function browse() {
     }),
   );
 }
-effect(() => {
+scopeEffect(() => {
   folder();
   scope();
   kinds();
@@ -316,6 +321,7 @@ export const refOfImport = (x: Imported): Ref =>
       : { kind: 'media', id: x.path, label: x.name };
 /** Brings files into the project, each by what it is (the server decides): media, an asset definition, a skill. */
 export async function importFiles(files: { name: string; file: File | null }[]): Promise<Imported[]> {
+  const w = here();
   const done: string[] = [];
   const got: Imported[] = [];
   for (const f of files) {
@@ -324,41 +330,45 @@ export async function importFiles(files: { name: string; file: File | null }[]):
       continue;
     }
     try {
-      got.push(await op<Imported>('import_file', { name: f.name, data: base64(new Uint8Array(await f.file.arrayBuffer())) }));
+      const data = base64(new Uint8Array(await f.file.arrayBuffer()));
+      got.push(await op<Imported>('import_file', { name: f.name, data }, w));
       done.push(f.name);
     } catch (e) {
-      tell(tr('library.import_failed', { name: f.name, why: (e as Error).message }));
+      w.run(() => tell(tr('library.import_failed', { name: f.name, why: (e as Error).message })));
     }
   }
-  if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
-  await refresh();
-  await browse();
-  return got;
+  return w.run(() => afterImport(done, got));
 }
 /** A file the guide lets go over the library: brought in by its bytes, as a dropped file on the web is. */
 export const importBytes = (name: string, bytes: Uint8Array) =>
   importFiles([{ name, file: { arrayBuffer: async () => bytes.buffer as ArrayBuffer } as unknown as File }]);
 /** Files dropped from this computer: the server copies each from where it is. */
 export async function importPaths(uris: string[]): Promise<Imported[]> {
+  const w = here();
   const done: string[] = [];
   const got: Imported[] = [];
   for (const u of uris) {
     const p = decodeURIComponent(u.replace(/^file:\/\//, ''));
     const name = p.split('/').pop() ?? p;
     try {
-      got.push(await op<Imported>('import_file', { path: p }));
+      got.push(await op<Imported>('import_file', { path: p }, w));
       done.push(name);
     } catch (e) {
-      tell(tr('library.import_failed', { name, why: (e as Error).message }));
+      w.run(() => tell(tr('library.import_failed', { name, why: (e as Error).message })));
     }
   }
+  return w.run(() => afterImport(done, got));
+}
+async function afterImport(done: string[], got: Imported[]) {
+  const w = here();
   if (done.length) tell(tr('library.imported', { names: done.join(tr('common.list_sep')) }));
   await refresh();
-  await browse();
+  await w.run(browse);
   return got;
 }
 /** Files picked from the computer come into the project; what each became. */
 export async function importPicked(): Promise<Imported[]> {
+  const w = here();
   const files = await Files.pickFiles({
     multiple: true,
     filters: [
@@ -392,16 +402,17 @@ export async function importPicked(): Promise<Imported[]> {
       },
     ],
   });
-  return files.length ? importFiles(files) : [];
+  return files.length ? w.run(() => importFiles(files)) : [];
 }
 /** The product's source, a folder linked where it is (never copied) or a Git repository cloned: @ then reaches its
  * files and folders, its components and design tokens.
  * A folder dropped on the library is linked the same way. */
-const linking = signal(false);
-const codePath = signal('');
+const linking = scoped(false);
+const codePath = scoped('');
 async function linkCodebase() {
   const p = codePath().trim();
   if (!p) return;
+  const at = here();
   try {
     // a repository is cloned, a folder linked where it is; any other web address is a site to take the look from
     const repo =
@@ -411,18 +422,20 @@ async function linkCodebase() {
     if (/^https?:\/\//.test(p) && !repo) {
       tell(tr('library.site_opening', { url: p }));
       const w = await op<{ name: string; title: string }>('add_site', { url: p });
-      tell(tr('library.site_added', { title: w.title || w.name, name: w.name }));
+      at.run(() => tell(tr('library.site_added', { title: w.title || w.name, name: w.name })));
     } else {
       if (repo) tell(tr('library.cloning', { url: p }));
       const c = await op<{ name: string; files: number }>('link_codebase', repo ? { url: p } : { path: p });
-      tell(tr('library.codebase_linked', { name: c.name, n: c.files }));
+      at.run(() => tell(tr('library.codebase_linked', { name: c.name, n: c.files })));
     }
-    linking.set(false);
-    codePath.set('');
+    at.run(() => {
+      linking.set(false);
+      codePath.set('');
+    });
   } catch (e) {
-    tell((e as Error).message);
+    at.run(() => tell((e as Error).message));
   }
-  await browse();
+  await at.run(browse);
 }
 const keyOf = (r: Row) => `${r.kind}:${r.name}`;
 const enter = (f: string) => {
@@ -463,41 +476,51 @@ function open(r: Row) {
   }
 }
 /** Copies another project's composition or asset into this one; the copy is this project's own from then on. */
-const importing = signal('');
+const importing = scoped('');
 async function importRow(r: Row) {
   if (!r.project) return;
   importing.set(keyOf(r));
+  const w = here();
   try {
     const got = await op<{ name: string }>('import_item', { project: r.project.id, kind: r.kind, name: r.name });
-    await refresh();
-    await browse();
-    if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
-    tell(tr('library.copied_in', { title: r.title }));
+    await w.run(refresh);
+    await w.run(browse);
+    w.run(() => {
+      if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
+      tell(tr('library.copied_in', { title: r.title }));
+    });
   } finally {
-    importing.set('');
+    w.run(() => importing.set(''));
   }
 }
 async function moveRows(rows: Row[], to: string) {
+  const w = here();
   await op('move_to_folder', { folder: to, items: rows.map((r) => ({ kind: r.kind, name: r.name })) });
-  picked.set([]);
-  tell(tr('library.moved', { n: rows.length, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) });
-  await browse();
+  await w.run(() => {
+    picked.set([]);
+    tell(tr('library.moved', { n: rows.length, to: to || tr('library.top') }), { label: tr('common.go_see'), run: () => enter(to) });
+    return browse();
+  });
 }
 /** The picked rows still listed here. */
 const pickedRows = () => (listing()?.items ?? []).filter((r) => picked().includes(keyOf(r)));
 async function makeFolder() {
   const n = newName().trim();
   if (!n) return;
+  const w = here();
   await op('make_folder', { folder: folder() ? `${folder()}/${n}` : n });
-  making.set(false);
-  newName.set('');
-  await browse();
+  await w.run(() => {
+    making.set(false);
+    newName.set('');
+    return browse();
+  });
 }
 
 /** Every folder, for "移动到…". */
-const allFolders = signal<string[]>([]);
-effect(() => {
+const allFolders = scoped<string[]>([]);
+scopeEffect(() => {
   listing();
+  const w = here();
   void op<{ folders: { path: string }[] }>('browse', {
     folder: '',
     deep: false,
@@ -506,11 +529,11 @@ effect(() => {
     const walk = async (fs: { path: string }[]) => {
       for (const f of fs) {
         out.push(f.path);
-        await walk((await op<Listing>('browse', { folder: f.path })).folders);
+        await walk((await op<Listing>('browse', { folder: f.path }, w)).folders);
       }
     };
     await walk(top.folders);
-    allFolders.set(out);
+    w.run(() => allFolders.set(out));
   });
 });
 
@@ -562,7 +585,10 @@ export const dragProps = (ref: () => Ref | null) => ({
   panActivation: DRAG_SIDEWAYS,
   onPanStart: () => dragging.set(ref()),
   // the composer hears the release first; whatever was not dropped there is let go
-  onPanEnd: () => setTimeout(() => dragging.set(null), 0),
+  onPanEnd: () => {
+    const set = dragging.set;
+    setTimeout(() => set(null), 0);
+  },
 });
 const refOf = (r: Row): Ref | null =>
   r.project || r.kind === 'skill'
@@ -717,24 +743,25 @@ function ItemRow(props: { r: Row }) {
 // ---- the library as a grid of cards (the default) or as rows: a card is a 16:9 picture of the thing (a picture's own
 // file, a frame of a composition, an asset or a video) or its kind's icon, with its title and what it is under it
 type View_ = 'grid' | 'list';
-const view = signal<View_>('grid');
-void Storage.getItem('moga.library-view').then((v) => (v === 'grid' || v === 'list') && view.set(v));
+const view = scoped<View_>('grid');
+onScope((w) => void Storage.getItem('moga.library-view').then((v) => (v === 'grid' || v === 'list') && view.of(w).set(v)));
 const setView = (v: View_) => {
   view.set(v);
   void Storage.setItem('moga.library-view', v);
 };
 /** Frames asked for once per row and kept: its URL, '' when it has none. */
-const frames = signal<Record<string, string>>({});
-const asked = new Set<string>();
+const frames = scoped<Record<string, string>>({});
+const asked = perScope(() => new Set<string>());
 function frameOf(r: Row): string {
+  const w = here();
   if (r.kind === 'media' && r.media === 'image') return fileUrl(r.name);
   const k = keyOf(r);
   const got = frames()[k];
-  if (got !== undefined || r.project || asked.has(k)) return got ?? '';
+  if (got !== undefined || r.project || asked().has(k)) return got ?? '';
   if (r.kind !== 'composition' && r.kind !== 'asset' && r.kind !== 'reference') return '';
-  asked.add(k);
+  asked().add(k);
   // rendered frames live under out/, which the server hands out as /files/
-  const keep = (file?: string) => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' });
+  const keep = (file?: string) => w.run(() => frames.set({ ...frames(), [k]: file ? outUrl(file) : '' }));
   // a frame part way in, where something is usually on screen
   const t = r.duration ? +(r.duration * 0.4).toFixed(2) : 1;
   (r.kind === 'reference'
@@ -845,7 +872,7 @@ function Grid(props: { rows: Row[] }) {
   // a pixel spare, so rounding never pushes the last card of a row onto the next
   const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
   return (
-    <View class="flex-row flex-wrap gap-(--space-3)" onLayout={(e) => width.set(e.bounds.size.width)} testID="library-grid">
+    <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
     </View>
   );

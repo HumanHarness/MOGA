@@ -2,7 +2,7 @@
 // changed from the chip in the preview's header. Sizes come by shape (16:9, 9:16 for short video, 1:1, 4:5, 4:3) and
 // resolution (720p to 4K), or any width × height; the frame rate is a common one or any from 1 to 120. The frame rate
 // is how the preview steps and what a render writes.
-import { computed, Scroll, signal, Text, View } from 'nsh';
+import { computed, Scroll, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
@@ -12,6 +12,7 @@ import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
+import { here, scoped } from '../scope';
 
 /** Shapes a composition can take; each offers its common sizes (short video is 9:16). */
 type Shape = 'wide' | 'tall' | 'square' | 'feed' | 'classic' | 'custom';
@@ -74,16 +75,16 @@ function ratioOf(w: number, h: number) {
 }
 
 /** null: closed; 'new': making a composition; 'edit': changing the open one's format. */
-export const formatDialog = signal<'new' | 'edit' | null>(null);
+export const formatDialog = scoped<'new' | 'edit' | null>(null);
 
-const name = signal('');
-const shape = signal<Shape>('wide');
-const size = signal('1920x1080');
-const w = signal('1920');
-const h = signal('1080');
-const fps = signal('30');
-const ownFps = signal('');
-const problem = signal('');
+const name = scoped('');
+const shape = scoped<Shape>('wide');
+const size = scoped('1920x1080');
+const w = scoped('1920');
+const h = scoped('1080');
+const fps = scoped('30');
+const ownFps = scoped('');
+const problem = scoped('');
 
 export function openFormat(mode: 'new' | 'edit') {
   const tl = timeline();
@@ -133,20 +134,23 @@ export function FormatDialog() {
     if (!valid()) return;
     const [width, height] = sides();
     const f = rate();
+    const w = here();
     try {
       if (formatDialog() === 'new') {
         await op('new_composition', { name: name(), width, height, fps: f });
-        await loadProject();
-        openTab({ kind: 'composition', name: name() });
-        tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: String(f) }));
+        await w.run(loadProject);
+        w.run(() => {
+          openTab({ kind: 'composition', name: name() });
+          tell(tr('format.created', { name: name(), size: `${width}×${height}`, fps: String(f) }));
+        });
       } else {
         await op('set_format', { composition: composition(), width, height, fps: f });
-        await refresh();
-        tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: String(f) }));
+        await w.run(refresh);
+        w.run(() => tell(tr('format.changed', { name: composition(), size: `${width}×${height}`, fps: String(f) })));
       }
-      formatDialog.set(null);
+      w.run(() => formatDialog.set(null));
     } catch (e) {
-      problem.set((e as Error).message);
+      w.run(() => problem.set((e as Error).message));
     }
   };
   const label = 'text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground';

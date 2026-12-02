@@ -61,3 +61,13 @@ update.no_auto:
   de: 'Diese Kopie aktualisiert sich nicht selbst (Entwicklung oder Web)'
   fr: 'Cette copie ne se met pas à jour seule (dev ou web)'
   pt: 'Esta cópia não se atualiza sozinha (dev ou web)'
+update.menu_new_window:
+  en: 'New Window'
+  zh: '新建窗口'
+  zh-Hant: '新增視窗'
+  ja: '新規ウインドウ'
+  ko: '새 윈도우'
+  es: 'Nueva ventana'
+  de: 'Neues Fenster'
+  fr: 'Nouvelle fenêtre'
+  pt: 'Nova janela'
