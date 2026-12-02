@@ -33,6 +33,7 @@ import {
 import { streamTurn } from './chat-stream';
 import { withRef } from './log';
 import { openSide } from './panels';
+import { askPermission, excerpt, LONG_TURN_MS, notify } from './notify';
 import { availableLocales, setLocale, t as tr } from 'nsh/i18n';
 
 export const fmt = (t: number, fps = 30) => `${t.toFixed(2)} s · f${Math.round(t * fps)}`;
@@ -712,6 +713,8 @@ export async function send(text: string, skill?: string) {
 }
 async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick, skill?: string) {
   const w = here();
+  const started = Date.now();
+  void askPermission();
   // a model switched to mid-conversation answers from here on; the server hands it the conversation so far
   const engine = to && to !== c.engine ? to : undefined;
   const model = pick.model && pick.model !== c.model ? pick.model : undefined;
@@ -758,7 +761,9 @@ async function sendIn(c: Chat, text: string, to: Engine['id'] | null, pick: Pick
     const saved = await op<Chat>('get_chat', { id }, w);
     w.run(() => chat.set(saved));
     if (saved.messages.at(-1)?.status === 'running') return w.run(() => follow(id));
-  }
+    void turnEnded(saved, Date.now() - started);
+  } else if (Date.now() - started >= LONG_TURN_MS)
+    void notify({ id: `chat:${id}`, title: tr(r.error ? 'notify.turn_failed' : 'notify.turn_done'), body: r.error ?? c.title });
   const list = await op<ChatSummary[]>('list_chats', {}, w);
   w.run(() => chats.set(list));
   await w.run(refresh);
@@ -772,12 +777,26 @@ function follow(id: string) {
     w.run(() => chat.set(c));
     if (c.messages.at(-1)?.status === 'running') setTimeout(tick, 700);
     else {
+      const last = c.messages.at(-1);
+      void turnEnded(c, last?.usage?.ms ?? Date.now() - Date.parse(last?.at ?? ''));
       const list = await op<ChatSummary[]>('list_chats', {}, w);
       w.run(() => chats.set(list));
       await w.run(refresh);
     }
   };
   setTimeout(tick, 500);
+}
+/** A reply that took a while and ended while MOGA was not in front: the system says it is done (or failed), with its
+ * first line. */
+function turnEnded(c: Chat, ms: number) {
+  const last = c.messages.at(-1);
+  if (last?.role !== 'agent' || !(ms >= LONG_TURN_MS)) return;
+  const failed = last.status === 'error';
+  return notify({
+    id: `chat:${c.id}`,
+    title: tr(failed ? 'notify.turn_failed' : 'notify.turn_done'),
+    body: (failed ? last.error : excerpt(last.text)) || c.title,
+  });
 }
 export async function stop() {
   const c = chat();

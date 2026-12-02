@@ -1,11 +1,13 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
-// the colour scheme, the language the preview shows, the agent new conversations start with, shortcuts, rating
+// the colour scheme, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
 // dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
 // the latest errors with their references and the log packed for a report; and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
+import { Switch } from '../ui/switch';
+import { notifyOn, permission, setNotify } from '../notify';
 import { Picker } from '../ui/select';
 import { BrandIcon, engineBrand, type Brand } from '../ui/brand';
 import { TextField } from '../ui/field';
@@ -282,6 +284,14 @@ function Page(props: { id: Section }) {
               outlined
               testID="settings-after"
             />
+          </Row>
+          <Row title={tr('notify.setting')} body={tr('notify.setting_body')}>
+            <Switch checked={notifyOn()} onChange={setNotify} label={tr('notify.setting')} testID="settings-notify" />
+            <If when={notifyOn() && (permission() === 'denied' || permission() === 'unavailable')}>
+              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="settings-notify-blocked">
+                {tr(permission() === 'denied' ? 'notify.denied' : 'notify.unavailable')}
+              </Text>
+            </If>
           </Row>
           <Row title={tr('settings.guide')} body={tr('settings.guide_body')}>
             <Button
