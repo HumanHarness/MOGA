@@ -89,3 +89,9 @@ test('a composition that is not there names the scene it may be, and what there 
   const p = new Project(dir);
   assert.throws(() => p.get('compositions', 'team'), /scene of composition "teaser".*The compositions: teaser/);
 });
+
+test('one item where a list is wanted becomes a list of one', () => {
+  const schema = { properties: { kind: { type: 'array' }, q: { type: 'string' } } };
+  assert.deepEqual(unquoteJson({ q: 'x', kind: 'rule' }, schema), { q: 'x', kind: ['rule'] });
+  assert.equal(unquoteJson({ q: 'x' }, schema), null);
+});

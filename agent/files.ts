@@ -122,6 +122,24 @@ export function globRegex(glob: string): RegExp {
 }
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** grep's pattern as a JavaScript RegExp, taking the PCRE and ripgrep spellings models write: a leading (?i), \x{4e00}. */
+export function grepRegex(src: string, literal: boolean, ignoreCase: boolean): RegExp {
+  if (literal) return new RegExp(escape(src), ignoreCase ? 'iu' : 'u');
+  let s = src;
+  let i = ignoreCase;
+  if (s.startsWith('(?i)')) {
+    s = s.slice(4);
+    i = true;
+  }
+  s = s.replace(/\\x\{([0-9a-fA-F]{1,6})\}/g, '\\u{$1}');
+  try {
+    return new RegExp(s, i ? 'iu' : 'u');
+  } catch {
+    // a pattern that is valid without the unicode flag (an escape like \- that u forbids)
+    return new RegExp(s, i ? 'i' : '');
+  }
+}
+
 function* walk(dir: string): Generator<string> {
   for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => String(a.name).localeCompare(String(b.name)))) {
     const name = String(e.name);
@@ -192,7 +210,7 @@ function run(name: string, a: Record<string, any>, cwd: string): string {
     case 'grep': {
       const root = at(a.path);
       const src = String(a.pattern ?? '');
-      const re = new RegExp(a.literal ? escape(src) : src, a.ignoreCase ? 'i' : '');
+      const re = grepRegex(src, !!a.literal, !!a.ignoreCase);
       const only = a.glob ? globRegex(String(a.glob)) : null;
       const files = fs.statSync(root).isDirectory() ? walk(root) : [root];
       const base = fs.statSync(root).isDirectory() ? root : path.dirname(root);

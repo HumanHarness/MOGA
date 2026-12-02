@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { allowedAlone, fileTools, globRegex, joinTools } from '../agent/files.ts';
+import { allowedAlone, fileTools, globRegex, grepRegex, joinTools } from '../agent/files.ts';
 import type { Tools } from '../agent/api-chat.ts';
 import type { TurnInput } from '../agent/turn.ts';
 
@@ -114,4 +114,11 @@ test('~ in a path is the home folder', async () => {
   } finally {
     process.env.HOME = prev;
   }
+});
+
+test('grep takes the PCRE spellings models write', () => {
+  assert.ok(grepRegex('[\\x{4e00}-\\x{9fff}]', false, false).test('闪白'));
+  assert.ok(grepRegex('(?i)TODO', false, false).test('a todo'));
+  assert.ok(grepRegex('a.b', true, false).test('xa.b') && !grepRegex('a.b', true, false).test('axb'));
+  assert.throws(() => grepRegex('(', false, false));
 });

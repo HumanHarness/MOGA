@@ -4511,11 +4511,18 @@ function commitOf(ctx: Context, op: string, i: In) {
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
-/** The input with each field that is a JSON list or object written as a string parsed, or null when there is none. */
-export function unquoteJson(i: In): In | null {
+/** The input with each field that is a JSON list or object written as a string parsed, and a lone string where the
+ * schema wants a list made a list of one, or null when there is none. */
+export function unquoteJson(i: In, schema?: { properties?: Record<string, { type?: unknown }> }): In | null {
   let changed = false;
   const out: In = { ...i };
   for (const [k, v] of Object.entries(i)) {
+    // one item where a list is wanted (kind: "rule" for kind: ["rule"])
+    if (typeof v === 'string' && schema?.properties?.[k]?.type === 'array' && !/^\s*\[/.test(v)) {
+      out[k] = [v];
+      changed = true;
+      continue;
+    }
     if (typeof v !== 'string' || !/^\s*[[{]/.test(v)) continue;
     try {
       const parsed = JSON.parse(v);
@@ -4581,7 +4588,7 @@ export const registry = {
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
-      const fixed = unquoteJson(i);
+      const fixed = unquoteJson(i, op.input as { properties?: Record<string, { type?: unknown }> });
       if (!fixed || !op.validate!(fixed)) throw new Error(why);
       i = fixed;
     }
@@ -4602,7 +4609,19 @@ export const registry = {
     // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
     if (who.basis) {
       const missing = refs.missing(ctx, who.basis);
-      if (missing.length) throw new Error(`nothing at ref "${missing.join('", "')}" (search finds refs; lookup opens one)`);
+      if (missing.length) {
+        const why = missing.map((r) => {
+          try {
+            refs.describe(ctx, r);
+            return `"${r}"`;
+          } catch (e) {
+            return `"${r}" (${(e as Error).message})`;
+          }
+        });
+        throw new Error(
+          `nothing at ref ${why.join('; ')}. A basis names what the change followed, as search or lookup gave it (rule:layout/collision, rule:taste/<id>, feedback:<id>, commit:<id>, taste); leave out one you did not open. Nothing was changed`,
+        );
+      }
       // the feedback it answers already shows beside it: the basis is what else it followed
       const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
       who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
