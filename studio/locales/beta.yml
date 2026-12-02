@@ -851,6 +851,16 @@ beta.sign_out:
   de: 'Abmelden'
   fr: 'Se déconnecter'
   pt: 'Sair'
+beta.web_body:
+  en: 'The web version is open to everyone, no invite code needed. The desktop app is in beta and asks for one.'
+  zh: '网页版对所有人开放，不需要邀请码。桌面版还在内测，需要邀请码。'
+  zh-Hant: '網頁版對所有人開放，不需要邀請碼。桌面版還在內測，需要邀請碼。'
+  ja: 'Web 版は誰でも使えます。招待コードは不要です。デスクトップ版はベータ中で、招待コードが必要です。'
+  ko: '웹 버전은 누구나 사용할 수 있으며 초대 코드가 필요 없습니다. 데스크톱 앱은 베타 중이라 초대 코드가 필요합니다.'
+  es: 'La versión web está abierta a todos, sin código de invitación. La app de escritorio está en beta y pide uno.'
+  de: 'Die Webversion ist für alle offen, ohne Einladungscode. Die Desktop-App ist in der Beta und fragt danach.'
+  fr: "La version web est ouverte à tous, sans code d'invitation. L'app de bureau est en bêta et en demande un."
+  pt: 'A versão web é aberta a todos, sem código de convite. O app para desktop está em beta e pede um.'
 beta.source_body:
   en: 'A MOGA built from source needs no invite code.'
   zh: '从源码构建的 MOGA 不需要邀请码。'
