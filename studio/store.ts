@@ -665,7 +665,10 @@ export async function send(text: string, skill?: string) {
       ...(engine ? { engine } : {}),
       ...(model ? { model } : {}),
       ...(provider ? { provider } : {}),
-      ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) },
+      ...(skill ? { skill } : {}),
+      ...(quotes.length ? { quotes } : {}),
+      ...(refs.length ? { refs } : {}),
+    },
     (m) => {
       const cur = chat();
       if (cur?.id !== id) return;

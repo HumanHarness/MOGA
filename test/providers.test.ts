@@ -81,9 +81,10 @@ test('list_models reads every model the service offers, in its own shape, and le
   assert.deepEqual(await run('list_models', { provider: 'ollama' }), { provider: 'ollama', live: false, model: null, models: [] });
 });
 
-test("list_agent_models: every service with a key and its models, on a key; a conversation answers with the one picked", async (t) => {
+test('list_agent_models: every service with a key and its models, on a key; a conversation answers with the one picked', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (url.startsWith('https://openrouter.ai/')) return Response.json({ data: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }, { id: 'openai/gpt-5.5' }] });
+    if (url.startsWith('https://openrouter.ai/'))
+      return Response.json({ data: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }, { id: 'openai/gpt-5.5' }] });
     if (url.startsWith('https://opencode.ai/')) return Response.json({ data: [{ id: 'deepseek-v4.1-flash' }, { id: 'glm-5.3' }] });
     if (url.startsWith('http://localhost:')) throw new TypeError('fetch failed');
     return new Response('{}', { status: 404 });

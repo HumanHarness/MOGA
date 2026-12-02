@@ -24,7 +24,13 @@ const fromRow = (id: string) => {
 /** Who serves a group, as its heading says it: "Claude Code · 订阅 · max", "Codex · API", "OpenRouter · API". */
 export const groupHeading = (g: ModelGroup) =>
   `${g.label} · ${
-    g.billing === 'subscription' ? (g.plan ? tr('chat.billing_plan', { plan: g.plan }) : tr('chat.billing_subscription')) : g.billing === 'key' ? tr('chat.billing_key') : ''
+    g.billing === 'subscription'
+      ? g.plan
+        ? tr('chat.billing_plan', { plan: g.plan })
+        : tr('chat.billing_subscription')
+      : g.billing === 'key'
+        ? tr('chat.billing_key')
+        : ''
   }`.replace(/ · $/, '');
 /** A model's mark: its maker's (Opus is Claude's, gpt-5.5 OpenAI's), else the engine's or the service's. */
 const modelBrand = (g: ModelGroup, id: string, name?: string): Brand | undefined =>
@@ -153,7 +159,9 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           const g = (agentModels() ?? []).find((x) => groupHeading(x) === h.heading);
           return (
             <View class="flex-row items-center gap-(--space-2)">
-              {g ? <BrandIcon brand={g.engine === 'api' ? brandOf({ provider: g.provider }) : engineBrand({ id: g.engine, label: g.label })} size={16} /> : null}
+              {g ? (
+                <BrandIcon brand={g.engine === 'api' ? brandOf({ provider: g.provider }) : engineBrand({ id: g.engine, label: g.label })} size={16} />
+              ) : null}
               <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{h.heading}</Text>
             </View>
           );
@@ -163,7 +171,11 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           const id = fromRow(e.id).pick.model;
           return (
             <View class="flex-row items-center gap-(--space-3)">
-              {g && id ? <BrandIcon brand={modelBrand(g, id, m?.name)} size={18} /> : <Icon name="circle-exclamation-point" size={18} tone="muted-foreground" />}
+              {g && id ? (
+                <BrandIcon brand={modelBrand(g, id, m?.name)} size={18} />
+              ) : (
+                <Icon name="circle-exclamation-point" size={18} tone="muted-foreground" />
+              )}
               <View class="min-w-0 flex-1">
                 <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-checked:font-semibold group-checked:text-primary">
                   {e.label}

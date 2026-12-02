@@ -137,7 +137,10 @@ const ENGINE = {
     'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
 };
 const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-const PROVIDER = { type: 'string', description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it' };
+const PROVIDER = {
+  type: 'string',
+  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
+};
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
 /** An operation result the HTTP surface sends as an AI SDK UI message stream instead of JSON. */
@@ -2535,7 +2538,10 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['q'],
     run: async (_ctx, i) => {
-      const words = String(i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
       const only = (ms: { id: string; name?: string }[]) =>
         words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
       const agents = (['claude', 'codex'] as const)
@@ -2547,7 +2553,14 @@ export const OPERATIONS: Operation[] = [
           if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
           try {
             const c = await e.catalog!();
-            return { ...base, ok: true, detail: ok.detail, ...(c.billing ? { billing: c.billing } : {}), ...(c.plan ? { plan: c.plan } : {}), models: only(c.models) };
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
           } catch (err) {
             return { ...base, ok: false, detail: (err as Error).message, models: [] };
           }
