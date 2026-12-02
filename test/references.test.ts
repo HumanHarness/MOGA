@@ -144,3 +144,45 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
     );
   }
 });
+
+test('decoding a clip into stills leaves the server answering, and the async index matches the sync one', async () => {
+  const { footageIndex, footageIndexAsync } = await import('../ops/references.ts');
+  const { createStageHandler, listen } = await import('../ops/stage-server.ts');
+  const f = path.join(ctx.project.dir, 'media/long.mp4');
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=1920x1080:rate=30:duration=12',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-pix_fmt',
+    'yuv420p',
+    f,
+  ]);
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const t0 = performance.now();
+    const index = fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&index`).then(async (r) => ({ ix: await r.json(), ms: performance.now() - t0 }));
+    // asked while the stills are being made: the clip's bytes come back before the index does
+    await new Promise((r) => setTimeout(r, 50));
+    const bytes = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&bytes`, { headers: { range: 'bytes=0-99' } }).then(async (r) => ({
+      n: (await r.arrayBuffer()).byteLength,
+      ms: performance.now() - t0,
+    }));
+    const { ix, ms } = await index;
+    assert.equal(bytes.n, 100);
+    assert.ok(bytes.ms < ms, `bytes at ${bytes.ms.toFixed(0)} ms, index at ${ms.toFixed(0)} ms`);
+    assert.deepEqual(ix, JSON.parse(JSON.stringify(footageIndex(ctx.project.dir, 'media/long.mp4', 30))));
+    // a second ask while none is running reads what is on disk
+    assert.deepEqual(await footageIndexAsync(ctx.project.dir, 'media/long.mp4', 30), footageIndex(ctx.project.dir, 'media/long.mp4', 30));
+  } finally {
+    server.close();
+  }
+});

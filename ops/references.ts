@@ -3,7 +3,7 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -141,29 +141,86 @@ export function footageFrame(dir: string, src: string, fps: number, n: number): 
   const { out, frames } = footageStills(dir, src, fps);
   return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
 }
-function footageStills(dir: string, src: string, fps: number): { out: string; frames: string[] } {
+function stillsDir(dir: string, src: string, fps: number) {
   const f = referenceFile(dir, src);
   const st = fs.statSync(f);
   const key = `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
-  const out = path.join(dir, 'out', 'footage', key);
+  return { f, out: path.join(dir, 'out', 'footage', key) };
+}
+// stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+const stillsArgs = (f: string, out: string, fps: number) => [
+  '-v',
+  'error',
+  '-y',
+  '-i',
+  f,
+  '-vf',
+  `fps=${fps},scale='min(3840,iw)':-2`,
+  '-q:v',
+  '3',
+  path.join(out, '%06d.jpg'),
+];
+function listStills(src: string, out: string) {
+  const frames = fs
+    .readdirSync(out)
+    .filter((x) => x.endsWith('.jpg'))
+    .sort();
+  if (!frames.length) throw new Error(`${src} has no frames`);
+  extracting.set(out, frames);
+  return frames;
+}
+function footageStills(dir: string, src: string, fps: number): { out: string; frames: string[] } {
+  const { f, out } = stillsDir(dir, src, fps);
   let frames = extracting.get(out);
   if (!frames) {
     if (!fs.existsSync(path.join(out, 'done'))) {
       fs.rmSync(out, { recursive: true, force: true });
       fs.mkdirSync(out, { recursive: true });
-      // stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
-      const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f, '-vf', `fps=${fps},scale='min(3840,iw)':-2`, '-q:v', '3', path.join(out, '%06d.jpg')]);
+      const p = spawnSync('ffmpeg', stillsArgs(f, out, fps));
       if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
       fs.writeFileSync(path.join(out, 'done'), '');
     }
-    frames = fs
-      .readdirSync(out)
-      .filter((x) => x.endsWith('.jpg'))
-      .sort();
-    if (!frames.length) throw new Error(`${src} has no frames`);
-    extracting.set(out, frames);
+    frames = listStills(src, out);
   }
   return { out, frames };
+}
+
+// The same for a server: extraction runs beside it (a 4K clip takes seconds), so other requests are answered
+// meanwhile (the Studio's whole server, the clip's bytes for the page's own decoder), and two asks share one run.
+const stilling = new Map<string, Promise<{ out: string; frames: string[] }>>();
+const run = (cmd: string, args: string[]) =>
+  new Promise<string>((ok, fail) => {
+    const p = spawn(cmd, args);
+    const out: Buffer[] = [];
+    let err = '';
+    p.stdout.on('data', (d) => out.push(d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', fail);
+    p.on('close', (code) => (code ? fail(new Error(`${cmd}: ${err.trim()}`)) : ok(Buffer.concat(out).toString())));
+  });
+function footageStillsAsync(dir: string, src: string, fps: number): Promise<{ out: string; frames: string[] }> {
+  const { f, out } = stillsDir(dir, src, fps);
+  const had = extracting.get(out);
+  if (had) return Promise.resolve({ out, frames: had });
+  let p = stilling.get(out);
+  if (!p) {
+    p = (async () => {
+      if (!fs.existsSync(path.join(out, 'done'))) {
+        fs.rmSync(out, { recursive: true, force: true });
+        fs.mkdirSync(out, { recursive: true });
+        await run('ffmpeg', stillsArgs(f, out, fps));
+        fs.writeFileSync(path.join(out, 'done'), '');
+      }
+      return { out, frames: listStills(src, out) };
+    })().finally(() => stilling.delete(out));
+    stilling.set(out, p);
+  }
+  return p;
+}
+/** footageFrame, without holding up the process while the clip is decoded into stills. */
+export async function footageFrameAsync(dir: string, src: string, fps: number, n: number): Promise<string> {
+  const { out, frames } = await footageStillsAsync(dir, src, fps);
+  return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
 }
 
 /**
@@ -188,49 +245,79 @@ export function footageIndex(dir: string, src: string, fps: number): FootageInde
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (indexes.has(key)) return indexes.get(key)!;
   const probe = (args: string[]) => {
-    const p = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f], { maxBuffer: 1 << 28 });
+    const p = spawnSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
     if (p.status) throw new Error('ffprobe: ' + p.stderr.toString().trim());
     return JSON.parse(p.stdout.toString());
   };
-  const s = probe(['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data']).streams?.[0];
-  let out: FootageIndex | null = null;
-  const extra = Buffer.from(
+  const s = probe(STREAM).streams?.[0];
+  const out = indexOf(s, isAvc(s) ? probe(PACKETS).packets : [], () => footageStills(dir, src, fps).frames.length, fps);
+  indexes.set(key, out);
+  return out;
+}
+/** footageIndex, without holding up the process while the clip is probed and decoded into stills. */
+export async function footageIndexAsync(dir: string, src: string, fps: number): Promise<FootageIndex | null> {
+  const f = referenceFile(dir, src);
+  const st = fs.statSync(f);
+  const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
+  if (indexes.has(key)) return indexes.get(key)!;
+  const probe = async (args: string[]) => JSON.parse(await run('ffprobe', probeArgs(f, args)));
+  const s = (await probe(STREAM)).streams?.[0];
+  const packets = isAvc(s) ? (await probe(PACKETS)).packets : [];
+  const stills = isAvc(s) ? (await footageStillsAsync(dir, src, fps)).frames.length : 0;
+  const out = indexOf(s, packets, () => stills, fps);
+  indexes.set(key, out);
+  return out;
+}
+const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
+const STREAM = ['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data'];
+const PACKETS = ['-show_entries', 'packet=pts,pos,size,flags'];
+type Stream = { codec_name?: string; codec_tag_string?: string; width: number; height: number; time_base: string; start_time?: string; extradata?: string };
+const extradata = (s: Stream | undefined) =>
+  Buffer.from(
     String(s?.extradata ?? '')
       .split('\n')
       .map((l) => l.slice(10, 49).replace(/ /g, ''))
       .join(''),
     'hex',
   );
-  if (s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4) {
-    const [num, den] = String(s.time_base).split('/').map(Number);
-    const start = Math.round(Number(s.start_time || 0) * (den / num));
-    const samples = (probe(['-show_entries', 'packet=pts,pos,size,flags']).packets as { pts: number; pos: string; size: string; flags: string }[]).map((p) => ({
-      o: Number(p.pos),
-      s: Number(p.size),
-      k: p.flags.startsWith('K'),
-      t: ((p.pts - start) * num) / den,
-    }));
-    // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
-    const shown = samples.map((x) => x.t).sort((a, b) => a - b);
-    const r = shown.map((t) => Math.sign(t) * Math.round(Math.abs(t) * fps));
-    const frames: number[] = [];
-    const stills = footageStills(dir, src, fps).frames.length;
-    for (let k = r[0], i = 0; frames.length < stills; k++) {
-      while (i + 1 < r.length && r[i + 1] <= k) i++;
-      frames.push(i);
-    }
-    const hex = (b: number) => b.toString(16).padStart(2, '0');
-    out = {
-      codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
-      description: extra.toString('base64'),
-      width: s.width,
-      height: s.height,
-      samples,
-      frames,
-    };
+const isAvc = (s: Stream | undefined) => {
+  const extra = extradata(s);
+  return s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4;
+};
+function indexOf(
+  s: Stream | undefined,
+  packets: { pts: number; pos: string; size: string; flags: string }[],
+  stillCount: () => number,
+  fps: number,
+): FootageIndex | null {
+  if (!s || !isAvc(s)) return null;
+  const extra = extradata(s);
+  const [num, den] = String(s.time_base).split('/').map(Number);
+  const start = Math.round(Number(s.start_time || 0) * (den / num));
+  const samples = packets.map((p) => ({
+    o: Number(p.pos),
+    s: Number(p.size),
+    k: p.flags.startsWith('K'),
+    t: ((p.pts - start) * num) / den,
+  }));
+  // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
+  const shown = samples.map((x) => x.t).sort((a, b) => a - b);
+  const r = shown.map((t) => Math.sign(t) * Math.round(Math.abs(t) * fps));
+  const frames: number[] = [];
+  const stills = stillCount();
+  for (let k = r[0], i = 0; frames.length < stills; k++) {
+    while (i + 1 < r.length && r[i + 1] <= k) i++;
+    frames.push(i);
   }
-  indexes.set(key, out);
-  return out;
+  const hex = (b: number) => b.toString(16).padStart(2, '0');
+  return {
+    codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
+    description: extra.toString('base64'),
+    width: s.width,
+    height: s.height,
+    samples,
+    frames,
+  };
 }
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };

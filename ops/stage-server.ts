@@ -8,7 +8,7 @@
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
-import { footageFrame, footageIndex, referenceFile } from './references.ts';
+import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -131,8 +131,14 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const fps = Number(u.searchParams.get('fps')) || 30;
     // while it plays, the stage decodes the clip itself: its bytes, by ranges, and where each frame is in them
     if (u.searchParams.has('bytes')) return sendFile(res, referenceFile(project.dir, src), req.headers.range);
-    if (u.searchParams.has('index')) return (json(res, 200, footageIndex(project.dir, src, fps)), true);
-    return sendFile(res, footageFrame(project.dir, src, fps, Number(u.searchParams.get('n')) || 0));
+    // decoding a clip into stills takes seconds: answered when it is done, while the server goes on answering others
+    const fail = (e: Error) => json(res, 500, { ok: false, error: e.message });
+    if (u.searchParams.has('index')) {
+      footageIndexAsync(project.dir, src, fps).then((ix) => json(res, 200, ix), fail);
+      return true;
+    }
+    footageFrameAsync(project.dir, src, fps, Number(u.searchParams.get('n')) || 0).then((f) => sendFile(res, f) || res.writeHead(404).end('not found'), fail);
+    return true;
   }
   if (u.pathname.startsWith('/media/')) {
     const root = path.join(project.dir, 'media');
