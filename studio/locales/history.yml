@@ -4,6 +4,12 @@ _version: 2
 history.agent_chat:
   en: 'Agent · chat'
   zh: 'Agent · 对话'
+history.undo_step:
+  en: 'Take back this step'
+  zh: '撤回这一步'
+history.undo_unit:
+  en: 'Take back this one'
+  zh: '撤回这一处'
 history.before:
   en: 'Go back to before this'
   zh: '回到这次之前'
