@@ -196,6 +196,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const picked = () => !!it.note && focused() === it.note.id;
   const tools = () => hovered() === it.key || picked();
   const mine = it.kind !== 'judge' && !e?.gone && !!id;
+  const media = !!e && !!(e.still || e.clip);
   const shape = cornersOf(props.index, props.count);
   if (!it.open)
     return (
@@ -233,7 +234,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
     );
   return (
     <View
-      class={`flex-row items-start gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
+      class={`relative flex-row items-start gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
       onMouseEnter={() => hovered.set(it.key)}
       onMouseLeave={() => hovered() === it.key && hovered.set(null)}
       testID={`comment-row-${it.key}`}
@@ -276,7 +277,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
               ) : null}
               {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
               {kept ? (
-                <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept', { text: clip(kept.message, 24) })} testID={`kept-${it.key}`} />
+                <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept')} testID={`kept-${it.key}`} />
               ) : back ? (
                 <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
               ) : null}
@@ -286,32 +287,37 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
       </Press>
       {/* a mark keeps the frame it was judged on, and a stretch its clip: one fixed column at the end, so the words of
           every row start and end at the same edges */}
-      {e && (e.still || e.clip) ? <ExampleMedia e={e} class="mt-(--space-1) w-16" /> : null}
-      <View class="flex-row items-center pt-(--space-1)">
-        {/* the quiet actions, while the pointer is over the row */}
-        <If when={tools() && !!e}>
-          <View class="flex-row items-center" testID={`comment-tools-${it.key}`}>
-            {e?.verdict === 'bad' && !e.guard ? (
-              <IconButton
-                icon="shield-check"
-                label={tr('comments.to_rule')}
-                size="sm"
-                onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
-                testID={`rule-${e.id}`}
-              />
-            ) : null}
+      {media ? <ExampleMedia e={e!} class="mt-(--space-1) w-16" /> : null}
+      {/* the quiet actions float over the row's top right while the pointer is on it, so nothing in the row moves: the
+          words and the picture keep their columns whether it is hovered or not */}
+      <If when={tools() && !!e}>
+        <View
+          class="absolute top-(--space-2) flex-row items-center rounded-(--radius-full) bg-surface-container-high shadow-sm"
+          style={{ right: 12 + (mine ? 40 : 0) + (media ? 68 : 0) + 4 }}
+          testID={`comment-tools-${it.key}`}
+        >
+          {e?.verdict === 'bad' && !e.guard ? (
             <IconButton
-              icon="quote"
-              label={tr('chat.quote')}
+              icon="shield-check"
+              label={tr('comments.to_rule')}
               size="sm"
-              onPress={() => {
-                quote({ kind: 'example', id: e!.id });
-                tell(tr('comments.quoted'));
-              }}
-              testID={`cite-${e?.id}`}
+              onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e.id }))}
+              testID={`rule-${e.id}`}
             />
-          </View>
-        </If>
+          ) : null}
+          <IconButton
+            icon="quote"
+            label={tr('chat.quote')}
+            size="sm"
+            onPress={() => {
+              quote({ kind: 'example', id: e!.id });
+              tell(tr('comments.quoted'));
+            }}
+            testID={`cite-${e?.id}`}
+          />
+        </View>
+      </If>
+      <View class="flex-row items-center pt-(--space-1)">
         {mine ? (
           <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void settleNote(id!, 'resolved')} testID={`resolve-${id}`} />
         ) : null}
