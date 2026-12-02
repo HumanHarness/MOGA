@@ -8,13 +8,13 @@ import { computed, effect, keymap, Scroll, signal, Text, untracked, View, type V
 import { Button as Press, Dialog } from 'nsh/base';
 import { pinyin } from 'pinyin-pro';
 import { TextField } from '../ui/field';
+import { dialogBox } from '../ui/dialog';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Ref } from '../api';
 import { citing, openTab, paletteOpen, sessionsOpen, tell } from '../store';
 import { open as showPanel, panels, PREVIEW } from '../panels';
 import { section, SECTIONS, settingsOpen } from './settings';
 import { windowSize } from '../ui/panel';
-import { dialogBox } from '../ui/dialog';
 import { t as tr } from 'nsh/i18n';
 
 /** Where the palette sits: in the upper part of the window, as a search sheet does. */
@@ -241,7 +241,7 @@ export function Palette() {
       onOpenChange={({ open }) => !open && close()}
       // concentric corners: the sheet's (--radius-xl, 28) is the field's and the rows' (--radius-lg, 16) plus its padding (--space-4, 12)
       accessibilityLabel={tr('palette.label')}
-      style={dialogBox(PALETTE_WIDTH, { marginTop: PALETTE_TOP, maxHeight: windowSize().height - 2 * PALETTE_TOP })}
+      style={{ ...dialogBox(PALETTE_WIDTH), marginTop: PALETTE_TOP, maxHeight: windowSize().height - 2 * PALETTE_TOP }}
       class="mx-auto gap-(--space-3) overflow-hidden rounded-(--radius-xl) bg-surface-container-high p-(--space-4) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="palette"

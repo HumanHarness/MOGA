@@ -6,7 +6,6 @@
 /** The most of the window a dialog takes across and down. */
 export const DIALOG_MAX = { width: '92%', height: '88%' } as const;
 
-/** The box; `place` puts a dialog that does not sit in the middle (the palette, near the top) and sets its own limit down. */
-export function dialogBox<P extends Record<string, number | string>>(width: number, place?: P) {
-  return { width, maxWidth: DIALOG_MAX.width, maxHeight: DIALOG_MAX.height, ...place } as const;
+export function dialogBox(width: number) {
+  return { width, maxWidth: DIALOG_MAX.width, maxHeight: DIALOG_MAX.height } as const;
 }
