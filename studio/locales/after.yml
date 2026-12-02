@@ -1,24 +1,73 @@
-# The Studio's words for after, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for after, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 after.chat:
   en: 'Send to the current chat (or a new one)'
   zh: '发到当前对话（没有就新开）'
+  zh-Hant: '發到目前對話（沒有就新開）'
+  ja: '今のチャットに送る（なければ新しく開く）'
+  ko: '현재 채팅으로 보내기(없으면 새로 열기)'
+  es: 'Enviar al chat actual (o a uno nuevo)'
+  de: 'An den aktuellen Chat senden (oder einen neuen)'
+  fr: 'Envoyer dans le chat actuel (ou un nouveau)'
+  pt: 'Enviar para o chat atual (ou um novo)'
 after.chat_button:
   en: 'Send to chat'
   zh: '发到对话'
+  zh-Hant: '發到對話'
+  ja: 'チャットに送る'
+  ko: '채팅으로 보내기'
+  es: 'Enviar al chat'
+  de: 'An Chat senden'
+  fr: 'Envoyer au chat'
+  pt: 'Enviar ao chat'
 after.fix:
   en: 'Hand to the AI to fix now (new chat)'
   zh: '马上交给 AI 改（新对话）'
+  zh-Hant: '馬上交給 AI 改（新對話）'
+  ja: 'すぐ AI に直してもらう（新しいチャット）'
+  ko: '지금 AI에게 수정 맡기기(새 채팅)'
+  es: 'Pedir a la IA que lo arregle ya (chat nuevo)'
+  de: 'Sofort von der KI beheben lassen (neuer Chat)'
+  fr: "Confier tout de suite à l'IA (nouveau chat)"
+  pt: 'Pedir à IA para corrigir agora (chat novo)'
 after.fix_button:
   en: 'Have AI fix it'
   zh: '交给 AI 改'
+  zh-Hant: '交給 AI 改'
+  ja: 'AI に直してもらう'
+  ko: 'AI에게 수정 맡기기'
+  es: 'Que la IA lo arregle'
+  de: 'Von KI beheben lassen'
+  fr: "Faire corriger par l'IA"
+  pt: 'IA corrige'
 after.label:
   en: 'After posting'
   zh: '发表之后'
+  zh-Hant: '發表之後'
+  ja: '投稿したあと'
+  ko: '게시한 후'
+  es: 'Después de publicar'
+  de: 'Nach dem Posten'
+  fr: 'Après publication'
+  pt: 'Depois de publicar'
 after.note:
   en: 'Just save it, to quote in the chat'
   zh: '只记下，在对话框里引用'
+  zh-Hant: '只記下，在對話方塊裡引用'
+  ja: 'メモだけ残し、チャットで引用する'
+  ko: '저장만 하고 채팅에서 인용'
+  es: 'Solo guardarlo, para citarlo en el chat'
+  de: 'Nur speichern, um es im Chat zu zitieren'
+  fr: "Juste l'enregistrer, pour le citer dans le chat"
+  pt: 'Só salvar, para citar no chat'
 after.note_button:
   en: 'Save'
   zh: '记下'
+  zh-Hant: '記下'
+  ja: '保存'
+  ko: '저장'
+  es: 'Guardar'
+  de: 'Speichern'
+  fr: 'Enregistrer'
+  pt: 'Salvar'

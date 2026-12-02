@@ -4,7 +4,7 @@ import { Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
-import { appearance, mode, saveSettings, scheme, setMode, uiLang, type Appearance } from '../store';
+import { appearance, mode, saveSettings, scheme, setMode, uiLang, UI_LANGUAGES, type Appearance } from '../store';
 import themes from '../themes.json';
 import { PRESETS, applyPreset, preset, type Preset } from '../panels';
 import { t as tr } from 'nsh/i18n';
@@ -34,11 +34,7 @@ export const APPEARANCES: { value: Appearance; label: string }[] = [
 export function LanguagePick(props: { testID: string }) {
   return (
     <Picker
-      items={[
-        { value: '', title: tr('settings.ui_lang_device') },
-        { value: 'en', title: 'English' },
-        { value: 'zh-CN', title: '简体中文' },
-      ]}
+      items={[{ value: '', title: tr('settings.ui_lang_device') }, ...UI_LANGUAGES]}
       value={uiLang() ?? ''}
       onChange={(v) => saveSettings({ ui: v || null })}
       label={tr('settings.ui_lang')}
