@@ -1028,7 +1028,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'put_asset',
     fr: 'FR1',
-    description: 'Create or replace an asset: { description, type: text|rect|image|component, props, anim[], preview? }.',
+    description: 'Create or replace an asset: { description, type: text|shape|image|component, props, anim[], preview? }.',
     mutates: true,
     input: { type: 'object', required: ['name', 'asset'], properties: { name: S.name, asset: { type: 'object' } } },
     positional: ['name'],
@@ -1041,7 +1041,7 @@ export const OPERATIONS: Operation[] = [
     name: 'put_composition',
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -1202,7 +1202,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_sound',
     fr: 'FR1',
     description:
-      "Put music, a voice-over or an effect under a composition (meta.sounds); it is mixed in when a video renders. src is a sound file under media/ (bring one in with import_file first); at = video seconds it starts; in = seconds into the file; dur = how long it plays (default: to the file's end or the video's); volume (1 = as recorded); fadeIn and fadeOut in seconds. A video layer's own sound is not played: add its file here to hear it.",
+      "Put music, a voice-over or an effect under a composition: an audio element, mixed in when a video renders and heard while the Studio plays. src is a sound file under media/ (bring one in with import_file first); at = seconds into the composition it starts (its start); in = seconds into the file; dur = how long it plays (default: to the end of the composition); volume (1 = as recorded); fadeIn and fadeOut in seconds; id names the element (default: from the file name). A video element's own sound is not played: add its file here to hear it.",
     mutates: true,
     input: {
       type: 'object',
@@ -1216,18 +1216,35 @@ export const OPERATIONS: Operation[] = [
         volume: { type: 'number', minimum: 0, maximum: 4 },
         fadeIn: { type: 'number', minimum: 0 },
         fadeOut: { type: 'number', minimum: 0 },
+        id: { type: 'string', minLength: 1 },
       },
     },
     positional: ['composition', 'src'],
     run: (ctx, i) => {
-      const { composition, ...sound } = i;
+      const { composition, id: wanted, at, dur, ...sound } = i;
       const src = String(sound.src).replace(/^\//, '');
       if (!ctx.project.list('compositions').includes(composition)) throw new Error(`composition "${composition}" not found`);
       if (!path.isAbsolute(src) && !fs.existsSync(path.join(ctx.project.dir, src))) throw new Error(`no file at ${src}: import it with import_file first`);
-      const doc = mutateComposition(ctx, composition, (d) => {
-        d.meta = { ...d.meta, sounds: [...(d.meta?.sounds ?? []), { ...sound, src }] };
+      let element: Layer | undefined;
+      mutateComposition(ctx, composition, (d) => {
+        const ids = new Set(MG.elementIds(d));
+        if (wanted && ids.has(wanted)) throw new Error(`there is already an element "${wanted}"`);
+        const base =
+          wanted ||
+          src
+            .split('/')
+            .pop()!
+            .replace(/\.[^.]*$/, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') ||
+          'sound';
+        let id = base;
+        for (let k = 2; ids.has(id); k++) id = `${base}-${k}`;
+        element = { id, type: 'audio', ...(at ? { start: at } : {}), ...(dur !== undefined ? { end: (at ?? 0) + dur } : {}), props: { ...sound, src } };
+        (d.elements ??= []).push(element);
       });
-      return { composition, sounds: doc.meta!.sounds };
+      return { composition, element };
     },
   },
   {

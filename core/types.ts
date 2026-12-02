@@ -61,7 +61,8 @@ export const TRANSITIONS: Record<TransitionType, string> = {
  * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and
  * frame rate, with its own time window, camera, background and the transition that brings it in.
  */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition' | 'code' | 'html';
+/** rect: the old name of a shape with no path, read as one. */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'component' | 'shape' | 'composition' | 'code' | 'html';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
@@ -250,13 +251,16 @@ export type Meta = {
   variant?: string;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
-  /** Sound under the picture (music, a voice-over, effects), mixed in when a video is rendered. */
+  /**
+   * The sound track, as the render mixes it: every audio element, placed on the composition's clock. Set when the
+   * composition is compiled, never written (a document that still has it is read with it turned into audio elements).
+   */
   sounds?: Sound[];
   /** Stylesheets of @font-face rules the stage loads (the kept sites' fonts, /sites/<name>/fonts.css); set by the project, not written. */
   fonts?: string[];
 };
 /**
- * A sound clip on the video's timeline: src under media/ (or a linked absolute path), at = video seconds it starts,
+ * A sound clip on the video's timeline, as compiled from an audio element: src under media/ (or a linked absolute path), at = video seconds it starts,
  * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
  * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
  */

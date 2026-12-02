@@ -313,7 +313,8 @@ type Theme = 'light' | 'dark';
           e.appendChild(f);
           if (l.props.src) e.dataset.src = String(l.props.src);
         }
-        if (l.type === 'shape') {
+        // a shape with a path draws it in SVG; one without is a box (fill, radius, stroke)
+        if (l.type === 'shape' && l.props.d !== undefined) {
           const svg = document.createElementNS(SVG, 'svg');
           const path = document.createElementNS(SVG, 'path');
           path.setAttribute('pathLength', '1');
@@ -478,7 +479,7 @@ type Theme = 'light' | 'dark';
           e.style.width = w + 'px';
           e.classList.toggle('wrap', !!p.wrap);
         }
-      } else if (l.type === 'rect' || l.type === 'image' || l.type === 'video') {
+      } else if ((l.type === 'shape' && !(e.firstElementChild instanceof SVGSVGElement)) || l.type === 'image' || l.type === 'video') {
         if (l.type === 'video') paintFootage(e, p, lt);
         e.style.width = w + 'px';
         e.style.height = h + 'px';
