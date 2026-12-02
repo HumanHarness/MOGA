@@ -123,7 +123,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     if (!known) return (res.writeHead(403).end('not a linked reference'), true);
     return sendFile(res, referenceFile(project.dir, ref), req.headers.range);
   }
-  // one frame of the clip a video layer shows (decoded once into stills; see footageFrame)
+  // one frame of the clip a video layer shows (a still, made with the stretch around it; see footageFrameAsync)
   if (u.pathname === '/footage') {
     const src = (u.searchParams.get('src') || '').replace(/^\//, '');
     if (path.isAbsolute(src) && !(project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(src))

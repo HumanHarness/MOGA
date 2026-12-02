@@ -84,7 +84,7 @@ test('a video elsewhere on disk is linked, not copied, and streams by range', as
 // The stage decodes footage itself while it plays; it must land on the very frame the still for that moment shows.
 // Each frame of these clips carries its own number in its colour, so a still names the frame it came from.
 test('the footage index picks, for every still, the frame ffmpeg put in it', async () => {
-  const { footageIndex, footageFrame } = await import('../ops/references.ts');
+  const { footageIndex, footageFrame, footageIndexAsync, footageFrameAsync } = await import('../ops/references.ts');
   const coded = (n: string) => `geq=lum='16+mod(${n},14)*16':cb='16+mod(floor(${n}/14),14)*16':cr=128`;
   for (const [rate, fps, bframes] of [
     [30, 30, 2],
@@ -142,10 +142,20 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
       got,
       `${rate} fps clip at ${fps}`,
     );
+    // made a stretch at a time as they are asked for, out of order, the stills are the same ones
+    const copy = src.replace('.mp4', '-asked.mp4');
+    fs.copyFileSync(f, path.join(ctx.project.dir, copy));
+    const whole = fs.readdirSync(path.dirname(first)).filter((x) => x.endsWith('.jpg'));
+    assert.deepEqual(await footageIndexAsync(ctx.project.dir, copy, fps), JSON.parse(JSON.stringify(ix)));
+    for (const n of [whole.length - 1, 37, 0, 12, whole.length + 5, 59, 1]) {
+      const asked = await footageFrameAsync(ctx.project.dir, copy, fps, n);
+      const want = path.join(path.dirname(first), whole[Math.min(n, whole.length - 1)]);
+      assert.ok(fs.readFileSync(asked).equals(fs.readFileSync(want)), `${rate} fps clip at ${fps}, still ${n}`);
+    }
   }
 });
 
-test('decoding a clip into stills leaves the server answering, and the async index matches the sync one', async () => {
+test('a clip is ready to play and show before any still is made, and the async index matches the sync one', async () => {
   const { footageIndex, footageIndexAsync } = await import('../ops/references.ts');
   const { createStageHandler, listen } = await import('../ops/stage-server.ts');
   const f = path.join(ctx.project.dir, 'media/long.mp4');
@@ -168,19 +178,18 @@ test('decoding a clip into stills leaves the server answering, and the async ind
   const server = await listen(createStageHandler(ctx.project), 0);
   const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
-    const t0 = performance.now();
-    const index = fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&index`).then(async (r) => ({ ix: await r.json(), ms: performance.now() - t0 }));
-    // asked while the stills are being made: the clip's bytes come back before the index does
-    await new Promise((r) => setTimeout(r, 50));
-    const bytes = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&bytes`, { headers: { range: 'bytes=0-99' } }).then(async (r) => ({
-      n: (await r.arrayBuffer()).byteLength,
-      ms: performance.now() - t0,
-    }));
-    const { ix, ms } = await index;
-    assert.equal(bytes.n, 100);
-    assert.ok(bytes.ms < ms, `bytes at ${bytes.ms.toFixed(0)} ms, index at ${ms.toFixed(0)} ms`);
-    assert.deepEqual(ix, JSON.parse(JSON.stringify(footageIndex(ctx.project.dir, 'media/long.mp4', 30))));
-    // a second ask while none is running reads what is on disk
+    const index = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&index`).then((r) => r.json());
+    // the index comes from the clip's packets: not one still is made for it
+    const stills = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage')).filter((d) => d.startsWith('long.mp4-'));
+    assert.deepEqual(stills(), []);
+    // a frame in the middle is made with the stretch around it, not the whole clip
+    const still = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&n=200`);
+    assert.equal(still.status, 200);
+    assert.equal(still.headers.get('content-type'), 'image/jpeg');
+    const [made] = stills();
+    const jpgs = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage', made)).filter((x) => x.endsWith('.jpg'));
+    assert.ok(jpgs().length <= 60 && jpgs().includes('000201.jpg'), `${jpgs().length} stills`);
+    assert.deepEqual(index, JSON.parse(JSON.stringify(footageIndex(ctx.project.dir, 'media/long.mp4', 30))));
     assert.deepEqual(await footageIndexAsync(ctx.project.dir, 'media/long.mp4', 30), footageIndex(ctx.project.dir, 'media/long.mp4', 30));
   } finally {
     server.close();
