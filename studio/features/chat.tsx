@@ -1413,15 +1413,16 @@ function Previews(props: { drafts: Draft[] }) {
 
 /** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
 const AT_END = 48;
-/** How tall the fades are where the list goes under the header and under the composer (Tobs' message panel). */
+/** How tall the fade is where the list comes out from under the header (Tobs' message panel). */
 const FADE = space('space-6');
+/** How tall the fade is up from the pane's bottom edge, under the floating composer's lower part. */
+const BOTTOM_FADE = space('space-10');
 
-/** The mask of a list `h` tall with a composer `overlay` tall floating over its end, as Tobs' message panel's: opaque
- * down to the composer's top less a fade, clear from there down, and fading in under the header at the top. */
-const fade = (h: number, overlay: number) => {
-  const under = Math.max(0, h - overlay);
-  return `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, under - FADE)}px, transparent ${under}px)`;
-};
+/** The mask of a list `h` tall, as Tobs' message panel's: a layer between the list and the composer floating over it,
+ * fading the list out up from the pane's bottom edge (so the words still show past the composer's top and sides as
+ * they scroll under it) and in under the header at the top. */
+const fade = (h: number) =>
+  `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, h - BOTTOM_FADE)}px, transparent ${h}px)`;
 
 /** What the list and the composer floating over its end share: how far up from the pane's bottom the composer reaches,
  * and whether you have scrolled away from the end (回到底部 shows, and takes you back with `toEnd`). */
@@ -1430,7 +1431,7 @@ type Pane = { overlay: Signal<number>; away: Signal<boolean>; toEnd: () => void 
 /** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
  * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again).
  * The list runs on under the composer, which floats over its end as Tobs' does: its last message stops above the
- * composer, and the words fade out above the composer's top edge (and under the header) instead of being cut. */
+ * composer, and scrolled up the words pass behind it, fading out only toward the pane's bottom edge. */
 function Messages(props: { pane: Pane }) {
   let box: ScrollRef | undefined;
   const y = signal(0);
@@ -1457,7 +1458,7 @@ function Messages(props: { pane: Pane }) {
   return (
     <Scroll
       class="flex-1"
-      style={{ maskImage: fade(view(), props.pane.overlay()) }}
+      style={{ maskImage: fade(view()) }}
       testID="messages"
       ref={(r) => (box = r)}
       scrollEventThrottle={50}
@@ -1493,7 +1494,7 @@ export function ChatPane() {
             else={
               <Scroll
                 class="flex-1"
-                style={{ maskImage: fade(emptyHeight(), pane.overlay()) }}
+                style={{ maskImage: fade(emptyHeight()) }}
                 contentClass="gap-(--space-5) px-(--space-5)"
                 contentStyle={{ paddingBottom: FADE + pane.overlay() }}
                 onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
@@ -1506,14 +1507,14 @@ export function ChatPane() {
           >
             <Messages pane={pane} />
           </If>
-          {/* the composer floats over the list's end; 回到底部 sits on its own row just above it, with no fill, where
-              the list has already faded out (Tobs' jump button sits in its composer's shell too) */}
+          {/* the composer floats over the list's end; 回到底部 floats just above it on the right, a round tonal icon
+              button (M3 Expressive) over the list, as Tobs' jump button does */}
+          <If when={pane.away()}>
+            <View class="absolute right-(--space-5)" style={{ bottom: pane.overlay() + space('space-3') }}>
+              <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
+            </View>
+          </If>
           <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
-            <If when={pane.away()}>
-              <View class="flex-row justify-end px-(--space-5)">
-                <Button label={tr('chat.to_end')} icon="chevron-down" variant="text" size="sm" onPress={() => pane.toEnd()} testID="to-end" />
-              </View>
-            </If>
             <Composer />
           </View>
         </View>
