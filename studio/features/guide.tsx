@@ -12,7 +12,7 @@
 // longer way, as Fitts's law says (≈ 300 ms + 110 ms per doubling of distance, at most 1.1 s). A drag goes straight and
 // a little slower, since the hand is holding something. Positions are set every frame, so a drag hands every point to
 // the view's own move handler.
-import { Animated, batch, createAnimatedValue, Easing, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View, type JSX } from 'nsh';
+import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
 import { open } from '../panels';
@@ -23,8 +23,7 @@ import { windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline } from '../store';
-import { formatDialog } from './format';
-import { here, type Win } from '../scope';
+import { here, scoped, type Win } from '../scope';
 import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
@@ -420,36 +419,38 @@ const label = 'text-(length:--type-label-large) leading-(--type-label-large-line
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
 /** In a demo, the window dimmed all round the place (four panes, so it stays lit); in the person's turn only a ring,
- * so everything stays theirs to use. */
+ * so everything stays theirs to use. Drawn again whenever the place moves. */
 function Spot() {
-  const { width, height } = windowSize();
-  const r = box();
-  if (!r) return null;
-  const x0 = Math.max(r.x - PAD, 0);
-  const y0 = Math.max(r.y - PAD, 0);
-  const x1 = Math.min(r.x + r.w + PAD, width);
-  const y1 = Math.min(r.y + r.h + PAD, height);
-  const dim = guide()?.phase === 'demo';
-  return (
-    <>
-      <If when={dim}>
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: 0, width, height: y0, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: y1, width, height: height - y1, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: 0, top: y0, width: x0, height: y1 - y0, pointerEvents: 'none' }} />
-        <View class="absolute bg-scrim/30" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0, pointerEvents: 'none' }} />
-      </If>
-      <View
-        class="absolute rounded-(--radius) bg-tertiary/10"
-        style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, pointerEvents: 'none' }}
-        testID="guide-spot"
-      >
-        <View class="absolute inset-x-0 top-0 h-0.5 bg-tertiary" />
-        <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tertiary" />
-        <View class="absolute inset-y-0 left-0 w-0.5 bg-tertiary" />
-        <View class="absolute inset-y-0 right-0 w-0.5 bg-tertiary" />
-      </View>
-    </>
-  );
+  return () => {
+    const { width, height } = windowSize();
+    const r = box();
+    if (!r) return null;
+    const x0 = Math.max(r.x - PAD, 0);
+    const y0 = Math.max(r.y - PAD, 0);
+    const x1 = Math.min(r.x + r.w + PAD, width);
+    const y1 = Math.min(r.y + r.h + PAD, height);
+    const dim = guide()?.phase === 'demo';
+    return (
+      <>
+        <If when={dim}>
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: 0, width, height: y0, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: y1, width, height: height - y1, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: 0, top: y0, width: x0, height: y1 - y0, pointerEvents: 'none' }} />
+          <View class="absolute bg-scrim/30" style={{ left: x1, top: y0, width: width - x1, height: y1 - y0, pointerEvents: 'none' }} />
+        </If>
+        <View
+          class="absolute rounded-(--radius) bg-tertiary/10"
+          style={{ left: x0, top: y0, width: x1 - x0, height: y1 - y0, pointerEvents: 'none' }}
+          testID="guide-spot"
+        >
+          <View class="absolute inset-x-0 top-0 h-0.5 bg-tertiary" />
+          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-tertiary" />
+          <View class="absolute inset-y-0 left-0 w-0.5 bg-tertiary" />
+          <View class="absolute inset-y-0 right-0 w-0.5 bg-tertiary" />
+        </View>
+      </>
+    );
+  };
 }
 
 /** The seven tasks across the top: done ones checked, the current one open with its title, the rest numbered. */
@@ -634,25 +635,27 @@ const high = () => {
   return !!r && r.y + r.h / 2 > windowSize().height / 2;
 };
 
-/** Over the whole window while the onboarding plays. Only its own controls take presses; the Studio under it stays
- * the person's to use in their turn. */
-export function Guide() {
+/** The guide's open layers in this window, newest last: the window's own, then one inside each open dialog. */
+const layers = scoped<number[]>([]);
+let layerSeq = 0;
+
+/** The guide (the lit place, the pointer and its tooltip, the stepper and the caption) over the whole window while the
+ * onboarding plays; only its own controls take presses, so the Studio under it stays the person's to use in their turn.
+ * The window puts one over everything in it. A dialog is a window layer of its own, drawn over that one, so every dialog
+ * puts one inside itself too: the newest open layer draws the guide, over the dialog and its scrim (新建合成), and the
+ * window's takes it back when the dialog closes. */
+export function GuideLayer() {
+  const s = here();
+  const id = ++layerSeq;
+  effect(() => {
+    s.run(() => layers.set([...untracked(layers), id]));
+    return () => s.run(() => layers.set(untracked(layers).filter((l) => l !== id)));
+  });
   // only in the window it plays in
-  const mine = here();
-  const g = () => (!playsIn() || playsIn() === mine ? guide() : null);
-  // in a layer of its own over the window, made again whenever a dialog opens (新建合成): the newest layer is on top,
-  // so the pointer and the guide's controls stay over the dialog and its scrim
-  const top = (body: () => JSX.Element) => () => {
-    formatDialog();
-    return untracked(() => (
-      <Overlay class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
-        {body()}
-      </Overlay>
-    ));
-  };
+  const g = () => (!playsIn() || playsIn() === s ? guide() : null);
   return (
-    <If when={g()}>
-      {top(() => (
+    <If when={g() && layers().at(-1) === id}>
+      <Overlay class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
         <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="guide">
           <If when={g()!.phase === 'intro' || g()!.phase === 'finished'} else={<Spot />}>
             <Card last={g()!.phase === 'finished'} />
@@ -672,7 +675,7 @@ export function Guide() {
             <Pointer />
           </If>
         </View>
-      ))}
+      </Overlay>
     </If>
   );
 }

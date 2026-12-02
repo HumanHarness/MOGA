@@ -12,6 +12,7 @@ import { dialogBox } from '../ui/dialog';
 import { op, WEB } from '../api';
 import { VERSION, whatsNewOpen } from './changelog';
 import { splashDone } from './splash';
+import { GuideLayer } from './guide';
 
 export type Analytics = { available: boolean; enabled: boolean | null };
 /** Whether analytics can run in this build, and the person's answer (null: not asked yet). */
@@ -88,6 +89,8 @@ export function AnalyticsDialog() {
         <Button label={tr('consent.no')} variant="text" onPress={() => void answer(false)} testID="consent-no" />
         <Button label={tr('consent.yes')} onPress={() => void answer(true)} testID="consent-yes" />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }
