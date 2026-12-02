@@ -4,7 +4,7 @@
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Enter } from '../ui/motion';
 import { Button as Press } from 'nsh/base';
-import { IconButton } from '../ui/button';
+import { FloatingToolbar, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
@@ -160,15 +160,16 @@ export function CommentsPane() {
   );
 }
 
-/** The row the pointer is over: it shows its quiet actions (quote it, make it a rule), as a block on the timeline does. */
+/** The row the pointer is over: its toolbar floats over it. */
 const hovered = signal<string | null>(null);
 
 /**
  * One piece of feedback, whatever made it (a comment, a finding, a good or bad mark), a row of a list card. The first
  * column is always its round badge, so every row's words start at the same edge; a mark's frame or clip sits in a
- * fixed column at the end, before ✓. What was said leads, where and when under it, then its tags. Quoting it and
- * making it a rule show while the pointer is over the row (or while it is the one picked, for touch). Resolved, it is
- * one line, with the change that fixed it. Pressed, the timeline goes there.
+ * fixed column at the end. What was said leads, where and when under it, then its tags. What one does with it (make
+ * it a rule, quote it, mark it resolved) is a floating toolbar over the row's top right while the pointer is on it (or
+ * while it is the one picked, for touch). Resolved, it is one line, with the change that fixed it. Pressed, the
+ * timeline goes there.
  */
 function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const it = props.it;
@@ -198,8 +199,6 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const media = !!e && !!(e.still || e.clip);
   const rule = e?.verdict === 'bad' && !e.guard;
   const tagged = () => !!(verdict || scores().length || e?.guard || kept || back);
-  // the room the buttons take beside the lines under what was said: 32 px each
-  const slot = 32 * ((mine ? 1 : 0) + (e ? 1 : 0) + (rule ? 1 : 0));
   const shape = cornersOf(props.index, props.count);
   if (!it.open)
     return (
@@ -235,6 +234,33 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
         ) : null}
       </View>
     );
+  const actions = [
+    ...(rule
+      ? [
+          {
+            icon: 'shield-check' as const,
+            label: tr('comments.to_rule'),
+            onPress: () => void send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e!.id })),
+            testID: `rule-${e!.id}`,
+          },
+        ]
+      : []),
+    // every row can be quoted into the message being written: a mark as itself, a comment or a finding as its note
+    ...(e || (it.note && timeline()?.composition)
+      ? [
+          {
+            icon: 'quote' as const,
+            label: tr('chat.quote'),
+            onPress: () => {
+              quote(e ? { kind: 'example', id: e.id } : { kind: 'note', composition: timeline()!.composition!, id: it.note!.id });
+              tell(tr('comments.quoted'));
+            },
+            testID: `cite-${id}`,
+          },
+        ]
+      : []),
+    ...(mine ? [{ icon: 'check' as const, label: tr('comments.resolve'), onPress: () => void settleNote(id!, 'resolved'), testID: `resolve-${id}` }] : []),
+  ];
   return (
     <View
       class={`relative flex-row items-start gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
@@ -252,11 +278,9 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
           <Icon name={k.icon} size={16} tone={BADGE[it.kind].ink} />
         </View>
         <View class="min-w-0 flex-1 gap-(--space-1)">
-          {/* what was said takes the whole width; under it, where and when and the tags, beside the row's buttons */}
-          {it.text ? (
-            <Text class="line-clamp-3 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it.text}</Text>
-          ) : null}
-          <View class="min-w-0 gap-(--space-1)" style={{ minHeight: slot ? 32 : 0, paddingRight: slot }}>
+          {/* what was said takes the whole width; under it, where and when and the tags */}
+          {it.text ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it.text}</Text> : null}
+          <View class="min-w-0 gap-(--space-1)">
             <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
             <If when={tagged()}>
               <View class="flex-row flex-wrap items-center gap-(--space-1)">
@@ -292,43 +316,13 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
       {/* a mark keeps the frame it was judged on, and a stretch its clip: one fixed column at the end, so the words of
           every row start and end at the same edges */}
       {media ? <ExampleMedia e={e!} class="mt-(--space-1) w-16" /> : null}
-      {/* the row's buttons, one column centred beside where-and-when and the tags (under what was said, which keeps the
-          whole width): ✓ always, quoting it and making it a rule while the pointer is on the row. Their room is kept
-          either way, so nothing moves when they show. right and bottom are the row's and the press's padding (8 + 4,
-          8 + 2), the picture's column (64 + 2), and half the 10 px the two lines are taller than a button. One line sits
-          right under what was said, at the top of the button's height, so every row keeps the same gap there */}
-      <View
-        class="absolute flex-row items-center"
-        style={{ right: 12 + (media ? 66 : 0), bottom: 10 + (tagged() ? 5 : 0) }}
-        testID={`comment-actions-${it.key}`}
-      >
-        <If when={tools() && !!e}>
-          <View class="flex-row items-center" testID={`comment-tools-${it.key}`}>
-            {rule ? (
-              <IconButton
-                icon="shield-check"
-                label={tr('comments.to_rule')}
-                size="sm"
-                onPress={() => send(tr('comments.to_rule_prompt'), 'lesson').then(() => quote({ kind: 'example', id: e!.id }))}
-                testID={`rule-${e!.id}`}
-              />
-            ) : null}
-            <IconButton
-              icon="quote"
-              label={tr('chat.quote')}
-              size="sm"
-              onPress={() => {
-                quote({ kind: 'example', id: e!.id });
-                tell(tr('comments.quoted'));
-              }}
-              testID={`cite-${e?.id}`}
-            />
-          </View>
-        </If>
-        {mine ? (
-          <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void settleNote(id!, 'resolved')} testID={`resolve-${id}`} />
-        ) : null}
-      </View>
+      {/* what one does with it floats on the row's top edge, at the right, while the pointer is on it (or it is picked,
+          for touch): a toolbar mounted on the row, over the row above and the row's own top padding (36 px tall, 28 up), so it hides neither the words nor the picture */}
+      <If when={tools() && actions.length}>
+        <View class="absolute right-(--space-4)" style={{ top: -28 }}>
+          <FloatingToolbar items={actions} testID={`comment-actions-${it.key}`} />
+        </View>
+      </If>
     </View>
   );
 }
