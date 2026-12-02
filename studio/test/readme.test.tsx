@@ -324,9 +324,10 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.waitFor('id:version-restore', { timeout: 5000 });
         await shot(app, 'history', lang, scheme, 800);
 
-        await app.press('id:rail-projects');
-        await app.waitFor('id:projects');
+        await app.press('id:rail-home');
+        await app.waitFor('id:launch-recent');
         await shot(app, 'projects', lang, scheme, 800);
+        await app.press('id:launch-back');
       },
       120000,
     );

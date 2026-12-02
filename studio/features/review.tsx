@@ -4,7 +4,7 @@
 // and says why (退回并说明): the reason becomes a bad note on the element and goes to the agent, which tries again.
 // Pressing an element opens it before and after in the preview (features/compare.tsx). Nothing here edits: the agent
 // edits, a person judges.
-import { computed, effect, signal, Storage, Text, View } from 'nsh';
+import { computed, effect, signal, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
@@ -16,6 +16,7 @@ import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
+  autoApprove,
   closeTab,
   composition as current,
   error,
@@ -27,6 +28,7 @@ import {
   refresh,
   revision,
   send,
+  setAutoApprove,
   tabs,
   tell,
   timeline,
@@ -332,16 +334,7 @@ async function sendBack(from: string, to: string, units: Unit[], notes: Record<s
   });
 }
 
-// ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
-// as it finishes (each still shows, and can still be taken back). Kept on this device.
-export const autoApprove = signal(false);
-void Storage.getItem('moga.review').then((v) => {
-  if (v) autoApprove.set((JSON.parse(v) as { auto?: boolean }).auto === true);
-});
-export function setAutoApprove(on: boolean) {
-  autoApprove.set(on);
-  void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
-}
+// ---- agreeing by default (`autoApprove`, kept in the store beside the agent's questions it also answers)
 // agreeing by default covers agents outside too: their batches stand as soon as they are known (a reply here stands
 // when it finishes, in its own card)
 scopeEffect(() => {

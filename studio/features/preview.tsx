@@ -16,25 +16,18 @@ import {
   View,
   WebView,
   type InputRef,
-  type ScrollRef,
   type WebViewRef,
-  type JSX,
 } from 'nsh';
-import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
-import { Menu } from 'nsh/desktop';
-import { Picker, SplitButton } from '../ui/select';
-import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
+import { Button as Press, Input, Slider, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
+import { SplitButton } from '../ui/select';
+import { Button, IconButton, VerdictSplit } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, fileUrl, op, WEB } from '../api';
 import {
-  active,
   asset,
-  closeOtherTabs,
-  closeTab,
-  closeTabsRight,
   composition,
   dimensions,
   setTimeUnit,
@@ -43,28 +36,24 @@ import {
   info,
   lang,
   reference,
-  references,
   mediaFile,
   docItem,
   lint,
   mode,
-  openTab,
   phrases,
   playhead,
   playing,
   quote,
   selection,
-  switchTab,
-  tabs,
   timeline,
   duration,
-  type Tab,
   afterSaying,
   setAfterSaying,
   type AfterSaying,
   revision,
   refresh,
   tell,
+  type ElementPick,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
@@ -84,6 +73,8 @@ import {
   pick,
   picked,
   pickLayer,
+  openLayer,
+  secondPress,
   looking,
   toggleLayer,
   quoteSelection,
@@ -99,9 +90,11 @@ import {
   tagged,
   writing,
   AFTER,
+  picksOf,
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
-import { FormatChip, openFormat } from './format';
+import { docTitle, isSound, OpenTabs, tabsInTimeline } from './tabs';
+import { FormatChip } from './format';
 import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
 import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
@@ -239,6 +232,24 @@ scopeEffect(() => {
 });
 const hovered = scoped<{ layer: string; box: Region } | null>(null);
 
+/** Where each picked element is drawn on the frame shown, as the stage says after every frame: the outlines follow
+ * them as the playhead moves, and one not on screen has none. `key` names the picks it answers for. */
+type FollowedBox = { scene: string; layer: string; box: Region };
+const followed = scoped<{ key: string; boxes: FollowedBox[] } | null>(null);
+const picksKey = (picks: ElementPick[]) => picks.map((k) => `${k.scene}/${k.layer}`).join('|');
+scopeEffect(() => {
+  const picks = picksOf(selection());
+  // a stage started again follows nothing: tell it once it is ready
+  if (!ready()) return followed.set(null);
+  const key = picksKey(picks);
+  if (key === untracked(followed)?.key) return;
+  followed.set(null);
+  post({ type: 'follow', picks });
+});
+function onBoxes(boxes: FollowedBox[]) {
+  followed.set({ key: picksKey(picksOf(untracked(selection))), boxes });
+}
+
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
 // only the answer for the server the window uses now counts: an older one (the server it started with, before the
 // one in Storage was read) can land later, and would blank the stage
@@ -276,7 +287,11 @@ function onMessage(data: string) {
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'error' && m.seq !== undefined) {
     if (m.seq === st().loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
-  } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
+  } else if (m.type === 'time' && playing()) {
+    playhead.set((m as unknown as { t: number }).t);
+    const b = (m as { boxes?: FollowedBox[] }).boxes;
+    if (b) onBoxes(b);
+  } else if (m.type === 'boxes') onBoxes((m as { boxes?: FollowedBox[] }).boxes ?? []);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
     st().hitWaiter?.({ scene: m.scene ?? '', layers: (m.layers as string[]) ?? [], boxes: (m as { boxes?: Record<string, Region> }).boxes ?? {} });
@@ -482,8 +497,9 @@ function hover(at: { x: number; y: number }, k: number) {
 
 /**
  * The frame is a canvas, as in Figma: hover shows the component under the pointer; a click picks it (again: the one
- * beneath); a drag draws a marquee and picks every component it touches, with the region. Shift (or Command) adds to
- * what is picked instead, by click or by marquee, so feedback can be about several components and how they relate.
+ * beneath; a double click opens it in a tab); a drag draws a marquee and picks every component it touches, with the
+ * region. Shift (or Command) adds to what is picked instead, by click or by marquee, so feedback can be about several
+ * components and how they relate.
  */
 function Canvas(props: { width: number; height: number }) {
   const w = here();
@@ -497,6 +513,8 @@ function Canvas(props: { width: number; height: number }) {
     if (!a || !b) return null;
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
   });
+  // the pick a click asked the stage for, still on its way back
+  let picking: Promise<void> = Promise.resolve();
   const click = async (x: number, y: number) => {
     const r = await pickAt(x / k(), y / k());
     w.run(() => {
@@ -537,8 +555,18 @@ function Canvas(props: { width: number; height: number }) {
       a = from();
     from.set(null);
     to.set(null);
-    if (b && (b.w >= 6 || b.h >= 6)) void marquee(b);
-    else if (a) void click(a.x, a.y);
+    if (b && (b.w >= 6 || b.h >= 6)) return void marquee(b);
+    if (!a) return;
+    // a double click opens the component the first click picked (once that pick is back) in a tab; a second click
+    // later picks the one beneath
+    if (!adding && secondPress('canvas'))
+      return void picking.then(() =>
+        w.run(() => {
+          const s = selection();
+          if (s?.scope === 'layer' && s.scene && s.layer && !s.layers) openLayer(s.scene, s.layer);
+        }),
+      );
+    picking = click(a.x, a.y);
   };
   return (
     <View
@@ -597,20 +625,30 @@ function Box(p: { box: Region; name: string; strong: boolean; k: number; testID?
   );
 }
 
-/** The component under the pointer (dashed) and the picked one (solid), each with its name on a tab. */
+/** The component under the pointer (dashed) and the picked ones (solid), each with its name on a tab. A picked
+ * element's outline is where the stage draws it on the frame shown, so it follows the element as the playhead moves
+ * and is gone while the element is off screen; until the stage answers, it is where it was picked. */
 function Outlines(props: { width: number }) {
   const k = computed(() => props.width / (timeline()?.width ?? 1920));
-  const picked = computed(() => selection()?.box ?? null);
+  const picks = computed(() => picksOf(selection()));
+  const live = computed(() => {
+    const f = followed();
+    return f && f.key === picksKey(picks()) ? f.boxes : null;
+  });
+  const still = computed(() => {
+    const s = selection();
+    if (!s) return [];
+    if (s.boxes) return Object.entries(s.boxes).map(([layer, box]) => ({ layer, box }));
+    return s.box && s.layer ? [{ layer: s.layer, box: s.box }] : [];
+  });
+  const shown = computed(() => (picks().length ? (live() ?? still()) : still()));
   return (
     <>
-      <If when={hovered() && hovered()!.layer !== selection()?.layer}>
+      <If when={hovered() && !picks().some((p) => p.layer === hovered()!.layer)}>
         <Box box={hovered()!.box} name={hovered()!.layer} strong={false} k={k()} />
       </If>
-      <If when={picked() && !selection()!.boxes}>
-        <Box box={picked()!} name={selection()!.layer ?? ''} strong k={k()} />
-      </If>
-      {Object.entries(selection()?.boxes ?? {}).map(([name, b]) => (
-        <Box box={b} name={name} strong k={k()} />
+      {shown().map((b) => (
+        <Box box={b.box} name={b.layer} strong k={k()} testID={`picked-box-${b.layer}`} />
       ))}
       {/* a circled region: what is in it on the frame shown, which changes as the playhead moves through its stretch */}
       {Object.entries(regionNow()).map(([name, b]) => (
@@ -1027,190 +1065,6 @@ function DimensionChip(props: { id: string; name: string }) {
   );
 }
 
-const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
-const KIND_ICON: Record<Tab['kind'], IconName> = {
-  composition: 'clapperboard',
-  asset: 'shapes',
-  reference: 'video',
-  compare: 'git-compare',
-  media: 'image',
-  doc: 'file-code',
-};
-/** A doc tab's icon, by what it shows: a rule, a skill, a code file. */
-const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code' };
-/** A picture or a sound under media/, by its file's extension. */
-export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
-const tabIcon = (t: Tab): IconName =>
-  t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : t.kind === 'doc' ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code') : KIND_ICON[t.kind];
-
-// a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
-type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
-const tabMenu = (i: number): TabMenuItem[] => [
-  { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
-  { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
-  { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
-];
-
-// a tab's drawn menu is open: its hint stays away, or it covers the menu and takes the first Escape
-const tabMenuOpen = scoped(false);
-// the desktop's own menu: the hint stays away while it is open too, or it shows beside the menu
-const popTabMenu = (i: number, at: { x: number; y: number }) => {
-  tabMenuOpen.set(true);
-  void Promise.resolve(Menu.popup(tabMenu(i), at)).finally(() => tabMenuOpen.set(false));
-};
-/** Wraps a tab: on the web, where `Menu.popup` does nothing, its right click opens the same items drawn by the app. */
-function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
-  if (platform.os !== 'web') return props.children;
-  return (
-    <ContextMenu
-      class="min-w-0 shrink"
-      popupClass="min-w-48 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
-      trigger={props.children}
-      onOpenChange={(e) => tabMenuOpen.set(e.open)}
-    >
-      {props.items().map((m) => (
-        <MenuRow
-          disabled={m.disabled}
-          onSelect={m.onSelect}
-          class="rounded-(--radius-sm) px-(--space-4) py-(--space-3) hover:bg-accent focus:bg-accent disabled:opacity-40"
-        >
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{m.label}</Text>
-        </MenuRow>
-      ))}
-    </ContextMenu>
-  );
-}
-
-// Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
-function Tabs() {
-  const items = computed(() => [
-    { value: 'new:composition', title: tr('preview.new_composition') },
-    ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
-    ...(info()?.assets ?? []).map((a) => ({ value: `asset:${a}`, title: `${tr('preview.kind.asset')} · ${a}` })),
-    ...references().map((r) => ({ value: `reference:${r.path}`, title: `${tr('preview.reference')} · ${r.name}` })),
-  ]);
-  const title = (t: Tab) =>
-    t.kind === 'composition'
-      ? (info()?.compositions.find((c) => c.name === t.name)?.title ?? t.name)
-      : t.kind === 'reference'
-        ? (references().find((r) => r.path === t.name)?.name ?? t.name)
-        : t.kind === 'compare'
-          ? (t.compare?.title ?? tr('preview.kind.compare'))
-          : t.kind === 'media'
-            ? t.name.slice(t.name.lastIndexOf('/') + 1)
-            : t.kind === 'doc'
-              ? docTitle(t.name)
-              : t.name;
-  // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
-  // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
-  let strip: ScrollRef | undefined;
-  const edges: { x: number; width: number }[] = [];
-  const x = signal(0);
-  const view = signal(0);
-  const content = signal(0);
-  const max = computed(() => Math.max(0, content() - view()));
-  const to = (nx: number) => {
-    const v = Math.max(0, Math.min(max(), nx));
-    strip?.scrollTo({ x: v, animated: false });
-    x.set(v);
-  };
-  // The tab in front is kept in view while the strip is laid out again (an arrow or the format chip showing or hiding
-  // changes its width), until the person scrolls it with the wheel, a swipe or an arrow; then it stays where they put
-  // it until another tab comes to the front. Re-aligning after a hand scroll pulled it back to the active tab.
-  let front = '';
-  let follow = true;
-  const byHand = (nx?: number) => {
-    follow = false;
-    if (nx !== undefined) to(nx);
-  };
-  effect(() => {
-    const i = active();
-    const t = tabs()[i];
-    edges.length = tabs().length;
-    const box = edges[i];
-    const w = view();
-    content();
-    if (!t) return;
-    const key = `${t.kind}:${t.name}`;
-    if (key !== front) {
-      front = key;
-      follow = true;
-    }
-    if (!follow || !box || !w) return;
-    const now = untracked(x);
-    if (box.x < now) to(box.x);
-    else if (box.x + box.width > now + w) to(box.x + box.width - w + 16);
-  });
-  return (
-    <View class="flex-1 flex-row items-center gap-(--space-1)">
-      <If when={x() > 1}>
-        <IconButton icon="chevron-left" label={tr('preview.tabs_back')} size="sm" onPress={() => byHand(x() - view() * 0.8)} testID="tabs-back" />
-      </If>
-      <Scroll
-        horizontal
-        class="flex-1"
-        testID="tab-strip"
-        ref={(r) => (strip = r)}
-        scrollEventThrottle={50}
-        onScroll={bind((e) => x.set(e.offset.x))}
-        onWheel={bind(() => byHand())}
-        onLayout={bind((e) => view.set(e.bounds.size.width))}
-      >
-        <View class="flex-row items-center gap-(--space-2) pr-(--space-2)" onLayout={bind((e) => content.set(e.bounds.size.width))}>
-          {tabs().map((t, i) => (
-            <View
-              // a tab is at most 15rem wide: a long name (a compare tab's title is a whole sentence) ends in … and shows whole on hover
-              class={`h-9 max-w-60 flex-row items-center rounded-(--radius-full) pr-(--space-2) ${i === active() ? 'bg-surface-container-lowest' : 'hover:bg-accent'}`}
-              testID={`tab-${t.kind}-${t.name}`}
-              onLayout={bind((e) => (edges[i] = { x: e.bounds.origin.x, width: e.bounds.size.width }))}
-            >
-              <TabMenu items={() => tabMenu(i)}>
-                <Press
-                  onPress={() => switchTab(i)}
-                  onContextMenu={platform.os === 'web' ? undefined : (e) => popTabMenu(i, e.pagePosition)}
-                  selected={i === active()}
-                  class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) pl-(--space-4) pr-(--space-2)"
-                  accessibilityLabel={`${KIND_NAME(t.kind)} ${title(t)}`}
-                  tooltip={<Hint off={tabMenuOpen()}>{title(t)}</Hint>}
-                >
-                  <Icon name={tabIcon(t)} size={16} tone={i === active() ? 'primary' : 'muted-foreground'} />
-                  <Text
-                    class={`min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) ${i === active() ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                  >
-                    {title(t)}
-                  </Text>
-                </Press>
-              </TabMenu>
-              <IconButton
-                icon="x"
-                label={tr('layout.close_panel', { name: title(t) })}
-                size="sm"
-                onPress={() => closeTab(i)}
-                testID={`close-${t.kind}-${t.name}`}
-              />
-            </View>
-          ))}
-        </View>
-      </Scroll>
-      <If when={max() - x() > 1}>
-        <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => byHand(x() + view() * 0.8)} testID="tabs-more" />
-      </If>
-      <Picker
-        items={items()}
-        value={null}
-        icon="plus"
-        onChange={(v) => {
-          if (v === 'new:composition') return openFormat('new');
-          const [kind, ...rest] = v.split(':');
-          openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
-        }}
-        label={tr('preview.open_tab')}
-        testID="open-tab"
-      />
-    </View>
-  );
-}
-
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
 const showing = scopedComputed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
 /** A tab with nothing to play or check: a picture or sound, or a text. */
@@ -1275,7 +1129,9 @@ function Toolbar() {
   });
   return (
     <PanelHeader icon="video" title={tr('panel.preview')} handle={PREVIEW}>
-      <Tabs />
+      <If when={!tabsInTimeline()} else={<View class="flex-1" />}>
+        <OpenTabs />
+      </If>
       {/* a reference is pixels: nothing to check */}
       <If when={composition()}>
         <FormatChip />
@@ -1361,12 +1217,6 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
 const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
 
 /** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
-/** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
-const docTitle = (item: string) => {
-  const [kind, ...rest] = item.split(':');
-  const name = rest.join(':');
-  return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
-};
 type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
 // a document at reading size: body text, headings that step down, tables and code at the body's small size
 const DOC_MD = {

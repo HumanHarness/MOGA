@@ -24,6 +24,37 @@ test('timeline groups layers into tracks by the asset they show', async () => {
   assert.equal(t.tracks.find((x: any) => x.track === 'botCard').parts.length, 3);
 });
 
+test('a layer reads as it is written: an inline one as JSON, a code layer as its page', async () => {
+  const kicker = await run('read_item', { kind: 'layer', name: 'teaser#intro#kicker' });
+  assert.equal(kicker.language, 'json');
+  assert.equal(JSON.parse(kicker.text).id, 'kicker');
+  assert.equal(kicker.title, 'kicker');
+  const html = '<canvas id="c"></canvas><script>window.seek = () => {};</script>';
+  const added = await run('add_code', { composition: 'teaser', scene: 'intro', html });
+  const code = await run('read_item', { kind: 'layer', name: `teaser#intro#${added.layer}` });
+  assert.equal(code.language, 'html');
+  assert.equal(code.text, html);
+  await assert.rejects(run('read_item', { kind: 'layer', name: 'teaser#intro#nope' }), /no layer "nope"/);
+  await assert.rejects(run('read_item', { kind: 'layer', name: 'kicker' }), /<composition>#<scene>#<layer>/);
+});
+
+test('a track of a nested composition names it, so the Studio can open it', async () => {
+  const t = await run('timeline', { composition: 'teaser' });
+  assert.ok(t.tracks.every((x: any) => x.composition === null));
+  await run('patch_composition', {
+    name: 'teaser',
+    patch: [
+      {
+        op: 'add',
+        path: '/scenes/0/layers/-',
+        value: { id: 'slash', type: 'composition', props: { composition: 'teaser-slash', x: 960, y: 540, w: 480, h: 270 } },
+      },
+    ],
+  });
+  const nested = (await run('timeline', { composition: 'teaser' })).tracks.find((x: any) => x.track === 'slash');
+  assert.equal(nested.composition, 'teaser-slash');
+});
+
 test('a track moves among the layers of every scene it is in: forward, back, front, back of all', async () => {
   const order = async (scene: string) =>
     (await run('get_composition', { name: 'teaser' })).scenes.find((s: any) => s.id === scene).layers.map((l: any) => l.use ?? l.id);

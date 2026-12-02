@@ -13,6 +13,7 @@ import { createContext, type Context } from '../ops/context.ts';
 import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
+import { APP_ONLY, REPLACED } from '../agent/toolset.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -40,14 +41,17 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
   };
   const server = new Server({ name: 'moga', version: '0.1.0' }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    // an agent answering in a MOGA conversation (by) works on its project: the app's own operations stay out of its tools
     tools: [
-      USE_PROJECT,
-      ...registry.operations.map((o) => ({
-        name: o.name,
-        description: o.description,
-        inputSchema: o.input,
-        annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
-      })),
+      ...(by ? [] : [USE_PROJECT]),
+      ...registry.operations
+        .filter((o) => !by || !(APP_ONLY.has(o.name) || o.name in REPLACED))
+        .map((o) => ({
+          name: o.name,
+          description: o.description,
+          inputSchema: o.input,
+          annotations: { readOnlyHint: !o.mutates, destructiveHint: false, idempotentHint: !o.mutates },
+        })),
     ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -58,7 +62,7 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
         const entry = fs.existsSync(path.join(path.resolve(p), 'moga.json')) ? projects.openProject(p) : projects.projectById(p);
         const c = await use(entry.dir);
         projects.openProject(entry.dir);
-        return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }, null, 2) }] };
+        return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };
       }
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: list_projects then use_project, or new_project to make one');
       // the project operations read no project of their own
@@ -69,7 +73,8 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
         ...(server.getClientVersion()?.name ? { client: server.getClientVersion()!.name } : {}),
       });
       if (SWITCHES.has(name)) await use((result as { dir: string }).dir);
-      const content: Content[] = [{ type: 'text', text: JSON.stringify(result, null, 2) }];
+      // compact: an agent reads every answer again on each later step of its turn
+      const content: Content[] = [{ type: 'text', text: JSON.stringify(result) }];
       if (OPS[name] && OPS[name].image && ctx) {
         const dir = ctx.project.dir;
         const files = (Array.isArray(result) ? result : [result])

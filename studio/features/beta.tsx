@@ -6,7 +6,7 @@
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
 // it stays locked (no answer is no pass).
-import { Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -16,9 +16,11 @@ import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
+import { LinearProgress } from '../ui/progress';
 import { op, server, WEB } from '../api';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
+import { engineProblem, engineSince, engineState, engineStep, ensureEngine } from './engine';
 
 export type BetaStatus = {
   unlocked: boolean;
@@ -46,7 +48,9 @@ export const loadBeta = () =>
     () => (reachable.set(false), null),
   );
 // checked once on launch: unlocking is once, so there is nothing to check again
+// the released app carries MOGA and starts it when nothing answers (./engine.ts); the lock asks again as it comes up
 const first = Promise.all([forced, loadBeta()]);
+void ensureEngine().then((up) => void (up && !beta() && loadBeta()));
 
 /** The lock shows in a build that asks until MOGA says this computer holds a valid pass: no answer locks too. */
 export const locked = () => betaBuild() && !beta()?.unlocked;
@@ -488,9 +492,50 @@ async function copyCommand() {
 }
 const openLink = (url: string) => void openUrl(url).catch(() => {});
 
+/** The app's own MOGA is being unpacked or started: a moment, the first time a little longer. */
+/** The wall clock, read off render (the starting card's timer ticks it). */
+const wallClock = () => Date.now();
+const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting';
+
+function StartingMoga() {
+  // the time it has taken, once it is long enough to wonder about
+  const now = signal(0);
+  const timer = setInterval(() => now.set(wallClock()), 1000);
+  cleanup(() => clearInterval(timer));
+  const seconds = () => (now() ? Math.max(0, Math.round((now() - engineSince()) / 1000)) : 0);
+  const label = () => {
+    const s = engineStep();
+    if (!s.first) return tr('beta.engine_starting');
+    return s.step === 'files' ? tr('beta.engine_step_files') : s.step === 'unpack' ? tr('beta.engine_step_unpack') : tr('beta.engine_step_boot');
+  };
+  return (
+    <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-engine-starting">
+      <View class="flex-row items-baseline gap-(--space-3)">
+        <Text class={`${BODY} flex-1 font-medium text-foreground`} testID="beta-engine-step">
+          {label()}
+        </Text>
+        <If when={engineSince() > 0 && seconds() >= 10}>
+          <Text class={`${BODY} text-muted-foreground tabular-nums`} testID="beta-engine-elapsed">
+            {tr('beta.engine_elapsed', { s: seconds() })}
+          </Text>
+        </If>
+      </View>
+      <LinearProgress value={() => engineStep().value} testID="beta-engine-progress" />
+      <If when={engineStep().first}>
+        <Text class={`${BODY} text-muted-foreground`}>{tr('beta.engine_unpacking')}</Text>
+      </If>
+    </View>
+  );
+}
+
 function StartMoga() {
   return (
     <View class="gap-(--space-5)" testID="beta-start-moga">
+      <If when={engineState() === 'failed'}>
+        <View class="rounded-(--radius) bg-bad px-(--space-4) py-(--space-3)" testID="beta-engine-failed">
+          <Text class={`${BODY} text-bad-foreground`}>{tr('beta.engine_failed', { why: engineProblem() })}</Text>
+        </View>
+      </If>
       <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)">
         <Text class={`${BODY} text-foreground`}>{tr('beta.start_step')}</Text>
         <View class="flex-row items-center gap-(--space-3) rounded-(--radius) bg-surface-container-highest px-(--space-4) py-(--space-3)">
@@ -532,18 +577,42 @@ export function BetaLock() {
           <View class="w-full max-w-xl gap-(--space-8)">
             <View class="flex-row items-center gap-(--space-4)">
               <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
-                <LogoMark size={40} playing={() => false} tone="on-primary-container" />
+                <LogoMark size={40} playing={() => engineBusy() && !beta() && reachable() === false} tone="on-primary-container" />
               </View>
               <View class="flex-1 gap-(--space-1)">
                 <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
-                  {starting() ? tr('beta.start_title') : mode() === 'code' ? tr('beta.title') : tr('beta.apply_title')}
+                  {engineBusy() && starting()
+                    ? tr('beta.engine_title')
+                    : starting()
+                      ? tr('beta.start_title')
+                      : mode() === 'code'
+                        ? tr('beta.title')
+                        : tr('beta.apply_title')}
                 </Text>
                 <Text class={`${BODY} text-muted-foreground`}>
-                  {starting() ? tr('beta.start_body') : mode() === 'code' ? tr('beta.body') : tr('beta.apply_body')}
+                  {engineBusy() && starting()
+                    ? tr('beta.engine_body')
+                    : starting()
+                      ? tr('beta.start_body')
+                      : mode() === 'code'
+                        ? tr('beta.body')
+                        : tr('beta.apply_body')}
                 </Text>
               </View>
             </View>
-            {starting() ? <StartMoga /> : !beta() ? null : mode() === 'code' ? <CodeForm /> : mode() === 'apply' ? <ApplyForm /> : <Sent />}
+            {starting() ? (
+              engineBusy() ? (
+                <StartingMoga />
+              ) : (
+                <StartMoga />
+              )
+            ) : !beta() ? null : mode() === 'code' ? (
+              <CodeForm />
+            ) : mode() === 'apply' ? (
+              <ApplyForm />
+            ) : (
+              <Sent />
+            )}
           </View>
         </Scroll>
       </View>

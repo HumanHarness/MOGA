@@ -16,7 +16,6 @@ import { noteFocused, seek } from './feedback';
 import { resetComments } from './comments';
 import { historyHere, resetHistory } from './history';
 import { hideDemoExports, showDemoExports, exportDialog } from './export';
-import { resetProjects } from './projects';
 
 /** What the person had before a guide's demos moved it, put back when it ends. */
 let before: { selection: Selection | null; playhead: number; view?: 'grid' | 'list' } = { selection: null, playhead: 0 };
@@ -114,7 +113,7 @@ const LIBRARY: Guide = {
       },
       demo: [
         { do: 'point', target: 'import', say: () => tr('guide.library.bring.say1') },
-        { do: 'point', target: 'link-codebase', say: () => tr('guide.library.bring.say2') },
+        { do: 'point', target: 'import-more', say: () => tr('guide.library.bring.say2') },
       ],
     },
   ],
@@ -597,55 +596,4 @@ const EXPORTS: Guide = {
   ],
 };
 
-// ---- projects: nothing is created or opened; the name typed goes
-const PROJECTS: Guide = {
-  id: 'projects',
-  panel: true,
-  get title() {
-    return tr('guide.projects.title');
-  },
-  leave: resetProjects,
-  tasks: [
-    {
-      id: 'switch',
-      get title() {
-        return tr('guide.projects.switch.title');
-      },
-      get why() {
-        return tr('guide.projects.switch.title');
-      },
-      demo: [{ do: 'point', target: 'project-current', say: () => tr('guide.projects.switch.say1') }],
-    },
-    {
-      id: 'new',
-      get title() {
-        return tr('guide.projects.new.title');
-      },
-      get why() {
-        return tr('guide.projects.new.title');
-      },
-      demo: [
-        { do: 'press', target: 'project-new', say: () => tr('guide.projects.new.say1') },
-        { do: 'type', target: 'project-name', text: () => tr('guide.projects.demo_name'), say: () => tr('guide.projects.new.say1') },
-        { do: 'point', target: 'project-create', say: () => tr('guide.projects.new.say2') },
-      ],
-      reset: resetProjects,
-    },
-    {
-      id: 'move',
-      get title() {
-        return tr('guide.projects.move.title');
-      },
-      get why() {
-        return tr('guide.projects.move.title');
-      },
-      demo: [
-        { do: 'point', target: 'project-pack', say: () => tr('guide.projects.move.say1') },
-        { do: 'point', target: 'project-open-pack', say: () => tr('guide.projects.move.say2') },
-        { do: 'point', target: 'project-open', say: () => tr('guide.projects.move.say3') },
-      ],
-    },
-  ],
-};
-
-for (const g of [LIBRARY, TIMELINE, PREVIEW, CHAT, COMMENTS, HISTORY, EXPORTS, PROJECTS]) registerGuide(g);
+for (const g of [LIBRARY, TIMELINE, PREVIEW, CHAT, COMMENTS, HISTORY, EXPORTS]) registerGuide(g);

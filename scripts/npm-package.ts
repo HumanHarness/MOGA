@@ -23,7 +23,7 @@ const MCP_NAME = 'io.github.humanharness/moga';
 const FILES = ['runtime', 'core', 'vendor/m3e-kit', 'tokens', 'judge', 'styles', 'skills', 'examples/sample', 'examples/sample-en', 'app/dist', 'LICENSE'];
 
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
-const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit' });
+const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 function packageJson(imports: Set<string>) {
   const root = read('package.json') as { description: string; license: string; engines: Record<string, string>; dependencies: Record<string, string> };
@@ -35,6 +35,8 @@ function packageJson(imports: Set<string>) {
   // what the bundle imports, and the fonts the stage page loads as files
   const names = new Set([...imports].filter((s) => !s.startsWith('node:')).map(pkgOf));
   for (const d of Object.keys(root.dependencies)) if (d.startsWith('@fontsource/')) names.add(d);
+  // project components in TypeScript or JSX are bundled at run time (ops/components.ts loads it by name)
+  names.add('esbuild');
   const dependencies: Record<string, string> = {};
   for (const n of [...names].sort()) {
     const range = root.dependencies[n];

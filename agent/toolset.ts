@@ -1,0 +1,150 @@
+// Which tools an agent turn sends the model (DP8). MOGA has some 150 operations; their schemas are ~43k tokens, and an
+// API model reads every one of them again on every step of a turn, so a turn of ten steps read ~450k tokens of schemas
+// alone. A conversation sends the operations that editing a composition needs (CORE) and the file tools; every other
+// operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
+// never change within a conversation: they come before the messages, so a change would void the provider's cache of
+// everything after them.
+// Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
+/** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
+type Tool = { name: string; description?: string; inputSchema: unknown };
+
+/** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
+export const CORE = [
+  'get_composition',
+  'layers_at',
+  'trail',
+  'set_props',
+  'set_motion',
+  'patch_composition',
+  'still',
+  'list_assets',
+  'list_motion',
+  'list_tokens',
+];
+/** The app's own operations: a conversation inside MOGA has no use for them. */
+export const APP_ONLY = new Set(
+  (
+    'info list_engines list_agent_models list_providers set_provider list_models usage logs export_logs analytics set_analytics track ' +
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out list_prices set_price ' +
+    'list_skills list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
+    'list_projects open_project indexed_folders index_folder export_project pack_project reveal open_pack new_project use_project ' +
+    'jobs cancel ci undo_state pending_changes review_change list_plugins clip_height ' +
+    // what the person does in the Studio: settling and scoring feedback, the library's dimensions and phrases
+    'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
+  ).split(' '),
+);
+/** Operations another one already covers for an agent: browse lists every kind, lookup opens any ref, remove deletes
+ * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
+ * names one, but load_tools does not list them. */
+export const REPLACED: Record<string, string> = {
+  list_compositions: 'browse',
+  list_references: 'browse',
+  list_media: 'browse',
+  list_codebases: 'browse',
+  list_sites: 'browse',
+  list_templates: 'browse',
+  list_examples: 'browse',
+  list_styles: 'taste',
+  get_asset: 'lookup',
+  get_template: 'lookup',
+  get_example: 'lookup',
+  read_item: 'lookup',
+  delete_composition: 'remove',
+  delete_asset: 'remove',
+  delete_reference: 'remove',
+  unlink_codebase: 'remove',
+  delete_site: 'remove',
+  remove_folder: 'remove',
+  remove_example: 'remove',
+  delete_lint_rule: 'remove',
+};
+/** The file tools (files.ts): read is always sent; the rest when the message points at code or a code rule, or on demand. */
+const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
+const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
+export const LOAD = 'load_tools';
+
+/** One line on what an operation does: its first sentence, cut short. */
+export function gist(description = ''): string {
+  const s = description.replace(/\s+/g, ' ').trim();
+  const end = s.search(/[.;](\s|$)/);
+  const first = end > 0 ? s.slice(0, end) : s;
+  return first.length > 56 ? first.slice(0, 53).replace(/\s+\S*$/, '') + '…' : first;
+}
+
+export const RUN = 'run';
+
+export type Toolset = {
+  /** The functions to send: the same on every request of a conversation, so its cached prefix holds (tools come
+   * before the messages: a tool added later would make the provider read the whole conversation again). */
+  functions(): { type: 'function'; function: { name: string; description?: string; parameters: unknown } }[];
+  /** Whether a call names an operation that exists (sent or not). */
+  has(name: string): boolean;
+  /** What load_tools answers: each operation's description and input schema, for run (an unknown name is reported). */
+  load(names: string[]): string;
+  /** The names sent, to send the same ones on the conversation's next turn. */
+  loaded(): string[];
+};
+
+/** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
+ * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
+export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
+  const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
+  const on = new Set<string>();
+  if (sent) {
+    for (const n of sent) if (byName.has(n)) on.add(n);
+  } else {
+    const code = CODE.test(prompt);
+    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
+    // a skill or a message that names an operation will use it: send it from the start
+    for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+  }
+  // written from the full list, so the text is the same whatever was sent
+  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
+  const loader = {
+    name: LOAD,
+    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others: ${rest
+      .map((n) => `${n} (${gist(byName.get(n)!.description)})`)
+      .join('; ')}.`,
+    parameters: {
+      type: 'object',
+      required: ['names'],
+      properties: { names: { type: 'array', items: { type: 'string' }, description: 'Operation names from the list' } },
+    },
+  };
+  const runner = {
+    name: RUN,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. browse { kind }, remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
+    parameters: {
+      type: 'object',
+      required: ['name', 'input'],
+      properties: { name: { type: 'string' }, input: { type: 'object' } },
+    },
+  };
+  return {
+    functions: () => [
+      ...[...on].map((n) => {
+        const t = byName.get(n)!;
+        return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } };
+      }),
+      ...(rest.length
+        ? [
+            { type: 'function' as const, function: loader },
+            { type: 'function' as const, function: runner },
+          ]
+        : []),
+    ],
+    has: (name) => byName.has(name),
+    load(names) {
+      const known = names.filter((n) => byName.has(n));
+      const unknown = names.filter((n) => !byName.has(n));
+      return [
+        ...known.map((n) => {
+          const t = byName.get(n)!;
+          return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(t.inputSchema)}`;
+        }),
+        ...(unknown.length ? [`no such operation: ${unknown.join(', ')}`] : []),
+      ].join('\n\n');
+    },
+    loaded: () => [...on],
+  };
+}

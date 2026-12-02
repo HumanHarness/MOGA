@@ -39,3 +39,37 @@ for (const [lang, colorScheme] of [
       await app.screenshot(out('beta-start-then-code-zh-CN-dark'));
     }
   });
+
+// the released app starting its own MOGA (features/engine.ts), shown with `moga.engine`: copying it out of the app
+// (determinate), unpacking and starting (indeterminate), 24 s in
+for (const state of ['files', 'unpacking', 'starting'] as const)
+  for (const [lang, colorScheme] of [
+    ['en', 'light'],
+    ['en', 'dark'],
+    ['zh-CN', 'light'],
+    ['zh-CN', 'dark'],
+  ] as const)
+    test(`beta: shows MOGA starting with its progress, ${state} (${lang}, ${colorScheme})`, async () => {
+      const app = await open('../App.tsx', {
+        locale: lang,
+        width: 1280,
+        height: 860,
+        colorScheme,
+        storage: {
+          'moga.settings': JSON.stringify({ ui: lang }),
+          'moga.server': 'http://127.0.0.1:8797',
+          'moga.engine': state,
+          'moga.launcher': 'off',
+          'moga.seen-version': '99.0.0',
+          'moga.onboarded': '1',
+          'moga.beta': 'on',
+          'moga.ask-analytics': 'off',
+        },
+      });
+      await app.waitFor('id:beta-engine-starting', { timeout: 30000 });
+      expect(app.shows('id:beta-start-moga')).toBe(false);
+      expect(app.shows('id:beta-engine-progress')).toBe(true);
+      expect(app.shows('id:beta-engine-elapsed')).toBe(true);
+      await app.wait(900);
+      await app.screenshot(out(`engine-${state}-${lang}-${colorScheme}`));
+    });

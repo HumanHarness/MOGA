@@ -133,7 +133,7 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
       }
       return;
     }
-    if (f.startsWith('out') || !f.endsWith('.json')) return;
+    if (f.startsWith('out') || !(f.endsWith('.json') || f.startsWith('components/'))) return;
     pending.add(f);
     clearTimeout(timer);
     timer = setTimeout(() => {

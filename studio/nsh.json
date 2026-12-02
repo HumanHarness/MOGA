@@ -23,7 +23,14 @@
     "clipboard": true,
     "windows": true,
     "application": true,
-    "homeDir": true
+    "homeDir": true,
+    "process": {
+      "execute": ["tar", "/bin/zsh", "/bin/bash", "powershell"]
+    },
+    "fs": {
+      "read": ["${dataDir}"],
+      "write": ["${dataDir}"]
+    }
   },
   "macos": {
     "infoPlist": {

@@ -72,7 +72,7 @@ function remember() {
     .filter((x) => x);
   void Storage.setItem(KEY, JSON.stringify([...new Set(ids)]));
 }
-/** A window moved to another project (its start screen, or the projects panel on the web). */
+/** A window moved to another project (from its start screen). */
 export const moved = remember;
 
 /** Opens the windows that were open when the app last quit, behind the first. */

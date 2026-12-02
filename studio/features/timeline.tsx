@@ -30,29 +30,34 @@ import {
   timeline,
   duration,
   versions,
+  type ElementPick,
   type Selection,
 } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
 import { beforeShift, comparing, spans } from './compare';
 import { whole } from './review';
+import { OpenTabs, tabsInTimeline } from './tabs';
 import { Chip } from '../ui/chip';
 import { spot, type Point } from '../ui/spot';
 import {
   hiddenTracks,
   noteFocused,
+  openLayer,
   pickComposition,
   pickFrame,
   pickLayer,
   pickScene,
   pickTrack,
   quoteSelection,
+  secondPress,
   seek,
   setEnd,
   soloTracks,
   span,
   toggleHidden,
   toggleLayer,
+  picksOf,
   toggleSolo,
   writing,
 } from './feedback';
@@ -111,7 +116,10 @@ function Bar() {
   return (
     <View>
       <PanelHeader icon="panel-bottom" title={tr('panel.timeline')} handle="timeline">
-        <View class="flex-1" />
+        {/* the open tabs sit here while the timeline is shown (features/tabs.tsx) */}
+        <If when={tabsInTimeline()} else={<View class="flex-1" />}>
+          <OpenTabs />
+        </If>
         {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
         <If when={composition() && !selection() && !writing()}>
           <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
@@ -428,6 +436,8 @@ type Brush = {
   part?: Part;
   moved: boolean;
   adding: boolean;
+  /** What was picked when the press went down: a brush with Shift (or Command) adds what it touches to it. */
+  before: ElementPick[];
 };
 /** A window's timeline as drawn and held: each track row (y and height), the brush in progress, the tracks' scroll view
  * and its sizes, the edge scroll's frame, and where a scrub went down. */
@@ -514,6 +524,7 @@ function brushStart(
     part,
     moved: false,
     adding,
+    before: adding ? picksOf(untracked(selection)) : [],
   };
 }
 function brushMove(e: At, fromEdge = false) {
@@ -536,16 +547,21 @@ function brushMove(e: At, fromEdge = false) {
       g = Math.min(to, p.end);
     selection.set({ scope: 'layer', scene: p.scene, layer: p.layer, track: p.track, from: f, to: Math.max(f, g), label: tr('pick.layer', { name: p.layer }) });
   } else if (to > from) {
-    // a stretch of the film, and the layers in it on the tracks the drag covers
+    // a stretch of the film, and every element the brush touches: on the tracks it covers, on screen for any of it
     const lo = Math.min(b.track ?? -1, r1 ?? -1),
       hi = Math.max(b.track ?? -1, r1 ?? -1);
-    const layers =
-      lo < 0 ? [] : [...new Set(tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => p.layer)))];
+    const touched: ElementPick[] =
+      lo < 0
+        ? []
+        : tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => ({ scene: p.scene, layer: p.layer })));
+    const picks = [...b.before];
+    for (const k of touched) if (!picks.some((x) => x.scene === k.scene && x.layer === k.layer)) picks.push(k);
+    const layers = [...new Set(picks.map((k) => k.layer))];
     selection.set({
       scope: 'range',
       from,
       to,
-      ...(layers.length ? { layers } : {}),
+      ...(layers.length ? { layers, picks, scene: picks[0]!.scene } : {}),
       label: layers.length ? `${tr('pick.range')} · ${layers.join(' ')}` : tr('pick.range'),
     });
   }
@@ -560,9 +576,10 @@ function brushEnd() {
   if (raf !== undefined) stopFrame(raf);
   drawn().edgeRaf = undefined;
   if (!b || b.moved) return;
-  // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
-  // go; either way, see that frame
+  // a tap: on an element, pick it (with Shift or Command, add it to what is picked; twice, open it in a tab); anywhere
+  // else, let the selection go; either way, see that frame
   if (b.part && b.adding) toggleLayer(b.part.scene, b.part.layer);
+  else if (b.part && secondPress(`part:${b.part.scene}/${b.part.layer}`)) return openLayer(b.part.scene, b.part.layer);
   else if (b.part) pickLayer(b.part.scene, b.part.layer);
   else if (!b.adding) selection.set(null);
   seek(b.t0);
@@ -979,6 +996,8 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 /** The element is the selection: all of it (filled) or part of its time (filled stretch inside it). */
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
+  // several elements (Shift, or a brush across tracks): each of them, in its own scene
+  if (s?.picks && (s.scope === 'range' || (s.scope === 'layer' && s.picks.length > 1))) return s.picks.some((k) => k.scene === p.scene && k.layer === p.layer);
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
   // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
   if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {
@@ -1068,7 +1087,10 @@ function ClipActions(props: { p: Block; wide: boolean }) {
     </Press>
   );
   return (
-    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)">
+    // claims the press before the block under it does, so a press on a button is the button's, not a tap on the block
+    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)" onStartShouldSetResponder={() => true}>
+      {/* what a double click does: the asset it shows, the composition it nests, or its source, in a tab */}
+      {act('external-link', tr('timeline.open_clip'), () => openLayer(props.p.scene, props.p.layer), `part-open-${props.p.scene}-${props.p.layer}`)}
       {act(
         'quote',
         tr('common.quote'),
@@ -1140,7 +1162,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             </View>
             {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
             <If when={hoverPart() === p && !!composition()}>
-              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 150} />
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 220} />
             </If>
           </View>
         );

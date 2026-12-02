@@ -67,6 +67,12 @@ export function tracked(p: Project): string[] {
           .filter((n) => fs.existsSync(path.join(p.dir, 'skills', n, 'SKILL.md')))
           .map((n) => `skills/${n}/SKILL.md`)
       : []),
+    // the project's own components (components.ts): their source, the files it imports, and their props
+    ...(fs.existsSync(path.join(p.dir, 'components'))
+      ? (fs.readdirSync(path.join(p.dir, 'components'), { recursive: true }) as string[])
+          .map((f) => `components/${f.split(path.sep).join('/')}`)
+          .filter((f) => !/\/(node_modules|\.[^/]*)(\/|$)/.test(f) && fs.statSync(path.join(p.dir, f)).isFile())
+      : []),
   ].sort();
 }
 
@@ -136,6 +142,8 @@ export function record(
   const { tree, bodies } = treeNow(p);
   const changes = diffTrees(last?.tree ?? {}, tree);
   if (!changes.length && !c.snapshot) return null;
+  // a project copied without its history (an example) starts one here
+  fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   for (const [h, b] of bodies) if (!fs.existsSync(objFile(p, h))) fs.writeFileSync(objFile(p, h), b);
   return write(p, { id: newId(), parent: last?.id ?? null, at: new Date().toISOString(), ...c, changes, tree });
 }

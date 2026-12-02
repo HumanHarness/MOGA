@@ -124,7 +124,14 @@ export type Timeline = {
   width: number;
   height: number;
   scenes: { id: string; start: number; end: number; transition: string }[];
-  tracks: { track: string; asset: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+  /** composition: the composition a nested layer shows (null for any other track). */
+  tracks: {
+    track: string;
+    asset: string | null;
+    composition?: string | null;
+    type: string;
+    parts: { scene: string; layer: string; start: number; end: number }[];
+  }[];
   examples: Example[];
   notes: Note[];
 };

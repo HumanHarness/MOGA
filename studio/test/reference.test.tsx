@@ -18,6 +18,8 @@ test('mark a part of a reference video', async () => {
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:rail-library');
+  // a double click opens a card
+  await app.press('label:打开素材 reference');
   await app.press('label:打开素材 reference');
   await app.waitFor('label:视频 reference', { timeout: 10000 });
   await app.type('id:clock', '12');

@@ -1,0 +1,22 @@
+{
+  "title": "Navigation pill",
+  "description": "A navigation bar whose active indicator stretches as it moves between tabs (leading edge fast, trailing edge slow)",
+  "properties": {
+    "tabs": {
+      "type": "array",
+      "description": "The tabs' labels",
+      "default": ["Home", "Library", "Render", "Share"],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "steps": {
+      "type": "array",
+      "description": "When the indicator moves and to which tab: [{ at: seconds, to: index }]",
+      "default": [
+        { "at": 1.2, "to": 2 },
+        { "at": 2.2, "to": 1 },
+        { "at": 3, "to": 3 }
+      ]
+    },
+    "start": { "type": "number", "description": "Seconds into the scene the bar springs in", "default": 0.3, "minimum": 0 }
+  }
+}

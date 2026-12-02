@@ -28,6 +28,8 @@ export function Picker(props: {
   compact?: boolean;
   /** false: no chevron after the title (a button whose mark already says it opens a choice, as the composer's model). */
   chevron?: boolean;
+  /** An icon before the title on the button (a menu of actions named by a word, as the library's 导出). */
+  lead?: IconName;
   /** The split half's size, matching its Button's (md, 40 px, by default). */
   size?: 'sm' | 'md';
   /** Which edge of the button the menu lines up with: `end` for a button at the right end of a row, so the menu opens
@@ -92,7 +94,7 @@ export function Picker(props: {
             ref={at}
             class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) ${props.chevron === false ? 'pr-(--space-4)' : 'pr-(--space-3)'} pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
-            {marked() && chosen() ? mark(chosen()) : null}
+            {props.lead ? <Icon name={props.lead} size={16} tone="foreground" /> : marked() && chosen() ? mark(chosen()) : null}
             <Text
               class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}
             >
@@ -119,6 +121,8 @@ export function SplitButton(props: {
   onChange: (value: string) => void;
   /** What the menu half chooses, for screen readers. */
   menuLabel: string;
+  /** Which edge the menu lines up with (`end` by default; `start` for a button at the left of a narrow panel). */
+  align?: 'start' | 'end';
   testID?: string;
   menuTestID?: string;
 }) {
@@ -128,7 +132,7 @@ export function SplitButton(props: {
       <Picker
         split
         size={props.size}
-        align="end"
+        align={props.align ?? 'end'}
         items={props.items}
         value={props.value}
         onChange={props.onChange}
