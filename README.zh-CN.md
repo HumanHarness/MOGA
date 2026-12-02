@@ -53,7 +53,7 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ### 在对话里指挥 Agent
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-zh.webp" alt="在对话里指挥 Agent" width="100%">
+![在对话里指挥 Agent](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-zh.webp)
 
 说一句想要什么（「加个 logo，标题弹进来」），Claude Code、Codex 或 DeepSeek 就加上图层和动效，每一步都列在回复里。
 
@@ -68,7 +68,7 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ### 圈出哪里不对
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-zh.webp" alt="圈出哪里不对" width="100%">
+![圈出哪里不对](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-zh.webp)
 
 在画面上圈一块，或者点选一个图层。批注会带上图层、场景和具体的帧，Agent 拿到的是完整的上下文。
 
@@ -83,7 +83,7 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ### 好还是不好，一句话说原因
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-zh.webp" alt="好还是不好，一句话说原因" width="100%">
+![好还是不好，一句话说原因](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-zh.webp)
 
 点赞或点踩，写一句原因，按你自己的维度打分、打标签。每一条都是你品味的一个例子。
 
@@ -98,7 +98,7 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ### 改动前后对比
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-zh.webp" alt="改动前后对比" width="100%">
+![改动前后对比](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-zh.webp)
 
 留下一个改动之前，先并排看它前后差在哪。
 
@@ -113,31 +113,31 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 ### 把感觉变成规则
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-zh.webp" alt="把感觉变成规则" width="100%">
+![把感觉变成规则](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-zh.webp)
 
 一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
 
 <details><summary>真实界面</summary>
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
 
 </details>
 
 ### 之后每条视频都检查
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp" alt="之后每条视频都检查" width="100%">
+![之后每条视频都检查](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp)
 
 这条规则会检查工程里的每个合成，指出哪一条违反了它。
 
 <details><summary>真实界面</summary>
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
 
 </details>
 
 ### Agent 先自己审一遍
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-zh.webp" alt="Agent 先自己审一遍" width="100%">
+![Agent 先自己审一遍](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-zh.webp)
 
 AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前就改好。
 
@@ -152,19 +152,19 @@ AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前
 
 ## Agent 做视频
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif" alt="Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染" width="100%"></p>
+![Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
 
 Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到你电脑上的素材、写合成、跑 lint、渲染 MP4，全程无头运行，不用拖时间线。
 
 ## 你只说一次哪里不好
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif" alt="一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题" width="100%"></p>
+![一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
 ## 做出来的样子
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-zh.webp" alt="MOGA 用实拍素材和配乐渲染的宣传片开场" width="100%"></p>
+![MOGA 用实拍素材和配乐渲染的宣传片开场](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-zh.webp)
 
 这段宣传片开场由 Agent 用 MOGA 从头做到尾：实拍素材、按拍剪的配乐、M3 Expressive 的字体和动效，没有人手调过一个关键帧。换一组素材，镜头和节奏原样保留。
 
