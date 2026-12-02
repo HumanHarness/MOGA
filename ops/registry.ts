@@ -3196,7 +3196,7 @@ export const OPERATIONS: Operation[] = [
     name: 'beta',
     fr: 'FR13',
     description:
-      'Whether this computer may use the MOGA beta: unlocked, the member (email, name), when the pass runs out offline (expiresAt, ms) and, when locked, why (none, revoked, expired). The pass is kept in the MOGA home and checked without the network; one older than six hours is traded for a fresh one first, which is where a revoked member is turned away. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
+      'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none, revoked). Unlocking is once: the pass is kept in the MOGA home, checked without the network and never runs out. When online, at most every six hours, trymoga.app is asked whether the member was revoked; only that locks again. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
     input: { type: 'object', properties: { appVersion: { type: 'string', description: 'The app version, shown to the beta admin.' } } },
     run: (_ctx, i) => betaStatus(i.appVersion),
   },

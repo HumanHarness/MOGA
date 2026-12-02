@@ -1,6 +1,6 @@
 // The beta pass (ops/beta.ts) against a stand-in for trymoga.app that signs passes as the real one does: a redeemed
-// pass is kept and checked offline, an old one is traded in, a revoked member is locked out, being offline keeps a
-// valid pass, a forged one is refused, and the waitlist solves the robot check before it applies.
+// pass is kept and checked offline, unlocking is once (a pass never runs out, offline for however long), a revoked
+// member is locked out the next time the app is online, a forged pass is refused, and the waitlist solves the robot check before it applies.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -58,7 +58,7 @@ test('the pass holds offline, is traded in once it is old, and a revoked member 
   assert.equal(site.calls.length, 0, 'a fresh pass is checked without the network');
   age(REFRESH_MS + 1000);
   site.offline = true;
-  assert.equal((await betaStatus()).unlocked, true, 'offline: the pass holds until it runs out');
+  assert.equal((await betaStatus()).unlocked, true, 'offline: still unlocked');
   site.offline = false;
   assert.equal((await betaStatus('0.3.0')).unlocked, true);
   assert.deepEqual(site.calls.at(-1), { route: '/api/beta/refresh', body: { token: site.calls.at(-1)!.body!.token, appVersion: '0.3.0' } });
@@ -67,6 +67,16 @@ test('the pass holds offline, is traded in once it is old, and a revoked member 
   assert.deepEqual(await betaStatus(), { unlocked: false, reason: 'revoked', server: 'https://beta.test' });
   assert.equal(fs.existsSync(saved()), false);
   site.revoked = false;
+});
+
+test('unlocking is once: a pass past its date stays unlocked offline, for however long', async () => {
+  const old = await sign('ada@example.com', -400);
+  fs.writeFileSync(saved(), JSON.stringify({ token: old.token, key: publicKey, checked: Date.now() - 400 * 86400 * 1000 }));
+  site.offline = true;
+  const s = await betaStatus();
+  site.offline = false;
+  assert.equal(s.unlocked, true);
+  assert.equal(s.member?.email, 'ada@example.com');
 });
 
 test('a pass not signed by the beta key is refused, and signing out forgets the pass', async () => {

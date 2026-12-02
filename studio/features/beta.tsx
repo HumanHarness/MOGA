@@ -20,8 +20,7 @@ import { VERSION } from './changelog';
 export type BetaStatus = {
   unlocked: boolean;
   member?: { email: string; name: string };
-  expiresAt?: number;
-  reason?: 'none' | 'revoked' | 'expired';
+  reason?: 'none' | 'revoked';
 };
 export type Invite = { code: string; link: string; state: 'available' | 'used'; usedBy: string | null; usedAt: number | null };
 
@@ -517,8 +516,6 @@ function Card(props: { title: string; body: string; action?: JSX.Element; childr
   );
 }
 
-const day = (ms: number) => new Date(ms).toLocaleDateString(uiLocale());
-
 async function copy(i: Invite) {
   await Clipboard.writeText(tr('beta.invite_message', { code: i.code, link: i.link })).catch(() => {});
   copied.set(i.code);
@@ -568,7 +565,7 @@ export function BetaPage() {
       >
         <Card
           title={tr('beta.member', { name: beta()?.member?.name || beta()?.member?.email || '' })}
-          body={tr('beta.member_body', { email: beta()?.member?.email ?? '', date: beta()?.expiresAt ? day(beta()!.expiresAt!) : '—' })}
+          body={tr('beta.member_body', { email: beta()?.member?.email ?? '' })}
           action={
             <Button
               label={tr('beta.sign_out')}

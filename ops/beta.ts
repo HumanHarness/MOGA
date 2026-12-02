@@ -16,7 +16,7 @@ import { home } from './projects.ts';
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 /** Where the beta answers: trymoga.app, or MOGA_BETA_URL (a local copy of the site while testing). */
 export const betaServer = () => (env().MOGA_BETA_URL ?? 'https://trymoga.app').replace(/\/$/, '');
-/** A pass is traded for a fresh one when it is older than this, so a revoked member is locked out within hours. */
+/** How often, when online, trymoga.app is asked whether the member was revoked (it never makes a pass run out). */
 export const REFRESH_MS = 6 * 60 * 60 * 1000;
 
 type Saved = { token: string; key: string; checked: number };
@@ -25,10 +25,8 @@ export type BetaStatus = {
   /** A valid pass is kept on this computer. */
   unlocked: boolean;
   member?: { email: string; name: string };
-  /** When the pass runs out without the network (ms). */
-  expiresAt?: number;
-  /** Why it is locked: no pass yet, the member was revoked, or the pass ran out while offline. */
-  reason?: 'none' | 'revoked' | 'expired';
+  /** Why it is locked: no pass yet, or the member was revoked. */
+  reason?: 'none' | 'revoked';
   server: string;
 };
 
@@ -98,18 +96,19 @@ async function keep(a: Answer, key?: string): Promise<BetaStatus> {
   const k = key ?? (await signingKey());
   if (!(await readPass(k, a.token))) throw new BetaError('bad_pass');
   save({ token: a.token, key: k, checked: Date.now() });
-  return { unlocked: true, member: a.member, expiresAt: a.expiresAt, server: betaServer() };
+  return { unlocked: true, member: a.member, server: betaServer() };
 }
 
 /**
- * Whether this computer may use the beta. A kept pass is checked offline; one older than REFRESH_MS is traded in
- * first, and a refusal (the member was revoked) removes it. Without the network the pass holds until it expires.
+ * Whether this computer may use the beta. Unlocking is once: a kept pass is checked on this computer and never runs
+ * out, online or not. When the network is there, at most every REFRESH_MS, trymoga.app is asked whether the member was
+ * revoked; only that answer locks again (and the pass it returns is kept). Offline, or trymoga.app down, changes nothing.
  */
 export async function betaStatus(appVersion?: string): Promise<BetaStatus> {
   const s = load();
   const pass = s ? await readPass(s.key, s.token) : null;
   if (!s || !pass) return { unlocked: false, reason: 'none', server: betaServer() };
-  if (Date.now() - s.checked > REFRESH_MS || pass.exp * 1000 < Date.now()) {
+  if (Date.now() - s.checked > REFRESH_MS) {
     try {
       return await keep(await call<Answer>('POST', '/api/beta/refresh', { token: s.token, ...(appVersion ? { appVersion } : {}) }), s.key);
     } catch (e) {
@@ -118,11 +117,10 @@ export async function betaStatus(appVersion?: string): Promise<BetaStatus> {
         save(null);
         return { unlocked: false, reason: 'revoked', server: betaServer() };
       }
-      // offline, or trymoga.app is down: the pass holds until it runs out
+      // offline, or trymoga.app is down: still unlocked
     }
   }
-  if (pass.exp * 1000 < Date.now()) return { unlocked: false, reason: 'expired', member: { email: pass.email, name: pass.name }, server: betaServer() };
-  return { unlocked: true, member: { email: pass.email, name: pass.name }, expiresAt: pass.exp * 1000, server: betaServer() };
+  return { unlocked: true, member: { email: pass.email, name: pass.name }, server: betaServer() };
 }
 
 /** Unlocks with an invite code and an email. A new member without a waitlist profile is asked for one (need_profile). */
