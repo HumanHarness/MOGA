@@ -97,10 +97,14 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     const composition = u.searchParams.get('composition') || '';
     // an older version (a commit), to show a change before and after
     const version = u.searchParams.get('version');
+    // one element of a change before, the rest after (studio/features/compare.tsx)
+    const unit = u.searchParams.get('unit'),
+      on = u.searchParams.get('on');
+    const only = unit && on ? { only: { unit, on } } : {};
     let doc;
     try {
       doc = version
-        ? stageDocAt(project, version, asset ? { asset, lang } : { composition, lang })
+        ? stageDocAt(project, version, { ...(asset ? { asset } : { composition }), lang, ...only })
         : asset
           ? project.assetDoc(asset, lang)
           : project.stageDoc(composition, lang);
@@ -109,7 +113,7 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
       json(res, 404, { error: (e as Error).message });
       return true;
     }
-    json(res, 200, { doc, tokens: project.tokens() });
+    json(res, 200, { doc, tokens: version || asset ? project.tokens() : project.tokensFor(composition) });
     return true;
   }
   // a reference video, inside the project or linked from elsewhere on disk (only the ones the project names)

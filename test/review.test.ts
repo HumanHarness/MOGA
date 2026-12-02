@@ -118,6 +118,20 @@ test('the stage can paint a version as it was', async () => {
   assert.ok(then.assets && Object.keys(then.assets).length, 'with the assets of that version');
 });
 
+test('one element before, the rest after: a change compared element by element', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 210 } }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.3 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const was = stageDocAt(ctx.project, from, { composition: 'teaser' });
+  const only = stageDocAt(ctx.project, from, { composition: 'teaser', only: { unit: 'c:teaser/endcard/logo', on: to } });
+  const get = (d: typeof only, scene: string, id: string) => d.scenes!.find((s) => s.id === scene)!.layers!.find((l) => l.id === id)!.props;
+  assert.equal(get(only, 'endcard', 'logo')?.fontSize, get(was, 'endcard', 'logo')?.fontSize, 'the element looked at as it was');
+  assert.equal(get(only, first.id, a)?.opacity, 0.3, 'everything else as it is after');
+});
+
 test('each change says what kind it is: restyled, or retimed with where it comes in before and after', async () => {
   const from = (await run('history', { limit: 1 }))[0].id;
   const scenes = doc().scenes!;

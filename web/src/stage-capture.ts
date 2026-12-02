@@ -26,7 +26,17 @@ w.mogaCapture = async (scale: number) => {
   stage.style.transform = 'none';
   try {
     const shot = await snapdom(stage, { scale, embedFonts: true, cache: 'soft' });
-    return await shot.toCanvas();
+    const pic = await shot.toCanvas();
+    // what shows through a scene that is fading (opacity < 1 in a transition) is the page behind it: white, as in the
+    // desktop's Chromium screenshot of the transparent page, not the black a transparent pixel encodes to
+    const out = document.createElement('canvas');
+    out.width = pic.width;
+    out.height = pic.height;
+    const g = out.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, out.width, out.height);
+    g.drawImage(pic, 0, 0);
+    return out;
   } finally {
     stage.style.transform = was;
   }

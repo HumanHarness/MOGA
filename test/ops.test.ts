@@ -755,3 +755,16 @@ test('add_sound puts an imported file under the video and refuses one that is no
     await run('put_composition', { name: 'teaser', composition: keep });
   }
 });
+
+test('pin freezes a composition: edits after it do not reach the pin, and release drops it', async () => {
+  const { pin } = await run('pin', { composition: 'teaser' });
+  assert.match(pin, /^teaser@\d+$/);
+  const text = (d: any) => d.scenes[0].layers.find((l: any) => l.props?.text !== undefined)?.props.text;
+  const before = text(ctx.project.stageDoc(pin));
+  const path = `/scenes/0/layers/${(ctx.project.stageDoc('teaser') as any).scenes[0].layers.findIndex((l: any) => l.props?.text !== undefined)}/props/text`;
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path, value: 'edited after the pin' }] });
+  assert.equal(text(ctx.project.stageDoc('teaser')), 'edited after the pin');
+  assert.equal(text(ctx.project.stageDoc(pin)), before);
+  assert.deepEqual(await run('pin', { composition: pin, release: true }), { released: true });
+  assert.equal(ctx.project.isPinned(pin), false);
+});

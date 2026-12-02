@@ -96,8 +96,9 @@ import {
 } from './feedback';
 import { frameAll, frameStretch } from './timeline';
 import { FormatChip, openFormat } from './format';
+import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
-import { Inbox } from './inbox';
+import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
 import { t as tr } from 'nsh/i18n';
 
 let web: WebViewRef | null = null;
@@ -1129,8 +1130,12 @@ function Toolbar() {
       <If when={composition()}>
         <FormatChip />
       </If>
+      <ReviewChip />
       <If when={showing() && !reference() && !mediaFile()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
+      </If>
+      <If when={composition() && !reference() && !mediaFile()}>
+        <ExportButton />
       </If>
     </PanelHeader>
   );
@@ -1371,10 +1376,6 @@ export function PreviewPane() {
                   </View>
                 </If>
               </If>
-              {/* what agents changed that waits for a look: over the preview, not in the compare tab it opens */}
-              <If when={!comparing()}>
-                <Inbox />
-              </If>
             </View>
             <If when={showing()}>
               <View class="gap-(--space-3) px-(--space-7) pb-(--space-3) pt-(--space-3)">
@@ -1396,6 +1397,11 @@ export function PreviewPane() {
         {/* what is said about the picked part, beside the picture so it never covers it */}
         <If when={showing() && !mediaFile() && !comparing() && (selection() || writing())}>
           <FeedbackSide />
+        </If>
+        {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
+            always in a compare tab, where it holds how the two are looked at and the verdicts */}
+        <If when={showing() && !mediaFile() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
+          <ReviewSide />
         </If>
       </View>
     </Panel>
