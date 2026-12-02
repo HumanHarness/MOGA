@@ -423,7 +423,7 @@ function partsOf(m: Message, how: ReplySteps) {
   if (!steps.some((s) => s.kind !== 'text')) return { work: [] as Step[], answer: texts };
   if (how === 'line') return { work: steps.filter((s) => s.kind !== 'text'), answer: texts };
   const last = steps[steps.length - 1];
-  const answer = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
+  const answer: Step[] = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
   return { work: steps.filter((s) => !answer.includes(s)), answer };
 }
 
