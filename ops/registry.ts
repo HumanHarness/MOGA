@@ -3542,7 +3542,7 @@ export const OPERATIONS: Operation[] = [
     name: 'show_in_studio',
     fr: 'FR1',
     description:
-      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it). Nothing in the project changes; an open Studio follows at once.",
+      "Points the person's Studio at something, so they look at what you mean: opens the composition (or asset) in a tab, goes to second t, and picks the layer in its scene; or, with guide, plays the onboarding (a pointer shows each task on the real Studio, then the person does it) or a panel's own guide (how the library, the timeline or the preview is used, by mouse, touchpad and touch). Nothing in the project changes; an open Studio follows at once.",
     input: {
       type: 'object',
       properties: {
@@ -3553,14 +3553,15 @@ export const OPERATIONS: Operation[] = [
         layer: { type: 'string', description: 'A layer of scene (or of the scene on screen at t).' },
         guide: {
           type: 'string',
-          enum: ['onboarding', 'studio'],
+          enum: ['onboarding', 'studio', 'library', 'timeline', 'preview'],
           description:
-            'Plays the onboarding instead (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it.',
+            "Plays a guide instead. onboarding (studio is the same one): six tasks (new composition, Claude Code as the agent, a stretch on the timeline, feedback, a message and its reply, an @-mentioned picture put to use); in each a pointer does it on the real Studio, then the person does it. library, timeline, preview: that panel's own guide, as its tab's ⓘ plays it (the pointer shows each use and says the mouse, touchpad and touch ways; rows the library demo needs are shown for the guide only, never saved).",
         },
         task: {
           type: 'string',
-          enum: ['composition', 'agent', 'range', 'feedback', 'chat', 'mention'],
-          description: 'With guide: start at this task.',
+          enum: ['composition', 'agent', 'range', 'feedback', 'chat', 'mention', 'find', 'filter', 'pick', 'bring', 'scrub', 'zoom', 'brush', 'circle'],
+          description:
+            'With guide: start at this task. onboarding: composition … mention; library: find, filter, pick, bring; timeline: scrub, zoom, brush; preview: scrub, pick, circle.',
         },
         auto: { type: 'boolean', description: "With guide: it goes on by itself and skips the person's turns, for a recording." },
       },

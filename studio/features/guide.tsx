@@ -4,7 +4,8 @@
 // press is the button's press, its typing goes through the field's onChange a character at a time, its drag runs the
 // lane's or the stage's responder, its drop brings a file in as a dropped one is. So everything that changes on screen
 // is the real thing. Then it is the person's turn: the guide lights the place and waits until the same kind of change
-// happens again. Plays ONBOARDING (guides.ts), on first launch, from Settings, or when an agent asks (show_in_studio).
+// happens again. Plays ONBOARDING (guides.ts), on first launch, from Settings, or when an agent asks (show_in_studio);
+// a panel's own guide (panel-guides.ts) plays the same way from the ⓘ beside its tab, with no card before it.
 //
 // How the pointer moves (the feel of Screen Studio's smoothed cursor): a hand does not go in a straight line at a
 // constant speed. It follows a slight arc (a quadratic curve bowed by an eighth of the distance), on a minimum-jerk
@@ -15,7 +16,7 @@
 import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
-import { open } from '../panels';
+import { open, panelGuide } from '../panels';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
@@ -24,11 +25,11 @@ import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline } from '../store';
 import { here, scoped, type Win } from '../scope';
-import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
+import { guideNamed, hasGuide, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
 type Phase = 'intro' | 'demo' | 'yours' | 'done' | 'blocked' | 'finished';
-type Run = { tasks: Task[]; i: number; phase: Phase; done: boolean[]; auto: boolean };
+type Run = { guide: Guide; tasks: Task[]; i: number; phase: Phase; done: boolean[]; auto: boolean };
 type Rect = { x: number; y: number; w: number; h: number };
 
 export const guide = signal<Run | null>(null);
@@ -46,6 +47,10 @@ const tipX = createAnimatedValue(-60);
 const tipY = createAnimatedValue(-60);
 const tap = createAnimatedValue(1);
 const ripple = createAnimatedValue(0);
+/** A touchpad gesture: two fingertips instead of the arrow, `spreadX`/`spreadY` from the point they are about. */
+const fingers = signal<Gesture | null>(null);
+const spreadX = createAnimatedValue(12);
+const spreadY = createAnimatedValue(0);
 let cx = -60;
 let cy = -60;
 /** Bumped to stop whatever is playing (skip, end, replay). */
@@ -67,23 +72,43 @@ const check = (t: number) => {
   if (t !== token_ || !guide()) throw new Stopped();
 };
 
-/** Plays the onboarding (any name plays it: it is the one guide); `auto` goes on by itself and skips the person's
- * turns, for a recording. */
-export function startGuide(_name = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
+/** Plays a guide: the onboarding, or a panel's by its id (it opens the panel and starts on its first task, with no card
+ * before it); `auto` goes on by itself and skips the person's turns, for a recording. */
+export function startGuide(name = 'onboarding', opts: { auto?: boolean; at?: string } = {}) {
+  if (guide()) leaveGuide();
   token_++;
   playsIn.set(here());
-  remember();
-  const tasks = ONBOARDING.tasks;
+  const g = guideNamed(name);
+  if (g.panel) {
+    open(g.id);
+    g.enter?.();
+  } else remember();
+  const tasks = g.tasks;
   const i = Math.max(
     0,
     tasks.findIndex((t) => t.id === opts.at),
   );
-  guide.set({ tasks, i, phase: opts.at ? 'demo' : 'intro', done: tasks.map(() => false), auto: !!opts.auto });
+  guide.set({ guide: g, tasks, i, phase: opts.at || g.panel ? 'demo' : 'intro', done: tasks.map(() => false), auto: !!opts.auto });
   caption.set('');
-  if (opts.at || opts.auto) void playTask();
+  if (opts.at || opts.auto || g.panel) void playTask();
+}
+// a panel's header offers its guide (ui/panel.tsx)
+panelGuide.has = hasGuide;
+panelGuide.start = (id) => startGuide(id);
+
+/** Takes away what the guide set up for its demos, in the window it played in. */
+function leaveGuide() {
+  const g = untracked(guide);
+  if (!g) return;
+  inG(() => {
+    g.tasks[g.i]?.reset?.();
+    g.guide.leave?.();
+  });
 }
 
 export function endGuide() {
+  const panel = untracked(guide)?.guide.panel;
+  leaveGuide();
   token_++;
   batch(() => {
     guide.set(null);
@@ -91,8 +116,9 @@ export function endGuide() {
     action.set(null);
     carrying.set(null);
     shown.set(false);
+    fingers.set(null);
   });
-  void Storage.setItem(DONE_KEY, '1');
+  if (!panel) void Storage.setItem(DONE_KEY, '1');
   playsIn.set(null);
 }
 
@@ -230,12 +256,12 @@ async function beat(b: Beat, t: number) {
       break;
     }
     case 'press': {
-      action.set(tr('guide.act.click'));
+      action.set(b.shift ? tr('guide.act.shift_click') : tr('guide.act.click'));
       await glide(centre(r!).x, centre(r!).y);
       await wait(160);
       check(t);
       await pressDown();
-      inG(() => spots(G()).get(target!)?.press?.());
+      inG(() => spots(G()).get(target!)?.press?.({ shift: b.shift }));
       await wait(Math.max(500, reading(b.say) / 2));
       break;
     }
@@ -279,13 +305,15 @@ async function beat(b: Beat, t: number) {
       // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
       const a = { x: at(vr, b.from).x, y: at(r!, b.from).y };
       const z = { x: at(vr, b.to).x, y: at(r!, b.to).y };
-      action.set(tr('guide.act.hold'));
+      // the same point twice: a click, through the same handlers
+      const tapOnly = b.from[0] === b.to[0] && b.from[1] === b.to[1];
+      action.set(tapOnly ? tr('guide.act.click') : tr('guide.act.hold'));
       await glide(a.x, a.y);
       await pressDown(true);
       inG(() => h.grant(point(a, vr)));
-      action.set(tr('guide.act.drag'));
+      if (!tapOnly) action.set(tr('guide.act.drag'));
       await glide(z.x, z.y, (x, y) => inG(() => h.move(point({ x, y }, vr))));
-      action.set(tr('guide.act.release'));
+      if (!tapOnly) action.set(tr('guide.act.release'));
       await wait(200);
       inG(() => h.release(point(z, vr)));
       await letGo();
@@ -306,6 +334,33 @@ async function beat(b: Beat, t: number) {
       carrying.set(null);
       inG(() => spots(G()).get(target!)?.drop?.(b.file, b.bytes()));
       await wait(600);
+      break;
+    }
+    case 'gesture': {
+      const a = at(r!, b.from);
+      const z = at(r!, b.to);
+      action.set(null);
+      await glide(a.x, a.y);
+      check(t);
+      action.set(inG(b.act));
+      const pinch = b.gesture === 'pinch';
+      spreadX.set(pinch ? 10 : 12);
+      spreadY.set(pinch ? 8 : 0);
+      fingers.set(b.gesture === 'wheel' ? null : b.gesture);
+      const run = inG(() => b.make?.() ?? null);
+      // slow enough to see the panel answer, as a hand moves when it is showing someone
+      await frames(reduceMotion() ? 0 : 1600, (u) => {
+        const s = minJerk(u);
+        put(a.x + (z.x - a.x) * s, a.y + (z.y - a.y) * s);
+        if (pinch) {
+          spreadX.set(10 + 42 * s);
+          spreadY.set(8 + 30 * s);
+        }
+        if (run && t === token_) inG(() => run(s));
+      });
+      check(t);
+      await wait(Math.max(600, reading(b.say) / 2));
+      fingers.set(null);
       break;
     }
     case 'wait': {
@@ -372,6 +427,7 @@ async function yours(t: number) {
 function finish(t: number) {
   if (t !== token_ || !guide()) return;
   const g = guide()!;
+  inG(() => g.tasks[g.i]?.reset?.());
   guide.set({ ...g, phase: 'done', done: g.done.map((d, i) => d || i === g.i) });
   caption.set(() => tr('guide.did_it'));
   box.set(null);
@@ -398,11 +454,16 @@ function advance() {
 function goTo(i: number) {
   const g = guide();
   if (!g) return;
+  inG(() => g.tasks[g.i]?.reset?.());
+  fingers.set(null);
   guide.set({ ...g, i });
   void playTask();
 }
 const skip = () => {
   token_++;
+  const g = guide();
+  if (g) inG(() => g.tasks[g.i]?.reset?.());
+  fingers.set(null);
   advance();
 };
 
@@ -415,6 +476,9 @@ const CARD_W = 440;
 const CARD_SHARE = 0.92;
 /** Room for the tooltip beside the pointer (it hugs its words inside). */
 const TIP_W = 240;
+/** A fingertip on the touchpad: a soft tertiary disc, as a touch shows in a screen recording. */
+const FINGER = 'absolute h-7 w-7 rounded-(--radius-full) bg-tertiary/45';
+const FINGER_R = 14;
 const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
 
@@ -566,14 +630,23 @@ function Card(props: { last: boolean }) {
             <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
           </View>
           <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
-            {props.last ? tr('guide.all_done') : ONBOARDING.title}
+            {props.last ? (g().guide.panel ? tr('guide.panel.done_title', { name: g().guide.title }) : tr('guide.all_done')) : g().guide.title}
           </Text>
           <Text class={`${body} tabular-nums text-muted-foreground`}>
-            {props.last ? tr('guide.finished', { n: g().done.filter(Boolean).length }) : tr('guide.intro', { n: g().tasks.length })}
+            {props.last
+              ? g().guide.panel
+                ? tr('guide.panel.done_body')
+                : tr('guide.finished', { n: g().done.filter(Boolean).length })
+              : tr('guide.intro', { n: g().tasks.length })}
           </Text>
           <View class="flex-row flex-wrap justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (
-              <Button label={tr('guide.finish')} onPress={endGuide} testID="guide-finish" />
+              <>
+                <If when={g().guide.panel}>
+                  <Button label={tr('guide.panel.again')} variant="text" onPress={() => goTo(0)} testID="guide-again" />
+                </If>
+                <Button label={tr('guide.finish')} onPress={endGuide} testID="guide-finish" />
+              </>
             ) : (
               <>
                 <Button label={tr('guide.later')} variant="text" onPress={endGuide} testID="guide-later" />
@@ -614,10 +687,20 @@ function Pointer() {
           </View>
         </View>
       </If>
-      {/* the arrow's tip sits at (5, 3) in its picture */}
-      <View style={{ position: 'absolute', left: -5, top: -3, transform: [{ scale: tap }] }}>
-        <Image src={pointer} style={{ width: 28, height: 28 }} />
-      </View>
+      {/* a touchpad gesture: two fingertips about the point; otherwise the arrow, its tip at (5, 3) in its picture */}
+      <If
+        when={fingers()}
+        else={
+          <View style={{ position: 'absolute', left: -5, top: -3, transform: [{ scale: tap }] }}>
+            <Image src={pointer} style={{ width: 28, height: 28 }} />
+          </View>
+        }
+      >
+        <View class="absolute" style={{ left: 0, top: 0 }} testID="guide-fingers">
+          <View class={FINGER} style={{ left: -FINGER_R, top: -FINGER_R, transform: [{ translateX: spreadX.mul(-1) }, { translateY: spreadY.mul(-1) }] }} />
+          <View class={FINGER} style={{ left: -FINGER_R, top: -FINGER_R, transform: [{ translateX: spreadX }, { translateY: spreadY }] }} />
+        </View>
+      </If>
       <If when={action() && !carrying()}>
         <View class="absolute items-start" style={{ left: 22, top: 22, width: TIP_W }}>
           <View class="rounded-(--radius-full) bg-inverse-surface px-(--space-4) py-(--space-2)" testID="guide-action">

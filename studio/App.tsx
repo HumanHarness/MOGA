@@ -57,6 +57,8 @@ import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
+// every panel's own guide, offered by the ⓘ beside its tab
+import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
