@@ -177,7 +177,12 @@ export class Chats {
         tools: x.transcript.tools,
         messages: [
           { role: 'system', content: this.system(c) },
-          ...(rest.length ? [{ ...rest[0], content: `${summary}\n\n${rest[0].content ?? ''}` }, ...rest.slice(1)] : [{ role: 'user', content: summary }, { role: 'assistant', content: 'OK.' }]),
+          ...(rest.length
+            ? [{ ...rest[0], content: `${summary}\n\n${rest[0].content ?? ''}` }, ...rest.slice(1)]
+            : [
+                { role: 'user', content: summary },
+                { role: 'assistant', content: 'OK.' },
+              ]),
         ],
       },
     };
@@ -322,7 +327,7 @@ export class Chats {
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on));
+    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) ? '\n' + this.catalog() : ''));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -395,6 +400,31 @@ export class Chats {
       });
       if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
       return lines.join('\n');
+    } catch {
+      return '';
+    }
+  }
+
+  /** What a request picks from, so it need not ask: the project's motion presets by role, with what each does, and
+   * its colour roles with their values. Sent with the whole index (once in an api conversation). */
+  private catalog(): string {
+    try {
+      const byRole = new Map<string, string[]>();
+      for (const [name, p] of Object.entries(this.project.taste().motion)) {
+        const first = (p.description ?? '').split(/\.\s/)[0].slice(0, 60);
+        byRole.set(p.role, [...(byRole.get(p.role) ?? []), `${name} (${first})`]);
+      }
+      const flat = flattenTokens(this.project.tokens());
+      const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
+      const colors = Object.entries(flat)
+        .filter(([k]) => k.startsWith('md.sys.color.'))
+        .map(([k, t]) => `${k.slice('md.sys.color.'.length)} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? '/' + v(t.dark) : ''}`);
+      return [
+        '<motion-presets>',
+        ...[...byRole].map(([role, ps]) => `${role}: ${ps.join('; ')}`),
+        '</motion-presets>',
+        ...(colors.length ? ['<color-roles prefix="md.sys.color.">', colors.join('; '), '</color-roles>'] : []),
+      ].join('\n');
     } catch {
       return '';
     }
@@ -578,9 +608,9 @@ export class Chats {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): browse lists what it holds (compositions, assets, templates, media, references, examples, rules), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: scenes with times, one line per layer (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, scene } or { name, layer }: keyframes, long props; layers_at: what is on screen at a time). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. Do not call list_*, taste, search or features unless the request needs them. Call reads that do not depend on each other together, in one step.
+1. Find it. <composition-now> indexes the composition as it is now: scenes with times, one line per layer (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, scene } or { name, layer }: keyframes, long props; layers_at: what is on screen at a time). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call list_motion or list_tokens only for a preset's steps or another kind of token. Do not call list_*, taste, search or features unless the request needs them. Call reads that do not depend on each other together, in one step.
 2. Change it. Props of one or several layers: set_props (layers: [...] for several, in one call; it sets props a layer takes from its asset too). Motion: set_motion (layers: [...] for several). Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (list_assets). Every edit answers with lint: fix what it reports, no separate lint call.
-3. Check. The edit's lint is the check. Call still only if you can see images (it answers with image files); otherwise use layers_at at the changed moment when position or size matters. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+3. Check. The edit's lint is the check: it reports text that overflows, overlaps or leaves the safe area, and crowded or colliding layers. Do not check again with layers_at or still unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: list_features with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       this.codeNote(),

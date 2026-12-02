@@ -24,7 +24,9 @@ const STEPS = 48;
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
   if (m.role !== 'tool' || !m.content || m.content.length <= KEEP) return m;
-  const call = all.flatMap((x) => (x.tool_calls ?? []) as { id: string; function: { name: string; arguments?: string } }[]).find((c) => c.id === m.tool_call_id);
+  const call = all
+    .flatMap((x) => (x.tool_calls ?? []) as { id: string; function: { name: string; arguments?: string } }[])
+    .find((c) => c.id === m.tool_call_id);
   let name = call?.function.name;
   try {
     if (name === RUN) name = String(rec(JSON.parse(call!.function.arguments || '{}')).name);
@@ -94,13 +96,16 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
           continue;
         }
         // an operation that is not one of the functions: run names it (a model that calls it directly gets it run too)
-        if (name === RUN) {
+        const viaRun = name === RUN;
+        if (viaRun) {
           name = String(rec(input).name ?? '');
           input = rec(input).input ?? {};
         }
         const r = set.has(name)
           ? await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }))
           : { ok: false, text: `no operation "${name}": ${LOAD} lists them` };
+        // a call through run with the wrong input learns the input from its answer, instead of a load_tools step
+        if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
         on({ kind: 'tool', call });

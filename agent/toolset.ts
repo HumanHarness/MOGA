@@ -113,7 +113,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   };
   const runner = {
     name: RUN,
-    description: `Call an operation that is not one of your functions, by name, with its input as ${LOAD} described it.`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. browse { kind }, remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
     parameters: {
       type: 'object',
       required: ['name', 'input'],
@@ -126,7 +126,12 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
         const t = byName.get(n)!;
         return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } };
       }),
-      ...(rest.length ? [{ type: 'function' as const, function: loader }, { type: 'function' as const, function: runner }] : []),
+      ...(rest.length
+        ? [
+            { type: 'function' as const, function: loader },
+            { type: 'function' as const, function: runner },
+          ]
+        : []),
     ],
     has: (name) => byName.has(name),
     load(names) {
