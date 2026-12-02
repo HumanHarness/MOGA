@@ -18,7 +18,7 @@ import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { toFrames } from '../core/core.ts';
+import { flattenTokens, toFrames } from '../core/core.ts';
 import type { Time } from '../core/types.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
@@ -246,8 +246,84 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    if (!brief && on) parts.push(this.current(on));
     parts.push(m.text);
     return parts.join('\n\n');
+  }
+
+  /** The composition the person is on, as it is at this message: an index, not the document. Each scene with its
+   * time and transition, and each layer on one line (id, what it uses, its JSON Patch path, its text, its own props
+   * in brief, motion presets, keyed props, open feedback); then the assets they use and the values of the tokens they
+   * name. A pointed layer comes in full with its tag; get_composition { name, scene | layer } reads any part in full. */
+  private current(name: string): string {
+    try {
+      const doc = this.project.get('compositions', name);
+      const fps = doc.meta?.fps ?? 30;
+      const sec = (v: Time) => +(toFrames(v, fps, doc.meta?.bpm) / fps).toFixed(3);
+      // feedback on each layer (or scene): all of it, since a resolved note keeps the fixes the person accepted
+      const said = new Map<string, { all: number; open: number }>();
+      for (const n of notesOf(this.project, name)) {
+        const k = n.layer ?? n.scene ?? '';
+        const c = said.get(k) ?? { all: 0, open: 0 };
+        said.set(k, { all: c.all + 1, open: c.open + (n.status === 'open' ? 1 : 0) });
+      }
+      const feedback = (k: string) => {
+        const c = said.get(k);
+        return c ? ` feedback:${c.all}${c.open ? ` (${c.open} open)` : ''}` : '';
+      };
+      const brief = (v: unknown, max: number) => {
+        const j = JSON.stringify(v);
+        return j.length > max ? j.slice(0, max) + '…' : j;
+      };
+      const m = doc.meta ?? {};
+      const lines = [
+        `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
+      ];
+      (doc.scenes ?? []).forEach((sc, si) => {
+        const x = sc as typeof sc & { transition?: { type?: string; dur?: number }; background?: string };
+        lines.push(
+          `${sc.id} ${sec(sc.start)}–${sec(sc.end)}s${x.transition?.type ? ` in:${x.transition.type}${x.transition.dur ? ' ' + x.transition.dur + 's' : ''}` : ''}${x.background ? ` background=${x.background}` : ''}${feedback(sc.id)}`,
+        );
+        (sc.layers ?? []).forEach((l, li) => {
+          const { text, ...props } = (l.props ?? {}) as Record<string, unknown>;
+          const keys = [...new Set((l.anim ?? []).map((k) => (k as { prop?: string }).prop).filter(Boolean))];
+          lines.push(
+            `  ${l.id} (${l.use ?? l.type ?? ''}) /scenes/${si}/layers/${li}` +
+              (typeof text === 'string' ? ` "${text.slice(0, 40)}${text.length > 40 ? '…' : ''}"` : '') +
+              (Object.keys(props).length ? ` ${brief(props, 160)}` : '') +
+              (l.motion?.length ? ` motion:${l.motion.map((x) => `${(x as { use?: string }).use}@${(x as { at?: unknown }).at ?? 0}`).join(',')}` : '') +
+              (keys.length ? ` keyed:${keys.join(',')}` : '') +
+              feedback(l.id),
+          );
+        });
+      });
+      lines.push('</composition-now>');
+      // the assets its layers use (what set_props merges over), and the values of the tokens all of it names
+      const used = [...new Set((doc.scenes ?? []).flatMap((sc) => (sc.layers ?? []).map((l) => l.use)).filter((u): u is string => typeof u === 'string'))];
+      const assets = used.flatMap((u) => {
+        try {
+          const a = this.project.get('assets', u) as { type?: string; props?: unknown; motion?: unknown };
+          return [`${u} (${a.type ?? ''}): ${brief({ props: a.props, ...(a.motion ? { motion: a.motion } : {}) }, 300)}`];
+        } catch {
+          return [];
+        }
+      });
+      if (assets.length) lines.push('<assets-used>', ...assets.slice(0, 30), '</assets-used>');
+      const flat = flattenTokens(this.project.tokens(), { seed: m.seed, variant: m.variant });
+      const named = [...new Set(lines.join('\n').match(/\{[a-z][\w.-]*\}/g) ?? [])];
+      const values = named.flatMap((r) => {
+        const t = flat[r.slice(1, -1)];
+        if (!t) return [];
+        const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
+        return [`${r} ${v(t.value)}${t.dark !== undefined && v(t.dark) !== v(t.value) ? ` / dark ${v(t.dark)}` : ''}`];
+      });
+      if (values.length) lines.push('<tokens-used>', ...values.slice(0, 40), '</tokens-used>');
+      return lines.join('\n');
+    } catch {
+      return '';
+    }
   }
 
   /** A moment or note with where it is in the document: its scene and, for each layer the person pointed at, the
@@ -430,10 +506,10 @@ export class Chats {
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project only through MOGA's tools (they keep its history, its checks and the app in step); use your file tools to read code and to write lint/<id>.ts. Not every MOGA operation is loaded: load_tools lists the others.`,
       c.composition ? `The person is looking at composition "${c.composition}"${notes ? ` (${notes} open feedback)` : ''}.` : '',
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. The message says where: <moment>, <note>, <looking-at> and <mention> tags give the composition, scene, layer ids, times and, for a pointed layer, its current fields and patch path. Every scene and layer has an id; read more (get_composition, timeline, layers_at: which are on screen at a time, at a list of times, or over a stretch with t and to, such as a transition) only for what the tags leave out; patch paths can name them (/scenes/<scene id>/layers/<layer id>/props/x). Do not call list_*, taste, search or features unless the request needs them.
-2. Change it. set_props or set_motion for one layer; patch_composition for several changes in one call; something new reuses an asset judged good (list_assets). Every edit answers with lint: fix what it reports, no separate lint call.
-3. Look once: still at the changed moment (it answers with image files; if you cannot see images, check with layers_at and lint instead of guessing from file names). Then reply in the person's language in a line or two: what you changed, and at which moment.`,
-      `Feedback. When a composition has feedback, read its trail before changing it: every note's thread, each earlier fix and whether it was accepted. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. When a taste rule, feedback or an earlier change shaped a change, pass basis: [refs] (rule:…, feedback:…, commit:…, taste) with only those; search (then lookup) for them only when the request is about taste or earlier feedback.`,
+1. Find it. <composition-now> indexes the composition as it is now: scenes with times, one line per layer (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, scene } or { name, layer }: keyframes, long props; layers_at: what is on screen at a time, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. Do not call list_*, taste, search or features unless the request needs them. Call reads that do not depend on each other together, in one step.
+2. Change it. Props of one or several layers: set_props (layers: [...] for several, in one call; it sets props a layer takes from its asset too). Motion: set_motion. Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (list_assets). Every edit answers with lint: fix what it reports, no separate lint call.
+3. Check. The edit's lint is the check. Call still only if you can see images (it answers with image files); otherwise use layers_at at the changed moment when position or size matters. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
+      `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: list_features with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       refs.has('reference')
         ? `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`

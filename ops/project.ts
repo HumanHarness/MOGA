@@ -360,7 +360,9 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
       if (!(idx in parent)) {
         const e = missing(op.path, at, last, parent);
         // RFC 6902: replace needs the key to be there; a new one is set with add
-        throw Array.isArray(parent) ? e : new Error(`${e.message}; to set a key that is not there yet, use op "add"`);
+        throw Array.isArray(parent)
+          ? e
+          : new Error(`${e.message}; "replace" needs a value already there: "add" sets one (e.g. a prop the layer takes from its asset), or use set_props`);
       }
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
