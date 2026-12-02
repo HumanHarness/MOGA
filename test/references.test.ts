@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler } from '../server/http.ts';
+import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { tmpProject } from './helpers.ts';
 
 const video = (f: string, seconds = 3) => {
@@ -84,7 +85,7 @@ test('a video elsewhere on disk is linked, not copied, and streams by range', as
 // The stage decodes footage itself while it plays; it must land on the very frame the still for that moment shows.
 // Each frame of these clips carries its own number in its colour, so a still names the frame it came from.
 test('the footage index picks, for every still, the frame ffmpeg put in it', async () => {
-  const { footageIndex, footageFrame } = await import('../ops/references.ts');
+  const { footageIndex, footageFrame, footageIndexAsync, footageFrameAsync } = await import('../ops/references.ts');
   const coded = (n: string) => `geq=lum='16+mod(${n},14)*16':cb='16+mod(floor(${n}/14),14)*16':cr=128`;
   for (const [rate, fps, bframes] of [
     [30, 30, 2],
@@ -142,5 +143,91 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
       got,
       `${rate} fps clip at ${fps}`,
     );
+    // made a stretch at a time as they are asked for, out of order, the stills are the same ones
+    const copy = src.replace('.mp4', '-asked.mp4');
+    fs.copyFileSync(f, path.join(ctx.project.dir, copy));
+    const whole = fs.readdirSync(path.dirname(first)).filter((x) => x.endsWith('.jpg'));
+    assert.deepEqual(await footageIndexAsync(ctx.project.dir, copy, fps), JSON.parse(JSON.stringify(ix)));
+    for (const n of [whole.length - 1, 37, 0, 12, whole.length + 5, 59, 1]) {
+      const asked = await footageFrameAsync(ctx.project.dir, copy, fps, n);
+      const want = path.join(path.dirname(first), whole[Math.min(n, whole.length - 1)]);
+      assert.ok(fs.readFileSync(asked).equals(fs.readFileSync(want)), `${rate} fps clip at ${fps}, still ${n}`);
+    }
   }
+});
+
+test('a clip is ready to play and show before any still is made, and the async index matches the sync one', async () => {
+  const { footageIndex, footageIndexAsync } = await import('../ops/references.ts');
+  const f = path.join(ctx.project.dir, 'media/long.mp4');
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=size=1920x1080:rate=30:duration=12',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-pix_fmt',
+    'yuv420p',
+    f,
+  ]);
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const index = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&index`).then((r) => r.json());
+    // the index comes from the clip's packets: not one still is made for it
+    const stills = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage')).filter((d) => d.startsWith('long.mp4-') && !d.endsWith('.json'));
+    assert.deepEqual(stills(), []);
+    // a frame in the middle is made with the stretch around it, not the whole clip
+    const still = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&n=200`);
+    assert.equal(still.status, 200);
+    assert.equal(still.headers.get('content-type'), 'image/jpeg');
+    const [made] = stills();
+    const jpgs = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage', made)).filter((x) => x.endsWith('.jpg'));
+    assert.ok(jpgs().length <= 60 && jpgs().includes('000201.jpg'), `${jpgs().length} stills`);
+    assert.deepEqual(index, JSON.parse(JSON.stringify(footageIndex(ctx.project.dir, 'media/long.mp4', 30))));
+    assert.deepEqual(await footageIndexAsync(ctx.project.dir, 'media/long.mp4', 30), footageIndex(ctx.project.dir, 'media/long.mp4', 30));
+  } finally {
+    server.close();
+  }
+});
+
+// import_file with a video on this computer (a file dropped on the Studio); here, not in import.test.ts, as it needs ffmpeg
+test('a video on disk is used where it is: linked, not copied, played from there, and found again when it moves', async () => {
+  const away = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-footage-'));
+  const src = path.join(away, 'podcast.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=30:duration=2', '-pix_fmt', 'yuv420p', src]);
+  const v = await run('import_file', { path: src });
+  assert.deepEqual(v, { kind: 'video', name: 'podcast.mp4', path: src });
+  assert.ok(!fs.existsSync(path.join(ctx.project.dir, 'media', 'podcast.mp4')), 'not copied');
+  assert.ok((await run('list_references', {})).some((r: any) => r.path === src && r.duration === 2));
+  // a layer names it by its absolute path; the stage server gives its frames, and nothing outside the links
+  await run('put_composition', {
+    name: 'cut',
+    composition: {
+      meta: { width: 160, height: 90, fps: 30 },
+      scenes: [{ id: 's', start: 0, end: 2, layers: [{ id: 'v', type: 'video', props: { src, x: 80, y: 45, w: 160, h: 90 } }] }],
+    },
+  });
+  const server = await listen(createStageHandler(ctx.project), 0);
+  const at = `http://127.0.0.1:${(server.address() as { port: number }).port}/footage?fps=30&src=`;
+  try {
+    assert.equal((await fetch(at + encodeURIComponent(src) + '&n=10')).headers.get('content-type'), 'image/jpeg');
+    assert.equal((await fetch(at + encodeURIComponent(path.join(away, 'other.mp4')) + '&n=0')).status, 403);
+  } finally {
+    server.close();
+  }
+  // moved: the project says which video is gone and where it was used, and follows it to where it is now
+  const moved = path.join(away, 'moved.mp4');
+  fs.renameSync(src, moved);
+  assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
+  assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
+  assert.deepEqual(await run('missing_references', {}), []);
+  assert.equal(ctx.project.get('compositions', 'cut').scenes![0].layers![0].props!.src, moved);
+  // copy=true still copies a video into the project
+  assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });

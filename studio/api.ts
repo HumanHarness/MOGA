@@ -171,6 +171,7 @@ export type Message = {
   skill?: string;
   engine?: string;
   model?: string;
+  provider?: string;
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
@@ -255,7 +256,7 @@ export type Batch = {
   pending: Unit[];
 };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
+export type Chat = { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
 export type ChatSummary = {
   id: string;
   title: string;
@@ -267,6 +268,24 @@ export type ChatSummary = {
 };
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
+/** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
+export type Pick = { model?: string; provider?: string };
+export type AgentModel = { id: string; name?: string; isDefault?: boolean };
+/** Who serves a set of models (list_agent_models): Claude Code or Codex on its login (a subscription or a key), or a
+ * model service on its key. */
+export type ModelGroup = {
+  engine: EngineId;
+  provider?: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+  billing?: 'subscription' | 'key';
+  plan?: string;
+  model?: string | null;
+  /** The service the api engine answers with when a conversation names none. */
+  active?: boolean;
+  models: AgentModel[];
+};
 export type Skill = { name: string; description: string };
 
 export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string };

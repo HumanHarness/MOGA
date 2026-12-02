@@ -9,6 +9,12 @@
 //   node scripts/diag.ts memory  [--comps=6] [--rounds=4]
 //       one stage opening compositions one after another (footage and sound in each), as a person switching tabs
 //       does: memory of the whole browser after each round, so memory that is never given back shows as a climb
+//   node scripts/diag.ts seek    [--minutes=10] [--size=1920x1080] [--fps=30] [--clip=path] [--seeks=20] [--drags=3] [--via=scrub|stills]
+//       a long clip, paused, as a person jumps and drags the playhead (nothing of it decoded before): for each random
+//       jump, the milliseconds until the still of that frame is on screen; for each 2 s drag across a tenth of the
+//       clip, how many new pictures per second the layer shows, how many frames the picture trails the playhead
+//       (median, p95), and how long the last frame takes to show after the pointer stops. --via=scrub moves the
+//       playhead as the Studio does (MOGA.scrub: frames decoded in the page); stills, as a render does (renderFrame)
 // Spans and their names are in runtime/diag.ts. Results go to out/diag/<what>.json and print as a table.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -249,6 +255,140 @@ async function play() {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+async function seek() {
+  const [w, h] = arg('size', '1920x1080').split('x').map(Number);
+  const fps = Number(arg('fps', '30'));
+  const minutes = Number(arg('minutes', '10'));
+  const dir = fresh();
+  const media = path.join(dir, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  const clip = path.join(media, 'long.mp4');
+  if (arg('clip', '')) fs.symlinkSync(path.resolve(arg('clip', '')), clip);
+  else
+    // a key frame every 2 s, as cameras and screen recorders write them
+    execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `testsrc2=size=${w}x${h}:rate=${fps}:duration=${minutes * 60}`,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-g',
+      String(fps * 2),
+      '-pix_fmt',
+      'yuv420p',
+      clip,
+    ]);
+  const secs = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', clip]).toString());
+  const doc = {
+    version: 1,
+    meta: { width: w, height: h, fps, theme: 'dark' },
+    scenes: [{ id: 's', start: 0, end: secs, layers: [{ id: 'v', type: 'video', props: { src: '/media/long.mp4', x: w / 2, y: h / 2, w, h } }] }],
+  };
+  fs.writeFileSync(path.join(dir, 'compositions', 'long.json'), JSON.stringify(doc));
+  const s = await stagePage(dir, '', 960, 540);
+  const t0 = performance.now();
+  await s.load('long');
+  const opened = performance.now() - t0;
+  const r = await s.page.evaluate(
+    async ({ secs, fps, seeks, drags, via }) => {
+      // which frame's still the layer shows, and since when
+      const shown: [number, number][] = [];
+      const note = (el: Element) => {
+        const m = el instanceof HTMLImageElement && el.complete ? /[?&]n=(\d+)/.exec(el.src) : null;
+        if (m && Number(m[1]) !== shown.at(-1)?.[0]) shown.push([Number(m[1]), performance.now()]);
+      };
+      // a still is put in when it has arrived (a new <img>), or loaded in place
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((x) => note(x as Element)))).observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+      document.addEventListener('load', (e) => note(e.target as Element), true);
+      document.addEventListener('moga:frame', (e) => {
+        const d = (e as CustomEvent).detail as { n: number; painted: boolean };
+        if (d.painted && d.n !== shown.at(-1)?.[0]) shown.push([d.n, performance.now()]);
+      });
+      const go = (t: number) => (via === 'scrub' ? window.MOGA.scrub(t) : window.renderFrame(t));
+      const until = async (n: number) => {
+        const a = performance.now();
+        while (now() !== n && performance.now() - a < 30000) await new Promise((r) => setTimeout(r, 2));
+      };
+      const now = () => shown.at(-1)?.[0];
+      let seed = 7;
+      const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const frames = Math.floor(secs * fps) - 1;
+      const jumps: number[] = [];
+      for (let i = 0; i < seeks; i++) {
+        const n = Math.floor(rand() * frames);
+        const a = performance.now();
+        await go(n / fps);
+        await until(n);
+        if (now() !== n) throw new Error(`jump to ${n} shows ${now()}`);
+        jumps.push(performance.now() - a);
+      }
+      const dragged = [];
+      for (let d = 0; d < drags; d++) {
+        // 2 s of pointer moves, one per displayed frame, across a tenth of the clip, from somewhere new
+        const from = Math.floor(rand() * frames * 0.9);
+        const span = Math.floor(frames / 10);
+        const start = performance.now();
+        const lag: number[] = [];
+        const before = shown.length;
+        let target = from;
+        while (performance.now() - start < 2000) {
+          target = from + Math.round((span * (performance.now() - start)) / 2000);
+          go(target / fps);
+          await new Promise((r) => requestAnimationFrame(r));
+          const n = now();
+          lag.push(n === undefined ? span : Math.abs(target - n));
+        }
+        const up = performance.now();
+        const updates = shown.length - before;
+        await until(target);
+        lag.sort((a, b) => a - b);
+        dragged.push({
+          perSecond: updates / ((up - start) / 1000),
+          lagMedian: lag[lag.length >> 1],
+          lagP95: lag[Math.floor(lag.length * 0.95)],
+          settleMs: performance.now() - up,
+        });
+      }
+      return { jumps, dragged };
+    },
+    { secs, fps, seeks: Number(arg('seeks', '20')), drags: Number(arg('drags', '3')), via: arg('via', 'scrub') },
+  );
+  await s.close();
+  const q = (xs: number[], p: number) => +[...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))].toFixed(0);
+  const out = {
+    clip: { minutes: +(secs / 60).toFixed(1), size: [w, h], fps },
+    via: arg('via', 'scrub'),
+    openMs: Math.round(opened),
+    jumpMs: { first: Math.round(r.jumps[0]), median: q(r.jumps, 0.5), p90: q(r.jumps, 0.9), max: q(r.jumps, 1) },
+    drag: {
+      perSecond: +median(r.dragged.map((x) => x.perSecond)).toFixed(1),
+      lagMedian: median(r.dragged.map((x) => x.lagMedian)),
+      lagP95: median(r.dragged.map((x) => x.lagP95)),
+      settleMs: Math.round(median(r.dragged.map((x) => x.settleMs))),
+    },
+    stillsMB: Math.round(
+      Number(
+        execFileSync('du', ['-sm', path.join(dir, 'out')])
+          .toString()
+          .split('\t')[0],
+      ),
+    ),
+  };
+  console.log(JSON.stringify(out, null, 2));
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(OUT, 'seek.json'), JSON.stringify(out));
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 async function memory() {
   const comps = Number(arg('comps', '6'));
   const rounds = Number(arg('rounds', '4'));
@@ -290,7 +430,8 @@ if (what === '_render') {
 } else if (what === 'render') await render();
 else if (what === 'play') await play();
 else if (what === 'memory') await memory();
+else if (what === 'seek') await seek();
 else {
-  console.error('node scripts/diag.ts render | play | memory   (see the top of the file)');
+  console.error('node scripts/diag.ts render | play | memory | seek   (see the top of the file)');
   process.exit(2);
 }

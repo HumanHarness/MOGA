@@ -105,6 +105,71 @@ for (const draw of ['2d', 'webgl'])
     await page.close();
   });
 
+test('jumping and dragging the playhead shows decoded frames, each the frame its still shows, and settles on the asked one', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/runtime/stage.html?decode=any`);
+  // loaded, with its first frame painted (a jump before that would be painted over by it)
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        // the page's answers, as the Studio's web view hears them
+        (window as any).nsh = { postMessage: (m: string) => JSON.parse(m).type === 'loaded' && done() };
+        postMessage(JSON.stringify({ type: 'load', composition: 'coded' }), '*');
+      }),
+  );
+  // jumps back and forth across key frames, then a drag: one move a frame, as fast as the page paints
+  const asked = [40, 7, 52, 13, 14, 30, 3];
+  const seen = await page.evaluate(
+    async ({ asked, fps }) => {
+      const out: { n: number; target: number; left: number; right: number }[] = [];
+      document.addEventListener('moga:frame', (e) => {
+        const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
+        if (!d.painted) return;
+        const cv = (e.target as HTMLElement).querySelector('canvas')!;
+        const at = (x: number) => cv.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
+        out.push({ n: d.n, target: d.target, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
+      });
+      const settle = async (n: number) => {
+        const a = performance.now();
+        while (out.at(-1)?.n !== n && performance.now() - a < 10000) await new Promise((r) => setTimeout(r, 5));
+      };
+      // the layer starts at 0.1 s, 0.4 s into its clip: the clip's still for frame n is n + 9
+      const ends: number[] = [];
+      for (const n of asked) {
+        window.MOGA.scrub(n / fps);
+        await settle(n + 9);
+        ends.push(out.at(-1)?.n ?? -1);
+      }
+      for (let n = 20; n < 50; n++) {
+        window.MOGA.scrub(n / fps);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      await settle(58);
+      ends.push(out.at(-1)?.n ?? -1);
+      return { out, ends };
+    },
+    { asked, fps: FPS },
+  );
+  assert.deepEqual(seen.ends, [...asked.map((n) => n + 9), 58], 'each jump and the drag settle on the frame asked for');
+  assert.ok(seen.out.length > asked.length + 10, `${seen.out.length} pictures`);
+  // every picture shown on the way is a frame's own, as its still shows it
+  for (const s of seen.out) {
+    const px = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      footageFrame(dir, 'media/coded.mp4', FPS, s.n),
+      '-vf',
+      'scale=2:1:flags=area,format=gray',
+      '-f',
+      'rawvideo',
+      '-',
+    ]);
+    assert.equal(code(s.left, s.right), code(px[0], px[1]), `clip frame ${s.n}`);
+  }
+  await page.close();
+});
+
 test('playing with sound: the mix starts where a render of that stretch would, and keeps the frames exact', async () => {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', path.join(dir, 'media', 'tone.wav')]);
   const doc = JSON.parse(fs.readFileSync(path.join(dir, 'compositions', 'coded.json'), 'utf8'));

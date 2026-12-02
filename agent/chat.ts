@@ -74,6 +74,8 @@ export type Message = {
   skill?: string;
   engine?: EngineId;
   model?: string;
+  /** The api engine's model service that answered (OpenRouter, OpenCode Go …). */
+  provider?: string;
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
@@ -88,7 +90,21 @@ export type Message = {
   /** The version the project was at when this reply started: going back to before the reply restores it. */
   checkpoint?: string;
 };
-export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
+/** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
+ * for the api engine the model service (the one Settings made active without one). */
+export type Chat = {
+  id: string;
+  title: string;
+  engine: EngineId;
+  model?: string;
+  provider?: string;
+  composition?: string;
+  session?: string;
+  createdAt: string;
+  messages: Message[];
+};
+/** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
+export type Target = { engine: EngineId; model?: string; provider?: string };
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
 
 const ID = /^c[a-z0-9]{4,24}$/;
@@ -150,8 +166,18 @@ export class Chats {
     fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
-  create(engine: EngineId, composition?: string, title?: string): Chat {
-    return this.save({ id: newId('c'), title: title || '新对话', engine, ...(composition ? { composition } : {}), createdAt: now(), messages: [] });
+  create(to: EngineId | Target, composition?: string, title?: string): Chat {
+    const t = typeof to === 'string' ? { engine: to } : to;
+    return this.save({
+      id: newId('c'),
+      title: title || '新对话',
+      engine: t.engine,
+      ...(t.model ? { model: t.model } : {}),
+      ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
+      ...(composition ? { composition } : {}),
+      createdAt: now(),
+      messages: [],
+    });
   }
   rename(id: string, title: string): Chat {
     const c = this.get(id);
@@ -327,17 +353,27 @@ When the person says something is good or bad, record it with mark_example (scop
     quotes?: Quote[];
     skill?: string;
     engine?: EngineId;
+    /** The model to answer with from here on; with engine, that engine's (none: its default). */
+    model?: string;
+    /** The api engine's model service to answer with from here on. */
+    provider?: string;
     background?: boolean;
   }): Promise<{ chat: Chat; reply: Message }> {
     const c = this.get(i.chat);
     if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
-    if (i.engine && i.engine !== c.engine) {
-      // a new engine cannot resume another engine's session
-      c.engine = i.engine;
+    // a model service named alone is the api engine's
+    const to = i.engine ?? (i.provider ? 'api' : undefined);
+    if (to && to !== c.engine) {
+      // a new engine cannot resume another engine's session, nor answer with the last one's model
+      c.engine = to;
       delete c.session;
+      delete c.model;
+      delete c.provider;
     }
+    if (i.model) c.model = i.model;
+    if (i.provider && c.engine === 'api') c.provider = i.provider;
     const engine = ENGINES[c.engine];
-    const ok = engine.available();
+    const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
     const user: Message = {
       id: newId('m'),
@@ -364,6 +400,8 @@ When the person says something is good or bad, record it with mark_example (scop
       text: '',
       at: now(),
       engine: c.engine,
+      ...(c.model ? { model: c.model } : {}),
+      ...(c.provider ? { provider: c.provider } : {}),
       tools: [],
       status: 'running',
       checkpoint: versions.checkpoint(this.project),
@@ -398,6 +436,8 @@ When the person says something is good or bad, record it with mark_example (scop
             dirs: codebases(this.project.config).map((x) => x.path),
             repo: this.repo,
             signal: abort.signal,
+            ...(c.model ? { model: c.model } : {}),
+            ...(c.provider ? { provider: c.provider } : {}),
             ask: (a) =>
               new Promise<boolean>((answer) => {
                 const id = newId('q');

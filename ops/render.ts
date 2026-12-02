@@ -126,7 +126,9 @@ const footageStamp = (dir: string | undefined, s: CompiledScene) =>
   s.layers
     .filter((l) => l.type === 'video')
     .map((l) => {
-      const f = dir && path.resolve(dir, String(l.props.src ?? '').replace(/^\//, ''));
+      const src = String(l.props.src ?? '');
+      // a linked video by its absolute path, else a path in the project
+      const f = dir && (path.isAbsolute(src) && fs.existsSync(src) ? src : path.resolve(dir, src.replace(/^\//, '')));
       const st = f && fs.existsSync(f) ? fs.statSync(f) : null;
       return st ? `${st.size}-${Math.round(st.mtimeMs)}` : '';
     });

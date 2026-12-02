@@ -218,7 +218,7 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         {
           do: 'type',
           target: 'composer',
-          text: () => `${tr('guide.mention.lead')} @${picture()!.name.slice(0, 4)}`,
+          text: () => [tr('guide.mention.lead'), `@${picture()!.name.slice(0, 4)}`].filter(Boolean).join(' '),
           say: () => tr('guide.mention.say3'),
           open: 'chat',
         },

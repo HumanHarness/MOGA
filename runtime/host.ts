@@ -118,10 +118,11 @@ async function loadReference(ref: string, src?: string, seq?: number) {
 
 // Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
 // draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
+// It paints with decoded frames at once, without waiting for stills (protocol.ts scrub).
 let drawing = false;
 function draw() {
   drawing = false;
-  window.renderFrame(t);
+  window.MOGA.scrub(t);
   applySolo();
 }
 function drawSoon() {

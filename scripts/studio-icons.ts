@@ -35,6 +35,7 @@ export const ICONS = [
   'rectangle-horizontal',
   'component',
   'check-check',
+  'skip-forward',
   'chevron-left',
   'search',
   'trash',
@@ -76,6 +77,7 @@ export const ICONS = [
   'panel-bottom',
   'video',
   'chevron-right',
+  'chevron-up',
   'mouse-pointer-click',
   'palette',
   'keyboard',
@@ -86,6 +88,8 @@ export const ICONS = [
   'sliders-horizontal',
   'panels-top-left',
   'download',
+  'info',
+  'external-link',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });
