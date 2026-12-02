@@ -151,7 +151,7 @@ export function ReviewSide() {
   return (
     <View class="w-96 pl-(--space-3)" testID="review-side">
       <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
-        <View class="flex-row items-center gap-(--space-2) px-(--space-4) pt-(--space-3) pb-(--space-2)">
+        <View class="flex-row items-center gap-(--space-2) px-(--space-5) pt-(--space-3) pb-(--space-1)">
           <Text class="flex-1 tabular-nums text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground">
             {queue().length ? tr('inbox.title_n', { n: queue().length }) : tr('inbox.title')}
           </Text>
@@ -168,7 +168,7 @@ export function ReviewSide() {
             <IconButton icon="x" label={tr('inbox.close')} size="sm" onPress={() => toggleReview(false)} testID="review-close" />
           </If>
         </View>
-        <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-2) pb-(--space-4)">
+        <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-4) pt-(--space-3) pb-(--space-6)">
           <If when={comparing() && target()}>
             <View class="gap-(--space-3)" testID="review-current">
               <View class="px-(--space-2)">
