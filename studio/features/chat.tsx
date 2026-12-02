@@ -38,7 +38,6 @@ import {
   references,
   media,
   mention,
-  dragging,
   newChat,
   openChat,
   quote,
@@ -1125,13 +1124,6 @@ function Composer() {
     const before = ed.textBetween(Math.max(0, end - 1), end);
     ed.insertContent((before && !/\s/.test(before) ? ' ' : '') + sign);
   };
-  // a library row or mark dragged here and let go becomes a reference, the same one @ makes
-  const drop = () => {
-    const r = dragging();
-    if (!r) return;
-    mention(r);
-    dragging.set(null);
-  };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
     const w = here();
@@ -1150,7 +1142,6 @@ function Composer() {
   return (
     <View
       class="gap-(--space-3) p-(--space-4)"
-      onMouseUp={drop}
       onFileDragEnter={() => over.set(true)}
       onFileDragLeave={() => over.set(false)}
       onFileDrop={(e) => {
@@ -1159,10 +1150,8 @@ function Composer() {
       }}
       testID="composer-area"
     >
-      <If when={dragging() || over()}>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">
-          {over() ? tr('chat.drop_import') : tr('chat.drop_ref', { name: dragging()?.label ?? dragging()?.id ?? '' })}
-        </Text>
+      <If when={over()}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{tr('chat.drop_import')}</Text>
       </If>
       {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
           project's media and goes along as a chip, as a drop anywhere on the composer does */}
@@ -1246,7 +1235,7 @@ function Composer() {
       {/* one rounded box is the field: the open tab and the skill, the words with their chips, then @, /, the model and send */}
       <View
         ref={spot('composer-box')}
-        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
+        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${over() ? 'bg-primary-container' : 'bg-muted'}`}
         onLayout={bind((e) => boxWidth.set(e.bounds.size.width))}
         testID="composer-box"
       >
