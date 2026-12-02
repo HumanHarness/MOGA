@@ -47,6 +47,109 @@ MOGA treats a video like code. A video is a JSON document, rendering is a pure f
 
 Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. During the beta the app opens with an invite code; without one, join the waitlist from its lock screen or at [trymoga.app](https://trymoga.app/en).
 
+## Features, one by one
+
+Each one as a motion sketch; open "In the real Studio" for the same thing as it looks in the app.
+
+### Direct an agent in chat
+
+<img src="docs/readme/features/chat-en.webp" alt="Direct an agent in chat" width="100%">
+
+Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-en-dark.webp">
+  <img src="docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Circle what is off
+
+<img src="docs/readme/features/circle-en.webp" alt="Circle what is off" width="100%">
+
+Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-en-dark.webp">
+  <img src="docs/readme/studio/circle-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Good or bad, with one line of why
+
+<img src="docs/readme/features/feedback-en.webp" alt="Good or bad, with one line of why" width="100%">
+
+Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-en-dark.webp">
+  <img src="docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Compare before and after
+
+<img src="docs/readme/features/compare-en.webp" alt="Compare before and after" width="100%">
+
+See what a change did, side by side, before you keep it.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-en-dark.webp">
+  <img src="docs/readme/studio/compare-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Turn a feeling into a rule
+
+<img src="docs/readme/features/rule-en.webp" alt="Turn a feeling into a rule" width="100%">
+
+One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
+
+<details><summary>In the real Studio</summary>
+
+<img src="docs/readme/taste-en.gif" alt="" width="100%">
+
+</details>
+
+### Checked on every video after
+
+<img src="docs/readme/features/lint-en.webp" alt="Checked on every video after" width="100%">
+
+The rule lints every composition in the project and points at the one that breaks it.
+
+<details><summary>In the real Studio</summary>
+
+<img src="docs/readme/agents-en.gif" alt="" width="100%">
+
+</details>
+
+### The agent reviews its own work
+
+<img src="docs/readme/features/review-en.webp" alt="The agent reviews its own work" width="100%">
+
+An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-en-dark.webp">
+  <img src="docs/readme/studio/review-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
 ## An agent makes the video
 
 <p align="center"><img src="docs/readme/agents-en.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
