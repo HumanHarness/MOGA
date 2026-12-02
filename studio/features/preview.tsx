@@ -181,7 +181,7 @@ export function diagnosis(): string {
   const lines = [
     'MOGA preview diagnosis',
     `when: ${new Date().toISOString()}`,
-    `app: ${WEB ? 'web' : 'desktop'} · ${platform} · server ${base()}`,
+    `app: ${WEB ? 'web' : 'desktop'} · ${platform.os} · server ${base()}`,
     `showing: ${t?.what ?? '(nothing)'} · theme ${untracked(mode)}${untracked(lang) ? ' · lang ' + untracked(lang) : ''} · t ${untracked(playhead).toFixed(2)} s`,
     tl ? `format: ${tl.width}×${tl.height} · ${tl.fps} fps · ${tl.duration} s` : 'format: unknown',
     `stage page: ${!untracked(stageHtml) ? 'not fetched' : st().helloAt ? `running (hello at ${st().helloAt} ms)` : 'fetched, never said hello'}`,
