@@ -19,8 +19,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
-import { listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
+import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { casesOf, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
@@ -1091,7 +1091,7 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      'What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). Taste rules and cases speak in these names.',
+      "What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and its scene (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, scene: S.scene, layer: { type: 'string' } } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1099,6 +1099,59 @@ export const OPERATIONS: Operation[] = [
       return c.scenes
         .filter((s) => !i.scene || s.id === i.scene)
         .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+    },
+  },
+  {
+    name: 'list_features',
+    fr: 'FR3',
+    description:
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and scene, layer), each listed feature carries its current values there.',
+    input: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', description: "The person's feedback, in their words" },
+        composition: S.composition,
+        scene: S.scene,
+        layer: { type: 'string' },
+      },
+    },
+    positional: ['words'],
+    run: (ctx, i) => {
+      const measured: { scene: string; layer: string; features: Record<string, number | string> }[] = [];
+      if (i.composition) {
+        const c = ctx.project.compiled({ composition: i.composition });
+        for (const s of c.scenes.filter((x) => !i.scene || x.id === i.scene))
+          for (const l of s.layers.filter((x) => !i.layer || x.id === i.layer)) measured.push({ scene: s.id, layer: l.id, features: features(c, s, l) });
+      }
+      const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
+      const now = (name: string) => {
+        const at = measured.filter((m) => m.features[name] !== undefined);
+        if (!at.length) return {};
+        // a scene feature once per scene, a layer feature per layer
+        const seen = new Set<string>();
+        return {
+          now: at
+            .filter((m) => {
+              const k = name.startsWith('scene.') ? m.scene : `${m.scene}/${m.layer}`;
+              return !seen.has(k) && !!seen.add(k);
+            })
+            .map((m) => ({ scene: m.scene, ...(name.startsWith('scene.') ? {} : { layer: m.layer }), value: m.features[name] })),
+        };
+      };
+      const info = (name: string) => {
+        const f = DESIGN_FEATURES.find((x) => x.name === name);
+        if (!f) return {};
+        const { name: _, ...rest } = f;
+        return rest;
+      };
+      return {
+        ...(i.words
+          ? {
+              pointedAt: suggestFeatures(i.words, known).map((x) => ({ ...x, ...info(x.feature), ...now(x.feature) })),
+            }
+          : {}),
+        features: DESIGN_FEATURES.map((f) => ({ ...f, ...now(f.name) })),
+      };
     },
   },
   {
@@ -2019,7 +2072,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the taste rules lint applies, from TASTE.md and its style, with how many good and bad cases back each) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -2164,6 +2217,21 @@ export const OPERATIONS: Operation[] = [
           folder: folderOf('skill', k.name),
           tags: [],
         });
+      // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
+      const taste = ctx.project.taste();
+      for (const r of taste.rules) {
+        const cs = r.cases ?? [];
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: [r.severity, r.feature.split('.')[0]],
+          good: cs.filter((k) => k.verdict === 'good').length,
+          bad: cs.filter((k) => k.verdict === 'bad').length,
+        });
+      }
       for (const e of ex)
         rows.push({
           kind: 'example',
@@ -2667,7 +2735,22 @@ export const OPERATIONS: Operation[] = [
             required: ['kind', 'id'],
             properties: {
               kind: {
-                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+                enum: [
+                  'composition',
+                  'scene',
+                  'track',
+                  'layer',
+                  'asset',
+                  'example',
+                  'template',
+                  'note',
+                  'reference',
+                  'media',
+                  'codebase',
+                  'code',
+                  'site',
+                  'rule',
+                ],
               },
               id: { type: 'string' },
               scene: { type: 'string' },

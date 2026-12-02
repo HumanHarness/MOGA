@@ -10,6 +10,7 @@ import folderInput from '../icons/folder-input.svg';
 import folderCode from '../icons/folder-code.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
+import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
@@ -28,7 +29,6 @@ import image from '../icons/image.svg';
 import rectangleHorizontal from '../icons/rectangle-horizontal.svg';
 import component from '../icons/component.svg';
 import checkCheck from '../icons/check-check.svg';
-import skipForward from '../icons/skip-forward.svg';
 import chevronLeft from '../icons/chevron-left.svg';
 import search from '../icons/search.svg';
 import trash from '../icons/trash.svg';
@@ -70,7 +70,6 @@ import puzzle from '../icons/puzzle.svg';
 import panelBottom from '../icons/panel-bottom.svg';
 import video from '../icons/video.svg';
 import chevronRight from '../icons/chevron-right.svg';
-import chevronUp from '../icons/chevron-up.svg';
 import mousePointerClick from '../icons/mouse-pointer-click.svg';
 import palette from '../icons/palette.svg';
 import keyboard from '../icons/keyboard.svg';
@@ -94,6 +93,7 @@ export const ICONS = {
   'folder-code': folderCode,
   'file-code': fileCode,
   globe: globe,
+  ruler: ruler,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
@@ -112,7 +112,6 @@ export const ICONS = {
   'rectangle-horizontal': rectangleHorizontal,
   component: component,
   'check-check': checkCheck,
-  'skip-forward': skipForward,
   'chevron-left': chevronLeft,
   search: search,
   trash: trash,
@@ -154,7 +153,6 @@ export const ICONS = {
   'panel-bottom': panelBottom,
   video: video,
   'chevron-right': chevronRight,
-  'chevron-up': chevronUp,
   'mouse-pointer-click': mousePointerClick,
   palette: palette,
   keyboard: keyboard,

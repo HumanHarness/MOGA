@@ -82,6 +82,9 @@ chat.g.in_frame:
 chat.g.now:
   en: 'Now'
   zh: '此刻'
+chat.g.rules:
+  en: 'Rules'
+  zh: '规则'
 chat.g.skills:
   en: 'Skills'
   zh: '技能'

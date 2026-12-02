@@ -1,0 +1,113 @@
+// Design lint: colour and layout measured from the document, vague feedback led to a rule, and rules as library items.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+import { contrastRatio, deltaE, hueFamily, oklch } from '../core/design-features.ts';
+
+const ctx = createContext(tmpProject());
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+
+test('colour is measured in OKLCH, with families a person would name', () => {
+  const white = oklch('#ffffff');
+  assert.ok(Math.abs(white.l - 1) < 1e-3 && white.c < 1e-3);
+  assert.equal(hueFamily(oklch('#808080')), 'neutral');
+  // a dark, weak orange is brown, the colour people call 土; a clear orange stays orange
+  assert.equal(hueFamily(oklch('#7a6541')), 'brown');
+  assert.equal(hueFamily(oklch('#ff8a00')), 'orange');
+  assert.equal(hueFamily(oklch('#3366ff')), 'blue');
+  assert.ok(Math.abs(contrastRatio('#000000', '#ffffff') - 21) < 1e-6);
+  assert.equal(deltaE('#4e5e8c', '#4e5e8c'), 0);
+  assert.ok(deltaE('#4e5e8c', '#7a6541') > 10);
+});
+
+test('every layer carries its colour and place, every scene its palette, fill and type scale', async () => {
+  const team = await run('features', { composition: 'teaser', scene: 'team' });
+  const card = team.find((x: any) => x.layer === 'card1').features;
+  assert.equal(card['color.token'], 'md.sys.color.primary');
+  assert.equal(card['color.family'], 'blue');
+  assert.equal(card['color.brandDistance'], 0);
+  assert.equal(card['layout.alignOff'], 0);
+  assert.ok(card['layout.edge'] > 200 && card['layout.gap'] > 0);
+  assert.ok(card['scene.fill'] > 0.2 && card['scene.fill'] < 0.5);
+  // a label on its card is read against the card, not the page
+  const label = team.find((x: any) => x.layer === 'label1').features;
+  assert.ok(label['color.contrast'] > 4.5);
+  assert.equal(label['color.brandDistance'], undefined); // a neutral text is never "off-brand"
+  const intro = await run('features', { composition: 'teaser', scene: 'intro', layer: 'headline' });
+  assert.ok(intro[0].features['scene.typeRatio'] > 2);
+});
+
+test('vague words point at the features to ask about: 土 at chroma, 挤 at spacing', async () => {
+  const r = await run('list_features', { words: '颜色有点土', composition: 'teaser', scene: 'team' });
+  const named = r.pointedAt.map((x: any) => x.feature);
+  assert.ok(named.includes('color.chroma') && named.includes('color.lightness') && named.includes('color.family'));
+  const chroma = r.pointedAt.find((x: any) => x.feature === 'color.chroma');
+  assert.match(chroma.zh, /彩度/);
+  assert.ok(chroma.vary && chroma.now.some((x: any) => x.layer === 'card1'));
+  const crowded = (await run('list_features', { words: 'too crowded, 太挤了' })).pointedAt.map((x: any) => x.feature);
+  assert.ok(crowded.includes('layout.gap') && crowded.includes('scene.fill'));
+  assert.ok(r.features.length >= 15);
+});
+
+test('picks between colour variants distill into a chroma rule that lint applies and the library lists', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const tasteFile = path.join(ctx.project.dir, 'TASTE.md');
+  const tasteKeep = fs.readFileSync(tasteFile, 'utf8');
+  const card = (fill: string) => ({
+    meta: { width: 1920, height: 1080, fps: 30 },
+    scenes: [{ id: 'one', start: 0, end: 2, layers: [{ id: 'card', type: 'rect', props: { x: 960, y: 540, w: 600, h: 360, fill } }] }],
+  });
+  // two rounds of "which is less 土": the clearer colour wins each time
+  const rounds: [string, string, string][] = [
+    ['#8a7a5c', '#3d6ee0', 'r1'],
+    ['#6f6a5a', '#2e9e6a', 'r2'],
+  ];
+  const made: string[] = [];
+  try {
+    for (const [muddy, clear, id] of rounds) {
+      await run('put_composition', { name: `${id}-muddy`, composition: card(muddy) });
+      await run('put_composition', { name: `${id}-clear`, composition: card(clear) });
+      made.push(`${id}-muddy`, `${id}-clear`);
+      await run('pick_variant', { variants: [`${id}-muddy`, `${id}-clear`], pick: `${id}-clear`, scene: 'one', layer: 'card', note: '这个不土' });
+    }
+    const { proposals } = await run('distill', {});
+    const p = proposals.find((x: any) => x.rule.feature === 'color.chroma');
+    assert.ok(p, 'distill proposes a chroma bound');
+    assert.ok(p.rule.min > 0.05 && p.rule.min < 0.15);
+    // the person's word 土 points at chroma, so it ranks above any other feature with as many cases
+    const rank = (f: string) => proposals.findIndex((x: any) => x.rule.feature === f);
+    for (const other of proposals.filter((x: any) => x.support === p.support && x.hinted === 0)) assert.ok(rank('color.chroma') < rank(other.rule.feature));
+
+    await run('accept_rule', { rule: { ...p.rule, id: 'not-muddy' } });
+    const lint = await run('lint', { composition: 'r1-muddy', render: false });
+    assert.ok(lint.issues.some((x: any) => x.rule === 'taste/not-muddy' && x.layer === 'card'));
+    assert.ok(!(await run('lint', { composition: 'r1-clear', render: false })).issues.some((x: any) => x.rule === 'taste/not-muddy'));
+
+    // the rule is a library item: listed with its cases, filed in a folder, and @-mentioned as data
+    const lib = await run('browse', { kind: ['rule'] });
+    const row = lib.items.find((x: any) => x.name === 'not-muddy');
+    assert.match(row.detail, /^规则 · 这个工程的 · color\.chroma ≥ /);
+    assert.deepEqual([row.good, row.bad], [2, 2]);
+    await run('move_to_folder', { folder: '颜色', items: [{ kind: 'rule', name: 'not-muddy' }] });
+    assert.equal((await run('browse', { folder: '颜色' })).items[0].name, 'not-muddy');
+    const said = ctx.chats.compose(
+      { id: 'c', title: '', engine: 'deepseek', createdAt: '', messages: [] } as any,
+      {
+        id: 'm',
+        role: 'user',
+        at: '',
+        text: '这条规则太严了吗？',
+        refs: [{ kind: 'rule', id: 'not-muddy' }],
+      } as any,
+    );
+    assert.match(said, /<mention kind="rule" id="not-muddy" from="TASTE.md" lint="taste\/not-muddy" severity="warn" bound="color\.chroma ≥ [\d.]+ \(rect\)">/);
+    assert.match(said, /<because>这个不土/);
+    assert.equal((said.match(/<case /g) || []).length, 4);
+  } finally {
+    fs.writeFileSync(tasteFile, tasteKeep);
+    for (const n of made) await run('delete_composition', { name: n, examples: 'delete' });
+  }
+});

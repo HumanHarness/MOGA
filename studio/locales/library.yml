@@ -40,6 +40,12 @@ library.create:
 library.detail.composition:
   en: 'Composition · %{d} s · %{n} scenes'
   zh: '合成 · %{d} s · %{n} 个场景'
+library.detail.rule_project:
+  en: 'Rule · this project'
+  zh: '规则 · 这个工程的'
+library.detail.rule_style:
+  en: 'Rule · style'
+  zh: '规则 · 风格'
 library.detail.site:
   en: 'Website'
   zh: '网站'
@@ -145,6 +151,9 @@ library.kind.media:
 library.kind.reference:
   en: 'asset'
   zh: '素材'
+library.kind.rule:
+  en: 'rule'
+  zh: '规则'
 library.kind.site:
   en: 'website'
   zh: '网站'
@@ -175,6 +184,9 @@ library.kinds.media:
 library.kinds.reference:
   en: 'Assets'
   zh: '素材'
+library.kinds.rule:
+  en: 'Rules'
+  zh: '规则'
 library.kinds.site:
   en: 'Websites'
   zh: '网站'

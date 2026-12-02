@@ -43,6 +43,8 @@ export type Taste = {
   limits: MotionLimits;
   /** Taste rules: the style's, then the project's (same id replaces). */
   rules: TasteRule[];
+  /** Where each rule (by id) is written: the style package it extends, or the project's TASTE.md. */
+  ruleFrom: Record<string, 'style' | 'project'>;
   /** What the style and the project are going for, in words. The judge reads these. */
   prose: { style: string; project: string };
   diagnostics: string[];
@@ -263,6 +265,8 @@ export function readTaste(projectDir: string): Taste {
     return fallback;
   };
   const sw = `${style.name}/STYLE.md`;
+  const ownRules = rules(own.front.rules, 'TASTE.md', diag);
+  const styleRules = rules(st.front.rules, sw, diag).filter((r) => !ownRules.some((o) => o.id === r.id));
   return {
     style: { ...style, dir: path.relative(projectDir, style.dir) || '.' },
     ...(pin ? { pin } : {}),
@@ -273,10 +277,8 @@ export function readTaste(projectDir: string): Taste {
     maxHold: hold(own.front.maxHold, 'TASTE.md', hold(st.front.maxHold, sw, 3)),
     motion: { ...presets(st.front.motion?.presets, sw, diag), ...presets(own.front.motion?.presets, 'TASTE.md', diag) },
     limits: limits(limits(BASE_LIMITS, st.front.motion?.limits, sw, diag, true), own.front.motion?.limits, 'TASTE.md', diag, true),
-    rules: [
-      ...rules(st.front.rules, sw, diag).filter((r) => !((own.front.rules as any[]) || []).some((o) => o?.id === r.id)),
-      ...rules(own.front.rules, 'TASTE.md', diag),
-    ],
+    rules: [...styleRules, ...ownRules],
+    ruleFrom: Object.fromEntries([...styleRules.map((r) => [r.id, 'style'] as const), ...ownRules.map((r) => [r.id, 'project'] as const)]),
     prose: { style: st.prose, project: own.prose },
     diagnostics: diag,
   };
@@ -368,4 +370,19 @@ export function mergeTaste(projectDir: string, theirsText: string, origin: strin
   if (theirs.prose && !rest.includes(heading)) rest = `${rest.trimEnd()}\n\n${heading}\n\n${theirs.prose}\n`;
   fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
   return out;
+}
+
+/** A rule's bound in one line: "enter.overshoot ≤ 0.055", "color.family not brown", "text.split only char, word". */
+export function boundOf(r: TasteRule): string {
+  const parts = [
+    r.min !== undefined ? `≥ ${r.min}` : '',
+    r.max !== undefined ? `≤ ${r.max}` : '',
+    r.not ? `not ${r.not.join(', ')}` : '',
+    r.only ? `only ${r.only.join(', ')}` : '',
+  ].filter(Boolean);
+  const w = r.where;
+  const scope = w
+    ? [w.type, w.feature ? `${w.feature}${w.min !== undefined ? ` ≥ ${w.min}` : ''}${w.max !== undefined ? ` ≤ ${w.max}` : ''}` : ''].filter(Boolean).join(', ')
+    : '';
+  return `${r.feature} ${parts.join(' and ')}${scope ? ` (${scope})` : ''}`;
 }

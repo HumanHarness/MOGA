@@ -122,13 +122,13 @@
       "fr": "Find craft problems before a person looks.",
       "dp": "DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.",
       "level": 3,
-      "modules": ["core/lint.ts", "runtime/inspect.ts", "core/taste-rules.ts"],
+      "modules": ["core/lint.ts", "runtime/inspect.ts", "core/taste-rules.ts", "core/design-features.ts"],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {
           "id": "FR3.1",
           "fr": "Learn what a person wants from what they keep and what they reject.",
-          "dp": "DP3.1 Taste rules: good and bad notes measured as features of their layer or scene, bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from."
+          "dp": "DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from."
         }
       ]
     },
