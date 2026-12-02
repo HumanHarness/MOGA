@@ -219,7 +219,9 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
 }));
 export const section = signal<Section>('appearance');
 // which pages people open: a usage event, sent only when they said yes to analytics
-effect(() => settingsOpen() && track('settings_opened', { section: section() }));
+effect(() => {
+  if (settingsOpen()) track('settings_opened', { section: section() });
+});
 
 const SEEDS: { id: string; title: string }[] = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'].map((id) => ({
   id,

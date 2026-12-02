@@ -14,8 +14,8 @@ consent.no:
   en: 'No thanks'
   zh: '不用了'
 consent.sends:
-  en: 'Sent: which features and tools are used, how long they take, and where errors happen.'
-  zh: '会发送：用了哪些功能和工具、各花了多久、在哪里出错。'
+  en: 'Sent: which features and tools are used, how long they take, and which step failed.'
+  zh: '会发送：用了哪些功能和工具、各花了多久、哪一步出了错。'
 consent.title:
   en: 'Help improve MOGA?'
   zh: '帮助改进 MOGA？'
