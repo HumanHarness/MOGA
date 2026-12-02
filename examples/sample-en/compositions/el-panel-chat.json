@@ -1183,7 +1183,7 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "303f",
+              "at": "334f",
               "dur": 0.08,
               "ease": "outQuad"
             }
@@ -1211,7 +1211,7 @@
           "motion": [
             {
               "use": "chars-rise",
-              "at": "312f"
+              "at": "335f"
             }
           ],
           "allow": {
@@ -1242,7 +1242,7 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "303f",
+              "at": "349f",
               "dur": 0.08,
               "ease": "outQuad"
             }
@@ -1270,7 +1270,7 @@
           "motion": [
             {
               "use": "chars-in",
-              "at": "327f"
+              "at": "350f"
             }
           ],
           "allow": {
@@ -1751,11 +1751,99 @@
               "to": 1820,
               "at": "312f",
               "dur": 2.6,
-              "ease": "inOutSine"
+              "ease": "linear"
             }
           ],
           "allow": {
             "overlap": "part of one element"
+          }
+        },
+        {
+          "id": "kd0a",
+          "type": "rect",
+          "props": {
+            "x": 1220,
+            "y": 750,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "231f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
+          "id": "kd0b",
+          "type": "rect",
+          "props": {
+            "x": 1790,
+            "y": 750,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "235f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
+          "id": "kd1a",
+          "type": "rect",
+          "props": {
+            "x": 1300,
+            "y": 846,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "267f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
+          }
+        },
+        {
+          "id": "kd1b",
+          "type": "rect",
+          "props": {
+            "x": 1790,
+            "y": 846,
+            "w": 22,
+            "h": 22,
+            "fill": "{md.sys.color.primary}",
+            "radius": 4,
+            "rotate": 45
+          },
+          "motion": [
+            {
+              "use": "pop",
+              "at": "271f"
+            }
+          ],
+          "allow": {
+            "overlap": "a keyframe on its lane"
           }
         },
         {
@@ -1806,6 +1894,81 @@
           ],
           "allow": {
             "overlap": "the pointer works on the panel"
+          }
+        },
+        {
+          "id": "ptr-tag",
+          "type": "rect",
+          "props": {
+            "w": 82,
+            "h": 46,
+            "fill": "{md.sys.color.primary}",
+            "radius": 14
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 853.6,
+              "y": 1167.5
+            },
+            {
+              "at": "33f",
+              "x": 513.6,
+              "y": 1037.5
+            },
+            {
+              "at": "126f",
+              "x": 961.6,
+              "y": 1027.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
+          }
+        },
+        {
+          "id": "ptr-tagt",
+          "type": "text",
+          "props": {
+            "text": "You",
+            "x": 0,
+            "y": 0,
+            "fontSize": 28,
+            "color": "{md.sys.color.on-primary}",
+            "fontWeight": 600,
+            "font": "flex"
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 853.6,
+              "y": 1167.5
+            },
+            {
+              "at": "33f",
+              "x": 513.6,
+              "y": 1037.5
+            },
+            {
+              "at": "126f",
+              "x": 961.6,
+              "y": 1027.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
           }
         }
       ]

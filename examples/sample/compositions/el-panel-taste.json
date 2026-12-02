@@ -19,62 +19,148 @@
           "type": "composition",
           "props": {
             "composition": "el-reel-promo",
-            "x": 560,
-            "y": -960,
+            "x": 830,
+            "y": 155,
             "w": 780,
             "h": 440,
-            "clipX": 560,
-            "clipY": 540,
-            "clipW": 860,
-            "clipH": 1000,
-            "clipR": 0,
-            "opacity": 0,
-            "scale": 0.95
+            "scale": 0.468,
+            "blur": 9,
+            "opacity": 0
           },
           "anim": [
             {
               "prop": "opacity",
-              "to": 1,
+              "to": 0.45,
               "at": "400f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
-              "to": 1,
+              "to": 0.52,
+              "at": "400f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "x",
+              "to": 790,
               "at": "400f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
-              "to": -900,
+              "to": 195,
               "at": "400f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
-              "prop": "y",
-              "to": -420,
+              "prop": "x",
+              "to": 735,
               "at": "462f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 60,
+              "to": 290,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 0.64,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 6,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 0.65,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 660,
               "at": "534f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 540,
+              "to": 410,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 0.8,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 3,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 0.85,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 560,
               "at": "606f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "y",
+              "to": 560,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 1,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 0,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutSine"
             }
           ],
           "motionBlur": 360,
           "allow": {
-            "overlap": "a frame of the reel"
+            "overlap": "a card of the deck"
           }
         },
         {
@@ -82,62 +168,141 @@
           "type": "composition",
           "props": {
             "composition": "el-reel-endcard",
-            "x": 560,
-            "y": -480,
+            "x": 775,
+            "y": 250,
             "w": 780,
             "h": 440,
-            "clipX": 560,
-            "clipY": 540,
-            "clipW": 860,
-            "clipH": 1000,
-            "clipR": 0,
-            "opacity": 0,
-            "scale": 0.95
+            "scale": 0.576,
+            "blur": 6,
+            "opacity": 0
           },
           "anim": [
             {
               "prop": "opacity",
-              "to": 1,
+              "to": 0.65,
               "at": "392f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
-              "to": 1,
+              "to": 0.64,
+              "at": "392f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "x",
+              "to": 735,
               "at": "392f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
-              "to": -420,
+              "to": 290,
               "at": "392f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
-              "prop": "y",
-              "to": 60,
+              "prop": "x",
+              "to": 660,
               "at": "462f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 540,
+              "to": 410,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 0.8,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 3,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 0.85,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 560,
               "at": "534f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 1020,
+              "to": 560,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 1,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 0,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 300,
               "at": "606f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "y",
+              "to": 600,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 0.86,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "606f",
+              "dur": 0.5,
+              "ease": "inOutSine"
             }
           ],
           "motionBlur": 360,
           "allow": {
-            "overlap": "a frame of the reel"
+            "overlap": "a card of the deck"
           }
         },
         {
@@ -145,62 +310,106 @@
           "type": "composition",
           "props": {
             "composition": "el-reel-intro",
-            "x": 560,
-            "y": 0,
+            "x": 700,
+            "y": 370,
             "w": 780,
             "h": 440,
-            "clipX": 560,
-            "clipY": 540,
-            "clipW": 860,
-            "clipH": 1000,
-            "clipR": 0,
-            "opacity": 0,
-            "scale": 0.95
+            "scale": 0.72,
+            "blur": 3,
+            "opacity": 0
           },
           "anim": [
             {
               "prop": "opacity",
-              "to": 1,
+              "to": 0.85,
               "at": "385f",
               "ease": "{md.sys.motion.spring.standard.effects.default}"
             },
             {
               "prop": "scale",
-              "to": 1,
+              "to": 0.8,
+              "at": "385f",
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "x",
+              "to": 660,
               "at": "385f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
               "prop": "y",
-              "to": 60,
+              "to": 410,
               "at": "385f",
               "ease": "{md.sys.motion.spring.expressive.spatial.default}"
             },
             {
-              "prop": "y",
-              "to": 540,
+              "prop": "x",
+              "to": 560,
               "at": "462f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 1020,
+              "to": 560,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 1,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "blur",
+              "to": 0,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "x",
+              "to": 300,
               "at": "534f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 1500,
-              "at": "606f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "to": 600,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "scale",
+              "to": 0.86,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "534f",
+              "dur": 0.5,
+              "ease": "inOutSine"
             }
           ],
           "motionBlur": 360,
           "allow": {
-            "overlap": "a frame of the reel"
+            "overlap": "a card of the deck"
           }
         },
         {
@@ -209,41 +418,45 @@
           "props": {
             "composition": "el-reel-teaser",
             "x": 560,
-            "y": 540,
+            "y": 560,
             "w": 780,
             "h": 440,
-            "clipX": 560,
-            "clipY": 540,
-            "clipW": 860,
-            "clipH": 1000,
-            "clipR": 0
+            "scale": 1,
+            "blur": 0
           },
           "anim": [
             {
-              "prop": "y",
-              "to": 1020,
+              "prop": "x",
+              "to": 300,
               "at": "462f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
               "prop": "y",
-              "to": 1500,
-              "at": "534f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "to": 600,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
             },
             {
-              "prop": "y",
-              "to": 1980,
-              "at": "606f",
-              "dur": 0.42,
-              "ease": "inOutQuart"
+              "prop": "scale",
+              "to": 0.86,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutCubic"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "462f",
+              "dur": 0.5,
+              "ease": "inOutSine"
             }
           ],
           "motionBlur": 360,
           "allow": {
-            "overlap": "a frame of the reel"
+            "overlap": "a card of the deck"
           },
           "motion": [
             {
@@ -2962,6 +3175,121 @@
           ],
           "allow": {
             "overlap": "the pointer works on the panel"
+          }
+        },
+        {
+          "id": "ptr-tag",
+          "type": "rect",
+          "props": {
+            "w": 60,
+            "h": 46,
+            "fill": "{md.sys.color.primary}",
+            "radius": 14
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 982.6,
+              "y": 1117.5
+            },
+            {
+              "at": "90f",
+              "x": 1270.6,
+              "y": 587.5
+            },
+            {
+              "at": "108f",
+              "x": 1198.6,
+              "y": 679.5
+            },
+            {
+              "at": "180f",
+              "x": 1261.6,
+              "y": 773.5
+            },
+            {
+              "at": "206f",
+              "x": 1181.6,
+              "y": 773.5
+            },
+            {
+              "at": "237f",
+              "x": 1204.3,
+              "y": 843.5
+            },
+            {
+              "at": "264f",
+              "x": 1756.6,
+              "y": 587.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
+          }
+        },
+        {
+          "id": "ptr-tagt",
+          "type": "text",
+          "props": {
+            "text": "你",
+            "x": 0,
+            "y": 0,
+            "fontSize": 28,
+            "color": "{md.sys.color.on-primary}",
+            "fontWeight": 600,
+            "font": "flex"
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 982.6,
+              "y": 1117.5
+            },
+            {
+              "at": "90f",
+              "x": 1270.6,
+              "y": 587.5
+            },
+            {
+              "at": "108f",
+              "x": 1198.6,
+              "y": 679.5
+            },
+            {
+              "at": "180f",
+              "x": 1261.6,
+              "y": 773.5
+            },
+            {
+              "at": "206f",
+              "x": 1181.6,
+              "y": 773.5
+            },
+            {
+              "at": "237f",
+              "x": 1204.3,
+              "y": 843.5
+            },
+            {
+              "at": "264f",
+              "x": 1756.6,
+              "y": 587.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
           }
         }
       ]

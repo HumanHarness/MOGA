@@ -1007,6 +1007,71 @@
           "allow": {
             "overlap": "the pointer works on the panel"
           }
+        },
+        {
+          "id": "ptr-tag",
+          "type": "rect",
+          "props": {
+            "w": 82,
+            "h": 46,
+            "fill": "{md.sys.color.primary}",
+            "radius": 14
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 1093.6,
+              "y": 1167.5
+            },
+            {
+              "at": "216f",
+              "x": 1797.6,
+              "y": 687.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
+          }
+        },
+        {
+          "id": "ptr-tagt",
+          "type": "text",
+          "props": {
+            "text": "You",
+            "x": 0,
+            "y": 0,
+            "fontSize": 28,
+            "color": "{md.sys.color.on-primary}",
+            "fontWeight": 600,
+            "font": "flex"
+          },
+          "path": [
+            {
+              "at": 0,
+              "x": 1093.6,
+              "y": 1167.5
+            },
+            {
+              "at": "216f",
+              "x": 1797.6,
+              "y": 687.5
+            }
+          ],
+          "motion": [
+            {
+              "use": "fade",
+              "at": "12f"
+            }
+          ],
+          "allow": {
+            "overlap": "the pointer's name tag"
+          }
         }
       ]
     }
