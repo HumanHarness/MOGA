@@ -30,7 +30,10 @@ export type Job = {
 };
 /** What a program is here: work that starts when it is given a signal to stop it by. */
 type Task<A> = (signal?: AbortSignal) => Promise<A>;
-type VideoItem = { target: Target; options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean; encode?: Encode } };
+type VideoItem = {
+  target: Target;
+  options: { out: string; theme?: Theme; range: { fromFrame: number; toFrame: number }; scale?: number; fast?: boolean; encode?: Encode };
+};
 export class RenderError extends Error {}
 
 const desktopOnly = (what: string) => new Error(`${what} runs in the MOGA desktop app; on the web, use Export in the Studio`);
