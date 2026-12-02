@@ -1,11 +1,14 @@
-// The start screen, on every launch: the sample project (the onboarding's way in), a new project, a project folder,
-// the projects opened lately, and how the window looks and which panels it starts with.
+// The start screen, on every launch: the first time, how the window looks and which panels it starts with; then the
+// sample project (the onboarding's way in), a new project, a new project the AI makes, a project folder, and the
+// projects opened lately.
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
+// what's new was seen: it would cover the start screen
+const SEEN = { 'moga.seen-version': '9.9.9' };
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`start screen (${colorScheme})`, async () => {
@@ -15,35 +18,42 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.onboarded': '1' },
+      storage: { 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    await app.waitFor('id:launch-recent', { timeout: 10000 });
-    for (const id of ['sample', 'new', 'open']) expect(app.shows(`id:launch-${id}`)).toBe(true);
+    // the first time, only the look and the panels: the ways in wait until they are confirmed
+    await app.waitFor('id:launch-look', { timeout: 10000 });
+    for (const id of ['sample', 'new', 'ai']) expect(app.shows(`id:launch-${id}`)).toBe(false);
     await app.wait(2500); // the launch's zoom
-    await app.screenshot(out(`launcher-${colorScheme}`));
-    // a new project: its name, then the Studio on it
-    await app.press('id:launch-new');
-    await app.waitFor('id:launch-field');
-    await app.type('id:launch-field', `新品发布 ${colorScheme}`);
-    await app.screenshot(out(`launcher-new-${colorScheme}`));
-    await app.press('id:launch-go');
-    await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
-    // back to it from the projects panel; the simple layout has no timeline
-    await app.press('id:rail-projects');
-    await app.press('id:project-launcher');
-    await app.waitFor('id:launcher');
+    await app.screenshot(out(`launcher-look-${colorScheme}`));
     await app.press('id:preset-simple');
-    await app.screenshot(out(`launcher-simple-${colorScheme}`));
-    // confirmed once, the look and the panels are left to Settings
     await app.press('id:launch-look-done');
     await app.waitUntil(() => !app.shows('id:launch-look'), { timeout: 3000 });
-    await app.screenshot(out(`launcher-confirmed-${colorScheme}`));
-    await app.press(`id:launch-recent >> text:新品发布 ${colorScheme}`);
+    // then the ways in, and no API key until the AI is the way in
+    for (const id of ['sample', 'new', 'ai', 'open']) expect(app.shows(`id:launch-${id}`)).toBe(true);
+    expect(app.shows('id:launch-ask')).toBe(false);
+    await app.wait(1000); // the scroll bar fades
+    await app.screenshot(out(`launcher-${colorScheme}`));
+    await app.press('id:launch-ai');
+    await app.waitFor('id:launch-ask');
+    await app.screenshot(out(`launcher-ai-${colorScheme}`));
+    // a new project: its name, then the Studio on it, in the simple layout picked above (no timeline)
+    await app.press('id:launch-new');
+    await app.waitFor('id:launch-field');
+    expect(app.shows('id:launch-ask')).toBe(false);
+    // a name of its own on every run: a project folder keeps its name
+    await app.type('id:launch-field', `新品发布 ${colorScheme} ${Date.now() % 100000}`);
+    await app.screenshot(out(`launcher-new-${colorScheme}`));
+    await app.press('id:launch-go');
     await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
     await app.wait(500);
     expect(app.shows('id:timeline')).toBe(false);
     await app.screenshot(out(`launcher-simple-studio-${colorScheme}`));
+    // back to it from the projects panel: confirmed once, the look stays in Settings
+    await app.press('id:rail-projects');
+    await app.press('id:project-launcher');
+    await app.waitFor('id:launch-recent');
+    expect(app.shows('id:launch-look')).toBe(false);
   }, 90000);
 
 test('start screen: the appearance follows the pick', async () => {
@@ -64,8 +74,15 @@ test('start screen: the appearance follows the pick', async () => {
 // the shortest way in: say what to make, pick the agent (the latest DeepSeek, as live tests use); a project is made for it and the Studio opens on the agent at work
 for (const colorScheme of ['light', 'dark'] as const)
   test(`start screen: AI starts the project (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.settings': ZH, 'moga.onboarded': '1' } });
-    await app.waitFor('id:launch-ask', { timeout: 20000 });
+    const app = await open('../App.tsx', {
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.settings': ZH, 'moga.onboarded': '1', 'moga.setup': 'done' },
+    });
+    await app.waitFor('id:launch-ai', { timeout: 20000 });
+    await app.press('id:launch-ai');
     await app.waitFor('id:launch-engine-deepseek', { timeout: 10000 });
     await app.wait(2500); // the launch's zoom
     await app.type('id:launch-ask-text', `做一支 5 秒的片子：白底，中间一行大字「你好 MOGA ${colorScheme}」淡入`);
@@ -92,7 +109,9 @@ test('start screen: the AI set up before', async () => {
     network: 'live',
     storage: { 'moga.onboarded': '1', 'moga.setup': 'done', 'moga.settings': JSON.stringify({ engine: 'deepseek' }) },
   });
-  await app.waitFor('id:launch-ai-chosen', { timeout: 20000 });
+  await app.waitFor('id:launch-ai', { timeout: 20000 });
+  await app.press('id:launch-ai');
+  await app.waitFor('id:launch-ai-chosen');
   expect(app.shows('id:launch-engine-deepseek')).toBe(false);
   expect(app.shows('id:launch-look')).toBe(false);
   await app.wait(2500);

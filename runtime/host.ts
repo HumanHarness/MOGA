@@ -1,6 +1,9 @@
 // The stage's host channel (DP2): an app that shows the stage in a web view (the MOGA desktop app) drives it with
 // string messages and gets answers back. Nothing here runs in headless renders: it only listens.
-//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens? }  (doc and tokens inline: no stage server)   ← { type: "loaded", duration, fps, width, height }
+//   → { type: "load", composition | asset, lang?, theme?, version?, doc?, tokens?, seq? }  (doc and tokens inline: no stage
+//                                                            server)   ← { type: "loaded", duration, fps, width, height, seq }
+//                                                            or { type: "error", message, seq }: every load is answered,
+//                                                            and `seq` (echoed) tells the host which load it answers
 //   → { type: "load", reference, src? }                    a reference video instead of the stage (its own pixels); src
 //                                                            carries its bytes as a data: URL where the frame cannot fetch
 //   → { type: "frame", t }                                   paints time t (and stops playing)
@@ -18,6 +21,7 @@
 //                                                            again); hidden layers stay hidden either way
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
+import * as diag from './diag.ts';
 
 type Msg = {
   type: string;
@@ -45,6 +49,8 @@ type Msg = {
   hidden?: string[];
   /** The document and tokens, when the host has them (the web version); else they are fetched from the stage server. */
   doc?: any;
+  /** A load's number, echoed in its answer so the host can tell a late answer to an older load. */
+  seq?: number;
   tokens?: any;
 };
 type NshWindow = Window & { nsh?: { postMessage(data: string): void } };
@@ -65,6 +71,8 @@ function fit() {
 }
 addEventListener('resize', fit);
 
+/** How long (ms) a load waits for the video clips on the frame shown before it answers. */
+const CLIP_WAIT = 3000;
 let t = 0;
 let solo: string[] = [];
 let hidden: string[] = [];
@@ -91,7 +99,7 @@ function showVideo(on: boolean) {
     video = null;
   }
 }
-async function loadReference(ref: string, src?: string) {
+async function loadReference(ref: string, src?: string, seq?: number) {
   // a blob: URL seeks without decoding the whole data: URL again
   const url = src ? URL.createObjectURL(await (await fetch(src)).blob()) : '../reference?path=' + encodeURIComponent(ref);
   showVideo(true);
@@ -105,15 +113,16 @@ async function loadReference(ref: string, src?: string) {
     video!.src = url;
   });
   video.currentTime = Math.min(t, video.duration);
-  reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight });
+  reply({ type: 'loaded', duration: video.duration, fps: 30, width: video.videoWidth, height: video.videoHeight, seq });
 }
 
 // Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
 // draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
+// It paints with decoded frames at once, without waiting for stills (protocol.ts scrub).
 let drawing = false;
 function draw() {
   drawing = false;
-  window.renderFrame(t);
+  window.MOGA.scrub(t);
   applySolo();
 }
 function drawSoon() {
@@ -132,7 +141,7 @@ function seekVideo() {
 }
 
 async function handle(m: Msg) {
-  if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src);
+  if (m.type === 'load' && m.reference) return loadReference(m.reference, m.src, m.seq);
   if (video && m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     seekVideo();
@@ -161,11 +170,12 @@ async function handle(m: Msg) {
         });
     if (m.theme) doc.meta = { ...doc.meta, theme: m.theme };
     await window.ready;
-    await window.MOGA.load(doc, tokens);
+    // the answer does not wait for a video clip that is slow to arrive: it paints when it lands
+    await window.MOGA.load(doc, tokens, { wait: CLIP_WAIT });
     fit();
     window.renderFrame(Math.min(t, window.TOTAL));
     const meta = window.MOGA.compiled.meta;
-    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height });
+    reply({ type: 'loaded', duration: window.TOTAL, fps: meta.fps, width: meta.width, height: meta.height, seq: m.seq });
   } else if (m.type === 'frame' && typeof m.t === 'number') {
     t = m.t;
     window.MOGA.pause();
@@ -176,7 +186,7 @@ async function handle(m: Msg) {
       if (at === null) return reply({ type: 'ended' });
       t = at;
       applySolo();
-      reply({ type: 'time', t: at });
+      diag.span('host.time', () => reply({ type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {
     t = window.MOGA.pause();
@@ -249,6 +259,6 @@ addEventListener('message', (e) => {
   } catch {
     return;
   }
-  handle(m).catch((err) => reply({ type: 'error', message: String(err) }));
+  handle(m).catch((err) => reply({ type: 'error', message: String(err), ...(m.type === 'load' ? { seq: m.seq } : {}) }));
 });
 reply({ type: 'hello' });

@@ -2,7 +2,7 @@
 // region. One selection, the stretch of time it is about (set by dragging the range on the ruler while the preview
 // follows), and what the person says about it: a comment, or good or bad.
 import { computed, effect, signal, untracked } from 'nsh';
-import type { Region, Timeline } from '../api';
+import { op, type Region, type Timeline } from '../api';
 import {
   active,
   addNote,
@@ -17,6 +17,7 @@ import {
   playhead,
   playing,
   quote,
+  refresh,
   selection,
   timeline,
   type AfterSaying,
@@ -264,7 +265,26 @@ const said = () =>
     .trim();
 /** A note's words are its own: picked phrases say them for it. */
 const noteText = () => [said(), ...picked().map((id) => phrases().find((p) => p.id === id)?.text ?? '')].filter(Boolean).join('；');
-export const canSubmit = computed(() => !!said() || picked().length > 0);
+/** A thumb alone says enough; a note needs words, and a composition to sit on. */
+export const canSubmit = computed(() => {
+  const w = writing();
+  if (w === 'good' || w === 'bad') return true;
+  return !!composition() && (!!said() || picked().length > 0);
+});
+
+/** The thumbs pick the verdict; picking the chosen one again takes it back to a plain comment. */
+export const judge = (v: 'good' | 'bad' | null) => writing.set(v ?? 'note');
+
+/** Made on the spot from the card's + chip: a tag goes on this mark, a dimension joins the library (unscored). */
+export async function create(kind: 'tag' | 'dimension', name: string) {
+  const n = name.trim().replace(/^#/, '');
+  if (!n) return;
+  if (kind === 'tag') return void tagged.set([...new Set([...tagged(), n])]);
+  if (!dimensions().some((d) => d.id === n || d.name === n)) {
+    await op('set_dimension', { id: n.replace(/\s+/g, '-').slice(0, 32), name: n });
+    await refresh();
+  }
+}
 
 /** Saves what is being said, then does what the split button (or Settings) says with it: only keep it, send it into
  * the open conversation, or have the agent fix it at once. */

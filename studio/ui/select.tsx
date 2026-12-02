@@ -1,12 +1,16 @@
 // An M3 menu button: the chosen item's title and a chevron (or just an icon); the list opens as a menu under it.
+// Where room is short it shows the chosen item's short title (a model without its maker's name, as Tobs does), and
+// `compact` shrinks it to the item's mark alone, its title in a tooltip.
 import { Text, View } from 'nsh';
 import { Select } from 'nsh/base';
 import { BrandIcon, type Brand } from './brand';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
+import { Button, Hint } from './button';
 
-/** A choice; a model or a provider carries its maker's mark (`brand`), shown before its title in the list and on the button. */
-export type PickerItem = { value: string; title: string; disabled?: boolean; brand?: Brand };
+/** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon, shown before
+ * its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
+export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName };
 
 export function Picker(props: {
   items: PickerItem[];
@@ -20,15 +24,26 @@ export function Picker(props: {
   icon?: IconName;
   /** The trailing half of an M3 split button (Button split): filled, its left corners small, a chevron alone. */
   split?: boolean;
+  /** No room for words: the chosen item's mark or icon alone, its title in a tooltip. */
+  compact?: boolean;
+  /** false: no chevron after the title (a button whose mark already says it opens a choice, as the composer's model). */
+  chevron?: boolean;
   /** The split half's size, matching its Button's (md, 40 px, by default). */
   size?: 'sm' | 'md';
+  /** Which edge of the button the menu lines up with: `end` for a button at the right end of a row, so the menu opens
+   * inward instead of past the panel's edge. */
+  align?: 'start' | 'end';
+  /** A menu of long titles (a service's full model id): wide enough to read them while the button says them short. */
+  wide?: boolean;
   testID?: string;
 }) {
   // the guide opens nothing: it points at the button and picks the item, as the menu would
   const at = spot(props.testID, undefined, { choose: (v) => props.onChange(v) });
   const chosen = () => props.items.find((i) => i.value === props.value);
-  const title = () => chosen()?.title ?? props.placeholder ?? '';
+  const title = () => chosen()?.short ?? chosen()?.title ?? props.placeholder ?? '';
   const branded = () => props.items.some((i) => i.brand);
+  const marked = () => branded() || props.items.some((i) => i.icon);
+  const mark = (i?: PickerItem) => (i?.icon && !i.brand ? <Icon name={i.icon} size={18} tone="muted-foreground" /> : <BrandIcon brand={i?.brand} size={18} />);
   return (
     <Select
       items={props.items}
@@ -37,13 +52,14 @@ export function Picker(props: {
       onChange={({ value }) => value && props.onChange(value)}
       accessibilityLabel={props.label}
       testID={props.testID}
-      popupClass={`${props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
+      align={props.align}
+      popupClass={`${props.wide ? 'min-w-96' : props.split ? 'min-w-72' : 'min-w-48'} rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg`}
       renderItem={
-        branded()
+        marked()
           ? (e) => (
               <View class="flex-row items-center gap-(--space-3)">
-                <BrandIcon brand={props.items[e.index]?.brand} size={18} />
-                <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
+                {mark(props.items[e.index])}
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:text-secondary-foreground">
                   {e.title}
                 </Text>
               </View>
@@ -59,6 +75,14 @@ export function Picker(props: {
           >
             <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
           </View>
+        ) : props.compact && marked() ? (
+          <View
+            ref={at}
+            class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+            tooltip={<Hint>{chosen()?.title ?? props.label}</Hint>}
+          >
+            {mark(chosen())}
+          </View>
         ) : props.icon ? (
           <View ref={at} class="h-9 w-9 items-center justify-center rounded-(--radius-full) hover:bg-accent">
             <Icon name={props.icon} size={20} tone="muted-foreground" />
@@ -66,18 +90,51 @@ export function Picker(props: {
         ) : (
           <View
             ref={at}
-            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
+            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) ${props.chevron === false ? 'pr-(--space-4)' : 'pr-(--space-3)'} pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
-            {branded() && chosen() ? <BrandIcon brand={chosen()!.brand} size={18} /> : null}
+            {marked() && chosen() ? mark(chosen()) : null}
             <Text
               class={`truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground ${props.grow ? 'flex-1' : ''}`}
             >
               {title()}
             </Text>
-            <Icon name="chevron-down" size={16} tone="muted-foreground" />
+            {props.chevron === false ? null : <Icon name="chevron-down" size={16} tone="muted-foreground" />}
           </View>
         )
       }
     />
+  );
+}
+
+/** An M3 Expressive split button: the leading half does the chosen thing, the trailing half (a chevron) chooses it. One
+ * component for every split button, so they share their shape, size and the 2 px gap between the halves. */
+export function SplitButton(props: {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  disabled?: boolean;
+  size?: 'sm' | 'md';
+  items: PickerItem[];
+  value: string;
+  onChange: (value: string) => void;
+  /** What the menu half chooses, for screen readers. */
+  menuLabel: string;
+  testID?: string;
+  menuTestID?: string;
+}) {
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      <Button split size={props.size} label={props.label} icon={props.icon} onPress={props.onPress} disabled={props.disabled} testID={props.testID} />
+      <Picker
+        split
+        size={props.size}
+        align="end"
+        items={props.items}
+        value={props.value}
+        onChange={props.onChange}
+        label={props.menuLabel}
+        testID={props.menuTestID}
+      />
+    </View>
   );
 }

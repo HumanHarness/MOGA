@@ -8,10 +8,20 @@ import { compile, layerProps, scenesAt, duration, clamp, resolve, unitDelays, MO
 import type { CompiledScene } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
 import './protocol.ts';
-import { Footage } from './footage.ts';
+import { Footage, drawFrame } from './footage.ts';
+import * as diag from './diag.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View };
+/**
+ * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
+ * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
+ * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
+ */
+const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
+const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
+type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still };
+/** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
+type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own scenes, camera and transitions at its own size and frame rate (AE's precomp).
@@ -339,12 +349,12 @@ type Theme = 'light' | 'dark';
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
       if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
       const img = e.firstElementChild as HTMLImageElement;
-      const clip = String(p.src).replace(/^\//, '');
+      const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
       img.style.objectFit = String(p.fit || 'cover');
       let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
       // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-      const dec = playing ? decoded.get(clip + '@' + fps) : undefined;
+      const dec = playing || scrubbing ? decoded.get(clip + '@' + fps) : undefined;
       if (dec) {
         if (!cv) {
           cv = document.createElement('canvas');
@@ -352,7 +362,7 @@ type Theme = 'light' | 'dark';
           e.appendChild(cv);
         }
         cv.style.objectFit = img.style.objectFit;
-        const got = dec.frame(n);
+        const got = diag.span('footage.frame', () => dec.frame(n));
         // a layer whose frame is late keeps the latest one decoded before it, and says how late it is
         const painted = !!got && cv.dataset.n !== String(got.n);
         if (got && painted) {
@@ -361,8 +371,7 @@ type Theme = 'light' | 'dark';
           const k = Math.min(1, Math.max(e.offsetWidth / f.displayWidth, e.offsetHeight / f.displayHeight) || 1);
           const w = Math.max(1, Math.round(f.displayWidth * k)),
             h = Math.max(1, Math.round(f.displayHeight * k));
-          if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
-          cv.getContext('2d')!.drawImage(f, 0, 0, w, h);
+          diag.span('footage.draw', () => drawFrame(cv!, f, w, h));
           cv.dataset.n = String(got.n);
           cv.style.display = '';
           img.style.display = 'none';
@@ -373,14 +382,43 @@ type Theme = 'light' | 'dark';
       }
       // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
       const src = '../footage?src=' + encodeURIComponent(clip) + '&fps=' + fps + '&n=' + n;
-      if (img.getAttribute('src') !== src) {
-        img.src = src;
-        const shown = img.decode().catch(() => {});
-        pending.push(shown);
-        // after playing, the decoded picture stays up until the still for this frame is there
-        if (cv && cv.style.display !== 'none')
-          shown.then(() => img.getAttribute('src') === src && !playing && ((cv!.style.display = 'none'), (img.style.display = '')));
-      } else if (cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+      const st = (e._still ??= { want: img.getAttribute('src') ?? '', busy: false, waiters: [] });
+      if (st.want !== src) {
+        st.want = src;
+        pending.push(new Promise((done) => st.waiters.push({ src, done })));
+        if (!st.busy) showStills(e, st);
+      } else if (!st.busy && cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+    }
+
+    // A still is loaded aside and put in when it has arrived, one at a time, the latest asked for next: while the
+    // playhead is dragged the layer keeps showing the last still that arrived (a new src on every move would cancel
+    // each load before it lands, and nothing would show until the pointer stops). A wait for a still the playhead
+    // has already left ends when the one after it shows.
+    async function showStills(e: LayerEl, st: Still) {
+      st.busy = true;
+      for (;;) {
+        const want = st.want;
+        const next = new Image();
+        next.src = want;
+        const ok = await next.decode().then(
+          () => true,
+          () => false,
+        );
+        const img = e.firstElementChild as HTMLImageElement;
+        if (ok) {
+          next.style.cssText = img.style.cssText;
+          e.replaceChild(next, img);
+          // after playing, the decoded picture stays up until the still for this frame is there
+          const cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
+          if (cv && cv.style.display !== 'none') {
+            if (playing || st.want !== want) next.style.display = 'none';
+            else [cv.style.display, next.style.display] = ['none', ''];
+          }
+        }
+        st.waiters = st.waiters.filter((w) => (w.src === st.want && st.want !== want ? true : (w.done(), false)));
+        if (st.want === want) break;
+      }
+      st.busy = false;
     }
 
     const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
@@ -471,9 +509,7 @@ type Theme = 'light' | 'dark';
       },
       clips: () => [
         ...C.scenes.flatMap((s) =>
-          s.layers
-            .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
-            .map((l) => String(l.props.src).replace(/^\//, '') + '@' + C.meta.fps),
+          s.layers.filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src))).map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
         ),
         ...subs.flatMap((s) => s.clips()),
       ],
@@ -483,6 +519,8 @@ type Theme = 'light' | 'dark';
   // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
   // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
   let playing = false;
+  /** painting as the playhead is jumped or dragged (scrub): decoded frames, not stills */
+  let scrubbing = false;
   let playGen = 0;
   /** video layers whose frame was not decoded yet in the last frame painted */
   let held = 0;
@@ -491,6 +529,7 @@ type Theme = 'light' | 'dark';
   /** Plays from time t; onFrame hears each frame painted, and the end (null). Resolves once the clock has started. */
   async function play(from: number, onFrame?: (t: number | null) => void) {
     pause();
+    clearTimeout(idle);
     const gen = ++playGen;
     const fps = C.meta.fps;
     const n0 = Math.round(from * fps);
@@ -499,12 +538,7 @@ type Theme = 'light' | 'dark';
       [...new Set(view!.clips())].map(async (key) => {
         // a nested composition's clips decode at its own frame rate
         const at = key.lastIndexOf('@');
-        if (!opening.has(key))
-          opening.set(
-            key,
-            Footage.open(key.slice(0, at), Number(key.slice(at + 1))).catch(() => null),
-          );
-        const f = await opening.get(key)!;
+        const f = await openClip(key, at);
         if (f) decoded.set(key, f);
       }),
     );
@@ -517,11 +551,16 @@ type Theme = 'light' | 'dark';
       await new Promise((r) => setTimeout(r, 30));
     }
     if (gen !== playGen) return;
+    // with sound, the sound card's clock is the clock (what is heard is never ahead of or behind the picture);
+    // without, or where the page may not play sound, the page's
+    const heard = await startSounds(n0 / fps);
+    if (gen !== playGen) return stopSounds();
     const t0 = performance.now();
+    const elapsed = heard ?? (() => (performance.now() - t0) / 1000);
     let last = -1;
     const step = () => {
       if (gen !== playGen) return;
-      const n = n0 + Math.floor(((performance.now() - t0) * fps) / 1000);
+      const n = n0 + Math.max(0, Math.floor(elapsed() * fps));
       if (n >= C.frames) {
         pause();
         onFrame?.(null);
@@ -536,17 +575,140 @@ type Theme = 'light' | 'dark';
     };
     requestAnimationFrame(step);
   }
+  function openClip(key: string, at: number) {
+    if (!opening.has(key))
+      opening.set(
+        key,
+        Footage.open(key.slice(0, at), Number(key.slice(at + 1)))
+          .then((f) => {
+            // paused, a frame decoded is painted when it is the one waited for (or nearer to it than what shows)
+            if (f) f.onFrame = () => scrubbing && !playing && repaintSoon();
+            return f;
+          })
+          .catch(() => null),
+      );
+    return opening.get(key)!;
+  }
+  let repainting = false;
+  // a stage left alone lets its decoders go, as after playing: counted from the last thing done, a clip opened or a
+  // frame decoded, not from the jump (opening a long clip takes seconds)
+  function keep() {
+    clearTimeout(idle);
+    idle = setTimeout(release, IDLE);
+  }
+  function repaintSoon() {
+    if (repainting) return;
+    repainting = true;
+    requestAnimationFrame(() => {
+      repainting = false;
+      if (!scrubbing || playing) return;
+      keep();
+      renderFrame(lastT);
+    });
+  }
+  /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
+  function scrub(t: number) {
+    if (playing) pause();
+    scrubbing = true;
+    keep();
+    for (const key of new Set(view!.clips())) {
+      if (decoded.has(key)) continue;
+      const at = key.lastIndexOf('@');
+      openClip(key, at).then((f) => {
+        if (f && scrubbing && !f.closed && opening.get(key)) {
+          decoded.set(key, f);
+          keep();
+          repaintSoon();
+        }
+      });
+    }
+    renderFrame(t);
+  }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
+    scrubbing = false;
     playGen++;
+    stopSounds();
+    clearTimeout(idle);
+    if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
     if (!playing) return lastT;
     playing = false;
     renderFrame(lastT);
     return lastT;
   }
 
+  // The composition's sounds while it plays, mixed as a render mixes them (ops/render.ts mixSounds) for the stretch
+  // from the playhead on: each starts at its `at`, from `in` seconds into its file, for `dur`, at `volume`, with
+  // linear fades. Returns the time heard since the playhead (the sound card's clock, less its output latency), or
+  // null when there is nothing to hear or the page may not play sound yet.
+  let audio: AudioContext | null = null;
+  const sounds = new Map<string, Promise<AudioBuffer | null>>();
+  let voices: AudioBufferSourceNode[] = [];
+  async function startSounds(from: number): Promise<(() => number) | null> {
+    const list = C.meta.sounds ?? [];
+    if (!list.length || typeof AudioContext === 'undefined') return null;
+    audio ??= new AudioContext();
+    const ctx = audio;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
+    if (ctx.state !== 'running') return null;
+    const bufs = await Promise.all(
+      list.map((x) => {
+        if (!sounds.has(x.src))
+          sounds.set(
+            x.src,
+            fetch(local(x.src))
+              .then((r) => r.arrayBuffer())
+              .then((b) => ctx.decodeAudioData(b))
+              .catch(() => null),
+          );
+        return sounds.get(x.src)!;
+      }),
+    );
+    // scheduled a little ahead, so every sound starts on the same sample
+    const t0 = ctx.currentTime + 0.05;
+    list.forEach((x, i) => {
+      const buf = bufs[i];
+      const at = (x.at ?? 0) - from;
+      const skip = (x.in ?? 0) + Math.max(0, -at);
+      const dur = Math.max(0, (x.dur ?? Infinity) - Math.max(0, -at));
+      if (!buf || !(dur > 0) || skip >= buf.duration) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      const vol = x.volume ?? 1;
+      const start = t0 + Math.max(0, at);
+      const len = Math.min(dur, buf.duration - skip);
+      gain.gain.setValueAtTime(x.fadeIn ? 0 : vol, start);
+      if (x.fadeIn) gain.gain.linearRampToValueAtTime(vol, start + x.fadeIn);
+      if (x.fadeOut && Number.isFinite(dur)) {
+        gain.gain.setValueAtTime(vol, start + Math.max(0, dur - x.fadeOut));
+        gain.gain.linearRampToValueAtTime(0, start + dur);
+      }
+      src.connect(gain).connect(ctx.destination);
+      src.start(start, skip, len);
+      voices.push(src);
+    });
+    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+    return () => ctx.currentTime - t0 - late;
+  }
+  function stopSounds() {
+    for (const v of voices) v.stop();
+    voices = [];
+  }
+
   const clips = new Map<string, Promise<string>>();
-  const once = (v: HTMLVideoElement, ev: string) => new Promise<void>((r) => v.addEventListener(ev, () => r(), { once: true }));
+  // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
+  // waited for: the frame goes on without it rather than waiting forever
+  const once = (v: HTMLVideoElement, ev: string) =>
+    new Promise<void>((r) => {
+      const done = () => {
+        v.removeEventListener(ev, done);
+        v.removeEventListener('error', done);
+        r();
+      };
+      v.addEventListener(ev, done);
+      v.addEventListener('error', done);
+    });
   function paintClip(e: LayerEl, p: Record<string, any>, t: number, fps: number) {
     let v = e.firstElementChild as HTMLVideoElement;
     if (v.tagName !== 'VIDEO') {
@@ -583,16 +745,30 @@ type Theme = 'light' | 'dark';
     lastT = t;
     pending = [];
     held = 0;
-    view!.paint(t);
+    diag.span('stage.paint', () => view!.paint(t));
     if (pending.length) return Promise.all(pending).then(() => {});
   }
 
-  async function load(doc: Doc, tokens: TokenTree) {
-    pause();
-    // a clip may have changed on disk since it was opened
+  // Decoders, their frames and their bytes held after playing stops: a stage paused for a while lets them go (a
+  // hardware decoder is the system's, and 4K frames are about 12 MB each); playing again opens them from the key frame.
+  const IDLE = 2000;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  function release() {
+    clearTimeout(idle);
+    scrubbing = false;
     for (const f of decoded.values()) f.close();
     decoded.clear();
     opening.clear();
+  }
+
+  /** Loads a document and paints the frame shown. `wait` caps, in ms, how long that first frame waits for its video
+   * clips: a host that shows the stage (the preview) says it has loaded then, and a clip that arrives late (a browser
+   * that defers media in a background tab) paints when it lands. Renders leave it out and wait for every clip. */
+  async function load(doc: Doc, tokens: TokenTree, { wait }: { wait?: number } = {}) {
+    pause();
+    // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
+    release();
+    sounds.clear();
     C = compile(doc, tokens);
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
@@ -615,22 +791,27 @@ type Theme = 'light' | 'dark';
     );
     await document.fonts.ready;
     await Promise.all([...stage.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
-    await renderFrame(lastT);
+    const first = renderFrame(lastT);
+    if (first) await (wait === undefined ? first : Promise.race([first, new Promise((r) => setTimeout(r, wait))]));
   }
   function setTheme(th: Theme) {
     theme = th;
-    view?.style();
+    if (!view) return;
+    view.style();
     renderFrame(lastT);
   }
 
   window.renderFrame = renderFrame;
   // frame-exact entry point for renders: frame n is always t = n / fps
   window.renderFrameIndex = (n: number) => renderFrame(n / C.meta.fps);
+  // ?diag=1: the spans kept while it ran (runtime/diag.ts)
+  if (diag.on) (window as unknown as { MOGA_DIAG: object }).MOGA_DIAG = { trace: diag.trace, summary: diag.summary };
   window.MOGA = {
     load,
     setTheme,
     play,
     pause,
+    scrub,
     get compiled() {
       return C;
     },

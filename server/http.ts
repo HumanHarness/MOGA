@@ -16,6 +16,7 @@ import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
 import { pipeUIMessageStreamToResponse } from 'ai';
 import { serveStage, sendFile, json, listen } from '../ops/stage-server.ts';
+import { logError } from '../core/log.ts';
 
 export { listen };
 
@@ -89,7 +90,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
           if (result instanceof UIStream) return pipeUIMessageStreamToResponse({ response: res, stream: result.stream });
           return json(res, 200, { ok: true, result });
         } catch (e) {
-          return json(res, 400, { ok: false, error: (e as Error).message });
+          // the reference the person sees beside the message, which finds the error in the log (logs <ref>)
+          return json(res, 400, { ok: false, error: (e as Error).message, ref: logError(`op.${name}`, e) });
         }
       }
       // project plugins: their panel pages, served from the same origin as the operations they call
@@ -114,7 +116,7 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
       if (sendFile(res, path.join(appDir, 'index.html'))) return; // SPA fallback
       res.writeHead(404).end('not found');
     } catch (e) {
-      json(res, 500, { ok: false, error: (e as Error).message });
+      json(res, 500, { ok: false, error: (e as Error).message, ref: logError('http.error', e, { data: { path: u.pathname } }) });
     }
   };
 }

@@ -34,7 +34,7 @@ export function ListRow(props: {
   badge?: { box: string; ink: Tone };
   headline: string;
   supporting?: string;
-  /** Chips under the text: states, what it is for. */
+  /** Chips under the text, as wide as the row: states, what it is for. */
   chips?: JSX.Element;
   /** Buttons at the end of the row. */
   trailing?: JSX.Element;
@@ -50,32 +50,41 @@ export function ListRow(props: {
   const badge = () => props.badge ?? { box: 'bg-secondary-container', ink: 'on-secondary-container' as Tone };
   return (
     <View
-      class={`flex-row items-start gap-(--space-1) ${shape()} ${props.selected ? 'bg-secondary-container' : FILL[props.fill ?? 'high']} py-(--space-3) pr-(--space-3)`}
+      class={`gap-(--space-2) ${shape()} ${props.selected ? 'bg-secondary-container' : FILL[props.fill ?? 'high']} py-(--space-3) pr-(--space-3)`}
       testID={props.testID}
     >
-      <Press
-        onPress={props.onPress}
-        selected={props.selected}
-        accessibilityLabel={props.label ?? props.headline}
-        class={`flex-1 flex-row items-start gap-(--space-4) rounded-(--radius) py-(--space-1) pl-(--space-4) pr-(--space-2) ${props.dim ? 'opacity-80' : ''}`}
-        testID={props.pressID}
-      >
-        <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${badge().box}`}>
-          <Icon name={props.icon} size={16} tone={badge().ink} />
-        </View>
-        <View class="min-w-0 flex-1 gap-(--space-2)">
-          <View class="gap-0">
-            <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.headline}</Text>
-            {props.supporting ? (
-              <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {props.supporting}
-              </Text>
-            ) : null}
+      <View class="flex-row items-start gap-(--space-1)">
+        <Press
+          onPress={props.onPress}
+          selected={props.selected}
+          accessibilityLabel={props.label ?? props.headline}
+          class={`flex-1 flex-row items-start gap-(--space-4) rounded-(--radius) py-(--space-1) pl-(--space-4) pr-(--space-2) ${props.dim ? 'opacity-80' : ''}`}
+          testID={props.pressID}
+        >
+          <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${badge().box}`}>
+            <Icon name={props.icon} size={16} tone={badge().ink} />
           </View>
-          {props.chips ?? null}
+          <View class="min-w-0 flex-1 gap-(--space-2)">
+            <View class="gap-0">
+              <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{props.headline}</Text>
+              {props.supporting ? (
+                <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                  {props.supporting}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </Press>
+        {props.trailing ? <View class="flex-row items-center pt-(--space-1)">{props.trailing}</View> : null}
+      </View>
+      {/* the chips run from the text's edge (under the badge's column) to the row's end, under the trailing buttons too, so a long
+          one wraps only when the row is full */}
+      {props.chips ? (
+        <View class={`flex-row gap-(--space-4) pl-(--space-4) ${props.dim ? 'opacity-80' : ''}`}>
+          <View class="w-8" />
+          <View class="min-w-0 flex-1">{props.chips}</View>
         </View>
-      </Press>
-      {props.trailing ? <View class="flex-row items-center pt-(--space-1)">{props.trailing}</View> : null}
+      ) : null}
     </View>
   );
 }

@@ -8,7 +8,7 @@
 // The renderer starts one of these on its own; the full HTTP surface (server/http.ts) mounts it.
 import http from 'node:http';
 import fs from 'node:fs';
-import { footageFrame, footageIndex, referenceFile } from './references.ts';
+import { footageFrameAsync, footageIndexAsync, referenceFile } from './references.ts';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import type { IncomingMessage, ServerResponse, RequestListener, Server } from 'node:http';
@@ -123,16 +123,26 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
     if (!known) return (res.writeHead(403).end('not a linked reference'), true);
     return sendFile(res, referenceFile(project.dir, ref), req.headers.range);
   }
-  // one frame of the clip a video layer shows (decoded once into stills; see footageFrame)
+  // one frame of the clip a video layer shows (a still, made with the stretch around it; see footageFrameAsync)
   if (u.pathname === '/footage') {
-    const src = (u.searchParams.get('src') || '').replace(/^\//, '');
-    if (path.isAbsolute(src) && !(project.config.references ?? []).map((r) => path.resolve(project.dir, r)).includes(src))
-      return (res.writeHead(403).end('not a linked video'), true);
+    // a linked video by its absolute path (the original, never copied); anything else is in the project
+    const raw = u.searchParams.get('src') || '';
+    const linked = (project.config.references ?? []).map((r) => path.resolve(project.dir, r));
+    const src = path.isAbsolute(raw) && linked.includes(path.resolve(raw)) ? raw : raw.replace(/^\//, '');
+    // an absolute path that is neither linked nor, slash taken off, a file in the project is not served
+    if (path.isAbsolute(src) || (path.isAbsolute(raw) && src !== raw && !fs.existsSync(path.join(project.dir, src))))
+      if (!linked.includes(path.resolve(src))) return (res.writeHead(403).end('not a linked video'), true);
     const fps = Number(u.searchParams.get('fps')) || 30;
     // while it plays, the stage decodes the clip itself: its bytes, by ranges, and where each frame is in them
     if (u.searchParams.has('bytes')) return sendFile(res, referenceFile(project.dir, src), req.headers.range);
-    if (u.searchParams.has('index')) return (json(res, 200, footageIndex(project.dir, src, fps)), true);
-    return sendFile(res, footageFrame(project.dir, src, fps, Number(u.searchParams.get('n')) || 0));
+    // decoding a clip into stills takes seconds: answered when it is done, while the server goes on answering others
+    const fail = (e: Error) => json(res, 500, { ok: false, error: e.message });
+    if (u.searchParams.has('index')) {
+      footageIndexAsync(project.dir, src, fps).then((ix) => json(res, 200, ix), fail);
+      return true;
+    }
+    footageFrameAsync(project.dir, src, fps, Number(u.searchParams.get('n')) || 0).then((f) => sendFile(res, f) || res.writeHead(404).end('not found'), fail);
+    return true;
   }
   if (u.pathname.startsWith('/media/')) {
     const root = path.join(project.dir, 'media');

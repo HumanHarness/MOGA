@@ -86,3 +86,43 @@ export function BrandIcon(props: { brand?: Brand; size?: 16 | 18 | 20 | 24; tone
     />
   );
 }
+
+// a family's own name at the start of a model's, which its mark already says
+const FAMILY_PREFIXES: Partial<Record<Brand, RegExp>> = {
+  deepseek: /^deepseek/i,
+  openai: /^(chat)?gpt/i,
+  claude: /^claude/i,
+  gemini: /^gemini/i,
+  gemma: /^gemma/i,
+  qwen: /^qwen/i,
+  kimi: /^kimi/i,
+  glm: /^(chat)?glm/i,
+  grok: /^grok/i,
+  mistral: /^mistral/i,
+  llama: /^(meta[\s-]*)?llama/i,
+  minimax: /^minimax/i,
+  doubao: /^doubao/i,
+  hunyuan: /^hunyuan/i,
+  ernie: /^ernie/i,
+  step: /^step/i,
+  yi: /^yi/i,
+  baichuan: /^baichuan/i,
+  phi: /^phi/i,
+  longcat: /^longcat/i,
+};
+// "DeepSeek: …" or "deepseek/…": the vendor before a model's name
+const VENDOR_PREFIX = /^[^:/\s][^:/]{0,31}(?:: |\/)/;
+const familyOf = (text: string) => FAMILIES.find(([, re]) => re.test(text.toLowerCase()))?.[0];
+
+/** A model's name without what its maker's mark already says, as Tobs shows it beside the mark: "deepseek-v4.1-flash"
+ * is "v4.1 flash", "anthropic/claude-sonnet-5.5" is "sonnet 5.5". A name that would be too short to read stays whole. */
+export function shortModelName(name: string, brand = brandOf({ model: name })): string {
+  const stripped = name.replace(VENDOR_PREFIX, '').trim();
+  const unprefixed = stripped === '' || (name.includes('/') && familyOf(stripped) === undefined) ? name : stripped;
+  const prefix = brand === undefined ? undefined : FAMILY_PREFIXES[brand];
+  if (prefix === undefined || brand !== familyOf(unprefixed)) return unprefixed;
+  const rest = unprefixed.replace(prefix, '').replace(/^[\s\-_.:]+/, '');
+  if (!/[0-9a-z]/i.test(rest)) return unprefixed;
+  const short = /\s/.test(rest) ? rest : rest.replaceAll(/[-_]+/g, ' ');
+  return short.length > 3 && /^\p{L}/u.test(short) ? short : unprefixed;
+}

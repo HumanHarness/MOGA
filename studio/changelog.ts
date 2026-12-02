@@ -1,7 +1,7 @@
 // What each version brings (changelog.json) and which of it a person has not seen yet. No NSH here, so the web build
 // and the tests read it too.
 
-export type Text = { zh: string; en: string };
+export type Text = { zh: string; en: string; ja?: string };
 export type Release = { version: string; date: string; summary: Text; changes: Text[] };
 
 /** -1, 0 or 1 as version a is older than, the same as or newer than b ("0.1.0" < "0.1.1" < "0.2.0" < "1.0.0"). */

@@ -1,9 +1,11 @@
 // The start screen, on every launch (as WeftCut opens on its own): before the whole Studio with all its buttons, a calm
-// page. First, the shortest way in: say what film to make and pick who makes it (Claude Code or Codex on the desktop, a
-// model service on the person's own key on the web); a project is made for it and the Studio opens on the agent at
-// work. Then three ways in (a new project, a project folder, the sample project, where the onboarding runs) and the
-// projects opened lately (on the web, no project folder: there are none of the person's to open). How the window looks (light, dark or the system's) and which panels it starts with are chosen
-// here too, and can be changed later in Settings. The web build opens on the same page.
+// page. The first time, it asks only for the language and how the window looks (light, dark or the system's, the colour it is tinted with) and
+// which panels it starts with; once confirmed that is left to Settings. Then the ways in, as cards: the sample project
+// (where the onboarding runs), a new project, a new project the AI makes (say what film to make and pick who makes it:
+// Claude Code or Codex on the desktop, a model service on the person's own key on the web; a project is made for it and
+// the Studio opens on the agent at work), and on the desktop a project folder. A card's form opens under the cards, so
+// the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
+// same page.
 import { effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -17,13 +19,13 @@ import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
 import { goTo } from './projects';
 import { isSample, openSample, startGuide } from './guide';
-import { AppearancePick, PresetPick } from './setup';
+import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
 
 const leave = () => launching.set(false);
 
 const all = signal<ProjectEntry[]>([]);
-const asking = signal<'new' | 'open' | null>(null);
+const asking = signal<'new' | 'open' | 'ai' | null>(null);
 const text = signal('');
 const problem = signal('');
 const everything = signal(false);
@@ -51,11 +53,12 @@ const ago = (iso: string) => {
   return tr('time.days_ago', { n: Math.floor(s / 86400) });
 };
 
-function Way(props: { id: string; icon: IconName; title: string; body: string; strong?: boolean; badge?: string; onPress: () => void }) {
+function Way(props: { id: string; icon: IconName; title: string; body: string; strong?: boolean; open?: boolean; badge?: string; onPress: () => void }) {
   return (
     <Press
       onPress={props.onPress}
-      class={`flex-1 gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${props.strong ? 'bg-primary-container hover:bg-primary-container/85' : 'bg-surface-container hover:bg-surface-container-highest'}`}
+      selected={props.open}
+      class={`flex-1 gap-(--space-3) rounded-(--radius-xl) p-(--space-4) ${props.strong ? 'bg-primary-container hover:bg-primary-container/85' : 'bg-surface-container hover:bg-surface-container-highest selected:bg-surface-container-highest'}`}
       accessibilityLabel={`${props.title}：${props.body}`}
       testID={`launch-${props.id}`}
     >
@@ -252,7 +255,7 @@ function Page() {
       problem.set((e as Error).message);
     }
   };
-  const ask = (a: 'new' | 'open') => {
+  const ask = (a: 'new' | 'open' | 'ai') => {
     problem.set('');
     text.set('');
     asking.set(asking() === a ? null : a);
@@ -275,76 +278,23 @@ function Page() {
           </View>
         </View>
 
-        <Section title={tr('launcher.ai_start')} body={tr('launcher.ai_start_body')}>
-          <Ask />
-        </Section>
-
-        <View class="gap-(--space-3)">
-          <View class="flex-row gap-(--space-3)">
-            <Way
-              id="sample"
-              icon="clapperboard"
-              title={tr('guide.open_sample')}
-              body={tr('launcher.sample_body')}
-              strong
-              badge={firstTime() ? tr('launcher.first_time') : undefined}
-              onPress={() => void sample()}
-            />
-            <Way id="new" icon="folder-plus" title={tr('projects.new')} body={tr('launcher.new_body')} onPress={() => ask('new')} />
-            {/* the web version has no folders of the person's to open */}
-            {WEB ? null : <Way id="open" icon="folder-input" title={tr('launcher.open')} body={tr('launcher.open_body')} onPress={() => ask('open')} />}
-          </View>
-          <If when={asking()}>
-            <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
-              <View class="flex-row items-center gap-(--space-2)">
-                <View class="flex-1">
-                  <TextField
-                    value={text()}
-                    onChange={text.set}
-                    onSubmit={() => void go()}
-                    autoFocus
-                    label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
-                    placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
-                    testID="launch-field"
-                  />
-                </View>
-                <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
-              </View>
-              <If when={problem()}>
-                <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
-              </If>
-            </View>
-          </If>
-        </View>
-
-        <If when={all().length > 0}>
-          <Section title={tr('launcher.recent')}>
-            <View class="gap-(--space-1)" testID="launch-recent">
-              {shown().map((p) => (
-                <Recent p={p} />
-              ))}
-              <If when={all().length > 4}>
-                <View class="flex-row">
-                  <Button
-                    variant="text"
-                    size="sm"
-                    label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
-                    onPress={() => everything.set(!everything())}
-                    testID="launch-all"
-                  />
-                </View>
-              </If>
-            </View>
-          </Section>
-        </If>
-
-        {/* asked until confirmed once; after that the look and the panels are in Settings */}
+        {/* asked until confirmed once, before anything else; after that the look and the panels are in Settings */}
         <If when={!setUp()}>
           <Section title={tr('launcher.look')} body={tr('launcher.look_body')}>
             <View class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container p-(--space-4)" testID="launch-look">
               <View class="flex-row items-center gap-(--space-3)">
+                <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
+                  {tr('settings.ui_lang')}
+                </Text>
+                <LanguagePick testID="launch-lang" />
+              </View>
+              <View class="flex-row items-center gap-(--space-3)">
                 <Text class="flex-1 text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.mode')}</Text>
                 <AppearancePick />
+              </View>
+              <View class="gap-(--space-2)">
+                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.seed')}</Text>
+                <SeedPick />
               </View>
               <View class="gap-(--space-2)">
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
@@ -357,6 +307,87 @@ function Page() {
               </View>
             </View>
           </Section>
+        </If>
+
+        <If when={setUp()}>
+          <View class="gap-(--space-3)">
+            <View class="flex-row gap-(--space-3)">
+              <Way
+                id="sample"
+                icon="clapperboard"
+                title={tr('guide.open_sample')}
+                body={tr('launcher.sample_body')}
+                strong
+                badge={firstTime() ? tr('launcher.first_time') : undefined}
+                onPress={() => void sample()}
+              />
+              <Way id="new" icon="folder-plus" title={tr('projects.new')} body={tr('launcher.new_body')} open={asking() === 'new'} onPress={() => ask('new')} />
+              <Way
+                id="ai"
+                icon="sparkles"
+                title={tr('launcher.ai_new')}
+                body={tr('launcher.ai_start_body')}
+                open={asking() === 'ai'}
+                onPress={() => ask('ai')}
+              />
+              {/* the web version has no folders of the person's to open */}
+              {WEB ? null : (
+                <Way
+                  id="open"
+                  icon="folder-input"
+                  title={tr('launcher.open')}
+                  body={tr('launcher.open_body')}
+                  open={asking() === 'open'}
+                  onPress={() => ask('open')}
+                />
+              )}
+            </View>
+            <If when={asking() === 'ai'}>
+              <Ask />
+            </If>
+            <If when={asking() === 'new' || asking() === 'open'}>
+              <View class="gap-(--space-1) rounded-(--radius-xl) bg-surface-container p-(--space-3)">
+                <View class="flex-row items-center gap-(--space-2)">
+                  <View class="flex-1">
+                    <TextField
+                      value={text()}
+                      onChange={text.set}
+                      onSubmit={() => void go()}
+                      autoFocus
+                      label={asking() === 'new' ? tr('launcher.name') : tr('launcher.folder')}
+                      placeholder={asking() === 'new' ? tr('launcher.name_hint') : tr('launcher.folder_hint')}
+                      testID="launch-field"
+                    />
+                  </View>
+                  <Button label={asking() === 'new' ? tr('launcher.create') : tr('launcher.go_open')} onPress={() => void go()} testID="launch-go" />
+                </View>
+                <If when={problem()}>
+                  <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text>
+                </If>
+              </View>
+            </If>
+          </View>
+
+          <If when={all().length > 0}>
+            <Section title={tr('launcher.recent')}>
+              <View class="gap-(--space-1)" testID="launch-recent">
+                {shown().map((p) => (
+                  <Recent p={p} />
+                ))}
+                <If when={all().length > 4}>
+                  <View class="flex-row">
+                    <Button
+                      variant="text"
+                      size="sm"
+                      label={everything() ? tr('launcher.less') : tr('launcher.all', { n: all().length })}
+                      onPress={() => everything.set(!everything())}
+                      testID="launch-all"
+                    />
+                  </View>
+                </If>
+              </View>
+            </Section>
+          </If>
         </If>
       </View>
     </Scroll>
