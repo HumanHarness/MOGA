@@ -16,7 +16,7 @@ export const CORE = [
   'set_props',
   'set_motion',
   'patch_composition',
-  'still',
+  'look',
   'list_assets',
   'list_motion',
   'list_tokens',
@@ -48,6 +48,10 @@ export const STUDIO_ONLY = new Set(
  * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
  * names one, but load_tools does not list them. */
 export const REPLACED: Record<string, string> = {
+  still: 'look',
+  preview: 'look',
+  sheet: 'look',
+  reference_frame: 'look',
   list_compositions: 'browse',
   list_references: 'browse',
   list_media: 'browse',
@@ -108,6 +112,18 @@ export function lean(v: unknown, key = ''): unknown {
   if (props && each)
     for (const [f, y] of Object.entries(each))
       if (f in props && JSON.stringify(props[f]) === JSON.stringify(y) && JSON.stringify(y).length > 40) each[f] = { description: `as ${f} above` };
+  // fields alike (from and to as t) say so instead of repeating the first one's description
+  if (props) {
+    const first = new Map<string, string>();
+    for (const [f, y] of Object.entries(props)) {
+      const d = y?.description;
+      if (typeof d !== 'string' || d.length < 40) continue;
+      const same = JSON.stringify({ ...y, description: '' });
+      const had = first.get(d + same);
+      if (had) props[f] = { ...y, description: `as ${had}` };
+      else first.set(d + same, f);
+    }
+  }
   return out;
 }
 
