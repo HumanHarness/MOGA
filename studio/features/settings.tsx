@@ -24,16 +24,13 @@ import {
   info,
   lang,
   loadProject,
-  mode,
   refresh,
   saveSettings,
   scheme,
   sendKey,
   setAfterSaying,
   type AfterSaying,
-  uiLang,
 } from '../store';
-import themes from '../themes.json';
 import { open, panels, subs, toggleSub } from '../panels';
 import { Button as Press } from 'nsh/base';
 import { ACTIONS, custom, keysOf, setKeys, shown, type Action } from '../shortcuts';
@@ -41,7 +38,7 @@ import { UpdateRow } from './update';
 import { CAMERA, cameraEnabled, setCameraEnabled } from './camera';
 import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
-import { AppearancePick, PresetPick } from './setup';
+import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { t as tr } from 'nsh/i18n';
@@ -219,43 +216,12 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
 }));
 export const section = signal<Section>('appearance');
 
-const SEEDS: { id: string; title: string }[] = ['classic-blue', 'mist-purple', 'forest-green', 'warm-amber'].map((id) => ({
-  id,
-  get title() {
-    return tr(`settings.seed.${id}`);
-  },
-}));
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
   get label() {
     return tr(`settings.variant.${value}`);
   },
 }));
-const SCHEMES = themes.schemes as Record<string, { light: Record<string, string>; dark: Record<string, string> }>;
-
-/** A seed colour to pick: its primary over its container in the variant chosen, one hue told apart by lightness. */
-function Swatch(props: { seed: string; title: string }) {
-  const variant = () => scheme().split('/')[1] ?? 'tonal-spot';
-  const id = () => `${props.seed}/${variant()}`;
-  const c = () => SCHEMES[id()]![mode()];
-  const on = () => scheme().startsWith(props.seed + '/');
-  return (
-    <Press
-      onPress={() => saveSettings({ scheme: id() })}
-      selected={on()}
-      accessibilityLabel={tr('settings.seed_label', { name: props.title })}
-      class={`group items-center gap-(--space-2) rounded-(--radius-lg) p-(--space-3) hover:bg-accent ${on() ? 'bg-secondary-container' : ''}`}
-      testID={`scheme-${props.seed}`}
-    >
-      <View class="h-14 w-14 overflow-hidden rounded-(--radius-full)" style={{ backgroundColor: c()['primary-container'] }}>
-        <View class="flex-1" style={{ backgroundColor: c()['primary'] }} />
-        <View class="flex-1" style={{ backgroundColor: c()['primary-container'] }} />
-      </View>
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">{props.title}</Text>
-    </Press>
-  );
-}
-
 function Page(props: { id: Section }) {
   const address = signal(server());
   const dimension = signal('');
@@ -268,11 +234,7 @@ function Page(props: { id: Section }) {
             <AppearancePick />
           </Row>
           <Row title={tr('settings.seed')} body={tr('settings.seed_body')}>
-            <View class="flex-row flex-wrap gap-(--space-2)">
-              {SEEDS.map((x) => (
-                <Swatch seed={x.id} title={x.title} />
-              ))}
-            </View>
+            <SeedPick />
           </Row>
           <Row title={tr('settings.variant')} body={tr('settings.variant_body')}>
             <Segmented
@@ -287,18 +249,7 @@ function Page(props: { id: Section }) {
       return (
         <>
           <Row title={tr('settings.ui_lang')} body={tr('settings.ui_lang_body')}>
-            <Picker
-              items={[
-                { value: '', title: tr('settings.ui_lang_device') },
-                { value: 'en', title: 'English' },
-                { value: 'zh-CN', title: '简体中文' },
-              ]}
-              value={uiLang() ?? ''}
-              onChange={(v) => saveSettings({ ui: v || null })}
-              label={tr('settings.ui_lang')}
-              outlined
-              testID="settings-ui-lang"
-            />
+            <LanguagePick testID="settings-ui-lang" />
           </Row>
           <Row title={tr('settings.lang')} body={tr('settings.lang_body')}>
             <Picker
