@@ -1065,6 +1065,10 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
 const hoverPart = scoped<Block | null>(null);
 
 /** Quote and note on one block, at its right end over its content: icons, with their words where the block is wide. */
+// a hovered block's buttons (打开, 引用, 批注) sit at its right end: shown from this width (points), they take less than
+// half of it, icons only; their words too from ACTIONS_WIDE
+const ACTIONS_MIN = 300;
+const ACTIONS_WIDE = 600;
 function ClipActions(props: { p: Block; wide: boolean }) {
   const take = () => {
     pickLayer(props.p.scene, props.p.layer);
@@ -1158,8 +1162,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
             {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
-            <If when={hoverPart() === p && !!composition()}>
-              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 220} />
+            {/* only on a block wide enough that they leave its middle free: a click there adds the block to what is
+                picked, and must not land on 打开 (a narrow block opens with a double click instead) */}
+            <If when={hoverPart() === p && !!composition() && (p.end - p.start) * props.pps >= ACTIONS_MIN}>
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= ACTIONS_WIDE} />
             </If>
           </View>
         );
