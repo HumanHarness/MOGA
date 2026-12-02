@@ -1,10 +1,12 @@
 // agent/engines.ts in the browser (DP9). The desktop engines start Claude Code, Codex or an MCP server as processes; a
 // tab can do none of that. Here the one engine is `api`, the model service the person set up in Settings
 // (agent/providers.ts), run by the same loop as on the desktop (agent/api-chat.ts); its tools are MOGA's operations
-// called in the tab, with the names, descriptions and schemas the MCP server gives. Services a page cannot call
+// called in the tab, with the names, descriptions and schemas the MCP server gives, and the file tools (read, write,
+// edit, ls, find, grep) over the project in browser storage; no bash, as a tab has no shell. Services a page cannot call
 // directly go through this site's relay (worker.ts).
 import type { Context } from '../../ops/context.ts';
 import { apiTurn, type Tools } from '../../agent/api-chat.ts';
+import { fileTools, joinTools } from '../../agent/files.ts';
 import { active, listModels, readProviders, route } from '../../agent/providers.ts';
 
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
@@ -121,7 +123,7 @@ const api: Engine = {
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },
-      registryTools(i.projectDir),
+      joinTools(registryTools(i.projectDir), fileTools(i)),
       { ...i, system: i.system + WEB_NOTE },
       on,
     );

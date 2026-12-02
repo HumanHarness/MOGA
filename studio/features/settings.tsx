@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
+import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
 import {
@@ -43,7 +44,7 @@ import { ProviderSettings } from './providers';
 import { UsagePage } from './usage';
 import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { t as tr } from 'nsh/i18n';
-import { here, scoped } from '../scope';
+import { here, scoped, scopeEffect } from '../scope';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -220,6 +221,10 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
   },
 }));
 export const section = scoped<Section>('appearance');
+// which pages people open: a usage event, sent only when they said yes to analytics
+scopeEffect(() => {
+  if (settingsOpen()) track('settings_opened', { section: section() });
+});
 
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,

@@ -53,6 +53,7 @@ import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
+import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Palette } from './features/palette';
@@ -336,6 +337,8 @@ async function start(first: Win) {
   }
   // what is new since the version last seen, over the start screen
   showWhatsNew();
+  // then, once on this computer, whether anonymous usage analytics may be sent
+  void askAnalytics();
   await reopenWindows();
 }
 
@@ -374,6 +377,7 @@ function App() {
       {/* what is new, and the launch, show in the first window */}
       <If when={first()}>
         <ChangelogDialog />
+        <AnalyticsDialog />
       </If>
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}

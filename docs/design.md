@@ -61,8 +61,12 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read. (`ops/usage.ts`, `ops/pricing.ts`)
 - **FR11** Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.
   DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out. (`core/log.ts`, `ops/log-store.ts`)
+- **FR12** Learn which parts people use and where they get stuck, only from people who agreed.
+  DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process. (`ops/analytics.ts`)
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
+  - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
+    DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.
@@ -71,19 +75,20 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP11 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP12 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP6 | DP7 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |
-| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | X | **X** |  |  |
-| **FR7** | X | X |  |  |  |  |  |  | X | **X** |  |
-| **FR9** | X | X | X |  |  | X |  |  | X | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP12 | DP6 | DP7 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |  |
+| **FR12** | X |  |  |  |  |  |  | X | **X** |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | X | **X** |  |  |
+| **FR7** | X | X |  |  |  |  |  |  |  | X | **X** |  |
+| **FR9** | X | X | X |  |  | X |  | X | X | X | X | **X** |

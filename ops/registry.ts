@@ -49,15 +49,17 @@ import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, wri
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
 import { logBundle, queryLog } from './log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
+import * as refs from './refs.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -1837,7 +1839,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, pictures, sounds and subtitles under media/, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
+      'Find anything in the project by words, in brief: compositions, assets, reference videos, pictures, sounds and subtitles under media/, feedback (comments, findings and good / bad marks, by address, note, tags, @mentions and phrases), templates, reusable feedback phrases, lint and taste rules (rule), and earlier changes in the history (commit: by message, operation, the feedback it answered and what it was based on). Each hit is a ref (feedback:<id>, rule:<id>, commit:<id>, asset:<name>…) with a title and a one-line detail: pick the few that matter and open each with lookup, as a web search is followed by opening a page. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. No words lists everything of the kinds asked (newest change first). #word (or tag) keeps hits with that tag. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
     input: {
       type: 'object',
       required: ['q'],
@@ -1847,12 +1849,17 @@ export const OPERATIONS: Operation[] = [
           anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
           description: 'One kind, or a list of kinds',
         },
+        tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
     positional: ['q'],
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
+      // #tag in the words, or tag: hits with that tag
+      const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
+      if (i.tag) tagged.push(String(i.tag).toLowerCase());
+      i.q = String(i.q).replace(/(?:^|\s)#\S+/gu, ' ');
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
@@ -1875,7 +1882,10 @@ export const OPERATIONS: Operation[] = [
         verdict?: string;
         tags?: string[];
         scores?: Record<string, number>;
+        ref?: string;
       };
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      const want = (k: string) => !kinds || kinds.has(k);
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
           const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
@@ -1896,7 +1906,8 @@ export const OPERATIONS: Operation[] = [
           detail: `${r.duration} s · ${r.width}×${r.height}`,
         })),
         ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
-        ...lib.examples().map((e) => ({
+        // every piece of feedback: comments and findings as well as marks
+        ...lib.examples({ all: true }).map((e) => ({
           kind: 'example',
           id: e.id,
           title: e.note,
@@ -1916,7 +1927,33 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+        // rules and the history only when asked for, or for words: a bare palette query is about the project's things
+        ...(want('rule') && (kinds || terms.length || tagged.length)
+          ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
+          : []),
+        ...(want('commit') && (kinds || terms.length)
+          ? history
+              .commits(ctx.project)
+              .reverse()
+              .map((c) => ({
+                kind: 'commit',
+                id: c.id,
+                title: c.message,
+                address: `commit:${c.id}`,
+                detail: [c.at.slice(0, 16).replace('T', ' '), c.op, ...(c.feedback ?? []).map((f) => `feedback:${f}`), ...(c.basis ?? [])].join(' '),
+                tags: [c.author.kind, c.op],
+              }))
+          : []),
       ];
+      // the ref a hit is opened with (lookup) and named by on a change (basis)
+      const refOf = (h: Hit) =>
+        h.kind === 'example'
+          ? `feedback:${h.id}`
+          : h.kind === 'composition'
+            ? `composition:${h.id}`
+            : h.kind === 'reference' || h.kind === 'media'
+              ? `${h.kind}:${h.id}`
+              : h.address;
       const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
@@ -1930,19 +1967,22 @@ export const OPERATIONS: Operation[] = [
           );
         return s || 1;
       };
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+      const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const found = await matching(
         ctx.project.dir,
         all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
         terms,
       );
-      return all
-        .filter((h) => found.has(keyOf(h)))
-        .filter((h) => (!kinds || kinds.has(h.kind)) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
-        .map((h) => ({ ...h, score: score(h) }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, i.limit ?? 20);
+      return (
+        all
+          .filter((h) => found.has(keyOf(h)))
+          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+          // in brief: a title and one line, so a page of hits stays small; lookup has the rest
+          .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, i.limit ?? 20)
+      );
     },
   },
   {
@@ -3092,6 +3132,35 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -3996,8 +4065,34 @@ export const OPERATIONS: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      return review.changes(ctx.project, r.from, r.to);
+      const c = review.changes(ctx.project, r.from, r.to);
+      // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
+      if (!c.basis) return c;
+      const said = refs.describeAll(
+        ctx,
+        c.basis.map((b) => b.ref),
+      );
+      return { ...c, basis: c.basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
+  },
+  {
+    name: 'lookup',
+    fr: 'FR1',
+    description:
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: {
+          anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
+          description:
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+        },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => (Array.isArray(i.ref) ? i.ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, i.ref)),
   },
   {
     name: 'pending_changes',
@@ -4160,7 +4255,18 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
+export const ANY_PROJECT = new Set([
+  'list_projects',
+  'open_project',
+  'new_project',
+  'indexed_folders',
+  'index_folder',
+  'logs',
+  'export_logs',
+  'analytics',
+  'set_analytics',
+  'track',
+]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
@@ -4174,6 +4280,14 @@ for (const o of OPERATIONS)
       items: { type: 'string' },
       description:
         'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
+    };
+    // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
+    o.input.properties.basis = {
+      type: 'array',
+      items: { type: 'string' },
+      maxItems: 12,
+      description:
+        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
@@ -4196,6 +4310,7 @@ function commitOf(ctx: Context, op: string, i: In) {
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
+    ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
 }
 
@@ -4263,6 +4378,15 @@ export const registry = {
         }
       });
       if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
+    }
+    // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
+    if (who.basis) {
+      const missing = refs.missing(ctx, who.basis);
+      if (missing.length) throw new Error(`nothing at ref "${missing.join('", "')}" (search finds refs; lookup opens one)`);
+      // the feedback it answers already shows beside it: the basis is what else it followed
+      const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
+      who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
+      if (!who.basis.length) delete who.basis;
     }
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
