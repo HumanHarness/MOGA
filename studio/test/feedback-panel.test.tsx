@@ -30,7 +30,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     await app.screenshot(out(`panel-picked-${colorScheme}`));
     await app.press('id:card-bad');
-    await app.type('id:feedback-draft', '按下时形状来回变形');
+    // the field runs to several lines
+    await app.type('id:feedback-draft', '按下时形状来回变形，看着很晃。\n回弹也太硬，最好像弹簧那样收住。');
     await app.waitFor('id:feedback-submit', { timeout: 3000 });
     await app.wait(300);
     await app.screenshot(out(`panel-writing-${colorScheme}`));
