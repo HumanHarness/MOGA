@@ -324,7 +324,7 @@ type Theme = 'light' | 'dark';
         const len = p.draw === undefined ? 1 : clamp(Number(p.draw), 0, 1 - start);
         path.setAttribute('stroke-dasharray', len >= 1 ? 'none' : `${len} 2`);
         path.setAttribute('stroke-dashoffset', String(-start));
-        path.style.visibility = len <= 0.0005 && !p.fill ? 'hidden' : '';
+        path.style.visibility = len <= 0.0005 && (!p.fill || p.fill === 'none') ? 'hidden' : '';
       } else if (l.type === 'composition') {
         // a nested composition: drawn at its own size, fitted into the layer's box (contain, cover or fill), at its own time
         e.style.width = w + 'px';

@@ -531,6 +531,33 @@ test('a video layer shows its clip frame by frame, and sounds are mixed under th
   assert.match(streams, /audio/);
 });
 
+// A stroke drawn from nothing (draw 0) shows nothing: with fill "none" it must not leave the round cap's dot.
+test('a path at draw 0 shows no dot, even with fill none', async () => {
+  const doc = {
+    version: 1,
+    meta: { width: 200, height: 200, fps: 30, theme: 'light', background: '#ffffff' },
+    scenes: [
+      {
+        id: 'a',
+        start: 0,
+        end: 1,
+        background: '#ffffff',
+        layers: [
+          {
+            id: 'tick',
+            type: 'shape',
+            props: { x: 100, y: 100, w: 120, h: 120, d: 'M20 60 L50 90 L100 30', fill: 'none', stroke: '#000000', strokeWidth: 24, draw: 0 },
+          },
+        ],
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'dot.json'), JSON.stringify(doc));
+  const [s] = await run('still', { composition: 'dot', t: [0.5] });
+  const px = execFileSync('ffmpeg', ['-v', 'error', '-i', path.join(ctx.project.dir, s.file), '-vf', 'format=gray', '-f', 'rawvideo', '-']);
+  assert.ok(Math.min(...px) > 200, `the darkest pixel is ${Math.min(...px)}: the undrawn stroke left a mark`);
+});
+
 test('a sound that ends before the video does not cut the video short', async () => {
   const media = path.join(ctx.project.dir, 'media');
   fs.mkdirSync(media, { recursive: true });
