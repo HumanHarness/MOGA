@@ -80,8 +80,10 @@ const LIBRARY: Guide = {
         return tr('guide.library.filter.title');
       },
       demo: [
+        { do: 'press', target: 'library-filter', say: () => tr('guide.library.filter.say0') },
         { do: 'press', target: 'kind-composition', say: () => tr('guide.library.filter.say1') },
         { do: 'press', target: 'kind-composition', say: () => tr('guide.library.filter.say2') },
+        { do: 'press', target: 'library-filter', say: () => tr('guide.library.filter.say4') },
         { do: 'press', target: 'library-view-list', say: () => tr('guide.library.filter.say3') },
       ],
     },

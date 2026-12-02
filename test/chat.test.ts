@@ -97,7 +97,7 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   // the composition comes as an index of what is in it now, with the assets and token values it uses
   assert.match(
     prompt,
-    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  intro \(composition\) \/elements\/0 0–2\.667s[^\n]*\n    kicker \(rect\) \/elements\/0\/elements\/0 /,
+    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  intro \(composition\) \/elements\/0 0–2\.667s[^\n]*\n    kicker \(shape\) \/elements\/0\/elements\/0 /,
   );
   assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);

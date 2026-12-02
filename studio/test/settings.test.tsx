@@ -1,5 +1,5 @@
 // Settings is a screen of its own over the panels: sections down the left, a page on the right. Its colour scheme is
-// one of the M3E kit's seed colours in one of its variants, and the whole window follows it.
+// one of M3 Expressive's seed colours in one of its variants, and the whole window follows it.
 import { expect, open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
@@ -14,7 +14,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:part-intro-kicker', { timeout: 20000 });
     await app.press('id:rail-settings');

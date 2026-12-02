@@ -1,4 +1,4 @@
-// What the agents' model calls used and cost (FR10). Every call a conversation or the judge makes to a model is one line
+// What the agents' model calls used and cost (FR10). Every call a conversation makes to a model is one line
 // in the MOGA home (usage.jsonl): when, which engine, service and model, its tokens by kind (input, cache read, cache
 // write, output) and the cost the service reported, when it reports one. Money is worked out when it is read: the
 // reported cost first, else the model's official price (pricing.ts); either way it is split by kind, so what the cache
@@ -26,6 +26,7 @@ export type Usage = {
 export type UsageRecord = Usage & {
   at: string;
   engine: string;
+  /** judge: a model review of a composition, which MOGA no longer has; kept so earlier calls still read. */
   purpose: 'chat' | 'judge';
   /** A subscription (Claude Code, Codex) is not charged per call: its cost is what the same tokens would cost on a key. */
   billing: 'key' | 'subscription';

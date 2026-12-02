@@ -24,7 +24,7 @@ motion:
 
 # Tobs
 
-Promo videos for Tobs (Team of Bots). They show the real product, so they look like it: the m3e-kit components,
+Promo videos for Tobs (Team of Bots). They show the real product, so they look like it: M3 Expressive's components,
 colours and corner radii, in light and in dark.
 
 - **Real product, real faces.** Product UI is the product's, avatars and the logo are the real ones; no stand-in

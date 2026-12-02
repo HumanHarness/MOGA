@@ -29,6 +29,10 @@ test('a composition copied from another project brings its assets, says where it
   assert.equal(r.name, 'teaser');
   assert.equal(r.from.project, a.id);
   assert.ok(r.assets.copied.includes('botCard'));
+  // the components its layers draw come with it, with the package they came from
+  assert.ok(r.components.includes('m3e-button'));
+  assert.ok(fs.existsSync(path.join(b.dir, 'components/m3e-button/component.ts')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'moga.json'), 'utf8')).packages['m3e-button'].name, '@m3e/button');
   assert.deepEqual(
     r.assets.renamed.find((x: string[]) => x[0] === 'title'),
     ['title', 'title-2'],
@@ -87,6 +91,16 @@ test('a bundle carries a composition with what it needs to another project', asy
   assert.equal(r.from.name, 'teaser-slash');
   assert.ok(dst.project.list('assets').includes('title'));
   await assert.rejects(registry.run('export_item', { kind: 'composition', name: 'teaser-slash', to: out }, source), /exists already/);
+});
+
+test('a bundle with no folder given goes to out/exports, and exporting again replaces it', async () => {
+  const a = await src('export_item', { kind: 'composition', name: 'teaser-slash' });
+  assert.equal(a.bundle, path.join(source.outDir, 'exports', 'teaser-slash.moga'));
+  fs.writeFileSync(path.join(a.bundle, 'stale.txt'), 'from before');
+  const b = await src('export_item', { kind: 'composition', name: 'teaser-slash' });
+  assert.equal(b.bundle, a.bundle);
+  assert.ok(fs.existsSync(path.join(b.bundle, 'compositions/teaser-slash.json')));
+  assert.ok(!fs.existsSync(path.join(b.bundle, 'stale.txt')));
 });
 
 test('a bundle carries the media, translations, project tokens and motion presets a composition needs, and nothing more', async () => {

@@ -16,7 +16,7 @@ export const CORE = [
   'set_props',
   'set_motion',
   'patch_composition',
-  'still',
+  'look',
   'list_assets',
   'list_motion',
   'list_tokens',
@@ -33,10 +33,25 @@ export const APP_ONLY = new Set(
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),
 );
+/** What only the person does, in the Studio or on the command line: their beta pass, analytics, prices and model keys,
+ * the Studio's own conversations with its agents, and their verdicts on what an agent did. No agent gets these, not
+ * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
+export const STUDIO_ONLY = new Set(
+  (
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics track ' +
+    'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage ' +
+    'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
+    'review_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height'
+  ).split(' '),
+);
 /** Operations another one already covers for an agent: browse lists every kind, lookup opens any ref, remove deletes
  * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
  * names one, but load_tools does not list them. */
 export const REPLACED: Record<string, string> = {
+  still: 'look',
+  preview: 'look',
+  sheet: 'look',
+  reference_frame: 'look',
   list_compositions: 'browse',
   list_references: 'browse',
   list_media: 'browse',
@@ -97,6 +112,18 @@ export function lean(v: unknown, key = ''): unknown {
   if (props && each)
     for (const [f, y] of Object.entries(each))
       if (f in props && JSON.stringify(props[f]) === JSON.stringify(y) && JSON.stringify(y).length > 40) each[f] = { description: `as ${f} above` };
+  // fields alike (from and to as t) say so instead of repeating the first one's description
+  if (props) {
+    const first = new Map<string, string>();
+    for (const [f, y] of Object.entries(props)) {
+      const d = y?.description;
+      if (typeof d !== 'string' || d.length < 40) continue;
+      const same = JSON.stringify({ ...y, description: '' });
+      const had = first.get(d + same);
+      if (had) props[f] = { ...y, description: `as ${had}` };
+      else first.set(d + same, f);
+    }
+  }
   return out;
 }
 

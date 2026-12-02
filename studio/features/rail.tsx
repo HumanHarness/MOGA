@@ -46,6 +46,17 @@ function Switch(props: { p: PanelDef }) {
       >
         <View class="h-8 w-14 items-center justify-center rounded-(--radius-full) group-hover:bg-accent group-selected:bg-secondary-container">
           <Icon name={props.p.icon} size={20} tone={on() && !settingsOpen() ? 'on-secondary-container' : 'muted-foreground'} />
+          {/* an M3 large badge over the icon's top right: how many wait in it */}
+          <If when={props.p.badge?.()}>
+            <View
+              class="absolute right-(--space-2) top-(--space-0) h-4 min-w-4 items-center justify-center rounded-(--radius-full) bg-primary px-(--space-1)"
+              testID={`rail-badge-${props.p.id}`}
+            >
+              <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium tabular-nums text-primary-foreground">
+                {String(Math.min(props.p.badge!(), 99))}
+              </Text>
+            </View>
+          </If>
         </View>
         <Text class="text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-muted-foreground group-selected:text-foreground">
           {props.p.title}

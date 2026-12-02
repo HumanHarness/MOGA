@@ -117,23 +117,11 @@ MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数
 
 一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
 
-<details><summary>真实界面</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
-
-</details>
-
 ### 之后每条视频都检查
 
 ![之后每条视频都检查](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-zh.webp)
 
 这条规则会检查工程里的每个合成，指出哪一条违反了它。
-
-<details><summary>真实界面</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
-
-</details>
 
 ### Agent 先自己审一遍
 
@@ -152,13 +140,9 @@ AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前
 
 ## Agent 做视频
 
-![Claude Code 驱动 MOGA：找素材、导入、写合成、lint、渲染](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-zh.gif)
-
 Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到你电脑上的素材、写合成、跑 lint、渲染 MP4，全程无头运行，不用拖时间线。
 
 ## 你只说一次哪里不好
-
-![一条差评变成规则 calm-cards，lint 在另一条视频里拦住了同样的问题](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-zh.gif)
 
 带评价的意见（「卡片弹得太厉害，像玩具」）就是你品味的一个案例。`distill` 量出这些案例的特征，提出规则（`enter.overshoot ≤ 0.055`），你接受后写进 `TASTE.md`。之后每条视频 `moga lint` 都会检查它，改动把它弄坏了 `moga ci` 就判失败。[品味如何变成规则 →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
@@ -170,7 +154,7 @@ Claude Code、Codex 或 DeepSeek 通过 CLI 或 MCP server 驱动 MOGA：找到�
 
 ## 为什么靠得住
 
-- **视频是文档。** 合成和素材都是 JSON 文件；颜色、圆角、弹簧都是设计 token（来自 m3e-kit 的 M3 Expressive），视频不会偏离设计系统。
+- **视频是文档。** 合成和素材都是 JSON 文件；颜色、圆角、弹簧都是设计 token（M3 Expressive），视频不会偏离设计系统。
 - **逐帧精确、无头运行。** 笔记本上和 CI 里渲染出来的每一帧都一样，不需要显示器和 GPU。
 - **给动效的 lint。** 数据级和渲染级规则逐帧检查，浅色深色都查：太快、没站稳、字太小、出安全区、对比度不足、布局重叠、指针没点中按钮。
 - **品味是量出来的。** 好和不好的标记都是回归用例：标过「不好」的东西原样回来，就是错误而不是见仁见智。仿一条参考片？`compare` 会告诉你每个元素比参考片早到还是晚到、落得稳不稳。
@@ -502,16 +486,16 @@ golden/                   CI 的基准帧
 
 按公理设计分层（`design/axioms.json`，矩阵见 [docs/design.md](https://github.com/HumanHarness/MOGA/blob/main/docs/design.md)），每层只能依赖更低层，`pnpm lint` 检查。
 
-| 层  | DP           | 路径                                                                                           |
-| --- | ------------ | ---------------------------------------------------------------------------------------------- |
-| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `ops/library.ts`（案例和模板）, `tokens/`, `vendor/m3e-kit/` |
-| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                              |
-| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                         |
-| 4   | 无头渲染     | `ops/render.ts`                                                                                |
-| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                  |
-| 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                     |
-| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                 |
-| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                              |
+| 层  | DP           | 路径                                                                                         |
+| --- | ------------ | -------------------------------------------------------------------------------------------- |
+| 1   | 场景文档模型 | `core/core.ts`, `ops/project.ts`, `ops/library.ts`（案例和模板）, `tokens/`, `packages/m3e/` |
+| 2   | 确定性舞台   | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                            |
+| 3   | 规则集       | `core/lint.ts`（数据级）, `runtime/inspect.ts`（渲染级，检查时才注入）                       |
+| 4   | 无头渲染     | `ops/render.ts`                                                                              |
+| 5   | 验证         | `ops/verify.ts`（lint 汇总、golden 帧、报告）                                                |
+| 5   | 对话         | `agent/`（Claude Code / Codex / DeepSeek 引擎），`skills/`                                   |
+| 6   | 操作入口     | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                               |
+| 7   | 评审         | `studio/`（桌面 App：NSH），`app/`（浏览器版：React 19 + StyleX）                            |
 
 工具：`scripts/design-lint.ts`（设计 lint），`test/`（快测、渲染测试、无头 Studio），`docs/decisions/`（选型记录）。
 

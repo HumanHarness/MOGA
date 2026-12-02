@@ -81,11 +81,8 @@ export const compareLength = scoped(0);
 /** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
 export const duration = scopedComputed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = scoped<Example[]>([]);
-/**
- * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
- * model's finding a person agreed with, which stays a finding (its answer and why), with the example's data beside it.
- */
-export const listedAsNote = (n: Note) => !n.mark || n.author === 'judge';
+/** One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip). */
+export const listedAsNote = (n: Note) => !n.mark;
 export const templates = scoped<Template[]>([]);
 export const references = scoped<Reference[]>([]);
 /** The pictures, sounds and subtitles under media/, for @ by name. */
@@ -146,7 +143,7 @@ export const uiLangTag = () => langTag(uiLocale());
 effect(() => {
   if (uiLang() === null && uiLocale() === 'zh-Hant') setLocale('zh-Hant');
 });
-/** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
+/** The colour scheme: one of M3 Expressive's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
 const applyScheme = (id: string) => {
@@ -519,12 +516,6 @@ export async function followUp(text: string, how: AfterSaying = afterSaying()) {
     return send(text || tr('feedback.fix_this'));
   });
 }
-/** Agree with a model's finding (it becomes an example with its verdict) or disagree (its view was wrong); both teach the judge. */
-export async function answerFinding(id: string, answer: 'agree' | 'disagree', why: string) {
-  const w = here();
-  await op('answer_finding', { composition: composition(), id, answer, ...(why.trim() ? { why: why.trim() } : {}) });
-  await w.run(refresh);
-}
 export async function resolveNote(id: string) {
   const w = here();
   await op('resolve_note', { composition: composition(), id });
@@ -685,8 +676,6 @@ export function quote(q: Quote) {
   draftQuotes.update((all) => [...all.filter((x) => JSON.stringify(x) !== JSON.stringify(q)), q]);
   openSide('chat');
 }
-/** What is being dragged from the library, to be dropped on the composer as a reference (the same as @ makes). */
-export const dragging = scoped<Ref | null>(null);
 export function mention(r: Ref) {
   draftRefs.update((all) => [...all.filter((x) => !(x.kind === r.kind && x.id === r.id && x.scene === r.scene)), r]);
 }
@@ -815,11 +804,11 @@ function follow(id: string) {
 // agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
 // this device; the old on/off setting reads as 'all' or 'none'.
 export type Threshold = 'none' | 'high' | 'medium' | 'all';
-export const autoAccept = signal<Threshold>('medium');
+export const autoAccept = signal<Threshold>('high');
 void Storage.getItem('moga.review').then((v) => {
   if (!v) return;
   const saved = JSON.parse(v) as { auto?: boolean | Threshold };
-  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'medium'));
+  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'high'));
 });
 export function setAutoAccept(t: Threshold) {
   autoAccept.set(t);

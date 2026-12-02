@@ -1,6 +1,7 @@
 // The library as one browser: folders like After Effects' Project panel, kind chips and search across every folder.
 // nsh test --target web test/browser.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts).
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -20,9 +21,12 @@ test('file a composition in a folder, browse into it, search every folder (light
   await app.wait(1000);
   await app.press('label:素材');
   await app.waitFor('id:browser', { timeout: 10000 });
+  // 新建文件夹 makes it at once and opens its name to be typed over
   await app.press('id:new-folder');
+  await app.waitFor('id:folder-name', { timeout: 5000 });
+  await app.clear('id:folder-name');
   await app.type('id:folder-name', '片头');
-  await app.press('id:folder-create');
+  await app.keyboard.press('enter');
   await app.waitFor('id:folder-片头', { timeout: 5000 });
   // a click selects, and the selected row offers 移动到
   await app.press('id:item-composition-teaser');
@@ -60,7 +64,7 @@ test('kind chips narrow the browser (dark)', async () => {
   await app.waitFor('id:browser', { timeout: 10000 });
   await app.wait(600);
   await app.screenshot(out('browser-dark'));
-  await app.press('id:kind-asset');
+  await pickFilter(app, 'kind-asset');
   await app.waitFor('id:item-asset-botCard', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out('browser-assets-dark'));

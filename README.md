@@ -117,23 +117,11 @@ See what a change did, side by side, before you keep it.
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
-<details><summary>In the real Studio</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
-
-</details>
-
 ### Checked on every video after
 
 ![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
 
 The rule lints every composition in the project and points at the one that breaks it.
-
-<details><summary>In the real Studio</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
-
-</details>
 
 ### The agent reviews its own work
 
@@ -152,13 +140,9 @@ An AI review finds what is off ("the logo sits 52 px below the title") and fixes
 
 ## An agent makes the video
 
-![Claude Code drives MOGA: find footage, import it, write the composition, lint, render](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
-
 Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
 
 ## You say what's off, once
-
-![A bad note becomes the rule calm-cards, and lint catches the same problem in another video](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
@@ -170,7 +154,7 @@ This promo opener was made end to end by an agent with MOGA: real footage, music
 
 ## Why it holds up
 
-- **The video is a document.** Compositions and assets are JSON files. Colours, corners and springs are design tokens (M3 Expressive, from m3e-kit), so a video can't drift off its design system.
+- **The video is a document.** Compositions and assets are JSON files. Colours, corners and springs are design tokens (M3 Expressive's), so a video can't drift off its design system.
 - **Frame-exact and headless.** Every frame renders the same way on a laptop or in CI, with no display and no GPU.
 - **Lint for motion.** Data rules and render rules check every sampled frame, in light and dark: too fast, never settles, text too small, outside the safe area, low contrast, overlapping layout, a pointer that misses its button.
 - **Taste is measured.** Good and bad marks are regression cases. A bad example that comes back unchanged is an error, not a judgement call. Copying a reference? `compare` reports when each element arrives and lands against it.
@@ -502,16 +486,16 @@ golden/                   reference frames for CI
 
 MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/main/docs/design.md): every feature starts as a functional requirement in `design/axioms.json`, and `pnpm lint` keeps the dependency matrix triangular. Each level may depend only on lower ones. Read [AGENTS.md](https://github.com/HumanHarness/MOGA/blob/main/AGENTS.md) before changing code; agents and people follow the same rules.
 
-| Level | Design parameter     | Paths                                                                                                  |
-| ----- | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| 1     | Scene document model | `core/core.ts`, `ops/project.ts`, `ops/library.ts` (cases and templates), `tokens/`, `vendor/m3e-kit/` |
-| 2     | Deterministic stage  | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                                      |
-| 3     | Rule sets            | `core/lint.ts` (data), `runtime/inspect.ts` (render, injected only when checking)                      |
-| 4     | Headless render      | `ops/render.ts`                                                                                        |
-| 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                                 |
-| 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                          |
-| 6     | Operation surfaces   | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                         |
-| 7     | Review               | `studio/` (desktop app, NSH), `app/` (browser, React 19 + StyleX)                                      |
+| Level | Design parameter     | Paths                                                                                                |
+| ----- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1     | Scene document model | `core/core.ts`, `ops/project.ts`, `ops/library.ts` (cases and templates), `tokens/`, `packages/m3e/` |
+| 2     | Deterministic stage  | `runtime/stage.html`, `runtime/runtime.ts`, `ops/stage-server.ts`                                    |
+| 3     | Rule sets            | `core/lint.ts` (data), `runtime/inspect.ts` (render, injected only when checking)                    |
+| 4     | Headless render      | `ops/render.ts`                                                                                      |
+| 5     | Verification         | `ops/verify.ts` (lint summary, golden frames, reports)                                               |
+| 5     | Conversation         | `agent/` (Claude Code, Codex and DeepSeek engines), `skills/`                                        |
+| 6     | Operation surfaces   | `ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`                                       |
+| 7     | Review               | `studio/` (desktop app, NSH), `app/` (browser, React 19 + StyleX)                                    |
 
 ```bash
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests

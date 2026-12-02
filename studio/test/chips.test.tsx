@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a comment made on the timeline goes into the composer as a chip of what and when
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.press('id:comment');
+    await app.keyboard.press('m');
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
     await app.type('id:feedback-draft', `按钮太挤 ${colorScheme}`);
     await app.press('id:feedback-submit');

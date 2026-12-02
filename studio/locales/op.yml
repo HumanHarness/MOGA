@@ -21,16 +21,6 @@ op.add_note:
   de: 'Kommentar hinzugefügt'
   fr: 'Commentaire ajouté'
   pt: 'Comentário adicionado'
-op.answer_finding:
-  en: 'Answered AI review'
-  zh: '回答 AI 评审'
-  zh-Hant: '回答 AI 評審'
-  ja: 'AI レビューに回答'
-  ko: 'AI 리뷰에 답변'
-  es: 'Respuesta a revisión de IA'
-  de: 'KI-Prüfung beantwortet'
-  fr: 'Réponse à la revue IA'
-  pt: 'Revisão de IA respondida'
 op.delete_asset:
   en: 'Deleted asset'
   zh: '删除素材'
@@ -51,16 +41,6 @@ op.delete_composition:
   de: 'Komposition gelöscht'
   fr: 'Composition supprimée'
   pt: 'Composição excluída'
-op.judge:
-  en: 'AI review'
-  zh: 'AI 评审'
-  zh-Hant: 'AI 評審'
-  ja: 'AI レビュー'
-  ko: 'AI 리뷰'
-  es: 'Revisión de IA'
-  de: 'KI-Prüfung'
-  fr: 'Revue IA'
-  pt: 'Revisão de IA'
 op.link_reference:
   en: 'Linked reference'
   zh: '链接参考'

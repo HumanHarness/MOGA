@@ -212,16 +212,6 @@ tool.answer_agent:
   de: 'Agent antworten'
   fr: "Répondre à l'agent"
   pt: 'Responder ao agente'
-tool.answer_finding:
-  en: 'Answer finding'
-  zh: '回应评审意见'
-  zh-Hant: '回應評審意見'
-  ja: 'レビュー指摘に回答'
-  ko: '리뷰 지적에 답변'
-  es: 'Responder a la revisión'
-  de: 'Befund beantworten'
-  fr: 'Répondre à la revue'
-  pt: 'Responder à revisão'
 tool.browse:
   en: 'Browse library'
   zh: '浏览资源库'
@@ -552,16 +542,6 @@ tool.jobs:
   de: 'Renderjobs prüfen'
   fr: 'Voir les rendus'
   pt: 'Ver renderizações'
-tool.judge:
-  en: 'Model review'
-  zh: '模型评审'
-  zh-Hant: '模型評審'
-  ja: 'モデルでレビュー'
-  ko: '모델 리뷰'
-  es: 'Revisión del modelo'
-  de: 'Modellprüfung'
-  fr: 'Revue du modèle'
-  pt: 'Revisão do modelo'
 tool.layers_at:
   en: 'Find layers on screen'
   zh: '查看画面图层'

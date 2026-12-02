@@ -1,0 +1,45 @@
+{
+  "title": "Expressive shape",
+  "description": "An M3 Expressive shape morphing through a list of them; keyframe step on a spring",
+  "properties": {
+    "shapes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "circle",
+          "square",
+          "slanted",
+          "arch",
+          "oval",
+          "pill",
+          "triangle",
+          "diamond",
+          "pentagon",
+          "gem",
+          "sunny",
+          "very-sunny",
+          "cookie-4",
+          "cookie-6",
+          "cookie-7",
+          "cookie-9",
+          "cookie-12",
+          "clover-4",
+          "clover-8",
+          "burst",
+          "soft-burst",
+          "boom",
+          "soft-boom",
+          "flower",
+          "puffy",
+          "heart"
+        ]
+      },
+      "default": ["cookie-9", "flower"]
+    },
+    "step": { "type": "number", "default": 0, "minimum": 0, "x-m3e-animatable": true },
+    "turn": { "type": "number", "default": 0, "x-m3e-animatable": true },
+    "scale": { "type": "number", "default": 1, "minimum": 0, "x-m3e-animatable": true },
+    "color": { "type": "string", "default": "{md.sys.color.primary}" }
+  }
+}

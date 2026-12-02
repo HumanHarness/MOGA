@@ -34,6 +34,18 @@ const tabIcon = (t: Tab): IconName =>
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
 const tabMenu = (i: number): TabMenuItem[] => [
+  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
+  ...(tabs()[i]?.kind === 'composition'
+    ? [
+        {
+          label: tr('format.title'),
+          onSelect: () => {
+            switchTab(i);
+            openFormat('edit');
+          },
+        },
+      ]
+    : []),
   { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
   { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
   { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },
@@ -70,7 +82,8 @@ function TabMenu(props: { items: () => TabMenuItem[]; children: JSX.Element }) {
 }
 
 // Browser-style tabs: compositions and assets open side by side; each keeps its own playhead and selection.
-export function OpenTabs() {
+/** `add: false` leaves out the + that opens another tab (the timeline's header keeps to its tabs). */
+export function OpenTabs(props: { add?: boolean } = {}) {
   const items = computed(() => [
     { value: 'new:composition', title: tr('preview.new_composition') },
     ...(info()?.compositions ?? []).map((c) => ({ value: `composition:${c.name}`, title: `${tr('preview.kind.composition')} · ${c.title}` })),
@@ -183,18 +196,20 @@ export function OpenTabs() {
       <If when={max() - x() > 1}>
         <IconButton icon="chevron-right" label={tr('preview.tabs_more')} size="sm" onPress={() => byHand(x() + view() * 0.8)} testID="tabs-more" />
       </If>
-      <Picker
-        items={items()}
-        value={null}
-        icon="plus"
-        onChange={(v) => {
-          if (v === 'new:composition') return openFormat('new');
-          const [kind, ...rest] = v.split(':');
-          openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
-        }}
-        label={tr('preview.open_tab')}
-        testID="open-tab"
-      />
+      <If when={props.add !== false}>
+        <Picker
+          items={items()}
+          value={null}
+          icon="plus"
+          onChange={(v) => {
+            if (v === 'new:composition') return openFormat('new');
+            const [kind, ...rest] = v.split(':');
+            openTab({ kind: kind as Tab['kind'], name: rest.join(':') });
+          }}
+          label={tr('preview.open_tab')}
+          testID="open-tab"
+        />
+      </If>
     </View>
   );
 }

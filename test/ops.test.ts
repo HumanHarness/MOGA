@@ -53,10 +53,10 @@ test('set_props with a raw colour is flagged by the data rules, a token is not',
   assert.equal((await run('lint', { composition: 'teaser', render: false })).issues.length, 0);
 });
 
-test('component layers are checked against the m3e-kit schemas', async () => {
+test('component layers are checked against the schemas of their components', async () => {
   const comps = await run('list_components', {});
   assert.ok(comps.find((c: any) => c.tag === 'm3e-button').animatable.includes('pressed'));
-  assert.ok((await run('list_components', { tag: 'm3e-switch' })).properties.checked);
+  assert.ok((await run('list_components', { tag: 'm3e-chip' })).properties.selected);
   const rules = async () => (await run('lint', { composition: 'teaser', render: false })).issues.map((x: any) => `${x.rule} ${x.message}`);
   await run('set_props', { composition: 'teaser', layer: 'cta', props: { attrs: { label: 'Go', variant: 'glossy', colour: 'red' } } });
   const bad = await rules();
@@ -749,7 +749,17 @@ test('add_sound puts an imported file under the video and refuses one that is no
   fs.writeFileSync(path.join(ctx.project.dir, 'media/bgm.mp3'), '');
   try {
     const r = await run('add_sound', { composition: 'teaser', src: '/media/bgm.mp3', at: 0.5, fadeOut: 1 });
-    assert.deepEqual(r.sounds.at(-1), { src: 'media/bgm.mp3', at: 0.5, fadeOut: 1 });
+    assert.deepEqual(r.element, { id: 'bgm', type: 'audio', start: 0.5, props: { src: 'media/bgm.mp3', fadeOut: 1 } });
+    // a second one of the same file gets its own id, and plays for dur
+    const again = await run('add_sound', { composition: 'teaser', src: 'media/bgm.mp3', dur: 2 });
+    assert.deepEqual(again.element, { id: 'bgm-2', type: 'audio', end: 2, props: { src: 'media/bgm.mp3' } });
+    // both heard: on the composition's clock, each to its end
+    const { compile } = await import('../core/core.ts');
+    const c = compile(await run('get_composition', { name: 'teaser' }), ctx.project.tokens());
+    assert.deepEqual(c.meta.sounds, [
+      { src: 'media/bgm.mp3', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
+      { src: 'media/bgm.mp3', at: 0, dur: 2 },
+    ]);
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });

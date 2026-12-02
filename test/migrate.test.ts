@@ -114,3 +114,28 @@ test('a project on disk opens as version 2 and the first edit writes version 2',
     ctx.renderer.close();
   }
 });
+
+test('the sound track becomes audio elements, heard as before', () => {
+  const sounds = [
+    { src: '/media/music.mp3', at: 0, dur: 15, volume: 0.6, fadeIn: 0.2, fadeOut: 1.5 },
+    { src: 'media/hit.wav', at: 2.5, in: 0.1 },
+  ];
+  const v2 = { version: 2, meta: { ...meta, duration: 20, sounds }, elements: [{ id: 'music', type: 'text' as const, props: { text: 'x' } }] };
+  const { doc } = migrateDoc(v2 as DocV1);
+  assert.equal(doc.meta?.sounds, undefined);
+  assert.deepEqual(doc.elements!.slice(1), [
+    { id: 'music-2', type: 'audio', end: 15, props: { src: '/media/music.mp3', volume: 0.6, fadeIn: 0.2, fadeOut: 1.5 } },
+    { id: 'hit', type: 'audio', start: 2.5, props: { src: 'media/hit.wav', in: 0.1 } },
+  ]);
+  assert.ok(v2.meta.sounds, 'the input is not changed');
+  // compiled, the track is what the render mixed before (a sound without dur now plays to the composition's end)
+  assert.deepEqual(compile(doc, {}).meta.sounds, [
+    { src: '/media/music.mp3', at: 0, dur: 15, volume: 0.6, fadeIn: 0.2, fadeOut: 1.5 },
+    { src: 'media/hit.wav', at: 2.5, dur: 17.5, in: 0.1 },
+  ]);
+  // and an audio element draws nothing
+  assert.deepEqual(
+    compile(doc, {}).groups[0]!.layers.map((l) => l.id),
+    ['music'],
+  );
+});
