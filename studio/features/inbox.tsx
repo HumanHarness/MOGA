@@ -29,6 +29,7 @@ import {
   Verdict,
 } from './review';
 import { chipText, CompareControls, comparing, target, units } from './compare';
+import { locked } from './beta';
 import { when } from './history';
 import { t as tr } from 'nsh/i18n';
 import { onScope, perScope, scoped, scopeEffect } from '../scope';
@@ -58,9 +59,11 @@ export function openBatch(b: Batch) {
 
 /** In the preview's toolbar: how many elements wait for a look; it shows or hides the panel. */
 export function ReviewChip() {
-  // asked again whenever the server changes: the first ask can go out before the saved server is read, and fail
+  // asked again whenever the server changes: the first ask can go out before the saved server is read, and fail.
+  // Not over the beta lock: the list is the slowest thing the Studio asks for on opening, and the invite code goes first
   effect(() => {
     server();
+    if (locked()) return;
     void loadPending();
   });
   return (

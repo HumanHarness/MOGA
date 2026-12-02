@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.png">
-    <img alt="MOGA. Human taste, turned into lint. Agents make the motion graphics. You just say what's off." src="docs/readme/banner-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/banner-dark.png">
+    <img alt="MOGA. Human taste, turned into lint. Agents make the motion graphics. You just say what's off." src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/banner-light.png" width="100%">
   </picture>
 </p>
 
@@ -15,13 +15,13 @@
   <a href="https://app.trymoga.app">Try it in your browser</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
-  <a href="docs/taste.md">How taste works</a> ·
+  <a href="https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md">How taste works</a> ·
   <a href="#community">Community</a> ·
-  <a href="README.zh-CN.md">中文</a>
+  <a href="https://github.com/HumanHarness/MOGA/blob/main/README.zh-CN.md">中文</a>
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4e5e8c"></a>
+  <a href="https://github.com/HumanHarness/MOGA/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4e5e8c"></a>
   <img alt="Runs headless" src="https://img.shields.io/badge/runs-headless-4e5e8c">
   <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-4e5e8c">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-4e5e8c">
@@ -53,118 +53,118 @@ Each one as a motion sketch; open "In the real Studio" for the same thing as it 
 
 ### Direct an agent in chat
 
-<img src="docs/readme/features/chat-en.webp" alt="Direct an agent in chat" width="100%">
+![Direct an agent in chat](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-en.webp)
 
 Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
 
 <details><summary>In the real Studio</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-en-dark.webp">
-  <img src="docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
 </picture>
 
 </details>
 
 ### Circle what is off
 
-<img src="docs/readme/features/circle-en.webp" alt="Circle what is off" width="100%">
+![Circle what is off](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-en.webp)
 
 Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
 
 <details><summary>In the real Studio</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-en-dark.webp">
-  <img src="docs/readme/studio/circle-en-light.webp" alt="" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-light.webp" alt="" width="100%">
 </picture>
 
 </details>
 
 ### Good or bad, with one line of why
 
-<img src="docs/readme/features/feedback-en.webp" alt="Good or bad, with one line of why" width="100%">
+![Good or bad, with one line of why](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp)
 
 Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
 
 <details><summary>In the real Studio</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-en-dark.webp">
-  <img src="docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
 </picture>
 
 </details>
 
 ### Compare before and after
 
-<img src="docs/readme/features/compare-en.webp" alt="Compare before and after" width="100%">
+![Compare before and after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-en.webp)
 
 See what a change did, side by side, before you keep it.
 
 <details><summary>In the real Studio</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-en-dark.webp">
-  <img src="docs/readme/studio/compare-en-light.webp" alt="" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-light.webp" alt="" width="100%">
 </picture>
 
 </details>
 
 ### Turn a feeling into a rule
 
-<img src="docs/readme/features/rule-en.webp" alt="Turn a feeling into a rule" width="100%">
+![Turn a feeling into a rule](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-en.webp)
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
 <details><summary>In the real Studio</summary>
 
-<img src="docs/readme/taste-en.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
 </details>
 
 ### Checked on every video after
 
-<img src="docs/readme/features/lint-en.webp" alt="Checked on every video after" width="100%">
+![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
 
 The rule lints every composition in the project and points at the one that breaks it.
 
 <details><summary>In the real Studio</summary>
 
-<img src="docs/readme/agents-en.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
 
 </details>
 
 ### The agent reviews its own work
 
-<img src="docs/readme/features/review-en.webp" alt="The agent reviews its own work" width="100%">
+![The agent reviews its own work](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-en.webp)
 
 An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
 
 <details><summary>In the real Studio</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-en-dark.webp">
-  <img src="docs/readme/studio/review-en-light.webp" alt="" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-light.webp" alt="" width="100%">
 </picture>
 
 </details>
 
 ## An agent makes the video
 
-<p align="center"><img src="docs/readme/agents-en.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
+![Claude Code drives MOGA: find footage, import it, write the composition, lint, render](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
 
 Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
 
 ## You say what's off, once
 
-<p align="center"><img src="docs/readme/taste-en.gif" alt="A bad note becomes the rule calm-cards, and lint catches the same problem in another video" width="100%"></p>
+![A bad note becomes the rule calm-cards, and lint catches the same problem in another video](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
-A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](docs/taste.md)
+A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
 ## What it makes
 
-<p align="center"><img src="docs/readme/opener-en.webp" alt="A promo opener rendered by MOGA from real footage and music" width="100%"></p>
+![A promo opener rendered by MOGA from real footage and music](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-en.webp)
 
 This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
 
@@ -186,8 +186,8 @@ The Studio is where a person watches and judges. Play the video, circle a part o
 Chat with the agent on the left; the preview and the timeline on the right. What the agent changed in a reply waits for your OK.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-en-dark.webp">
-  <img src="docs/readme/studio/workspace-en-light.webp" alt="The workspace" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/workspace-en-light.webp" alt="The workspace" width="100%">
 </picture>
 
 ### Ways to begin
@@ -195,8 +195,8 @@ Chat with the agent on the left; the preview and the timeline on the right. What
 A new conversation offers starting points: a web page, your own footage, a reference video, the sample project or the guided tour.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/starters-en-dark.webp">
-  <img src="docs/readme/studio/starters-en-light.webp" alt="Ways to begin" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/starters-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/starters-en-light.webp" alt="Ways to begin" width="100%">
 </picture>
 
 ### Every conversation
@@ -204,8 +204,8 @@ A new conversation offers starting points: a web page, your own footage, a refer
 All conversations in the project, searchable, with what each one is doing.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/sessions-en-dark.webp">
-  <img src="docs/readme/studio/sessions-en-light.webp" alt="Every conversation" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/sessions-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/sessions-en-light.webp" alt="Every conversation" width="100%">
 </picture>
 
 ### @ anything
@@ -213,8 +213,8 @@ All conversations in the project, searchable, with what each one is doing.
 Type @ to bring in what is on screen, open tabs, feedback, assets, code or skills; each goes along as a chip.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/mention-en-dark.webp">
-  <img src="docs/readme/studio/mention-en-light.webp" alt="@ anything" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/mention-en-light.webp" alt="@ anything" width="100%">
 </picture>
 
 ### Pick an element on the frame
@@ -222,8 +222,8 @@ Type @ to bring in what is on screen, open tabs, feedback, assets, code or skill
 Click the preview to pick an element: its path, its stretch on the timeline and its actions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/pick-en-dark.webp">
-  <img src="docs/readme/studio/pick-en-light.webp" alt="Pick an element on the frame" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/pick-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/pick-en-light.webp" alt="Pick an element on the frame" width="100%">
 </picture>
 
 ### Circle a region
@@ -231,8 +231,8 @@ Click the preview to pick an element: its path, its stretch on the timeline and 
 Drag a box on the frame to talk about exactly that part.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-en-dark.webp">
-  <img src="docs/readme/studio/circle-en-light.webp" alt="Circle a region" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/circle-en-light.webp" alt="Circle a region" width="100%">
 </picture>
 
 ### Good or bad, with one line of why
@@ -240,8 +240,8 @@ Drag a box on the frame to talk about exactly that part.
 A bad mark becomes a regression case lint runs every time; a good one becomes a reusable example. Score it on your rating dimensions.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-en-dark.webp">
-  <img src="docs/readme/studio/feedback-en-light.webp" alt="Good or bad, with one line of why" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/feedback-en-light.webp" alt="Good or bad, with one line of why" width="100%">
 </picture>
 
 ### Look at one element alone
@@ -249,8 +249,8 @@ A bad mark becomes a regression case lint runs every time; a good one becomes a 
 Solo the picked element to judge it without the rest of the frame.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/solo-en-dark.webp">
-  <img src="docs/readme/studio/solo-en-light.webp" alt="Look at one element alone" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/solo-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/solo-en-light.webp" alt="Look at one element alone" width="100%">
 </picture>
 
 ### Comments on the timeline
@@ -258,8 +258,8 @@ Solo the picked element to judge it without the rest of the frame.
 Comments from people and the AI reviewer sit on their own lane; overlapping ones gather, and each opens on the frame it is about.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-timeline-en-dark.webp">
-  <img src="docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the timeline" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-timeline-en-light.webp" alt="Comments on the timeline" width="100%">
 </picture>
 
 ### Assets on their own tab
@@ -267,8 +267,8 @@ Comments from people and the AI reviewer sit on their own lane; overlapping ones
 Open an asset next to the composition and play it on its own.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/asset-tab-en-dark.webp">
-  <img src="docs/readme/studio/asset-tab-en-light.webp" alt="Assets on their own tab" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/asset-tab-en-light.webp" alt="Assets on their own tab" width="100%">
 </picture>
 
 ### Frame size and rate
@@ -276,8 +276,8 @@ Open an asset next to the composition and play it on its own.
 Landscape, portrait, square or 4K, at any frame rate; undo puts it back.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/format-en-dark.webp">
-  <img src="docs/readme/studio/format-en-light.webp" alt="Frame size and rate" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/format-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/format-en-light.webp" alt="Frame size and rate" width="100%">
 </picture>
 
 ### Accept or reject each change
@@ -285,8 +285,8 @@ Landscape, portrait, square or 4K, at any frame rate; undo puts it back.
 Reject a change with a reason and the agent redoes it from that note; everything else stays.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-en-dark.webp">
-  <img src="docs/readme/studio/review-en-light.webp" alt="Accept or reject each change" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/review-en-light.webp" alt="Accept or reject each change" width="100%">
 </picture>
 
 ### Compare before and after
@@ -294,8 +294,8 @@ Reject a change with a reason and the agent redoes it from that note; everything
 Side by side, at the same moment or aligned by entrance, the whole frame or the element alone.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-en-dark.webp">
-  <img src="docs/readme/studio/compare-en-light.webp" alt="Compare before and after" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-en-light.webp" alt="Compare before and after" width="100%">
 </picture>
 
 ### Wipe and onion skin
@@ -303,8 +303,8 @@ Side by side, at the same moment or aligned by entrance, the whole frame or the 
 Drag a line across both versions, or lay the old one over the new.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-wipe-en-dark.webp">
-  <img src="docs/readme/studio/compare-wipe-en-light.webp" alt="Wipe and onion skin" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-wipe-en-light.webp" alt="Wipe and onion skin" width="100%">
 </picture>
 
 ### Compare a whole step
@@ -312,8 +312,8 @@ Drag a line across both versions, or lay the old one over the new.
 From the history, a whole step of agent changes before and after: both versions whole, each at its own length, with where the changes lie marked on the timeline.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-step-en-dark.webp">
-  <img src="docs/readme/studio/compare-step-en-light.webp" alt="Compare a whole step" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/compare-step-en-light.webp" alt="Compare a whole step" width="100%">
 </picture>
 
 ### Library
@@ -321,8 +321,8 @@ From the history, a whole step of agent changes before and after: both versions 
 Compositions, assets, references and skills, with their good and bad marks, across every project.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-en-dark.webp">
-  <img src="docs/readme/studio/library-en-light.webp" alt="Library" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-en-light.webp" alt="Library" width="100%">
 </picture>
 
 ### Media
@@ -330,8 +330,8 @@ Compositions, assets, references and skills, with their good and bad marks, acro
 Video, pictures, audio, subtitles, code and websites brought into the project.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/library-media-en-dark.webp">
-  <img src="docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/library-media-en-light.webp" alt="Media" width="100%">
 </picture>
 
 ### Feedback
@@ -339,8 +339,8 @@ Video, pictures, audio, subtitles, code and websites brought into the project.
 Every comment and every good or bad mark in one list: search it, filter it, resolve it, or turn a bad example into a lint rule.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/comments-en-dark.webp">
-  <img src="docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/comments-en-light.webp" alt="Feedback" width="100%">
 </picture>
 
 ### History
@@ -348,8 +348,8 @@ Every comment and every good or bad mark in one list: search it, filter it, reso
 Every change is a version: who made it, what it touched, compare it, restore it, or go back to before it.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/history-en-dark.webp">
-  <img src="docs/readme/studio/history-en-light.webp" alt="History" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/history-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/history-en-light.webp" alt="History" width="100%">
 </picture>
 
 ### Projects
@@ -357,8 +357,8 @@ Every change is a version: who made it, what it touched, compare it, restore it,
 Switch projects in this window; projects in synced folders show up without opening them first.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/projects-en-dark.webp">
-  <img src="docs/readme/studio/projects-en-light.webp" alt="Projects" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/projects-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/projects-en-light.webp" alt="Projects" width="100%">
 </picture>
 
 ### Appearance
@@ -366,8 +366,8 @@ Switch projects in this window; projects in synced folders show up without openi
 Light or dark, and an M3 Expressive theme colour in three styles.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-en-dark.webp">
-  <img src="docs/readme/studio/settings-en-light.webp" alt="Appearance" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-en-light.webp" alt="Appearance" width="100%">
 </picture>
 
 ### Language and updates
@@ -375,8 +375,8 @@ Light or dark, and an M3 Expressive theme colour in three styles.
 MOGA Studio in English or Chinese (or following your device), the language of the preview, the onboarding and updates.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-general-en-dark.webp">
-  <img src="docs/readme/studio/settings-general-en-light.webp" alt="Language and updates" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-general-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-general-en-light.webp" alt="Language and updates" width="100%">
 </picture>
 
 ### Agents
@@ -384,8 +384,8 @@ MOGA Studio in English or Chinese (or following your device), the language of th
 Claude Code and Codex on your own subscription, DeepSeek on an OpenCode Go API key.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-agent-en-dark.webp">
-  <img src="docs/readme/studio/settings-agent-en-light.webp" alt="Agents" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-agent-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-agent-en-light.webp" alt="Agents" width="100%">
 </picture>
 
 ### Models
@@ -393,8 +393,8 @@ Claude Code and Codex on your own subscription, DeepSeek on an OpenCode Go API k
 Pick a model, not a product: Claude Code's and Codex's by your login, and every model of each service you have a key for.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/models-en-dark.webp">
-  <img src="docs/readme/studio/models-en-light.webp" alt="Models" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/models-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/models-en-light.webp" alt="Models" width="100%">
 </picture>
 
 ### Shortcuts
@@ -402,8 +402,8 @@ Pick a model, not a product: Claude Code's and Codex's by your login, and every 
 Every shortcut, and your own keys for any of them.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-keys-en-dark.webp">
-  <img src="docs/readme/studio/settings-keys-en-light.webp" alt="Shortcuts" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-keys-en-light.webp" alt="Shortcuts" width="100%">
 </picture>
 
 ### Rating dimensions
@@ -411,8 +411,8 @@ Every shortcut, and your own keys for any of them.
 The dimensions every good or bad mark is scored on, shared by the whole library.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-rating-en-dark.webp">
-  <img src="docs/readme/studio/settings-rating-en-light.webp" alt="Rating dimensions" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-rating-en-light.webp" alt="Rating dimensions" width="100%">
 </picture>
 
 ### Panels
@@ -420,8 +420,8 @@ The dimensions every good or bad mark is scored on, shared by the whole library.
 Show, hide and rearrange panels; a plugin panel with the same name replaces the built-in one.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-panels-en-dark.webp">
-  <img src="docs/readme/studio/settings-panels-en-light.webp" alt="Panels" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-panels-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/settings-panels-en-light.webp" alt="Panels" width="100%">
 </picture>
 
 ### Diagnostics
@@ -429,8 +429,8 @@ Show, hide and rearrange panels; a plugin panel with the same name replaces the 
 Every operation and agent step is logged; errors carry a reference, and one button exports the logs for a bug report.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/diagnostics-en-dark.webp">
-  <img src="docs/readme/studio/diagnostics-en-light.webp" alt="Diagnostics" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/diagnostics-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/diagnostics-en-light.webp" alt="Diagnostics" width="100%">
 </picture>
 
 ### Onboarding
@@ -438,8 +438,8 @@ Every operation and agent step is logged; errors carry a reference, and one butt
 Six small tasks: the pointer does each one in the real Studio first, then it is your turn.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/guide-en-dark.webp">
-  <img src="docs/readme/studio/guide-en-light.webp" alt="Onboarding" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/guide-en-dark.webp">
+  <img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/studio/guide-en-light.webp" alt="Onboarding" width="100%">
 </picture>
 
 ## Quick start
@@ -476,6 +476,17 @@ Working in this repo, its `.mcp.json` already registers `moga mcp`, so Claude Co
 
 One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.
 
+Or run it in Docker, with Chromium and ffmpeg included:
+
+```bash
+docker build -t moga https://github.com/HumanHarness/MOGA.git
+claude mcp add moga -s user -- docker run -i --rm -v moga-projects:/root/.moga moga
+```
+
+MOGA is listed on Glama, where you can browse its tools and check its quality score:
+
+<a href="https://glama.ai/mcp/servers/HumanHarness/MOGA"><img width="380" height="200" src="https://glama.ai/mcp/servers/HumanHarness/MOGA/badges/card.svg" alt="MOGA MCP server on Glama" /></a>
+
 ## Project layout
 
 ```
@@ -489,7 +500,7 @@ golden/                   reference frames for CI
 
 ## Contributing
 
-MOGA is built with [axiomatic design](docs/design.md): every feature starts as a functional requirement in `design/axioms.json`, and `pnpm lint` keeps the dependency matrix triangular. Each level may depend only on lower ones. Read [AGENTS.md](AGENTS.md) before changing code; agents and people follow the same rules.
+MOGA is built with [axiomatic design](https://github.com/HumanHarness/MOGA/blob/main/docs/design.md): every feature starts as a functional requirement in `design/axioms.json`, and `pnpm lint` keeps the dependency matrix triangular. Each level may depend only on lower ones. Read [AGENTS.md](https://github.com/HumanHarness/MOGA/blob/main/AGENTS.md) before changing code; agents and people follow the same rules.
 
 | Level | Design parameter     | Paths                                                                                                  |
 | ----- | -------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -516,4 +527,4 @@ pnpm check        # before pushing: also render tests, scene CI and the headless
 
 ## License
 
-[MIT](LICENSE). Made by [HumanHarness](https://github.com/humanharness).
+[MIT](https://github.com/HumanHarness/MOGA/blob/main/LICENSE). Made by [HumanHarness](https://github.com/humanharness).

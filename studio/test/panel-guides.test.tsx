@@ -1,5 +1,5 @@
-// Every panel's own guide: hovering the panel's tab fades in an ⓘ beside it, and pressing it plays the guide on the
-// real panel. The library's demo rows show only while the guide plays and are never saved.
+// Every panel's own guide: right-clicking the panel's tab offers it in a menu, and choosing it plays the guide on the
+// real panel; a panel too short for what is pointed at scrolls it into view, and the lit place stays inside the panel. The library's demo rows show only while the guide plays and are never saved.
 // Against `moga serve` on its default port with the demo project (scripts/studio-seed.ts).
 // nsh test --target web test/panel-guides.test.tsx
 import { expect, open, test } from 'nsh/test';
@@ -26,14 +26,16 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a wheel beat: its label names the wheel (滚轮)
     const wheel = () => app.texts().some((t) => t.includes('滚轮'));
 
-    // the library: no ⓘ until the pointer is over its tab
+    // the library: no ⓘ beside its tab, even with the pointer over it; the guide is in its right-click menu
     await app.press('id:rail-library');
     await app.waitFor('id:library-drop', { timeout: 10000 });
-    expect(app.count('id:panel-guide-library')).toBe(0);
     await app.hover('id:handle-library');
+    await app.wait(400);
+    expect(app.count('id:panel-guide-library')).toBe(0);
+    await app.rightClick('id:handle-library');
     await app.waitFor('id:panel-guide-library', { timeout: 3000 });
     await app.wait(400);
-    await shot('1-hover-info');
+    await shot('1-menu');
 
     await app.press('id:panel-guide-library');
     // the demo rows come in and the search is typed
@@ -55,8 +57,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.value('id:browse-search') ?? '').toBe('');
 
     // the timeline: a pinch, drawn as two fingertips, zooms the lanes
-    await app.hover('id:handle-timeline');
-    await app.press('id:panel-guide-timeline');
+    await play(app, 'timeline');
     await app.waitFor('id:guide-fingers', { timeout: 30000 });
     await app.wait(900);
     await shot('5-timeline-pinch');
@@ -68,8 +69,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:guide-finish');
 
     // the preview: two fingers sideways run through the film
-    await app.hover('id:handle-preview');
-    await app.press('id:panel-guide-preview');
+    await play(app, 'preview');
     await app.waitFor('id:guide-fingers', { timeout: 20000 });
     await app.wait(900);
     await shot('6-preview-swipe');
@@ -81,10 +81,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:guide-finish');
   }, 240000);
 
-/** Opens a panel from the rail (unless it shows), hovers its tab and plays its guide. */
+/** Opens a panel from the rail (unless it shows), right-clicks its tab and plays its guide from the menu. */
 async function play(app: Awaited<ReturnType<typeof open>>, id: string) {
   if (!app.count(`id:handle-${id}`)) await app.press(`id:rail-${id}`);
-  await app.hover(`id:handle-${id}`);
+  await app.rightClick(`id:handle-${id}`);
   await app.waitFor(`id:panel-guide-${id}`, { timeout: 3000 });
   await app.press(`id:panel-guide-${id}`);
 }
@@ -144,3 +144,52 @@ for (const colorScheme of ['light', 'dark'] as const)
     await finish();
     expect(app.count('id:export-row--1')).toBe(0);
   }, 300000);
+
+// A short panel: the library dragged above the chat, half a short window high, too short for its rows. Each row the
+// guide points at is scrolled into view, and the lit place and the pointer stay inside the library, never over the
+// chat below it.
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`a short panel's guide stays inside it (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1280,
+      height: 600,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:rail-library', { timeout: 20000 });
+    await app.wait(1000);
+    const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
+    if (!app.count('id:handle-library')) await app.press('id:rail-library');
+    // its tab dragged to the top of its own place: the library above, the chat below it
+    const h = app.layout('id:handle-library');
+    await app.drag('id:handle-library', { x: 0, y: 100 - (h.y + h.height / 2) });
+    await app.wait(800);
+    const lib = app.layout('id:panel-library');
+    expect(lib.height < 300).toBe(true);
+    await play(app, 'library');
+    // the lit place, each time it shows, is inside the library (its ring reaches PAD past the place)
+    const PAD = 6;
+    let checked = 0;
+    let shotTaken = false;
+    while (!app.count('id:guide-finish')) {
+      // a step's lit place may come and go between two looks: only a pair seen together counts
+      const s = app.count('id:guide-spot') ? app.layout('id:guide-spot') : null;
+      const p = app.count('id:panel-library') ? app.layout('id:panel-library') : null;
+      if (s && p) {
+        expect(s.y >= p.y - PAD && s.y + s.height <= p.y + p.height + PAD).toBe(true);
+        expect(s.x >= p.x - PAD && s.x + s.width <= p.x + p.width + PAD).toBe(true);
+        checked++;
+        // Shift-click on the second row, which lay past the library's end
+        if (!shotTaken && app.texts().includes('Shift + 点击')) {
+          await app.wait(300);
+          await shot('15-short-library-pick');
+          shotTaken = true;
+        }
+      }
+      await app.wait(150);
+    }
+    expect(checked > 10).toBe(true);
+    await app.press('id:guide-finish');
+  }, 240000);

@@ -13,6 +13,7 @@ import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
 import { apiTurn, type Tool, type Tools } from './api-chat.ts';
+import { LINT_ROUNDS, lintReport, touch, type Touched } from './endlint.ts';
 import { fileTools, joinTools } from './files.ts';
 import { active, listModels, readProviders } from './providers.ts';
 import { fromClaudeCode, fromCodex } from '../ops/usage.ts';
@@ -41,9 +42,17 @@ export type Engine = {
 };
 
 // --by: the commits the agent makes say which conversation turn made them
-const mcpCommand = (i: TurnInput) => ({
+// --lint end: every engine lints a turn once at its end (endlint.ts), so edits answer without it
+const mcpCommand = (i: TurnInput, lintAtEnd = true) => ({
   command: process.execPath,
-  args: [path.join(i.repo, CLI), 'mcp', '--project', i.projectDir, ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : [])],
+  args: [
+    path.join(i.repo, CLI),
+    'mcp',
+    '--project',
+    i.projectDir,
+    ...(i.turn ? ['--by', `${i.conversation}:${i.turn}`] : []),
+    ...(lintAtEnd ? ['--lint', 'end'] : []),
+  ],
 });
 const onPath = (bin: string) => {
   try {
@@ -216,67 +225,68 @@ const claude: Engine = {
     return (await this.catalog!()).models;
   },
   catalog: () => (claudeCatalog ??= cached(claudeAsk))(),
-  async turn(i, on) {
-    const sdk = await import('@anthropic-ai/claude-agent-sdk');
-    const abort = new AbortController();
-    i.signal?.addEventListener('abort', () => abort.abort(), { once: true });
-    const q = sdk.query({
-      prompt: i.prompt,
-      options: {
-        ...claudeExecutable(),
-        cwd: i.projectDir,
-        abortController: abort,
-        ...(i.session ? { resume: i.session } : {}),
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: i.system },
-        mcpServers: { moga: { type: 'stdio', ...mcpCommand(i) } },
-        // Claude Code as the person runs it: their settings and allow lists, every tool; MOGA's own allowed besides
-        settingSources: ['user', 'project', 'local'],
-        ...(i.model ? { model: i.model } : {}),
-        allowedTools: ['mcp__moga'],
-        // the product's codebases are part of the workspace: reading its components and tokens needs no question
-        ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
-        permissionMode: 'default',
-        // what their settings would ask them about, asked in the conversation
-        canUseTool: async (tool, input) =>
-          (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
-            ? { behavior: 'allow' as const, updatedInput: input }
-            : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' },
-      },
-    });
-    let text = '';
-    let session: string | undefined;
-    let model: string | undefined;
-    const tools: ToolCall[] = [];
-    for await (const m of q) {
-      const msg = rec(m);
-      if (msg.type === 'system' && msg.subtype === 'init') {
-        session = msg.session_id;
-        model = msg.model;
-      }
-      if (msg.type === 'assistant')
-        for (const b of rec(msg.message).content ?? []) {
-          if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
-          if (b.type === 'text' && b.text) {
-            text += (text ? '\n\n' : '') + b.text;
-            on({ kind: 'text', text: b.text });
-          }
-          if (b.type === 'tool_use') {
-            const call = { name: String(b.name).replace(/^mcp__moga__/, ''), input: b.input };
-            tools.push(call);
-            on({ kind: 'tool', call });
-          }
-        }
-      if (msg.type === 'result') {
-        session = msg.session_id ?? session;
-        // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
-        for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
-        if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
-        if (!text && msg.result) text = msg.result;
-      }
-    }
-    return { text, session, tools, model };
-  },
+  turn: (i, on) => lintedTurn(claudeTurn, i, on),
 };
+async function claudeTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
+  const sdk = await import('@anthropic-ai/claude-agent-sdk');
+  const abort = new AbortController();
+  i.signal?.addEventListener('abort', () => abort.abort(), { once: true });
+  const q = sdk.query({
+    prompt: i.prompt,
+    options: {
+      ...claudeExecutable(),
+      cwd: i.projectDir,
+      abortController: abort,
+      ...(i.session ? { resume: i.session } : {}),
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: i.system },
+      mcpServers: { moga: { type: 'stdio', ...mcpCommand(i) } },
+      // Claude Code as the person runs it: their settings and allow lists, every tool; MOGA's own allowed besides
+      settingSources: ['user', 'project', 'local'],
+      ...(i.model ? { model: i.model } : {}),
+      allowedTools: ['mcp__moga'],
+      // the product's codebases are part of the workspace: reading its components and tokens needs no question
+      ...(i.dirs?.length ? { additionalDirectories: i.dirs } : {}),
+      permissionMode: 'default',
+      // what their settings would ask them about, asked in the conversation
+      canUseTool: async (tool, input) =>
+        (await (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)))
+          ? { behavior: 'allow' as const, updatedInput: input }
+          : { behavior: 'deny' as const, message: 'The person said no to this in MOGA.' },
+    },
+  });
+  let text = '';
+  let session: string | undefined;
+  let model: string | undefined;
+  const tools: ToolCall[] = [];
+  for await (const m of q) {
+    const msg = rec(m);
+    if (msg.type === 'system' && msg.subtype === 'init') {
+      session = msg.session_id;
+      model = msg.model;
+    }
+    if (msg.type === 'assistant')
+      for (const b of rec(msg.message).content ?? []) {
+        if (b.type === 'thinking' && b.thinking) on({ kind: 'thinking', text: b.thinking });
+        if (b.type === 'text' && b.text) {
+          text += (text ? '\n\n' : '') + b.text;
+          on({ kind: 'text', text: b.text });
+        }
+        if (b.type === 'tool_use') {
+          const call = { name: String(b.name).replace(/^mcp__moga__/, ''), input: b.input };
+          tools.push(call);
+          on({ kind: 'tool', call });
+        }
+      }
+    if (msg.type === 'result') {
+      session = msg.session_id ?? session;
+      // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
+      for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
+      if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
+      if (!text && msg.result) text = msg.result;
+    }
+  }
+  return { text, session, tools, model };
+}
 
 // ---------------------------------------------------------------- Codex, JSON-RPC over stdio
 const codex: Engine = {
@@ -287,100 +297,101 @@ const codex: Engine = {
     return (await this.catalog!()).models;
   },
   catalog: () => (codexCatalog ??= cached(codexAsk))(),
-  turn(i, on) {
-    const mcp = mcpCommand(i);
-    const child: ChildProcess = spawn(
-      'codex',
-      ['app-server', '-c', `mcp_servers.moga.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.moga.args=${JSON.stringify(mcp.args)}`],
-      { cwd: i.projectDir, stdio: ['pipe', 'pipe', 'pipe'] },
-    );
-    let next = 1;
-    const pending = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
-    const send = (m: unknown) => child.stdin!.write(JSON.stringify(m) + '\n');
-    const request = (method: string, params: unknown) =>
-      new Promise<any>((ok, fail) => {
-        const id = next++;
-        pending.set(id, { ok, fail });
-        send({ id, method, params });
-      });
-    let stderr = '';
-    child.stderr!.on('data', (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
-    return new Promise<TurnResult>((resolve, reject) => {
-      let text = '';
-      let thread = i.session;
-      let model = i.model;
-      const tools: ToolCall[] = [];
-      const done = (err?: Error) => {
-        child.kill('SIGTERM');
-        if (err) reject(err);
-        else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
-      };
-      child.on('error', (e) => done(new Error(`Codex: ${e.message}`)));
-      child.on('exit', (code) => pending.size && done(new Error(`Codex exited (${code}): ${stderr.trim()}`)));
-      i.signal?.addEventListener('abort', () => done(new Error('stopped')), { once: true });
-      readline.createInterface({ input: child.stdout! }).on('line', (line) => {
-        let m: Record<string, any>;
-        try {
-          m = JSON.parse(line);
-        } catch {
-          return;
-        }
-        if (m.id !== undefined && pending.has(m.id)) {
-          const p = pending.get(m.id)!;
-          pending.delete(m.id);
-          return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
-        }
-        // the server asks before running something its policy does not allow: MOGA's tools go ahead; the rest is the person's call
-        if (m.id !== undefined && m.method) {
-          const q = rec(m.params);
-          if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
-          const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
-          const input = q.command ?? q.changes ?? q;
-          void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
-            send({ id: m.id, result: { decision: yes ? 'accept' : 'decline' } }),
-          );
-          return;
-        }
-        const params = rec(m.params);
-        // each model response's tokens, as Codex counts them
-        if (m.method === 'thread/tokenUsage/updated') {
-          const usage = fromCodex(model ?? 'codex', rec(params.tokenUsage).last);
-          if (usage) on({ kind: 'usage', usage, billing: codexBilling });
-        }
-        if (m.method === 'item/completed') {
-          const item = rec(params.item);
-          if (item.type === 'reasoning') {
-            const said = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])].join('\n\n');
-            if (said) on({ kind: 'thinking', text: said });
-          }
-          if (item.type === 'agentMessage' && item.text) {
-            text += (text ? '\n\n' : '') + item.text;
-            on({ kind: 'text', text: item.text });
-          }
-          if (item.type === 'mcpToolCall') {
-            const call = { name: String(item.tool), input: item.arguments, ok: item.status === 'completed' };
-            tools.push(call);
-            on({ kind: 'tool', call });
-          }
-        }
-        if (m.method === 'turn/completed') {
-          const turn = rec(params.turn);
-          done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
-        }
-      });
-      (async () => {
-        await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
-        send({ method: 'initialized' });
-        // the person's own approval policy and sandbox (their Codex config), not MOGA's
-        const common = { cwd: i.projectDir, developerInstructions: i.system };
-        const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
-        thread = rec(r.thread).id ?? thread;
-        model ??= typeof r.model === 'string' ? r.model : undefined;
-        await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }], ...(i.model ? { model: i.model } : {}) });
-      })().catch(done);
-    });
-  },
+  turn: (i, on) => lintedTurn(codexTurn, i, on),
 };
+function codexTurn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
+  const mcp = mcpCommand(i);
+  const child: ChildProcess = spawn(
+    'codex',
+    ['app-server', '-c', `mcp_servers.moga.command=${JSON.stringify(mcp.command)}`, '-c', `mcp_servers.moga.args=${JSON.stringify(mcp.args)}`],
+    { cwd: i.projectDir, stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  let next = 1;
+  const pending = new Map<number, { ok: (v: unknown) => void; fail: (e: Error) => void }>();
+  const send = (m: unknown) => child.stdin!.write(JSON.stringify(m) + '\n');
+  const request = (method: string, params: unknown) =>
+    new Promise<any>((ok, fail) => {
+      const id = next++;
+      pending.set(id, { ok, fail });
+      send({ id, method, params });
+    });
+  let stderr = '';
+  child.stderr!.on('data', (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
+  return new Promise<TurnResult>((resolve, reject) => {
+    let text = '';
+    let thread = i.session;
+    let model = i.model;
+    const tools: ToolCall[] = [];
+    const done = (err?: Error) => {
+      child.kill('SIGTERM');
+      if (err) reject(err);
+      else resolve({ text, session: thread, tools, ...(model ? { model } : {}) });
+    };
+    child.on('error', (e) => done(new Error(`Codex: ${e.message}`)));
+    child.on('exit', (code) => pending.size && done(new Error(`Codex exited (${code}): ${stderr.trim()}`)));
+    i.signal?.addEventListener('abort', () => done(new Error('stopped')), { once: true });
+    readline.createInterface({ input: child.stdout! }).on('line', (line) => {
+      let m: Record<string, any>;
+      try {
+        m = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (m.id !== undefined && pending.has(m.id)) {
+        const p = pending.get(m.id)!;
+        pending.delete(m.id);
+        return m.error ? p.fail(new Error(`Codex: ${m.error.message ?? JSON.stringify(m.error)}`)) : p.ok(m.result);
+      }
+      // the server asks before running something its policy does not allow: MOGA's tools go ahead; the rest is the person's call
+      if (m.id !== undefined && m.method) {
+        const q = rec(m.params);
+        if (m.method.includes('mcp')) return send({ id: m.id, result: { decision: 'accept' } });
+        const tool = m.method.includes('fileChange') || m.method.includes('applyPatch') ? 'Edit' : 'Bash';
+        const input = q.command ?? q.changes ?? q;
+        void (i.ask?.({ tool, input, title: describe(tool, input) }) ?? Promise.resolve(false)).then((yes) =>
+          send({ id: m.id, result: { decision: yes ? 'accept' : 'decline' } }),
+        );
+        return;
+      }
+      const params = rec(m.params);
+      // each model response's tokens, as Codex counts them
+      if (m.method === 'thread/tokenUsage/updated') {
+        const usage = fromCodex(model ?? 'codex', rec(params.tokenUsage).last);
+        if (usage) on({ kind: 'usage', usage, billing: codexBilling });
+      }
+      if (m.method === 'item/completed') {
+        const item = rec(params.item);
+        if (item.type === 'reasoning') {
+          const said = [...(Array.isArray(item.summary) ? item.summary : []), ...(Array.isArray(item.content) ? item.content : [])].join('\n\n');
+          if (said) on({ kind: 'thinking', text: said });
+        }
+        if (item.type === 'agentMessage' && item.text) {
+          text += (text ? '\n\n' : '') + item.text;
+          on({ kind: 'text', text: item.text });
+        }
+        if (item.type === 'mcpToolCall') {
+          const call = { name: String(item.tool), input: item.arguments, ok: item.status === 'completed' };
+          tools.push(call);
+          on({ kind: 'tool', call });
+        }
+      }
+      if (m.method === 'turn/completed') {
+        const turn = rec(params.turn);
+        done(turn.status === 'failed' ? new Error(`Codex: ${rec(turn.error).message ?? 'turn failed'}`) : undefined);
+      }
+    });
+    (async () => {
+      await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
+      send({ method: 'initialized' });
+      // the person's own approval policy and sandbox (their Codex config), not MOGA's
+      const common = { cwd: i.projectDir, developerInstructions: i.system };
+      const r = thread ? await request('thread/resume', { ...common, threadId: thread }) : await request('thread/start', { ...common, ephemeral: false });
+      thread = rec(r.thread).id ?? thread;
+      model ??= typeof r.model === 'string' ? r.model : undefined;
+      await request('turn/start', { threadId: thread, input: [{ type: 'text', text: i.prompt, text_elements: [] }], ...(i.model ? { model: i.model } : {}) });
+    })().catch(done);
+  });
+}
 
 // ---------------------------------------------------------------- DeepSeek on OpenCode Go, with a small MCP client
 class McpClient {
@@ -438,6 +449,39 @@ export function mcpTools(i: TurnInput): Tools {
     },
     close: () => mcp.close(),
   };
+}
+/** A Claude Code or Codex turn, then lint of what it changed (rendered, through MOGA's MCP server): errors on what it
+ * touched go back to the agent as a follow-up turn in the same session, up to LINT_ROUNDS times. */
+export async function lintedTurn(
+  run: (i: TurnInput, on: (e: TurnEvent) => void) => Promise<TurnResult>,
+  i: TurnInput,
+  on: (e: TurnEvent) => void,
+  lintTools: (i: TurnInput) => Tools = mcpTools,
+): Promise<TurnResult> {
+  let r = await run(i, on);
+  const all = { ...r, tools: [...r.tools] };
+  for (let round = 0; round < LINT_ROUNDS && !i.signal?.aborted; round++) {
+    const touched: Touched = new Map();
+    for (const t of r.tools) if (t.ok !== false) touch(touched, t.name, t.input);
+    if (!touched.size) break;
+    const tools = lintTools(i);
+    let found = '';
+    try {
+      await tools.list();
+      found = await lintReport((n, x) => tools.call(n, x), touched);
+    } catch {
+      // a check that cannot run leaves the turn as it is
+    } finally {
+      tools.close();
+    }
+    if (!found) break;
+    r = await run({ ...i, prompt: found, session: all.session ?? i.session }, on);
+    all.text = [all.text, r.text].filter(Boolean).join('\n\n');
+    all.tools.push(...r.tools);
+    all.session = r.session ?? all.session;
+    all.model = r.model ?? all.model;
+  }
+  return all;
 }
 // A DeepSeek conversation has no server-side session: Chats keeps it (chats/<id>.context) and passes it whole each turn.
 const deepseek: Engine = {

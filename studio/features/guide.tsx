@@ -5,7 +5,7 @@
 // lane's or the stage's responder, its drop brings a file in as a dropped one is. So everything that changes on screen
 // is the real thing. Then it is the person's turn: the guide lights the place and waits until the same kind of change
 // happens again. Plays ONBOARDING (guides.ts), on first launch, from Settings, or when an agent asks (show_in_studio);
-// a panel's own guide (panel-guides.ts) plays the same way from the ⓘ beside its tab, with no card before it.
+// a panel's own guide (panel-guides.ts) plays the same way from its tab's right-click menu, with no card before it.
 //
 // How the pointer moves (the feel of Screen Studio's smoothed cursor): a hand does not go in a straight line at a
 // constant speed. It follows a slight arc (a quadratic curve bowed by an eighth of the distance), on a minimum-jerk
@@ -16,11 +16,11 @@
 import { Animated, batch, createAnimatedValue, Easing, effect, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
-import { open, panelGuide } from '../panels';
+import { open, panelGuide, placeOf } from '../panels';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
 import { Enter } from '../ui/motion';
-import { windowSize } from '../ui/panel';
+import { refs, windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline, uiLocale } from '../store';
@@ -237,6 +237,62 @@ async function measure(id: string, tries = 40): Promise<Rect | null> {
   }
   return null;
 }
+const same = (a: Rect, b: Rect) => Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5;
+const inside = (r: Rect, c: Rect) => r.x >= c.x - 0.5 && r.y >= c.y - 0.5 && r.x + r.w <= c.x + c.w + 0.5 && r.y + r.h <= c.y + c.h + 0.5;
+const overlap = (r: Rect, c: Rect): Rect | null => {
+  const x = Math.max(r.x, c.x);
+  const y = Math.max(r.y, c.y);
+  const w = Math.min(r.x + r.w, c.x + c.w) - x;
+  const h = Math.min(r.y + r.h, c.y + c.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+};
+/** Less than this of a control showing, across or down, is not enough to point at. */
+const SLIVER = 8;
+/** Where the panel `id` is drawn: its whole place, header and body (a popped-out panel has none here). */
+async function placeRect(id: string | null | undefined): Promise<Rect | null> {
+  const key = id ? inG(() => placeOf(id))?.tabs[0] : undefined;
+  const ref = key ? refs(G()).bodies.get(key) : undefined;
+  const m = ref ? await Promise.race([ref.measure().catch(() => null), wait(300).then(() => null)]) : null;
+  return m && m.bounds.size.width > 0 ? { x: m.pagePosition.x, y: m.pagePosition.y, w: m.bounds.size.width, h: m.bounds.size.height } : null;
+}
+/** Measures the control `id` (at `r` a moment ago) again until it stops moving, at least `min` times. */
+async function settled(id: string, r: Rect, min = 0): Promise<Rect> {
+  for (let k = 0; k < 20; k++) {
+    await wait(reduceMotion() ? 16 : 60);
+    const m = await measure(id, 1);
+    if (!m) return r;
+    const still = same(m, r);
+    r = m;
+    if (still && k >= min) return r;
+  }
+  return r;
+}
+/** Where a control is (`r`) and the part of it that shows (`seen`). A control scrolled out of its panel, or past the
+ * end of a short one, is scrolled into view first (the scroll views around it, innermost first); what still does not
+ * fit is cut at its panel's edges, so the lit place and the pointer never land on a panel next to it. `panel`: the
+ * panel the control is in, when the guide knows it; a dialog's controls are over the panels and are not cut. */
+async function locate(id: string, panel?: string | null): Promise<{ r: Rect; seen: Rect } | null> {
+  let r = await measure(id);
+  if (!r) return null;
+  // what the last beat did may still be moving things (a bar for what is picked coming in above the rows)
+  r = await settled(id, r);
+  const { width, height } = windowSize.of(G())();
+  const dialog = layers.of(G())().length > 1;
+  // the panel the control is drawn in, else the one the step names
+  const mine = spots(G()).get(id)?.panel;
+  const own = dialog ? null : await placeRect(mine ?? panel);
+  const whole = { x: 0, y: 0, w: width, h: height };
+  if (!inside(r, own ?? whole)) {
+    const s = spots(G()).get(id);
+    s?.ref.reveal({ vertical: 'nearest', horizontal: 'nearest', animated: !reduceMotion() });
+    // the scroll eases there
+    r = await settled(id, r, 2);
+  }
+  // cut at the panel's edges: the one it is drawn in, or the step's if it is in that one at all (a guide's step may
+  // point at a control of another panel; revealing that one moves nothing, as it shows already)
+  const seen = overlap(r, own && (mine || overlap(r, own)) ? own : whole);
+  return seen && seen.w >= Math.min(SLIVER, r.w) && seen.h >= Math.min(SLIVER, r.h) ? { r, seen } : null;
+}
 const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const at = (r: Rect, f: [number, number]) => ({ x: r.x + r.w * f[0], y: r.y + r.h * f[1] });
 const point = (p: { x: number; y: number }, r: Rect): Point => ({
@@ -257,8 +313,11 @@ async function beat(b: Beat, t: number) {
   if (b.open) inG(() => open(b.open!));
   caption.set(b.say);
   const target = inG(() => resolve(b.do === 'drag' ? b.on : b.target));
-  const r = target ? await measure(target) : null;
+  const g = untracked(guide);
+  const found = target ? await locate(target, b.open ?? (g?.guide.panel ? g.guide.id : null)) : null;
   check(t);
+  // the part that shows: what is lit, and where the pointer goes
+  const r = found?.seen ?? null;
   box.set(r);
   if (target && !r && b.do !== 'wait') return;
   shown.set(true);
@@ -313,7 +372,8 @@ async function beat(b: Beat, t: number) {
     }
     case 'drag': {
       const via = inG(() => resolve(b.via)) ?? target!;
-      const vr = via === target ? r! : await measure(via);
+      // the handlers take points in the whole of what they cover, scrolled out of sight or not
+      const vr = via === target ? found!.r : await measure(via);
       const h = spots(G()).get(via)?.drag;
       if (!vr || !h) return;
       // across: fractions of what the handlers cover (a lane's body is the whole film); down: of the place pointed at
@@ -433,7 +493,8 @@ async function yours(t: number) {
   // the place is measured first, so the stepper and the caption come up where they stay (they ride high while it is
   // low) and their buttons do not jump away from a press
   const id = inG(() => resolve(y.target));
-  const r = id ? await measure(id) : null;
+  const g = untracked(guide);
+  const r = id ? ((await locate(id, y.open ?? (g?.guide.panel ? g.guide.id : null)))?.seen ?? null) : null;
   if (t !== token_ || !guide()) return;
   batch(() => {
     box.set(r);

@@ -166,7 +166,7 @@ export class Project {
   get(kind: 'compositions', name: string): Doc;
   get(kind: Kind, name: string): Asset | Doc {
     const f = this.file(kind, name);
-    if (!fs.existsSync(f)) throw new Error(`${kind === 'assets' ? 'asset' : 'composition'} "${name}" not found`);
+    if (!fs.existsSync(f)) throw new Error(this.missing(kind, name));
     const v = readJSON(f);
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
@@ -175,6 +175,22 @@ export class Project {
       return doc;
     }
     return v;
+  }
+  /** Why there is no such asset or composition, with what there is: a model often names a scene, or a layer, instead. */
+  private missing(kind: Kind, name: string): string {
+    const what = kind === 'assets' ? 'asset' : 'composition';
+    const there = this.list(kind);
+    const scene =
+      kind === 'compositions'
+        ? there.find((c) => {
+            try {
+              return (readJSON(this.file(kind, c)) as Doc).scenes?.some((s) => s.id === name);
+            } catch {
+              return false;
+            }
+          })
+        : undefined;
+    return `${what} "${name}" not found${scene ? `; "${name}" is a scene of composition "${scene}" (pass composition "${scene}", scene "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
@@ -301,8 +317,23 @@ export class Project {
   }
 }
 
-// RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits.
+// RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
+// its id instead of its index (/scenes/team/layers/card1/props/x): what a person points at, and what layers_at answers.
 export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
+const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
+/** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */
+function step(list: unknown[], k: string): number {
+  if (/^\d+$/.test(k)) return Number(k);
+  return list.findIndex((v) => idOf(v) === k);
+}
+/** Why a step of a patch path is not there, with what is. */
+function missing(path: string, at: string[], k: string, parent: unknown): Error {
+  const where = '/' + at.join('/');
+  const there = Array.isArray(parent) ? parent.map((v, n) => idOf(v) ?? String(n)) : parent && typeof parent === 'object' ? Object.keys(parent) : [];
+  return new Error(
+    `patch path ${path} does not exist: nothing at "${k}" under ${where === '/' ? 'the top' : where}${there.length ? ` (there: ${there.slice(0, 30).join(', ')}${there.length > 30 ? ', …' : ''})` : ''}`,
+  );
+}
 export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
   const out = structuredClone(doc);
   for (const op of ops) {
@@ -313,20 +344,26 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
     const last = keys.pop() ?? '';
     // JSON documents are untyped trees here; the result is validated by compiling it
     let parent: any = out;
+    const at: string[] = [];
     for (const k of keys) {
-      if (parent[k] === undefined)
-        throw new Error(`patch path ${op.path} does not exist (its parent ${k} is missing: add it first, or set a layer's props with set_props)`);
-      parent = parent[k];
+      const key = Array.isArray(parent) ? step(parent, k) : k;
+      if (parent?.[key] === undefined) throw missing(op.path, at, k, parent);
+      parent = parent[key];
+      at.push(k);
     }
-    const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : Number(last)) : last;
+    const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : step(parent, last)) : last;
+    if (Array.isArray(parent) && idx < 0) throw missing(op.path, at, last, parent);
     if (op.op === 'add') {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;
     } else if (op.op === 'replace') {
-      if (!(idx in parent))
-        throw new Error(
-          `patch path ${op.path} does not exist ("replace" needs a value already there; "add" sets one, e.g. a prop the layer takes from its asset, or use set_props)`,
-        );
+      if (!(idx in parent)) {
+        const e = missing(op.path, at, last, parent);
+        // RFC 6902: replace needs the key to be there; a new one is set with add
+        throw Array.isArray(parent)
+          ? e
+          : new Error(`${e.message}; "replace" needs a value already there; "add" sets one (e.g. a prop the layer takes from its asset), or use set_props`);
+      }
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(idx, 1);

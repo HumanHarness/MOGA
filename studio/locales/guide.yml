@@ -1262,15 +1262,15 @@ guide.panel.again:
   fr: 'Revoir'
   pt: 'Ver de novo'
 guide.panel.done_body:
-  en: 'Nothing in your project changed. To see it again, hover the tab and click ⓘ.'
-  zh: '你的工程没有任何改动。想再看一遍，把鼠标放到标签上，点 ⓘ。'
-  zh-Hant: '你的專案沒有任何改動。想再看一遍，把滑鼠放到標籤上，點 ⓘ。'
-  ja: 'プロジェクトは何も変わっていません。もう一度見るには、タブにポインターを置いて ⓘ をクリックします。'
-  ko: '프로젝트는 바뀌지 않았습니다. 다시 보려면 탭에 포인터를 올리고 ⓘ를 누르세요.'
-  es: 'Tu proyecto no ha cambiado. Para verlo otra vez, pasa el puntero por la pestaña y haz clic en ⓘ.'
-  de: 'An deinem Projekt hat sich nichts geändert. Um es noch einmal zu sehen, zeig auf den Tab und klick auf ⓘ.'
-  fr: "Votre projet n'a pas changé. Pour revoir ce guide, survolez l'onglet et cliquez sur ⓘ."
-  pt: 'Nada mudou no seu projeto. Para ver de novo, passe o ponteiro na aba e clique em ⓘ.'
+  en: "Nothing in your project changed. To see it again, right-click the panel's name."
+  zh: '你的工程没有任何改动。想再看一遍，右键点面板的名字。'
+  zh-Hant: '你的專案沒有任何改動。想再看一遍，右鍵點面板的名字。'
+  ja: 'プロジェクトは何も変わっていません。もう一度見るには、パネル名を右クリックします。'
+  ko: '프로젝트는 바뀌지 않았습니다. 다시 보려면 패널 이름을 오른쪽 클릭하세요.'
+  es: 'Tu proyecto no ha cambiado. Para verlo otra vez, haz clic derecho en el nombre del panel.'
+  de: 'An deinem Projekt hat sich nichts geändert. Um es noch einmal zu sehen, klick mit der rechten Maustaste auf den Namen des Panels.'
+  fr: "Votre projet n'a pas changé. Pour revoir ce guide, faites un clic droit sur le nom du panneau."
+  pt: 'Nada mudou no seu projeto. Para ver de novo, clique com o botão direito no nome do painel.'
 guide.panel.done_title:
   en: 'That is %{name}'
   zh: '%{name}就这些'
@@ -1462,15 +1462,15 @@ guide.preview.circle.title:
   fr: 'Entourer une zone'
   pt: 'Circular uma área'
 guide.preview.pick.say1:
-  en: 'Click the frame to pick the part under the pointer. Click again for the one beneath it; Shift-click adds more.'
-  zh: '在画面上点一下，选中指针下的元素。再点一下选它下面那层；按住 Shift 点可以多选。'
-  zh-Hant: '在畫面上點一下，選中指標下的元素。再點一下選它下面那層；按住 Shift 點可以多選。'
-  ja: '画面をクリックすると、ポインターの下の要素を選びます。もう一度でその下の要素、Shift + クリックで追加です。'
-  ko: '화면을 클릭하면 포인터 아래 요소가 선택됩니다. 다시 누르면 그 아래 요소, Shift + 클릭으로 더 고릅니다.'
-  es: 'Haz clic en el fotograma para elegir la parte bajo el puntero. Otro clic elige la de debajo; Mayús + clic añade más.'
-  de: 'Klick ins Bild, um das Teil unter dem Zeiger zu wählen. Noch ein Klick wählt das darunter; Umschalt-Klick fügt weitere hinzu.'
-  fr: "Cliquez sur l'image pour choisir l'élément sous le pointeur. Un autre clic prend celui du dessous ; Maj + clic en ajoute."
-  pt: 'Clique no quadro para escolher a parte sob o ponteiro. Outro clique pega a de baixo; Shift + clique adiciona mais.'
+  en: 'Click the frame to pick the part under the pointer; each click adds one more, and a click on a picked part takes it out. Click empty space or press Esc to let them all go.'
+  zh: '在画面上点一下，选中指针下的元素；再点别的会一起选上，点已选的就去掉。点空白处或按 Esc 全部取消。'
+  zh-Hant: '在畫面上點一下，選中指標下的元素；再點別的會一起選上，點已選的就去掉。點空白處或按 Esc 全部取消。'
+  ja: '画面をクリックすると、ポインターの下の要素を選びます。クリックするたびに追加され、選んだ要素をもう一度クリックすると外れます。空いている所をクリックするか Esc ですべて解除します。'
+  ko: '화면을 클릭하면 포인터 아래 요소가 선택됩니다. 클릭할 때마다 추가되고, 선택한 요소를 다시 누르면 빠집니다. 빈 곳을 누르거나 Esc로 모두 해제합니다.'
+  es: 'Haz clic en el fotograma para elegir la parte bajo el puntero; cada clic añade otra, y un clic en una elegida la quita. Haz clic en un espacio vacío o pulsa Esc para soltarlas todas.'
+  de: 'Klick ins Bild, um das Teil unter dem Zeiger zu wählen; jeder Klick fügt eins hinzu, ein Klick auf ein gewähltes nimmt es wieder heraus. Klick auf eine leere Stelle oder drück Esc, um alle abzuwählen.'
+  fr: "Cliquez sur l'image pour choisir l'élément sous le pointeur ; chaque clic en ajoute un, et un clic sur un élément choisi le retire. Cliquez dans le vide ou appuyez sur Échap pour tout désélectionner."
+  pt: 'Clique no quadro para escolher a parte sob o ponteiro; cada clique adiciona mais uma, e um clique numa escolhida a remove. Clique num espaço vazio ou pressione Esc para soltar todas.'
 guide.preview.pick.say2:
   en: 'What you picked is what your next comment is about. On a touch screen, tap.'
   zh: '选中的就是你接下来要评论的对象。触屏上点一下即可。'

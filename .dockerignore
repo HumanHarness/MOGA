@@ -1,0 +1,9 @@
+node_modules
+out
+app/dist
+web/dist
+web/.studio
+.wrangler
+.moga-tmp
+*.mp4
+.git

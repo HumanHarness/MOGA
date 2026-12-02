@@ -103,7 +103,7 @@ function serveStart(): string {
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   if (cmd === 'mcp') {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];
-    return (await import('../mcp/server.ts')).serveStdio(project, chat && message ? { chat, message } : undefined);
+    return (await import('../mcp/server.ts')).serveStdio(project, chat && message ? { chat, message } : undefined, flags.lint === 'end');
   }
   // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
   const free = ANY_PROJECT.has(cmd) && !project && !findProject();

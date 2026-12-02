@@ -9,6 +9,7 @@
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
@@ -48,7 +49,7 @@ import {
   type Target,
 } from './panels';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
-import { projectId, WEB } from './api';
+import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
@@ -57,7 +58,7 @@ import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
-// every panel's own guide, offered by the ⓘ beside its tab
+// every panel's own guide, offered by the right-click menu of its tab
 import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
@@ -160,12 +161,15 @@ function Shown(props: { s: Stack; id: string }) {
   const p = untracked(() => panels().find((x) => x.id === props.id));
   if (!p) return null;
   if (p.id === PREVIEW) return <PreviewRoom />;
-  if (p.chrome === false) return p.render();
+  // the controls inside know which panel they are in (the guide keeps its pointer inside it, ui/spot.ts)
+  if (p.chrome === false) return <InPanel.Provider value={p.id}>{p.render()}</InPanel.Provider>;
   return (
-    <Panel testID={`panel-${p.id}`}>
-      <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
-      <PanelBody>{p.render()}</PanelBody>
-    </Panel>
+    <InPanel.Provider value={p.id}>
+      <Panel testID={`panel-${p.id}`}>
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+        <PanelBody>{p.render()}</PanelBody>
+      </Panel>
+    </InPanel.Provider>
   );
 }
 
@@ -323,9 +327,17 @@ async function start(first: Win) {
     splashReady();
     await engine;
   }
+  // a project this MOGA doesn't list (another MOGA's, or one forgotten since) is not asked for at all: every call on it
+  // would fail, some where nothing catches it
+  const known = id
+    ? await op<ProjectEntry[]>('list_projects').then(
+        (l) => l.some((p) => p.id === id && !p.missing),
+        () => true,
+      )
+    : false;
   try {
     await first.run(() => {
-      if (id) projectId.set(id);
+      if (id && known) projectId.set(id);
       return loadProject();
     });
     if (error.of(first)() && projectId.of(first)())
