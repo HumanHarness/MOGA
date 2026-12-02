@@ -42,9 +42,11 @@ import { error, info, launching, loadChats, loadProject, mode, notice, type Noti
 import { projectId, WEB } from './api';
 import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
+import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
+import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
 import { t as tr } from 'nsh/i18n';
@@ -98,6 +100,16 @@ registerPanel({
   place: 'side',
   order: 30,
   render: () => <HistoryPane />,
+});
+registerPanel({
+  id: EXPORTS,
+  get title() {
+    return tr('panel.exports');
+  },
+  icon: 'download',
+  place: 'side',
+  order: 35,
+  render: () => <ExportsPane />,
 });
 registerPanel({
   id: PREVIEW,
@@ -327,6 +339,9 @@ function App() {
         </View>
       </If>
       <FormatDialog />
+      <ExportDialog />
+      {/* Ctrl/⌘+K: find an asset, a composition, a panel or a Settings page and open it */}
+      <Palette />
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
       <ChangelogDialog />
