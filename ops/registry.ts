@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
-import { contactSheet, type Progress } from './render.ts';
+import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
@@ -2935,6 +2935,20 @@ export const OPERATIONS: Operation[] = [
         theme: S.theme,
         lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
         quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+        encode: {
+          type: 'object',
+          description:
+            'Advanced encoding, over quality: codec (h264, or h265 for smaller files), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply.',
+          additionalProperties: false,
+          properties: {
+            codec: { enum: ['h264', 'h265'] },
+            crf: { type: 'number', minimum: 0, maximum: 51 },
+            bitrate: { type: 'number', minimum: 100, maximum: 200000 },
+            preset: { enum: [...PRESETS] },
+            keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
+            audio: { type: 'number', minimum: 32, maximum: 512 },
+          },
+        },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
@@ -2964,7 +2978,7 @@ export const OPERATIONS: Operation[] = [
         return {
           rg,
           target: target(one),
-          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft' },
+          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft', encode: i.encode },
         };
       });
       const release = () => pins.forEach((p) => ctx.project.unpin(p));
