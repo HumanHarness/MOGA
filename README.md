@@ -117,23 +117,11 @@ See what a change did, side by side, before you keep it.
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
-<details><summary>In the real Studio</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
-
-</details>
-
 ### Checked on every video after
 
 ![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
 
 The rule lints every composition in the project and points at the one that breaks it.
-
-<details><summary>In the real Studio</summary>
-
-![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
-
-</details>
 
 ### The agent reviews its own work
 
@@ -152,13 +140,9 @@ An AI review finds what is off ("the logo sits 52 px below the title") and fixes
 
 ## An agent makes the video
 
-![Claude Code drives MOGA: find footage, import it, write the composition, lint, render](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
-
 Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
 
 ## You say what's off, once
-
-![A bad note becomes the rule calm-cards, and lint catches the same problem in another video](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
