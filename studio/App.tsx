@@ -55,6 +55,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -401,6 +402,7 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <AccountDialogs />
       </If>
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
