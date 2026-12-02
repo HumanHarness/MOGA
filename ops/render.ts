@@ -154,7 +154,9 @@ function mixSounds(dir: string, video: string, sounds: Sound[], from: number, le
   });
   if (!chains.length) return;
   const labels = chains.map((c) => c.slice(c.lastIndexOf('[')));
-  const graph = [...chains, `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,atrim=duration=${len.toFixed(3)}[mix]`].join(';');
+  const graph = [...chains, `${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad,atrim=duration=${len.toFixed(3)}[mix]`].join(
+    ';',
+  );
   const tmp = video.replace(/\.mp4$/, '') + '.sound.mp4';
   const p = spawnSync('ffmpeg', [
     '-v',

@@ -531,6 +531,31 @@ test('a video layer shows its clip frame by frame, and sounds are mixed under th
   assert.match(streams, /audio/);
 });
 
+test('a sound that ends before the video does not cut the video short', async () => {
+  const media = path.join(ctx.project.dir, 'media');
+  fs.mkdirSync(media, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5', path.join(media, 'blip.wav')]);
+  const doc = {
+    version: 1,
+    meta: { width: 320, height: 180, fps: 30, theme: 'light', sounds: [{ src: 'media/blip.wav', at: 0 }] },
+    scenes: [{ id: 'a', start: 0, end: 2, layers: [{ id: 'r', type: 'rect', props: { x: 160, y: 90, w: 100, h: 100, fill: '#888' } }] }],
+  };
+  fs.writeFileSync(path.join(ctx.project.dir, 'compositions', 'short-sound.json'), JSON.stringify(doc));
+  await run('render', { composition: 'short-sound' });
+  const v = execFileSync('ffprobe', [
+    '-v',
+    'error',
+    '-select_streams',
+    'v',
+    '-show_entries',
+    'stream=duration',
+    '-of',
+    'csv=p=0',
+    path.join(ctx.project.dir, 'out', 'short-sound.mp4'),
+  ]).toString();
+  assert.ok(Math.abs(Number(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
+});
+
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
 // answered its first beginFrame in single-process mode), opening one must fail in bounded time, so the render falls
 // back to screenshots instead of hanging.
