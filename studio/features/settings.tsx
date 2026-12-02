@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
 import { DiagnosticsPage } from './diagnostics';
+import { track } from './consent';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
 import {
@@ -219,6 +220,10 @@ export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTIO
   },
 }));
 export const section = signal<Section>('appearance');
+// which pages people open: a usage event, sent only when they said yes to analytics
+effect(() => {
+  if (settingsOpen()) track('settings_opened', { section: section() });
+});
 
 const VARIANTS: { value: string; label: string }[] = ['tonal-spot', 'vibrant', 'fidelity'].map((value) => ({
   value,
