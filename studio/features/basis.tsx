@@ -42,6 +42,13 @@ function said(d: RefDetail | undefined): string {
   if (d.kind === 'skill') return String(x.body ?? '');
   return String(x.description ?? '');
 }
+/** The detail's heading: its kind, and its name where the text under it does not already say it (a rule's id, an
+ * asset's name; a piece of feedback or an earlier change is its own words, shown in full below). */
+const headOf = (b: Basis) => {
+  const kind = tr(`basis.kind_${b.kind}`);
+  if (b.kind === 'feedback' || b.kind === 'commit') return kind;
+  return `${kind} · ${b.kind === 'taste' ? tr('basis.taste') : b.title}`;
+};
 const clipText = (s: string, n = 280) => (s.length > n ? `${s.slice(0, n).trimEnd()}…` : s);
 
 /** Under a reply's elements: what the change was based on. */
@@ -107,7 +114,7 @@ export function BasisRow(props: {
             <View class="flex-row items-center gap-(--space-2)">
               <Icon name={BASIS_ICON[shown()!.kind]} size={16} tone="muted-foreground" />
               <Text class="min-w-0 flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-                {`${tr(`basis.kind_${shown()!.kind}`)} · ${shown()!.kind === 'taste' ? tr('basis.taste') : shown()!.title}`}
+                {headOf(shown()!)}
               </Text>
             </View>
             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
