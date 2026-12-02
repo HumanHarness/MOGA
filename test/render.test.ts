@@ -674,7 +674,7 @@ test('a stage page kept between calls paints, after an edit, what a fresh page p
   const [a] = (await registry.run('still', { composition: 'teaser', t: [3.2], theme: 'dark' }, fresh)) as any;
   const want = fs.readFileSync(path.join(ctx.project.dir, a.file));
   await fresh.renderer.close();
-  const title = ctx.project.get('compositions', 'teaser').meta.title;
+  const title = ctx.project.get('compositions', 'teaser').meta?.title;
   await run('still', { composition: 'teaser', t: [6], theme: 'dark' });
   await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/meta/title', value: 'changed' }] });
   await run('layers_at', { composition: 'teaser', t: 1 });
