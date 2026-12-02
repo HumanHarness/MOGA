@@ -3,6 +3,7 @@ import path from 'node:path';
 import { build, defineConfig, type Connect, type Plugin } from 'vite';
 import { relay } from './worker.ts';
 import { hideConsent, readSiteStyle } from '../ops/site-style.ts';
+import { contentKey, moduleCode } from '../ops/components.ts';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { parse as parseYaml } from 'yaml';
 
@@ -29,6 +30,32 @@ function stagePage(): Plugin {
   };
   write();
   return { name: 'moga-stage-page', buildStart: write };
+}
+
+// The tab has no esbuild, so the components the sample projects ship (their @m3e packages, in TypeScript) are built
+// here, as the desktop builds them, and the tab finds each build by what it was made from (ops/components.ts contentKey).
+const PREBUILT = 'virtual:moga-prebuilt';
+function prebuiltComponents(): Plugin {
+  return {
+    name: 'moga-prebuilt-components',
+    resolveId: (id) => (id === PREBUILT ? '\0' + PREBUILT : null),
+    load(id) {
+      if (id !== '\0' + PREBUILT) return null;
+      const builds: Record<string, string> = {};
+      for (const name of ['sample', 'sample-en', 'tobs']) {
+        const dir = path.join(repo, 'examples', name);
+        const comps = path.join(dir, 'components');
+        if (!fs.existsSync(comps)) continue;
+        for (const tag of fs.readdirSync(comps)) {
+          const folder = path.join(comps, tag);
+          if (!fs.statSync(folder).isDirectory()) continue;
+          for (const f of fs.readdirSync(folder)) this.addWatchFile(path.join(folder, f));
+          builds[contentKey(folder)] = moduleCode(dir, tag);
+        }
+      }
+      return `export default ${JSON.stringify(builds)};`;
+    },
+  };
 }
 
 // ops/render.ts and agent/engines.ts start Chromium, ffmpeg and agent processes; the tab has its own versions
@@ -328,6 +355,7 @@ export default defineConfig({
   },
   plugins: [
     stagePage(),
+    prebuiltComponents(),
     relayDev(),
     tabModules(),
     nodePolyfills({

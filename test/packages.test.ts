@@ -53,7 +53,7 @@ test('import_package copies it in, records it, and leaves the same content alone
   const cfg = JSON.parse(fs.readFileSync(path.join(to.project.dir, 'moga.json'), 'utf8'));
   assert.deepEqual(cfg.packages['score-tile'], { name: '@acme/score-tile', version: '1.0.0', hash: r.hash });
   assert.ok(cfg.name, 'the rest of moga.json is kept');
-  const [s] = await run(to, 'list_packages', {});
+  const s = (await run(to, 'list_packages', {})).find((x: any) => x.tag === 'score-tile');
   assert.equal(s.modified, false);
   const listed = (await run(to, 'list_components', {})).find((c: any) => c.tag === 'score-tile');
   assert.deepEqual(listed.package, { name: '@acme/score-tile', version: '1.0.0', modified: false });

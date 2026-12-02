@@ -137,6 +137,32 @@ function folderKey(dir: string): string {
 }
 const bundles = new Map<string, { key: string; code: string }>();
 
+/**
+ * Every file of a component's folder and its text, as one hash: what a build made elsewhere was made from. The web
+ * version cannot bundle (no esbuild), so the components it ships are built with it (web/vite.config.ts) and found by this.
+ */
+export function contentKey(dir: string): string {
+  const h = crypto.createHash('sha256');
+  const walk = (d: string) => {
+    for (const n of (fs.readdirSync(d) as string[]).sort()) {
+      if (n === 'node_modules' || n.startsWith('.')) continue;
+      const f = path.join(d, n);
+      if (fs.statSync(f).isDirectory()) walk(f);
+      else
+        h.update(`${path.relative(dir, f)}\n`)
+          .update(fs.readFileSync(f))
+          .update('\n');
+    }
+  };
+  walk(dir);
+  return h.digest('hex');
+}
+const prebuilt = new Map<string, string>();
+/** Builds made elsewhere, by the contentKey of the folder they were made from: used where esbuild is not. */
+export function addPrebuilt(builds: Record<string, string>): void {
+  for (const [k, code] of Object.entries(builds)) prebuilt.set(k, code);
+}
+
 /** The module the stage loads for a component: its plain component.js, or its source bundled into one ES module. */
 export function moduleCode(projectDir: string, tag: string): string {
   const f = componentFiles(projectDir, tag);
@@ -146,9 +172,17 @@ export function moduleCode(projectDir: string, tag: string): string {
   const key = folderKey(f.dir);
   const hit = bundles.get(f.dir);
   if (hit?.key === key) return hit.code;
+  let es: Esbuild;
+  try {
+    es = loadEsbuild();
+  } catch (e) {
+    const made = prebuilt.get(contentKey(f.dir));
+    if (made) return made;
+    throw e;
+  }
   let out;
   try {
-    out = loadEsbuild().buildSync({
+    out = es.buildSync({
       entryPoints: [f.source],
       absWorkingDir: projectDir,
       bundle: true,

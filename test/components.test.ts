@@ -96,7 +96,7 @@ test('a project component layer is linted against its schema and keyframes its a
 
 test('the stage doc carries the project components it uses, and no others', async () => {
   const doc = ctx.project.stageDoc('teaser');
-  assert.deepEqual(Object.keys(doc.components ?? {}), ['progress-ring']);
+  assert.deepEqual(Object.keys(doc.components ?? {}).sort(), ['m3e-button', 'progress-ring']); // the teaser's CTA is @m3e/button
   const ring = doc.components!['progress-ring'];
   assert.equal(ring.code, RING);
   assert.match(ring.v, /^[0-9a-f]{10}$/);
