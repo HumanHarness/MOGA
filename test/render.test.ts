@@ -332,7 +332,10 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
   assert.equal(browser.contexts().length, 0, 'every stage page closed');
-  const ffmpeg = execFileSync('sh', ['-c', 'pgrep -x ffmpeg || true']).toString().trim();
+  // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
+  const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
+    .toString()
+    .trim();
   assert.equal(ffmpeg, '', 'no encoder left running');
   const list: any = await registry.run('jobs', {}, live);
   assert.equal(list.find((j: any) => j.id === job.id).status, 'cancelled');
