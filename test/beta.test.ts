@@ -1,6 +1,6 @@
 // The beta pass (ops/beta.ts) against a stand-in for trymoga.app that signs passes as the real one does: a redeemed
-// pass is kept and checked offline, unlocking is once (a pass never runs out, offline for however long), a revoked
-// member is locked out the next time the app is online, a forged pass is refused, and the waitlist solves the robot check before it applies.
+// pass is kept and checked on this computer only, unlocking is once (a pass never runs out, and the site is never
+// asked again, even about a revoked member), a forged pass is refused, and the waitlist solves the robot check before it applies.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createChallenge } from 'altcha-lib';
 import { deriveKey } from 'altcha-lib/algorithms/web/pbkdf2';
-import { apply, betaStatus, invites, readPass, redeem, REFRESH_MS, signOut } from '../ops/beta.ts';
+import { apply, betaStatus, invites, readPass, redeem, signOut } from '../ops/beta.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
 process.env.MOGA_BETA_URL = 'https://beta.test';
@@ -51,21 +51,12 @@ test('locked until redeemed; a new member is asked who they are first', async ()
   assert.deepEqual((await invites()).quota, 3);
 });
 
-test('the pass holds offline, is traded in once it is old, and a revoked member is locked out', async () => {
-  const age = (ms: number) => fs.writeFileSync(saved(), JSON.stringify({ ...JSON.parse(fs.readFileSync(saved(), 'utf8')), checked: Date.now() - ms }));
+test('an unlocked computer never asks the site again, even when the pass is old and the member was revoked', async () => {
+  fs.writeFileSync(saved(), JSON.stringify({ ...JSON.parse(fs.readFileSync(saved(), 'utf8')), checked: Date.now() - 365 * 86400 * 1000 }));
   site.calls.length = 0;
-  assert.equal((await betaStatus()).unlocked, true);
-  assert.equal(site.calls.length, 0, 'a fresh pass is checked without the network');
-  age(REFRESH_MS + 1000);
-  site.offline = true;
-  assert.equal((await betaStatus()).unlocked, true, 'offline: still unlocked');
-  site.offline = false;
-  assert.equal((await betaStatus('0.3.0')).unlocked, true);
-  assert.deepEqual(site.calls.at(-1), { route: '/api/beta/refresh', body: { token: site.calls.at(-1)!.body!.token, appVersion: '0.3.0' } });
-  age(REFRESH_MS + 1000);
   site.revoked = true;
-  assert.deepEqual(await betaStatus(), { unlocked: false, reason: 'revoked', server: 'https://beta.test' });
-  assert.equal(fs.existsSync(saved()), false);
+  assert.equal((await betaStatus()).unlocked, true);
+  assert.equal(site.calls.length, 0, 'checked without the network');
   site.revoked = false;
 });
 

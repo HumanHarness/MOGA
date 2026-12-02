@@ -791,16 +791,6 @@ beta.reach_tip.xiaohongshu:
   de: 'Die ID unter deinem Namen im Profil'
   fr: 'L’ID sous ton nom sur ton profil'
   pt: 'O ID abaixo do seu nome no perfil'
-beta.revoked:
-  en: "This email's beta access was withdrawn. If that's a mistake, reply to your invite email."
-  zh: '这个邮箱的内测资格已被收回。如果是误会，回复邀请邮件告诉我们。'
-  zh-Hant: '這個電子郵件的內測資格已被收回。如果是誤會，回覆邀請信告訴我們。'
-  ja: 'このメールのベータ参加は取り消されました。誤りだと思う場合は招待メールに返信してください。'
-  ko: '이 이메일의 베타 이용이 취소되었습니다. 착오라면 초대 이메일에 회신해 주세요.'
-  es: 'Se retiró el acceso beta de este correo. Si es un error, responde al correo de invitación.'
-  de: 'Der Beta-Zugang dieser E-Mail wurde entzogen. Falls das ein Irrtum ist, antworte auf die Einladung.'
-  fr: "L'accès bêta de cet e-mail a été retiré. S'il s'agit d'une erreur, répondez à l'e-mail d'invitation."
-  pt: 'O acesso beta deste e-mail foi retirado. Se for um engano, responda ao e-mail de convite.'
 beta.send:
   en: 'Send'
   zh: '提交申请'
