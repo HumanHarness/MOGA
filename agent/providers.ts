@@ -239,8 +239,9 @@ export const hasKey = (p: Provider, s: ProviderSettings) => !!(p.local || keyOf(
 
 export type Active = { provider: Provider; key: string; model: string; url: string; headers: Record<string, string> };
 /** The provider the `api` engine would use now, with its key and model, or why there is none. */
-export function active(s = readProviders()): Active | { missing: string } {
-  const p = s.active && providerOf(s.active);
+export function active(s = readProviders(), id?: string): Active | { missing: string } {
+  // a conversation may name another service with a key than the one Settings made active (the composer's API models)
+  const p = (id ?? s.active) && providerOf((id ?? s.active)!);
   if (!p) return { missing: '还没选模型服务：在设置里选一家，填上 key' };
   const key = keyOf(p, s) ?? (p.local ? p.id : undefined);
   if (!key) return { missing: `${p.label} 还没有 key` };

@@ -28,6 +28,8 @@ export type TurnInput = {
   signal?: AbortSignal;
   /** The model to answer with (an id from models()); the engine's default without it. */
   model?: string;
+  /** The api engine: the model service to answer with (one with a key); the one Settings made active without it. */
+  provider?: string;
   /** Asks the person whether the agent may do this; resolves with their answer. Without it, the answer is no. */
   ask?: (a: Omit<Ask, 'id'>) => Promise<boolean>;
 };

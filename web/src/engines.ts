@@ -10,12 +10,14 @@ import { active, listModels, readProviders, route } from '../../agent/providers.
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
 import type { TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
+import { say } from './words.ts';
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
   id: EngineId;
   label: string;
-  available(): { ok: boolean; detail: string };
+  available(provider?: string): { ok: boolean; detail: string };
   models(): Promise<EngineModel[]>;
+  catalog?(): Promise<{ billing?: 'subscription' | 'key'; plan?: string; models: EngineModel[] }>;
   turn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult>;
 };
 
@@ -65,6 +67,7 @@ export const DESKTOP_ONLY = new Set([
   'list_chats',
   'get_chat',
   'list_engines',
+  'list_agent_models',
   // keys are the person's to give, in Settings
   'list_providers',
   'list_models',
@@ -92,9 +95,9 @@ function registryTools(projectDir: string): Tools {
 const desktop = (label: string, id: EngineId): Engine => ({
   id,
   label,
-  available: () => ({ ok: false, detail: '需要 MOGA 桌面版（它在你的电脑上启动这个 Agent）' }),
+  available: () => ({ ok: false, detail: say('web.needs_desktop') }),
   models: async () => [],
-  turn: () => Promise.reject(new Error(`${label} 需要 MOGA 桌面版`)),
+  turn: () => Promise.reject(new Error(say('web.needs_desktop_engine', { label }))),
 });
 
 const api: Engine = {
@@ -103,8 +106,8 @@ const api: Engine = {
     const a = active();
     return 'missing' in a ? '自己的模型' : `${a.provider.label} · ${a.model}`;
   },
-  available: () => {
-    const a = active();
+  available: (provider?: string) => {
+    const a = active(readProviders(), provider);
     return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
   },
   async models() {
@@ -114,7 +117,7 @@ const api: Engine = {
     return [a.model, ...ids.filter((m) => m !== a.model)].map((id, n) => ({ id, name: id, ...(n === 0 ? { isDefault: true } : {}) }));
   },
   async turn(i, on) {
-    const a = active();
+    const a = active(readProviders(), i.provider);
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },

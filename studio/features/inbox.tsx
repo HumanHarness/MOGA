@@ -9,7 +9,7 @@ import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { Empty } from '../ui/surface';
 import { ListCard, ListRow } from '../ui/list';
-import type { Batch, Unit } from '../api';
+import { server, type Batch, type Unit } from '../api';
 import {
   batches,
   focused,
@@ -56,7 +56,11 @@ export function openBatch(b: Batch) {
 
 /** In the preview's toolbar: how many elements wait for a look; it shows or hides the panel. */
 export function ReviewChip() {
-  void loadPending();
+  // asked again whenever the server changes: the first ask can go out before the saved server is read, and fail
+  effect(() => {
+    server();
+    void loadPending();
+  });
   return (
     <If when={queue().length || reviewOpen()}>
       <Chip

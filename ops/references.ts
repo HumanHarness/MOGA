@@ -3,7 +3,7 @@
 // like an asset, as one track of pixels: a person marks a stretch of it, and a part of its frame, as good or bad, and
 // that mark lands in the library next to the marks on compositions, so an agent can ask "what here is worth copying,
 // from when to when, and where on screen".
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -133,7 +133,7 @@ export function referenceFrame(dir: string, ref: string, t: number, out: string,
 }
 
 // Footage: a video shown inside a composition (a "video" layer). The stage page paints it one frame at a time, so the
-// clip is decoded once into stills at the composition's frame rate (out/footage/<name>-<size>-<mtime>@<fps>/) and a
+// clip is decoded into stills at the composition's frame rate (out/footage/<name>-<size>-<mtime>@<fps>/) and a
 // frame is a file. Renders stay frame-exact and need no video codec in the browser.
 const extracting = new Map<string, string[]>();
 /** The still for frame n (0-based, at fps) of a video under media/ or a linked one; past the end it holds the last frame. */
@@ -141,29 +141,212 @@ export function footageFrame(dir: string, src: string, fps: number, n: number): 
   const { out, frames } = footageStills(dir, src, fps);
   return path.join(out, frames[Math.max(0, Math.min(frames.length - 1, Math.floor(n)))]);
 }
-function footageStills(dir: string, src: string, fps: number): { out: string; frames: string[] } {
+function stillsDir(dir: string, src: string, fps: number) {
   const f = referenceFile(dir, src);
   const st = fs.statSync(f);
   const key = `${path.basename(f).replace(/[^A-Za-z0-9_.-]/g, '_')}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
-  const out = path.join(dir, 'out', 'footage', key);
+  return { f, out: path.join(dir, 'out', 'footage', key) };
+}
+// stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
+const stillsArgs = (f: string, out: string, fps: number) => [
+  '-v',
+  'error',
+  '-y',
+  '-i',
+  f,
+  '-vf',
+  `fps=${fps},scale='min(3840,iw)':-2`,
+  '-q:v',
+  '3',
+  path.join(out, '%06d.jpg'),
+];
+function listStills(src: string, out: string) {
+  const frames = fs
+    .readdirSync(out)
+    .filter((x) => x.endsWith('.jpg'))
+    .sort();
+  if (!frames.length) throw new Error(`${src} has no frames`);
+  extracting.set(out, frames);
+  return frames;
+}
+function footageStills(dir: string, src: string, fps: number): { out: string; frames: string[] } {
+  const { f, out } = stillsDir(dir, src, fps);
   let frames = extracting.get(out);
   if (!frames) {
     if (!fs.existsSync(path.join(out, 'done'))) {
-      fs.rmSync(out, { recursive: true, force: true });
+      // made aside and moved in, so stills a server is making or sending meanwhile stay where they are
       fs.mkdirSync(out, { recursive: true });
-      // stills no wider than 3840 px, so a layer that zooms into part of a screen recording stays sharp; the layer scales them to its box
-      const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', f, '-vf', `fps=${fps},scale='min(3840,iw)':-2`, '-q:v', '3', path.join(out, '%06d.jpg')]);
-      if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+      const tmp = fs.mkdtempSync(path.join(out, '.part-'));
+      try {
+        const p = spawnSync('ffmpeg', stillsArgs(f, tmp, fps));
+        if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
+        for (const x of fs.readdirSync(tmp)) fs.renameSync(path.join(tmp, x), path.join(out, x));
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
       fs.writeFileSync(path.join(out, 'done'), '');
     }
-    frames = fs
-      .readdirSync(out)
-      .filter((x) => x.endsWith('.jpg'))
-      .sort();
-    if (!frames.length) throw new Error(`${src} has no frames`);
-    extracting.set(out, frames);
+    frames = listStills(src, out);
   }
   return { out, frames };
+}
+
+// The same for a server, made a stretch at a time as frames are asked for: a clip of an hour previews and renders
+// at once, and only the stretches a composition shows take disk. A stretch is decoded from a little before it (ffmpeg
+// seeks to the key frame before that and decodes up to it) with its timestamps kept, so the fps filter picks the
+// same frame for each still as one run over the whole clip does (test/references.test.ts compares the two).
+// Each stretch is written aside and moved in, so a still that is there is whole. Other requests are answered
+// meanwhile (the Studio's whole server, the clip's bytes for the page's own decoder), and two asks share one run.
+const SPAN = 1; // seconds of stills a stretch holds
+const stretches = new Map<string, Promise<void>>();
+/** A run on its way that makes still i, if there is one. */
+function onTheWay(out: string, i: number) {
+  for (const [key, p] of stretches) {
+    const [dir, range] = [key.slice(0, key.lastIndexOf('#')), key.slice(key.lastIndexOf('#') + 1)];
+    const [from, to] = range.split('-').map(Number);
+    if (dir === out && i >= from && i < to) return p;
+  }
+}
+const run = (cmd: string, args: string[]) =>
+  new Promise<string>((ok, fail) => {
+    const p = spawn(cmd, args);
+    const out: Buffer[] = [];
+    let err = '';
+    p.stdout.on('data', (d) => out.push(d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', fail);
+    p.on('close', (code) => (code ? fail(new Error(`${cmd}: ${err.trim()}`)) : ok(Buffer.concat(out).toString())));
+  });
+// a few runs at a time; a scrub asks for many stretches, and the latest ask goes first
+const RUNS = 3;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(job: () => Promise<T>): Promise<T> {
+  if (running >= RUNS) await new Promise<void>((go) => waiting.push(go));
+  running++;
+  try {
+    return await job();
+  } finally {
+    running--;
+    waiting.pop()?.();
+  }
+}
+const still = (out: string, i: number) => path.join(out, String(i + 1).padStart(6, '0') + '.jpg');
+/** Makes stills [from, to) (0-based) that are not there yet, decoding from `seek` seconds (none: the clip's start). */
+function stretch(f: string, out: string, fps: number, plan: Plan, from: number, to: number, seek: boolean): Promise<void> {
+  const key = `${out}#${from}-${to}`;
+  let p = stretches.get(key);
+  if (p) return p;
+  p = (async () => {
+    const tmp = fs.mkdtempSync(path.join(out, '.part-'));
+    try {
+      // the still numbered k by its time at fps (k = i + first); from a second before, so a frame before `from` is decoded
+      const ss = seek ? Math.max(0, (from + plan.first) / fps - 1) : 0;
+      const args = stillsArgs(f, tmp, fps);
+      // only the stretch's stills are encoded (trim, half a still before the first), named by time × fps
+      const vf = args.indexOf('-vf') + 1;
+      args[vf] = args[vf].replace(`fps=${fps},`, `fps=${fps},trim=start=${(from + plan.first - 0.5) / fps},`);
+      // (trim can let one still before through, so two to spare)
+      args.splice(-1, 1, '-frame_pts', '1', '-frames:v', String(to - from + 2), path.join(tmp, '%d.jpg'));
+      args.splice(args.indexOf('-i'), 0, '-copyts', '-start_at_zero', ...(ss ? ['-ss', String(ss)] : []));
+      await slot(() => run('ffmpeg', args));
+      for (const x of fs.readdirSync(tmp)) {
+        const i = Number(x.slice(0, -4)) - plan.first;
+        if (i >= from && i < to && !fs.existsSync(still(out, i))) fs.renameSync(path.join(tmp, x), still(out, i));
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      stretches.delete(key);
+    }
+  })();
+  stretches.set(key, p);
+  return p;
+}
+/** footageFrame, made as it is asked for and without holding up the process: the stretch around it, then the next. */
+export async function footageFrameAsync(dir: string, src: string, fps: number, n: number): Promise<string> {
+  const { f, out } = stillsDir(dir, src, fps);
+  // a clip decoded whole (before stills were made a stretch at a time) is used as it is
+  const whole = extracting.get(out) ?? (fs.existsSync(path.join(out, 'done')) ? listStills(src, out) : null);
+  if (whole) return path.join(out, whole[Math.max(0, Math.min(whole.length - 1, Math.floor(n)))]);
+  fs.mkdirSync(out, { recursive: true });
+  const plan = await planOf(f, out, fps);
+  const i = Math.max(0, Math.min(plan.count - 1, Math.floor(n)));
+  const at = still(out, i);
+  if (fs.existsSync(at)) return at;
+  const span = Math.max(1, Math.round(fps * SPAN));
+  const make = (a: number, b: number) => stretch(f, out, fps, plan, a, Math.min(plan.count, b), true);
+  const onWay = onTheWay(out, i);
+  if (onWay) await onWay;
+  else if (i > 0 && fs.existsSync(still(out, i - 1))) {
+    // the one after a still that is there: playing or rendering, which ask frame after frame; a stretch, and the
+    // next made ahead unless a scrub keeps every run busy
+    await make(i, i + span);
+    if (i + span < plan.count && running < RUNS && !waiting.length) make(i + span, i + 2 * span).catch(() => {});
+  }
+  // anywhere else (a jump, a drag) the still alone, about twice as fast as its stretch
+  else await make(i, i + 1);
+  // a seek that landed past the still (a clip whose times ffmpeg reads differently) is made from the start instead
+  if (!fs.existsSync(at)) await stretch(f, out, fps, plan, i, i + 1, false);
+  if (!fs.existsSync(at)) throw new Error(`${src} has no frame ${i} at ${fps} fps`);
+  return at;
+}
+
+/**
+ * How many stills a clip makes at fps, and the number (time × fps) of the first, from its packets' times alone, as
+ * the fps filter counts them: from the first frame's time to the end of the last, both rounded to the output rate.
+ */
+type Plan = { count: number; first: number };
+type Packet = { pts: number; pos: string; size: string; flags: string; duration?: number };
+const packetsOf = new Map<string, Promise<{ s: Stream | undefined; packets: Packet[] }>>();
+// kept beside the clip's stills, so a clip opened again (another day, another composition) needs no probe
+const probeFile = (out: string) => out.replace(/@[^@]*$/, '') + '.probe.json';
+function probedAsync(f: string, cache: string) {
+  const st = fs.statSync(f);
+  const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}`;
+  let p = packetsOf.get(key);
+  if (!p) {
+    p = (async () => {
+      try {
+        const j = JSON.parse(fs.readFileSync(cache, 'utf8'));
+        return { s: j.s, packets: j.p.map(([pts, pos, size, flags, duration]: any[]) => ({ pts, pos, size, flags, duration })) };
+      } catch {}
+      const probe = async (args: string[]) => JSON.parse(await run('ffprobe', probeArgs(f, args)));
+      const [s, packets] = await Promise.all([probe(STREAM).then((j) => j.streams?.[0]), probe(PACKETS).then((j) => j.packets ?? [])]);
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      const tmp = `${cache}.${process.pid}`;
+      fs.writeFileSync(tmp, JSON.stringify({ s, p: packets.map((x: Packet) => [x.pts, x.pos, x.size, x.flags, x.duration]) }));
+      fs.renameSync(tmp, cache);
+      return { s, packets };
+    })();
+    p.catch(() => packetsOf.delete(key));
+    packetsOf.set(key, p);
+  }
+  return p;
+}
+async function planOf(f: string, out: string, fps: number): Promise<Plan> {
+  const { s, packets } = await probedAsync(f, probeFile(out));
+  return planFrom(s, packets, fps);
+}
+function planFrom(s: Stream | undefined, packets: Packet[], fps: number): Plan {
+  const { shown, end } = timesOf(s, packets);
+  if (!shown.length) throw new Error('no video frames');
+  const first = round(shown[0] * fps);
+  return { count: Math.max(1, round(end * fps) - first), first };
+}
+// half away from zero, as the fps filter rounds
+const round = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
+/** Frame times (seconds from the stream's start) in presentation order, and when the last one ends. */
+function timesOf(s: Stream | undefined, packets: Packet[]) {
+  const [num, den] = String(s?.time_base ?? '1/1')
+    .split('/')
+    .map(Number);
+  const start = Math.round(Number(s?.start_time || 0) * (den / num));
+  const ts = packets.map((p) => ({ t: ((p.pts - start) * num) / den, d: (Number(p.duration) * num) / den })).sort((a, b) => a.t - b.t);
+  const shown = ts.map((x) => x.t);
+  const last = ts.at(-1);
+  // a last packet without a length lasts as long as the frame before it
+  const d = last && last.d > 0 ? last.d : shown.length > 1 ? shown.at(-1)! - shown.at(-2)! : 0;
+  return { shown, end: (last?.t ?? 0) + d };
 }
 
 /**
@@ -188,49 +371,70 @@ export function footageIndex(dir: string, src: string, fps: number): FootageInde
   const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
   if (indexes.has(key)) return indexes.get(key)!;
   const probe = (args: string[]) => {
-    const p = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f], { maxBuffer: 1 << 28 });
+    const p = spawnSync('ffprobe', probeArgs(f, args), { maxBuffer: 1 << 28 });
     if (p.status) throw new Error('ffprobe: ' + p.stderr.toString().trim());
     return JSON.parse(p.stdout.toString());
   };
-  const s = probe(['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data']).streams?.[0];
-  let out: FootageIndex | null = null;
-  const extra = Buffer.from(
+  const s = probe(STREAM).streams?.[0];
+  const out = s && isAvc(s) ? indexOf(s, probe(PACKETS).packets, fps) : null;
+  indexes.set(key, out);
+  return out;
+}
+/** footageIndex, without holding up the process: from the clip's packets alone, before any still is made. */
+export async function footageIndexAsync(dir: string, src: string, fps: number): Promise<FootageIndex | null> {
+  const f = referenceFile(dir, src);
+  const st = fs.statSync(f);
+  const key = `${f}-${st.size}-${Math.round(st.mtimeMs)}@${fps}`;
+  if (indexes.has(key)) return indexes.get(key)!;
+  const { s, packets } = await probedAsync(f, probeFile(stillsDir(dir, src, fps).out));
+  const out = s && isAvc(s) ? indexOf(s, packets, fps) : null;
+  indexes.set(key, out);
+  return out;
+}
+const probeArgs = (f: string, args: string[]) => ['-v', 'error', '-select_streams', 'v:0', ...args, '-of', 'json', f];
+const STREAM = ['-show_entries', 'stream=codec_name,codec_tag_string,width,height,time_base,start_time,extradata', '-show_data'];
+const PACKETS = ['-show_entries', 'packet=pts,pos,size,flags,duration'];
+type Stream = { codec_name?: string; codec_tag_string?: string; width: number; height: number; time_base: string; start_time?: string; extradata?: string };
+const extradata = (s: Stream | undefined) =>
+  Buffer.from(
     String(s?.extradata ?? '')
       .split('\n')
       .map((l) => l.slice(10, 49).replace(/ /g, ''))
       .join(''),
     'hex',
   );
-  if (s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4) {
-    const [num, den] = String(s.time_base).split('/').map(Number);
-    const start = Math.round(Number(s.start_time || 0) * (den / num));
-    const samples = (probe(['-show_entries', 'packet=pts,pos,size,flags']).packets as { pts: number; pos: string; size: string; flags: string }[]).map((p) => ({
-      o: Number(p.pos),
-      s: Number(p.size),
-      k: p.flags.startsWith('K'),
-      t: ((p.pts - start) * num) / den,
-    }));
-    // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
-    const shown = samples.map((x) => x.t).sort((a, b) => a - b);
-    const r = shown.map((t) => Math.sign(t) * Math.round(Math.abs(t) * fps));
-    const frames: number[] = [];
-    const stills = footageStills(dir, src, fps).frames.length;
-    for (let k = r[0], i = 0; frames.length < stills; k++) {
-      while (i + 1 < r.length && r[i + 1] <= k) i++;
-      frames.push(i);
-    }
-    const hex = (b: number) => b.toString(16).padStart(2, '0');
-    out = {
-      codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
-      description: extra.toString('base64'),
-      width: s.width,
-      height: s.height,
-      samples,
-      frames,
-    };
+const isAvc = (s: Stream | undefined) => {
+  const extra = extradata(s);
+  return s?.codec_name === 'h264' && s.codec_tag_string === 'avc1' && extra[0] === 1 && extra.length > 4;
+};
+function indexOf(s: Stream, packets: Packet[], fps: number): FootageIndex {
+  const extra = extradata(s);
+  const [num, den] = String(s.time_base).split('/').map(Number);
+  const start = Math.round(Number(s.start_time || 0) * (den / num));
+  const samples = packets.map((p) => ({
+    o: Number(p.pos),
+    s: Number(p.size),
+    k: p.flags.startsWith('K'),
+    t: ((p.pts - start) * num) / den,
+  }));
+  // stills, as the fps filter picks them: frame times rounded to the output rate (half away from zero)
+  const shown = samples.map((x) => x.t).sort((a, b) => a - b);
+  const r = shown.map((t) => round(t * fps));
+  const frames: number[] = [];
+  const { count } = planFrom(s, packets, fps);
+  for (let k = r[0], i = 0; frames.length < count; k++) {
+    while (i + 1 < r.length && r[i + 1] <= k) i++;
+    frames.push(i);
   }
-  indexes.set(key, out);
-  return out;
+  const hex = (b: number) => b.toString(16).padStart(2, '0');
+  return {
+    codec: `avc1.${hex(extra[1])}${hex(extra[2])}${hex(extra[3])}`,
+    description: extra.toString('base64'),
+    width: s.width,
+    height: s.height,
+    samples,
+    frames,
+  };
 }
 
 export type FoundMedia = { path: string; name: string; kind: MediaKind; bytes: number; modified: string; duration?: number; width?: number; height?: number };

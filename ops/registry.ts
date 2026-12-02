@@ -14,7 +14,7 @@ import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
-import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
@@ -64,6 +64,28 @@ export type Operation = {
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
+/** The linked videos (absolute paths) a composition's video layers use. */
+const clipsOf = (d: Doc) =>
+  (d.scenes ?? []).flatMap((sc) =>
+    (sc.layers ?? []).filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src))).map((l) => path.resolve(String(l.props!.src))),
+  );
+/** Whether two files hold the same bytes, read a megabyte at a time. */
+function sameBytes(a: string, b: string) {
+  if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+  const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
+  try {
+    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
+    for (let at = 0; ;) {
+      const n = fs.readSync(fa, x, 0, x.length, at);
+      if (n === 0) return true;
+      if (fs.readSync(fb, y, 0, n, at) !== n || !x.subarray(0, n).equals(y.subarray(0, n))) return false;
+      at += n;
+    }
+  } finally {
+    fs.closeSync(fa);
+    fs.closeSync(fb);
+  }
+}
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at a layer or a scene with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
@@ -134,7 +156,12 @@ const S = {
 const ENGINE = {
   enum: ['api', 'claude', 'codex', 'deepseek'],
   description:
-    'api: the model service set up with set_provider, on your own key; claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
+};
+const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
+const PROVIDER = {
+  type: 'string',
+  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -617,7 +644,7 @@ export const OPERATIONS: Operation[] = [
     name: 'put_composition',
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document. Footage is a layer of type "video" (props src under media/, in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document. Footage is a layer of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
@@ -1710,6 +1737,54 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'missing_references',
+    fr: 'FR1',
+    description:
+      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video layers use each. Point the project at where one is now with relink_reference.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) =>
+      (ctx.project.config.references ?? [])
+        .map((r) => path.resolve(ctx.project.dir, r))
+        .filter((f) => !fs.existsSync(f))
+        .map((f) => ({
+          path: f,
+          name: path.basename(f),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.get('compositions', n) as Doc).includes(f)),
+        })),
+  },
+  {
+    name: 'relink_reference',
+    fr: 'FR1',
+    description:
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video layer that used from now use to. Returns the video as list_references does.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['from', 'to'],
+      properties: { from: { type: 'string', description: 'The old absolute path' }, to: { type: 'string', description: 'Where the video is now, absolute' } },
+    },
+    positional: ['from', 'to'],
+    run: async (ctx, i) => {
+      if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
+      const from = path.resolve(i.from);
+      if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
+      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference;
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.references = cfg.references;
+      for (const n of ctx.project.list('compositions'))
+        if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
+          mutateComposition(ctx, n, (d) => {
+            for (const sc of d.scenes ?? [])
+              for (const l of sc.layers ?? [])
+                if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
+          });
+      return r;
+    },
+  },
+  {
     name: 'clip_height',
     fr: 'FR1',
     description:
@@ -1757,14 +1832,18 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
         data: { type: 'string', description: 'The bytes, base64' },
-        path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
+        path: {
+          type: 'string',
+          description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
+        },
+        copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
         replace: { type: 'boolean', default: false },
       },
     },
@@ -1778,9 +1857,33 @@ export const OPERATIONS: Operation[] = [
       }
       const base = path.basename(i.name ?? i.path);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
+      const media = mediaKind(base);
+      // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
+      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+      // missing_references says so and relink_reference points the project at it again.
+      if (media === 'video' && i.path && !i.data && !i.copy) {
+        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
+        return { kind: media, name: base, path: r.path };
+      }
+      // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
+      // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+      if (media && i.path && !i.data) {
+        const f = path.join(ctx.project.dir, 'media', base);
+        const rel = path.relative(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) {
+          if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
+          throw new Error(`${rel} exists already (replace=true to replace it)`);
+        }
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        const tmp = `${f}.part-${process.pid}`;
+        // beside the server, which keeps answering while a disk without clones copies gigabytes
+        await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
+        fs.renameSync(tmp, f);
+        return { kind: media, name: base, path: rel };
+      }
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
@@ -1789,7 +1892,6 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return path.relative(ctx.project.dir, f);
       };
-      const media = mediaKind(base);
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
@@ -2520,6 +2622,71 @@ export const OPERATIONS: Operation[] = [
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
   },
   {
+    name: 'list_agent_models',
+    fr: 'FR8',
+    description:
+      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
+      },
+    },
+    positional: ['q'],
+    run: async (_ctx, i) => {
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const only = (ms: { id: string; name?: string }[]) =>
+        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
+      const agents = (['claude', 'codex'] as const)
+        .filter((id) => !i.engine || i.engine === id)
+        .map(async (id) => {
+          const e = ENGINES[id];
+          const ok = e.available();
+          const base = { engine: id, label: e.label };
+          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
+          try {
+            const c = await e.catalog!();
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
+          } catch (err) {
+            return { ...base, ok: false, detail: (err as Error).message, models: [] };
+          }
+        });
+      const s = readProviders();
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
+        // a server on this computer that is not running has no models to offer
+        if (p.local && !r.live) return null;
+        const model = s.models[p.id] ?? p.models[0] ?? null;
+        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
+        return {
+          engine: 'api' as const,
+          provider: p.id,
+          label: p.label,
+          ok: !('error' in r),
+          detail: 'error' in r ? r.error : p.label,
+          billing: 'key' as const,
+          // the service the api engine answers with when a conversation names none
+          ...(s.active === p.id ? { active: true } : {}),
+          live: r.live,
+          model,
+          models: only(models),
+        };
+      });
+      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+    },
+  },
+  {
     name: 'list_providers',
     fr: 'FR8',
     description:
@@ -2716,8 +2883,13 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) => ctx.chats.create(i.engine || (ENGINES.api.available().ok ? 'api' : 'deepseek'), i.composition, i.title),
+    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    run: (ctx, i) =>
+      ctx.chats.create(
+        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        i.composition,
+        i.title,
+      ),
   },
   {
     name: 'chat_send',
@@ -2733,6 +2905,8 @@ export const OPERATIONS: Operation[] = [
         text: { type: 'string' },
         skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
         engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
         refs: {
           type: 'array',
           items: {

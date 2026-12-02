@@ -22,12 +22,20 @@ export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts'
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 /** A model an engine can answer with: Claude Code's (Opus, Sonnet, Haiku…), Codex's, an API's. */
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
+/** Who pays for an engine's turns: the person's subscription (Claude Pro/Max, ChatGPT Plus/Pro), or an API key its login
+ * uses (billed per token, as a model service is). */
+export type Billing = 'subscription' | 'key';
+/** What an engine's login answers with: its models, and whether a subscription or an API key pays for them. */
+export type EngineCatalog = { billing?: Billing; plan?: string; models: EngineModel[] };
 export type Engine = {
   id: EngineId;
   label: string;
-  available(): { ok: boolean; detail: string };
+  /** Whether it can answer here; for the api engine, on this model service (the active one without it). */
+  available(provider?: string): { ok: boolean; detail: string };
   /** What it can answer with, as its own CLI lists them (the person's subscription decides which). */
   models(): Promise<EngineModel[]>;
+  /** Its models with who pays for them, as its login says (Claude Code and Codex); a model service is always a key. */
+  catalog?(): Promise<EngineCatalog>;
   turn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult>;
 };
 
@@ -54,49 +62,147 @@ export function describe(tool: string, input: unknown): string {
 }
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
-// ---------------------------------------------------------------- Claude Code (subscription)
+// ---------------------------------------------------------------- what Claude Code's and Codex's logins answer with
+// Asking takes seconds (a CLI starts), so an answer is kept for ten minutes; a failed one is asked again next time.
+const FRESH = 10 * 60 * 1000;
+function cached(ask: () => Promise<EngineCatalog>): () => Promise<EngineCatalog> {
+  let at = 0;
+  let last: Promise<EngineCatalog> | null = null;
+  return () => {
+    if (!last || Date.now() - at > FRESH) {
+      at = Date.now();
+      last = ask().catch((e) => {
+        last = null;
+        throw e;
+      });
+    }
+    return last;
+  };
+}
+let claudeCatalog: (() => Promise<EngineCatalog>) | undefined;
+let codexCatalog: (() => Promise<EngineCatalog>) | undefined;
+// what a turn's usage is billed as, once the login has said (a subscription until it says otherwise)
+let claudeBilling: Billing = 'subscription';
+let codexBilling: Billing = 'subscription';
+
+/** Claude Code's login: a Pro/Max/Team plan (a subscription), or the Claude API (a Console login or an API key), or
+ * Bedrock/Vertex and the like (billed by that cloud: a key too). */
+export function claudeBillingOf(a: Record<string, unknown>): { billing: Billing; plan?: string } {
+  const plan = typeof a.subscriptionType === 'string' ? a.subscriptionType : undefined;
+  const keyed =
+    (a.apiProvider !== undefined && a.apiProvider !== 'firstParty') ||
+    (typeof a.apiKeySource === 'string' && a.apiKeySource !== 'none') ||
+    !plan ||
+    /api/i.test(plan);
+  return keyed ? { billing: 'key', ...(plan && !/api/i.test(plan) ? { plan } : {}) } : { billing: 'subscription', plan };
+}
+
+/** Claude Code's models as its SDK lists them, each once: "default" is left out (it is one of the others), and a full
+ * id an alias already stands for (claude-opus-5-5 under "opus") goes with it. */
+export function claudeModelsOf(list: unknown[]): EngineModel[] {
+  const rows = list.map(rec).filter((e) => typeof e.value === 'string' && e.value);
+  const def = rows.find((e) => e.value === 'default' || e.isDefault);
+  const covered = new Set(rows.filter((e) => e.value !== 'default' && e.resolvedModel && e.resolvedModel !== e.value).map((e) => e.resolvedModel));
+  return rows
+    .filter((e) => e.value !== 'default' && !covered.has(e.value))
+    .map((e) => ({
+      id: String(e.value),
+      name: String(e.displayName || e.value),
+      ...(e.description ? { description: String(e.description) } : {}),
+      ...(def && def.resolvedModel && (e.resolvedModel ?? e.value) === def.resolvedModel ? { isDefault: true } : {}),
+    }));
+}
+
+async function claudeAsk(): Promise<EngineCatalog> {
+  // a session that sends nothing, opened only to ask which models this login has and who pays for them
+  const sdk = await import('@anthropic-ai/claude-agent-sdk');
+  let stop!: () => void;
+  const idle = new Promise<void>((r) => (stop = r));
+  const nothing: AsyncIterable<never> = {
+    [Symbol.asyncIterator]: () => ({ next: () => idle.then(() => ({ done: true as const, value: undefined as never })) }),
+  };
+  const q = sdk.query({ prompt: nothing, options: { settingSources: ['user'] } });
+  try {
+    const [list, account] = (await Promise.race([
+      Promise.all([q.supportedModels(), q.accountInfo().catch(() => ({}))]),
+      new Promise((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), 30000)),
+    ])) as [unknown[], Record<string, unknown>];
+    const who = claudeBillingOf(account);
+    claudeBilling = who.billing;
+    return { ...who, models: claudeModelsOf(list) };
+  } finally {
+    stop();
+    try {
+      q.close?.();
+    } catch {
+      /* closed already */
+    }
+  }
+}
+
+/** Codex's login: ChatGPT (a subscription, its plan) or an API key. */
+export function codexBillingOf(r: Record<string, unknown>): { billing?: Billing; plan?: string } {
+  const a = rec(r.account);
+  const type = typeof a.type === 'string' ? a.type : '';
+  if (type === 'chatgpt') return { billing: 'subscription', ...(a.planType ? { plan: String(a.planType) } : {}) };
+  // an API key, or any other login that is not ChatGPT's
+  return type ? { billing: 'key' } : {};
+}
+
+async function codexAsk(): Promise<EngineCatalog> {
+  const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
+  let next = 1;
+  const pending = new Map<number, (m: Record<string, any>) => void>();
+  readline.createInterface({ input: child.stdout! }).on('line', (line) => {
+    try {
+      const m = JSON.parse(line);
+      if (m.id !== undefined) pending.get(m.id)?.(m);
+    } catch {
+      /* not a message */
+    }
+  });
+  const request = (method: string, params: unknown) =>
+    new Promise<Record<string, any>>((ok, fail) => {
+      const id = next++;
+      pending.set(id, (m) => (m.error ? fail(new Error(`Codex: ${m.error.message}`)) : ok(rec(m.result))));
+      child.stdin!.write(JSON.stringify({ id, method, params }) + '\n');
+    });
+  try {
+    await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
+    child.stdin!.write(JSON.stringify({ method: 'initialized' }) + '\n');
+    const [account, page] = await Promise.all([request('account/read', {}).catch(() => ({})), request('model/list', { limit: 100, includeHidden: false })]);
+    const who = codexBillingOf(account);
+    if (who.billing) codexBilling = who.billing;
+    const models = (Array.isArray(page.data) ? page.data : []).flatMap((raw: unknown) => {
+      const e = rec(raw);
+      const id = String(e.model || e.id || '');
+      return id && !e.hidden
+        ? [
+            {
+              id,
+              name: String(e.displayName || id),
+              ...(e.description ? { description: String(e.description) } : {}),
+              ...(e.isDefault ? { isDefault: true } : {}),
+            },
+          ]
+        : [];
+    });
+    return { ...who, models };
+  } finally {
+    child.kill('SIGTERM');
+  }
+}
+
+// ---------------------------------------------------------------- Claude Code
 const claude: Engine = {
   id: 'claude',
   label: 'Claude Code',
   available: () =>
     onPath('claude') ? { ok: true, detail: 'uses your Claude Code login' } : { ok: false, detail: 'install Claude Code and run `claude` once to sign in' },
   async models() {
-    // a session that sends nothing, opened only to ask which models this login has
-    const sdk = await import('@anthropic-ai/claude-agent-sdk');
-    let stop!: () => void;
-    const idle = new Promise<void>((r) => (stop = r));
-    const nothing: AsyncIterable<never> = {
-      [Symbol.asyncIterator]: () => ({ next: () => idle.then(() => ({ done: true as const, value: undefined as never })) }),
-    };
-    const q = sdk.query({ prompt: nothing, options: { settingSources: ['user'] } });
-    try {
-      const list = (await Promise.race([
-        q.supportedModels(),
-        new Promise((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), 20000)),
-      ])) as unknown[];
-      return list.flatMap((raw) => {
-        const e = rec(raw);
-        const id = String(e.value ?? '');
-        return id
-          ? [
-              {
-                id,
-                name: String(e.displayName || id),
-                ...(e.description ? { description: String(e.description) } : {}),
-                ...(e.isDefault || id === 'default' ? { isDefault: true } : {}),
-              },
-            ]
-          : [];
-      });
-    } finally {
-      stop();
-      try {
-        q.close?.();
-      } catch {
-        /* closed already */
-      }
-    }
+    return (await this.catalog!()).models;
   },
+  catalog: () => (claudeCatalog ??= cached(claudeAsk))(),
   async turn(i, on) {
     const sdk = await import('@anthropic-ai/claude-agent-sdk');
     const abort = new AbortController();
@@ -149,7 +255,7 @@ const claude: Engine = {
       if (msg.type === 'result') {
         session = msg.session_id ?? session;
         // what the turn used, per model (a subagent may run on another), with what Claude Code says it would cost on a key
-        for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: 'subscription' });
+        for (const usage of fromClaudeCode(msg.modelUsage)) on({ kind: 'usage', usage, billing: claudeBilling });
         if (msg.subtype !== 'success') throw new Error(`Claude Code: ${msg.subtype}${msg.errors ? ': ' + msg.errors.join('; ') : ''}`);
         if (!text && msg.result) text = msg.result;
       }
@@ -158,49 +264,15 @@ const claude: Engine = {
   },
 };
 
-// ---------------------------------------------------------------- Codex (subscription), JSON-RPC over stdio
+// ---------------------------------------------------------------- Codex, JSON-RPC over stdio
 const codex: Engine = {
   id: 'codex',
   label: 'Codex',
   available: () => (onPath('codex') ? { ok: true, detail: 'uses your Codex login' } : { ok: false, detail: 'install Codex and run `codex login`' }),
-  models() {
-    const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    let next = 1;
-    const pending = new Map<number, (m: Record<string, any>) => void>();
-    readline.createInterface({ input: child.stdout! }).on('line', (line) => {
-      try {
-        const m = JSON.parse(line);
-        if (m.id !== undefined) pending.get(m.id)?.(m);
-      } catch {
-        /* not a message */
-      }
-    });
-    const request = (method: string, params: unknown) =>
-      new Promise<Record<string, any>>((ok, fail) => {
-        const id = next++;
-        pending.set(id, (m) => (m.error ? fail(new Error(`Codex: ${m.error.message}`)) : ok(rec(m.result))));
-        child.stdin!.write(JSON.stringify({ id, method, params }) + '\n');
-      });
-    return (async () => {
-      await request('initialize', { clientInfo: { name: 'moga', title: 'MOGA', version: '1' }, capabilities: null });
-      child.stdin!.write(JSON.stringify({ method: 'initialized' }) + '\n');
-      const page = await request('model/list', { limit: 100, includeHidden: false });
-      return (Array.isArray(page.data) ? page.data : []).flatMap((raw: unknown) => {
-        const e = rec(raw);
-        const id = String(e.model || e.id || '');
-        return id && !e.hidden
-          ? [
-              {
-                id,
-                name: String(e.displayName || id),
-                ...(e.description ? { description: String(e.description) } : {}),
-                ...(e.isDefault ? { isDefault: true } : {}),
-              },
-            ]
-          : [];
-      });
-    })().finally(() => child.kill('SIGTERM'));
+  async models() {
+    return (await this.catalog!()).models;
   },
+  catalog: () => (codexCatalog ??= cached(codexAsk))(),
   turn(i, on) {
     const mcp = mcpCommand(i);
     const child: ChildProcess = spawn(
@@ -259,7 +331,7 @@ const codex: Engine = {
         // each model response's tokens, as Codex counts them
         if (m.method === 'thread/tokenUsage/updated') {
           const usage = fromCodex(model ?? 'codex', rec(params.tokenUsage).last);
-          if (usage) on({ kind: 'usage', usage, billing: 'subscription' });
+          if (usage) on({ kind: 'usage', usage, billing: codexBilling });
         }
         if (m.method === 'item/completed') {
           const item = rec(params.item);
@@ -390,13 +462,13 @@ export function apiEngine(tools: (i: TurnInput) => Tools): Engine {
       const a = active();
       return 'missing' in a ? '自己的模型' : `${a.provider.label} · ${a.model}`;
     },
-    available: () => {
-      const a = active();
+    available: (provider?: string) => {
+      const a = active(readProviders(), provider);
       return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
     },
     models: apiModels,
     async turn(i, on) {
-      const a = active();
+      const a = active(readProviders(), i.provider);
       if ('missing' in a) throw new Error(a.missing);
       return apiTurn({ url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers }, tools(i), i, on);
     },
