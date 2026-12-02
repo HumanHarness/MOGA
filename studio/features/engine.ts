@@ -92,7 +92,8 @@ foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [I
 $o.Close()
 & tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
 exit $LASTEXITCODE`),
-          { cwd: pieces, timeoutMs: 5 * 60_000 },
+          // no cwd: NSH 0.8.0 refused the data directory as a process's cwd on Windows though fs.write grants it; every path here is absolute
+          { timeoutMs: 5 * 60_000 },
         )
       : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
   for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
