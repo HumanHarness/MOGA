@@ -17,6 +17,8 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 export const PARTS = 8;
 const PART_SIZE = 60 * 1024 * 1024;
 const partPath = (i: number) => path.join(ROOT, 'studio', 'engine', `engine-${i}.tar.gz`);
+/** The archive's size in bytes (empty when the app carries none): the app names the unpacked folder by it without reading the parts. */
+const sizePath = path.join(ROOT, 'studio', 'engine', 'engine-size.txt');
 const FFMPEG_STATIC = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1';
 
 const argv = process.argv.slice(2);
@@ -25,6 +27,28 @@ const flag = (k: string) => {
   return i < 0 ? undefined : argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : 'true';
 };
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+
+/** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/'];
+
+/** The CLI bundled with its packages but KEEP, for Node to load as one file. */
+async function bundleCli(outfile: string) {
+  const { build } = await import('esbuild');
+  await build({
+    entryPoints: [path.join(ROOT, 'cli/moga.ts')],
+    outfile,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    external: ['playwright', 'playwright-core', '@anthropic-ai/claude-agent-sdk', 'esbuild'],
+    // packages written for CommonJS call require (and read __dirname) inside the ES module
+    banner: {
+      js: "import { createRequire as __mogaRequire } from 'node:module'; import { fileURLToPath as __mogaPath } from 'node:url'; import { dirname as __mogaDir } from 'node:path'; const require = __mogaRequire(import.meta.url); const __filename = __mogaPath(import.meta.url); const __dirname = __mogaDir(__filename);",
+    },
+    logLevel: 'warning',
+  });
+}
 
 async function download(url: string): Promise<Buffer> {
   const r = await fetch(url);
@@ -41,12 +65,30 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(path.join(out, 'bin'), { recursive: true });
 
-  // MOGA: the npm package (dist/moga.js and the files it reads), with its packages for production
+  // MOGA: the npm package (dist/moga.js and the files it reads), its CLI bundled again with its packages inside: on
+  // Windows, Defender scans each new file Node opens (~50 ms each, one after another), and the npm package's 660
+  // module files made the first boot take 15-45 s; bundled it is one file. Left beside it, installed: what runs or
+  // reads its own package folder (Playwright and its browser installer, the Agent SDK's cli.js, esbuild's binary)
+  // and the fonts the stage serves as files.
   if (o.npm !== false || !fs.existsSync(path.join(ROOT, 'out', 'npm'))) run('pnpm', ['npm:package']);
-  fs.cpSync(path.join(ROOT, 'out', 'npm'), path.join(out, 'moga'), { recursive: true });
-  run('npm', ['install', '--omit=dev', '--omit=optional', '--no-audit', '--no-fund', '--no-package-lock', '--ignore-scripts'], path.join(out, 'moga'));
+  const moga = path.join(out, 'moga');
+  fs.cpSync(path.join(ROOT, 'out', 'npm'), moga, { recursive: true });
+  await bundleCli(path.join(moga, 'dist', 'moga.js'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(moga, 'package.json'), 'utf8')) as { dependencies: Record<string, string> };
+  pkg.dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([n]) => KEEP.some((k) => n === k || n.startsWith(k))));
+  fs.writeFileSync(path.join(moga, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+  // the Agent SDK's peers (its API client, the MCP SDK, zod) are types only to it: sdk.mjs carries what it runs
+  run('npm', ['install', '--omit=dev', '--omit=optional', '--legacy-peer-deps', '--no-audit', '--no-fund', '--no-package-lock', '--ignore-scripts'], moga);
+  // esbuild's binary is an optional package per OS and arch (left out above with the Agent SDK's 400 MB one): the target's
+  const esbuild = JSON.parse(fs.readFileSync(path.join(moga, 'node_modules', 'esbuild', 'package.json'), 'utf8')) as { version: string };
+  const bin = path.join(moga, 'node_modules', '@esbuild', `${plat}-${a}`);
+  fs.mkdirSync(bin, { recursive: true });
+  const tgz = path.join(out, 'esbuild.tgz');
+  fs.writeFileSync(tgz, await download(`https://registry.npmjs.org/@esbuild/${plat}-${a}/-/${plat}-${a}-${esbuild.version}.tgz`));
+  run('tar', ['-xzf', tgz, '-C', bin, '--strip-components=1']);
+  fs.rmSync(tgz);
   // fontsource ships woff beside woff2; Chromium reads woff2
-  const fonts = path.join(out, 'moga', 'node_modules', '@fontsource');
+  const fonts = path.join(moga, 'node_modules', '@fontsource');
   for (const f of fs.readdirSync(fonts, { recursive: true }) as string[]) if (f.endsWith('.woff')) fs.rmSync(path.join(fonts, f));
 
   // Node, this script's version
@@ -83,6 +125,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
   if (n > PARTS) throw new Error(`the engine needs ${n} parts; the app has room for ${PARTS} (studio/features/engine.ts)`);
   clearEngine();
   for (let i = 0; i < n; i++) fs.writeFileSync(partPath(i), bytes.subarray(i * PART_SIZE, (i + 1) * PART_SIZE));
+  fs.writeFileSync(sizePath, String(bytes.length));
   console.log(`engine ${os}-${a}: ${(bytes.length / 1e6).toFixed(1)} MB in ${n} parts → studio/engine/`);
   return bytes.length;
 }
@@ -91,6 +134,7 @@ export async function buildEngine(os: string, arch: string, o: { sign?: string; 
 export function clearEngine() {
   fs.mkdirSync(path.dirname(partPath(0)), { recursive: true });
   for (let i = 0; i < PARTS; i++) fs.writeFileSync(partPath(i), '');
+  fs.writeFileSync(sizePath, '');
 }
 
 if (import.meta.main) {
