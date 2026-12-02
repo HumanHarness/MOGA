@@ -97,6 +97,15 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'example/repeat': { sev: 'error', doc: 'An element a person marked as a bad example is back, unchanged.' },
   'component/prop': { sev: 'error', doc: 'A component prop is not in its schema, or its value has the wrong type or is not an allowed value.' },
   'composition/missing': { sev: 'error', doc: 'A composition layer names a composition the project does not have; it draws nothing.' },
+  'code/empty': { sev: 'error', doc: 'A code layer has no page (props.html), or no box (w × h) to draw it in; it shows nothing.' },
+  'code/network': {
+    sev: 'warn',
+    doc: 'A code layer loads something over the network (an http(s) URL): renders then depend on that server being up and unchanged. Import the file into media/ and load "/media/<file>".',
+  },
+  'code/clock': {
+    sev: 'review',
+    doc: 'A code layer runs on its own clock (requestAnimationFrame, timers): it renders frame-exact by stepping from its start, so scrubbing back replays it. Set window.seek(t) when the page can draw any time directly.',
+  },
   'composition/stretched': { sev: 'warn', doc: 'A nested composition is stretched (fit: fill) into a box of another shape, so its picture is distorted.' },
 };
 
@@ -408,8 +417,8 @@ export function lintDoc(
           );
         busy.push([seg.at, seg.at + settle]);
       });
-      // idle layers and footage (a video layer plays) keep the scene moving all the way through
-      if (l.idle || l.type === 'video') busy.push([0, len]);
+      // idle layers, footage (a video layer plays) and code layers keep the scene moving all the way through
+      if (l.idle || l.type === 'video' || l.type === 'code') busy.push([0, len]);
       auditMotion(l, s.start, L);
       // a blur too faint to see (L-17)
       for (const g of l.anim.filter((g) => g.prop === 'blur' || g.prop === 'char:blur')) {
@@ -544,6 +553,29 @@ export function lintDoc(
               'Use fit "contain" or "cover", or give the layer a box of the same shape.',
             );
         }
+      }
+      if (l.type === 'code') {
+        const html = String(l.props.html ?? '');
+        if (!html.trim() || !(Number(l.props.w) > 0) || !(Number(l.props.h) > 0))
+          add(
+            'code/empty',
+            L,
+            !html.trim() ? 'the code layer has no page' : 'the code layer has no box',
+            'Give it props.html and a w × h box (add_code sets both).',
+          );
+        const url = /\b(?:src|href|from|import|url)\s*[=(]?\s*["'`](https?:\/\/[^"'`]+)/i.exec(html) ?? /\bimport\s*\(\s*["'`](https?:\/\/[^"'`]+)/i.exec(html);
+        if (url) add('code/network', L, `loads ${url[1].slice(0, 80)} over the network`, 'Download it, import_file it, and load "/media/<file>" instead.');
+        const seeks = /\b(?:window\.)?(?:seek|renderAt)\s*=/.test(html) || /function\s+(?:seek|renderAt)\b/.test(html);
+        if (
+          l.props.drive === 'clock' ||
+          (!seeks && l.props.drive !== 'seek' && l.props.drive !== 'adapter' && /requestAnimationFrame|setInterval|setTimeout/.test(html))
+        )
+          add(
+            'code/clock',
+            L,
+            'the page runs on its own clock: frames are stepped from its start',
+            'Set window.seek = (t) => { … } to draw any time directly, if the page can.',
+          );
       }
       if (l.type === 'component' && opts.components) {
         const tag = String(l.props.tag || '');

@@ -1,0 +1,289 @@
+// Code layers: a layer whose picture is a page the author (usually a model) wrote: three.js, WebGL shaders, canvas,
+// GSAP, Lottie, CSS animations, rAF loops, physics. It runs in a sandboxed iframe (scripts, no same origin: it cannot
+// reach the project or the operations) and is driven one way of three, chosen by what the page offers (props.drive
+// overrides):
+//
+//   seek     the page sets window.seek(t) (or window.renderAt(t)) and draws time t itself. Any frame, any order.
+//   adapter  no seek, no clock of its own: the stage seeks what the page's libraries made (GSAP's global timeline,
+//            Lottie, CSS and Web Animations) to t. Any frame, any order.
+//   clock    anything else (requestAnimationFrame, timers, Date, performance.now): the page's clocks are virtual and
+//            advance exactly 1/fps per step, so time t is reached by stepping from 0. Same frames every run; going
+//            back in time reloads the page and steps again.
+//
+// Math.random is seeded (props.seed) and Date starts at a fixed instant in every mode, so a page gives the same
+// frames on every machine.
+
+export type CodeDrive = 'seek' | 'adapter' | 'clock';
+export type CodeConfig = {
+  fps: number;
+  width: number;
+  height: number;
+  seed: number;
+  drive: CodeDrive | 'auto';
+  theme: 'light' | 'dark';
+  colors: Record<string, string>;
+};
+
+/** The script that runs in the layer's page before the author's code. Self-contained: it is sent as source. */
+function shim(cfg: CodeConfig) {
+  const W = window as any;
+  const parentWin = window.parent;
+  const EPOCH = Date.UTC(2026, 0, 1);
+  let now = 0; // virtual ms since the layer's time 0
+  W.MOGA_CODE = { fps: cfg.fps, width: cfg.width, height: cfg.height, seed: cfg.seed, theme: cfg.theme, colors: cfg.colors, t: 0 };
+
+  // seeded random (mulberry32)
+  let rs = cfg.seed >>> 0 || 1;
+  Math.random = () => {
+    rs = (rs + 0x6d2b79f5) | 0;
+    let x = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // virtual clocks
+  const RealDate = Date;
+  class VDate extends RealDate {
+    constructor(...a: any[]) {
+      if (a.length) super(...(a as [number]));
+      else super(EPOCH + now);
+    }
+    static now() {
+      return EPOCH + now;
+    }
+  }
+  W.Date = VDate;
+  Object.defineProperty(performance, 'now', { value: () => now, configurable: true });
+  type Timer = { at: number; fn: unknown; args: unknown[]; every: number; id: number };
+  let nextId = 1;
+  const timers = new Map<number, Timer>();
+  let frames = new Map<number, (t: number) => void>();
+  W.setTimeout = (fn: unknown, ms = 0, ...args: unknown[]) => {
+    const id = nextId++;
+    timers.set(id, { at: now + Math.max(0, Number(ms) || 0), fn, args, every: 0, id });
+    return id;
+  };
+  W.setInterval = (fn: unknown, ms = 0, ...args: unknown[]) => {
+    const id = nextId++;
+    const every = Math.max(1, Number(ms) || 0);
+    timers.set(id, { at: now + every, fn, args, every, id });
+    return id;
+  };
+  W.clearTimeout = W.clearInterval = (id: number) => void timers.delete(id);
+  W.requestAnimationFrame = (fn: (t: number) => void) => {
+    const id = nextId++;
+    frames.set(id, fn);
+    return id;
+  };
+  W.cancelAnimationFrame = (id: number) => void frames.delete(id);
+
+  const errors: string[] = [];
+  const fail = (e: unknown) => errors.push(String((e as Error)?.stack || e).slice(0, 400));
+  W.addEventListener('error', (e: ErrorEvent) => fail(e.error || e.message));
+  W.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => fail(e.reason));
+
+  function runTimers(until: number) {
+    for (let guard = 0; guard < 100000; guard++) {
+      let next: Timer | null = null;
+      for (const tm of timers.values()) if (tm.at <= until && (!next || tm.at < next.at || (tm.at === next.at && tm.id < next.id))) next = tm;
+      if (!next) return;
+      now = next.at;
+      if (next.every) next.at += next.every;
+      else timers.delete(next.id);
+      try {
+        if (typeof next.fn === 'function') next.fn(...next.args);
+      } catch (e) {
+        fail(e);
+      }
+    }
+  }
+  // CSS and Web Animations follow virtual time: each is paused and set to how long it has run since it first appeared
+  const born = new WeakMap<Animation, number>();
+  function syncAnimations(t: number, fromZero: boolean) {
+    for (const a of document.getAnimations()) {
+      if (!born.has(a)) born.set(a, fromZero ? 0 : t);
+      if (a.playState !== 'paused') a.pause();
+      a.currentTime = Math.max(0, t - born.get(a)!);
+    }
+  }
+  function tick(to: number) {
+    runTimers(to);
+    now = to;
+    const cbs = frames;
+    frames = new Map();
+    for (const fn of cbs.values())
+      try {
+        fn(now);
+      } catch (e) {
+        fail(e);
+      }
+    syncAnimations(now, false);
+  }
+
+  // what drives the page: its own seek, its libraries, or its clock
+  let mode: CodeDrive | null = null;
+  // the libraries' own loops: stopped when the stage seeks what they made, running (on the virtual clock) otherwise
+  function libraries(run: boolean) {
+    if (W.gsap?.ticker) W.gsap.ticker[run ? 'wake' : 'sleep']?.();
+    if (W.lottie) W.lottie[run ? 'unfreeze' : 'freeze']?.();
+  }
+  function decide(): CodeDrive {
+    // keep finished tweens on GSAP's timeline, so seeking back still finds them
+    if (W.gsap?.globalTimeline) W.gsap.globalTimeline.autoRemoveChildren = false;
+    let m: CodeDrive = cfg.drive === 'auto' ? 'clock' : cfg.drive;
+    if (cfg.drive === 'auto') {
+      libraries(false);
+      // a page that still wants a clock with its libraries stopped has one of its own
+      if (typeof W.seek === 'function' || typeof W.renderAt === 'function') m = 'seek';
+      else if ((W.gsap || W.lottie || document.getAnimations().length) && !frames.size && !timers.size) m = 'adapter';
+    }
+    libraries(m === 'clock');
+    return m;
+  }
+  let started = false;
+  async function seek(ms: number) {
+    W.MOGA_CODE.t = ms / 1000;
+    if (!mode) mode = decide();
+    if (mode === 'seek') {
+      now = ms;
+      await (W.seek || W.renderAt)(ms / 1000);
+      syncAnimations(ms, true);
+    } else if (mode === 'adapter') {
+      now = ms;
+      if (W.gsap?.globalTimeline) {
+        W.gsap.ticker?.sleep?.();
+        W.gsap.globalTimeline.pause();
+        W.gsap.globalTimeline.totalTime(ms / 1000);
+      }
+      if (W.lottie?.goToAndStop) W.lottie.goToAndStop(ms, false);
+      syncAnimations(ms, true);
+    } else {
+      // step 1/fps at a time from where the page is (the host reloads it to go back)
+      const step = 1000 / cfg.fps;
+      if (!started) tick(0);
+      let k = Math.round(now / step);
+      const target = Math.round(ms / step);
+      while (k < target) tick(++k * step);
+    }
+    started = true;
+  }
+
+  W.addEventListener('message', async (e: MessageEvent) => {
+    const m = e.data;
+    if (e.source !== parentWin || !m || m.moga !== 'seek') return;
+    errors.length = 0;
+    try {
+      await seek(Number(m.ms) || 0);
+    } catch (err) {
+      fail(err);
+    }
+    // what the page draws lands in the next frame the stage captures
+    parentWin.postMessage({ moga: 'code', seq: m.seq, mode, errors: errors.slice(0, 5) }, '*');
+  });
+}
+
+/** The page a code layer shows: the shim, then the author's markup. `base` is where its relative URLs resolve. */
+export function codePage(html: string, cfg: CodeConfig, base: string): string {
+  // a project file is "/media/x": served beside the stage page (a project the Studio switched to lives under /p/<id>/)
+  const body = html.replace(/(["'(=]\s*)\/media\//g, `$1${base}media/`);
+  return (
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">' +
+    `<base href="${base}">` +
+    `<script>(${shim.toString()})(${JSON.stringify(cfg)});</script>` +
+    '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style>' +
+    `</head><body>${body}</body></html>`
+  );
+}
+
+type Reply = { mode: CodeDrive; errors: string[] };
+/** One code layer's frame on the stage: it keeps the page, and asks it for one time at a time. */
+export class CodeFrame {
+  frame: HTMLIFrameElement;
+  private key = '';
+  private loaded: Promise<void> = Promise.resolve();
+  private at = -1; // the time (ms) the page shows
+  private want = -1;
+  private mode: CodeDrive | null = null;
+  private seq = 0;
+  private replies = new Map<number, (r: Reply | null) => void>();
+  private running: Promise<void> | null = null;
+  private generation = 0; // pages loaded so far: a reply from an earlier one is not waited for
+  private page = '';
+  errors: string[] = [];
+
+  constructor(host: HTMLElement) {
+    this.frame = document.createElement('iframe');
+    this.frame.setAttribute('sandbox', 'allow-scripts');
+    this.frame.setAttribute('scrolling', 'no');
+    this.frame.style.cssText = 'width:100%;height:100%;border:0;display:block;background:transparent;color-scheme:normal';
+    host.appendChild(this.frame);
+    window.addEventListener('message', (e) => {
+      if (e.source !== this.frame.contentWindow || e.data?.moga !== 'code') return;
+      const done = this.replies.get(e.data.seq);
+      this.replies.delete(e.data.seq);
+      done?.(e.data);
+    });
+  }
+
+  private reload() {
+    this.at = -1;
+    this.mode = null;
+    this.generation++;
+    // a page that is replaced never answers what it was asked
+    for (const done of this.replies.values()) done(null);
+    this.replies.clear();
+    this.loaded = new Promise<void>((ok) => {
+      const f = this.frame;
+      const on = () => {
+        f.removeEventListener('load', on);
+        ok();
+      };
+      f.addEventListener('load', on);
+      f.srcdoc = this.page;
+    });
+  }
+
+  /** Shows time ms of `html`; resolves when the page has drawn it. */
+  show(html: string, cfg: CodeConfig, base: string, ms: number): Promise<void> {
+    const key = JSON.stringify([html, cfg, base]);
+    if (key !== this.key) {
+      this.key = key;
+      this.page = codePage(html, cfg, base);
+      this.reload();
+    }
+    this.want = ms;
+    this.running ??= this.drive().finally(() => (this.running = null));
+    return this.running;
+  }
+
+  // the latest time asked for wins: a scrub that outruns the page skips the times in between
+  private async drive() {
+    while (this.want !== this.at) {
+      const ms = this.want;
+      // a clock only runs forward: to go back, start the page over
+      if (this.mode === 'clock' && ms < this.at) this.reload();
+      await this.loaded;
+      const gen = this.generation;
+      const seq = ++this.seq;
+      const reply = await new Promise<Reply | null>((ok) => {
+        this.replies.set(seq, ok);
+        this.frame.contentWindow?.postMessage({ moga: 'seek', ms, seq }, '*');
+        setTimeout(() => {
+          if (this.replies.delete(seq)) ok(null);
+        }, 20000);
+      });
+      if (gen !== this.generation) continue;
+      if (!reply) {
+        this.errors = [`the code layer did not answer for ${(ms / 1000).toFixed(3)} s`];
+        this.at = ms;
+        continue;
+      }
+      this.mode = reply.mode;
+      // which way the page is driven, for checks and people inspecting the stage
+      this.frame.dataset.drive = reply.mode;
+      this.errors = reply.errors;
+      for (const e of reply.errors) console.error('[code layer]', e);
+      this.at = ms;
+    }
+  }
+}

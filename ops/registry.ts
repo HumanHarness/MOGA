@@ -777,6 +777,53 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'add_code',
+    fr: 'FR1',
+    description:
+      'Add a code layer: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the layer start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The layer is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any layer.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
+        file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
+        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
+        id: { type: 'string', description: 'Layer id (default: "code")' },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
+        h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: the frame height)' },
+        start: { type: 'number', minimum: 0, description: "Scene seconds where the page's time 0 falls (held on its first frame before)" },
+        drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
+        seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      if ((i.html === undefined) === (i.file === undefined)) throw new Error('give the page as html or as file, one of the two');
+      const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
+      const meta = ctx.project.compiled({ composition: i.composition }).meta;
+      const id = i.id ?? 'code';
+      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
+      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
+      mutateComposition(ctx, i.composition, (d) => {
+        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
+        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
+        s.layers = s.layers || [];
+        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
+        s.layers.push({ id, type: 'code', props: props as Layer['props'] });
+      });
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
+      const l = scene.layers.find((x) => x.id === id)!;
+      return { composition: i.composition, scene: scene.id, layer: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+    },
+  },
+  {
     name: 'add_sound',
     fr: 'FR1',
     description:
