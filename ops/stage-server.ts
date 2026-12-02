@@ -160,9 +160,21 @@ export function serveStage(project: Project, req: IncomingMessage, res: Res, u: 
   }
   if (STATIC.some((p) => u.pathname.startsWith(p))) {
     const f = path.join(REPO, path.normalize(u.pathname));
-    return f.startsWith(REPO) && sendFile(res, f);
+    return f.startsWith(REPO) && sendFile(res, fromModules(f) || f);
   }
   return false;
+}
+
+// Installed from npm, MOGA's own dependencies (the fonts) sit in a node_modules above it, not in REPO/node_modules: a
+// file there is looked for the way Node finds a package, in each folder up from REPO.
+function fromModules(f: string): string | undefined {
+  const inModules = path.join(REPO, 'node_modules') + path.sep;
+  if (!f.startsWith(inModules) || fs.existsSync(f)) return;
+  const rel = f.slice(REPO.length + 1);
+  for (let dir = path.dirname(REPO); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, rel))) return path.join(dir, rel);
+    if (path.dirname(dir) === dir) return;
+  }
 }
 
 export function createStageHandler(project: Project): RequestListener {

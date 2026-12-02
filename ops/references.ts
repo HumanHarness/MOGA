@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
+import { ffmpeg } from './ffmpeg.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -128,7 +129,7 @@ export function referenceFrame(dir: string, ref: string, t: number, out: string,
       : `drawbox=x=${Math.round(r.x)}:y=${Math.round(r.y)}:w=${Math.round(r.w)}:h=${Math.round(r.h)}:color=0x6750A4@0.9:t=6`
     : 'null';
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const p = spawnSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
+  const p = spawnSync(ffmpeg(), ['-v', 'error', '-y', '-ss', String(Math.max(0, t)), '-i', f, '-frames:v', '1', '-vf', vf, out]);
   if (p.status || !fs.existsSync(out)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
   return out;
 }
@@ -179,7 +180,7 @@ function footageStills(dir: string, src: string, fps: number): { out: string; fr
       fs.mkdirSync(out, { recursive: true });
       const tmp = fs.mkdtempSync(path.join(out, '.part-'));
       try {
-        const p = spawnSync('ffmpeg', stillsArgs(f, tmp, fps));
+        const p = spawnSync(ffmpeg(), stillsArgs(f, tmp, fps));
         if (p.status) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
         for (const x of fs.readdirSync(tmp)) fs.renameSync(path.join(tmp, x), path.join(out, x));
       } finally {
@@ -250,7 +251,7 @@ function stretch(f: string, out: string, fps: number, plan: Plan, from: number, 
       // (trim can let one still before through, so two to spare)
       args.splice(-1, 1, '-frame_pts', '1', '-frames:v', String(to - from + 2), path.join(tmp, '%d.jpg'));
       args.splice(args.indexOf('-i'), 0, '-copyts', '-start_at_zero', ...(ss ? ['-ss', String(ss)] : []));
-      await slot(() => run('ffmpeg', args));
+      await slot(() => run(ffmpeg(), args));
       for (const x of fs.readdirSync(tmp)) {
         const i = Number(x.slice(0, -4)) - plan.first;
         if (i >= from && i < to && !fs.existsSync(still(out, i))) fs.renameSync(path.join(tmp, x), still(out, i));

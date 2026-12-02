@@ -464,11 +464,15 @@ moga ci                            # lint, golden frames and contact sheets for 
 
 ### Use it from Claude Code or Codex
 
-The repo's `.mcp.json` already registers `moga mcp`, so Claude Code picks it up when you open the repo. To use it in any folder:
+Add it once from npm, no clone needed:
 
 ```bash
-claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp
+claude mcp add moga -s user -- npx -y moga mcp
 ```
+
+For Codex, or any other MCP client, the command is `npx -y moga mcp`. Rendering needs Playwright's Chromium (`npx -y playwright@1.63.0 install chromium`, once) and ffmpeg on your `PATH`; the first render says so if either is missing. The [package page](https://www.npmjs.com/package/moga) has the details.
+
+Working in this repo, its `.mcp.json` already registers `moga mcp`, so Claude Code picks it up when you open it. To use your checkout in any folder: `claude mcp add moga -s user -- node <path-to-repo>/cli/moga.ts mcp`.
 
 One server works across projects: `use_project`, `open_project` and `new_project` switch between them, and `import_file` brings files in from your computer. Rendered frames come back as images, so the agent sees what it made.
 

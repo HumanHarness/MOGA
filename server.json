@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.humanharness/moga",
+  "title": "MOGA",
+  "description": "Agent-first motion graphics: write, lint, preview and render animated MP4s, headless.",
+  "websiteUrl": "https://trymoga.app",
+  "repository": {
+    "url": "https://github.com/humanharness/moga",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "moga",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+    }
+  ]
+}

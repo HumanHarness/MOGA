@@ -67,6 +67,7 @@ import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
 import { relPath } from './rel.ts';
+import { ffmpeg } from './ffmpeg.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -357,7 +358,7 @@ function keepClip(ctx: Context, e: Example) {
     fs.mkdirSync(path.dirname(clip), { recursive: true });
     let strip: string | undefined;
     if (e.scope === 'reference') {
-      const p = spawnSync('ffmpeg', [
+      const p = spawnSync(ffmpeg(), [
         '-v',
         'error',
         '-y',

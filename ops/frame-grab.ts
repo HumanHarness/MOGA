@@ -9,6 +9,7 @@
 import net from 'node:net';
 import type { Browser } from 'playwright';
 import * as diag from '../runtime/diag.ts';
+import { launchChromium } from './chromium.ts';
 
 export type Grabber = {
   /** Paints frame n and returns its picture (JPEG at quality). */
@@ -32,13 +33,12 @@ const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
 
 /** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. */
 export async function openGrabber(url: string, width: number, height: number): Promise<Grabber> {
-  const { chromium } = await import('playwright');
   const port = await freePort();
   // one process per grabber (browser, renderer and compositor together): three grabbers then take about the memory
   // of the one browser with three pages they replace, instead of half as much again
   // (not on Windows: there a single-process headless browser never answers its first beginFrame, and every render hangs)
   const single = process.platform === 'win32' ? [] : ['--single-process'];
-  const browser: Browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`, '--run-all-compositor-stages-before-draw', ...single] });
+  const browser: Browser = await launchChromium({ args: [`--remote-debugging-port=${port}`, '--run-all-compositor-stages-before-draw', ...single] });
   let ws: WebSocket | null = null;
   try {
     const { webSocketDebuggerUrl } = (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())) as { webSocketDebuggerUrl: string };
