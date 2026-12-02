@@ -26,7 +26,7 @@ import {
   summarize,
   type Codebase,
 } from './codebases.ts';
-import { asNote, notesOf, onFeedback } from './feedback.ts';
+import { asNote, notesOf, onFeedback, trackElements } from './feedback.ts';
 import {
   componentFiles,
   readProjectComponents,
@@ -1857,7 +1857,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_note',
     fr: 'FR7',
     description:
-      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally a layer). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
+      'Leave a review note at a moment, or on a stretch from t to `to` (and optionally an element, several elements, or a track). People write here; agents read open notes and fix them. Returns the note with its id: reply_note adds to its thread, resolve_note closes it. verdict "good" or "bad" makes the note a case of the person\'s taste: distill turns good and bad cases into rules.',
     mutates: true,
     input: {
       type: 'object',
@@ -1868,6 +1868,8 @@ export const OPERATIONS: Operation[] = [
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
         layer: { type: 'string', description: 'The element the note is about' },
+        layers: { type: 'array', items: { type: 'string' }, description: 'The elements it is about, when several were picked together' },
+        track: { type: 'string', description: 'The track it is about: an asset name (every element showing it) or an inline element id' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
         about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
@@ -1885,6 +1887,9 @@ export const OPERATIONS: Operation[] = [
       const c = ctx.project.compiled({ composition: i.composition });
       const own = i.layer ? MG.layerOf(c, i.layer) : undefined;
       if (i.layer && !own && !MG.groupOf(c, i.layer)) throw new Error(`element "${i.layer}" is not in ${i.composition}`);
+      const layers: string[] = [...new Set((i.layers ?? []) as string[])];
+      for (const l of layers) if (!MG.layerOf(c, l) && !MG.groupOf(c, l)) throw new Error(`element "${l}" is not in ${i.composition}`);
+      if (i.track && !trackElements(ctx.project, i.composition, i.track).length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
       const sc = own ? MG.groupOf(c, own.group)! : (MG.groupOf(c, i.layer ?? '') ?? MG.groupAtTime(c, i.t));
       const scene = sc.id;
       const t = +i.t.toFixed(3);
@@ -1897,6 +1902,8 @@ export const OPERATIONS: Operation[] = [
         composition: i.composition,
         ...(scene ? { scene } : {}),
         ...(i.layer ? { layer: i.layer } : {}),
+        ...(layers.length ? { layers } : {}),
+        ...(i.track ? { track: i.track } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
         note: i.text,
