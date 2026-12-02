@@ -89,6 +89,13 @@ test('the desktop Studio separates with tonal blocks, never lines', () => {
   assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
 });
 
+test('a studio dialog takes a share of the window, never a fixed height', () => {
+  const bad = `<Dialog open={a()} onOpenChange={({ open }) => !open && a.set(null)} style={{ width: 560, maxHeight: 640 }} class="m-auto">`;
+  assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), ['style/dialog-fit']);
+  const good = `<Dialog open={a()} onOpenChange={({ open }) => !open && a.set(null)} style={dialogBox(560)} class="m-auto">`;
+  assert.deepEqual(checkStudioStyle('studio/X.tsx', good), []);
+});
+
 test('studio classes take spacing, type sizes and corners only from tokens', () => {
   const bad = `<View class="p-2 hover:gap-1.5 -ml-3 text-xs leading-5 rounded-lg rounded-t w-[37px]" />`;
   assert.deepEqual(rules(checkStudioStyle('studio/X.tsx', bad)), [
