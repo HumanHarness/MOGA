@@ -11,8 +11,8 @@
 //   Studio → page  { type: "start", device } | { type: "stop" } | { type: "mirror", on }
 //   page → Studio  { type: "ready" } | { type: "devices", devices: [{ id, label }] } | { type: "live", width, height, device }
 //                  | { type: "error", name }
-import { cleanup, computed, signal, Storage, Text, View, WebView, type WebViewRef } from 'nsh';
-import { base, WEB } from '../api';
+import { cleanup, computed, platform, signal, Storage, Text, Video, View, WebView, type WebViewRef } from 'nsh';
+import { base } from '../api';
 import { hide, registerPanel, unregisterPanel } from '../panels';
 import { Picker } from '../ui/select';
 import { Button, IconButton } from '../ui/button';
@@ -54,7 +54,6 @@ export function setCameraEnabled(on: boolean) {
 
 /** Reads the saved choice; registers the panel when it is on. */
 export async function loadCamera() {
-  if (WEB) return;
   const v = await Storage.getItem(KEY).catch(() => null);
   if (v) {
     try {
@@ -90,6 +89,93 @@ const SAY = {
   failed: () => [tr('camera.failed'), tr('camera.failed_body')],
 } satisfies Record<Problem, () => string[]>;
 
+// The web version's camera: the page's own getUserMedia, into the <video> of the panel's Video (found by its testID);
+// the same messages as runtime/camera.html, so the panel cannot tell them apart.
+type Track = { stop(): void; getSettings?(): { deviceId?: string; width?: number; height?: number }; onended: (() => void) | null };
+type Stream = { getTracks(): Track[]; getVideoTracks(): Track[] };
+type Media = {
+  getUserMedia(c: object): Promise<Stream>;
+  enumerateDevices(): Promise<{ kind: string; deviceId: string; label: string }[]>;
+  addEventListener(type: string, f: () => void): void;
+  removeEventListener(type: string, f: () => void): void;
+};
+type VideoEl = {
+  srcObject: Stream | null;
+  muted: boolean;
+  videoWidth: number;
+  videoHeight: number;
+  onloadedmetadata: (() => void) | null;
+  onresize: (() => void) | null;
+  style: { transform: string };
+  play(): Promise<void>;
+};
+type PageWindow = { navigator: { mediaDevices?: Media }; document: { querySelector(s: string): VideoEl | null } };
+/** In a browser (the web version, or the web target of `nsh run` and `nsh test`), where web views get no camera. */
+const IN_BROWSER = platform.os === 'web';
+function pageCamera(send: (m: Msg) => void, testID: string) {
+  const page = (globalThis as { top?: PageWindow }).top!;
+  const md = page.navigator.mediaDevices;
+  const video = () => page.document.querySelector(`[data-testid="${testID}"] video`);
+  let stream: Stream | null = null;
+  let want: object | null = null;
+  let flip = true;
+  const stop = () => {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    const v = video();
+    if (v) v.srcObject = null;
+  };
+  const list = async () => {
+    try {
+      const all = (await md?.enumerateDevices()) ?? [];
+      send({ type: 'devices', devices: all.filter((d) => d.kind === 'videoinput').map((d) => ({ id: d.deviceId, label: d.label })) });
+    } catch {
+      /* no list: the default camera only */
+    }
+  };
+  const start = async (id: string | null) => {
+    stop();
+    const ask = (want = {});
+    if (!md) return send({ type: 'error', name: 'NotSupportedError' });
+    try {
+      const s = await md.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id } } : true });
+      const v = video();
+      if (want !== ask || !v) return s.getTracks().forEach((t) => t.stop());
+      stream = s;
+      v.muted = true;
+      v.srcObject = s;
+      v.style.transform = flip ? 'scaleX(-1)' : '';
+      void v.play().catch(() => {});
+      const track = s.getVideoTracks()[0];
+      const st = track?.getSettings?.() ?? {};
+      const shown = () =>
+        send({ type: 'live', width: v.videoWidth || st.width || 16, height: v.videoHeight || st.height || 9, device: st.deviceId || id || '' });
+      v.onloadedmetadata = shown;
+      v.onresize = shown;
+      if (v.videoWidth) shown();
+      if (track) track.onended = () => want === ask && send({ type: 'error', name: 'EndedError' });
+      void list();
+    } catch (e) {
+      if (want === ask) send({ type: 'error', name: (e as { name?: string })?.name || 'Error' });
+      void list();
+    }
+  };
+  md?.addEventListener('devicechange', list);
+  queueMicrotask(() => send({ type: 'ready' }));
+  return (m: { type: string; device?: string | null; on?: boolean }) => {
+    if (m.type === 'start') void start(m.device ?? null);
+    else if (m.type === 'stop') {
+      want = null;
+      stop();
+      md?.removeEventListener('devicechange', list);
+    } else if (m.type === 'mirror') {
+      flip = !!m.on;
+      const v = video();
+      if (v) v.style.transform = flip ? 'scaleX(-1)' : '';
+    }
+  };
+}
+
 function CameraPane() {
   let web: WebViewRef | undefined;
   const devices = signal<Device[]>([]);
@@ -97,8 +183,9 @@ function CameraPane() {
   const live = signal<{ width: number; height: number } | null>(null);
   const problem = signal<Problem | null>(null);
   const room = signal({ width: 0, height: 0 });
-  const tell = (m: object) => web?.postMessage(JSON.stringify(m));
   let started = false;
+  const inPage = IN_BROWSER ? pageCamera((m) => onMessage(JSON.stringify(m)), 'camera-video') : null;
+  const tell = (m: { type: string; device?: string | null; on?: boolean }) => (inPage ? inPage(m) : web?.postMessage(JSON.stringify(m)));
   const start = () => {
     started = true;
     live.set(null);
@@ -169,16 +256,21 @@ function CameraPane() {
       </View>
       <View class="flex-1 items-center justify-center" onLayout={(e) => room.set({ width: e.bounds.size.width, height: e.bounds.size.height })}>
         <View class="overflow-hidden rounded-(--radius-lg) bg-surface-container" style={{ width: fit().width, height: fit().height }} testID="camera-feed">
-          <WebView
-            ref={(r) => (web = r)}
-            // a page of the server's own: a real origin on localhost, the secure context getUserMedia needs
-            src={`${base()}/runtime/camera.html`}
-            scrollable={false}
-            onLoad={() => !started && start()}
-            onMessage={(e) => onMessage(e.data)}
-            class="absolute inset-0"
-            testID="camera-page"
-          />
+          <If
+            when={!IN_BROWSER}
+            else={<Video src="" muted paused={false} class="absolute inset-0" accessibilityLabel={tr('camera.device')} testID="camera-video" />}
+          >
+            <WebView
+              ref={(r) => (web = r)}
+              // a page of the server's own: a real origin on localhost, the secure context getUserMedia needs
+              src={`${base()}/runtime/camera.html`}
+              scrollable={false}
+              onLoad={() => !started && start()}
+              onMessage={(e) => onMessage(e.data)}
+              class="absolute inset-0"
+              testID="camera-page"
+            />
+          </If>
           <If when={!live()}>
             <View
               class="absolute inset-0 items-center justify-center gap-(--space-3) bg-surface-container p-(--space-4)"
