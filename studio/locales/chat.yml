@@ -22,6 +22,15 @@ chat.asset:
 chat.bad_n:
   en: 'bad %{n}'
   zh: '不好 %{n}'
+chat.billing_key:
+  en: 'API'
+  zh: 'API'
+chat.billing_plan:
+  en: 'Subscription · %{plan}'
+  zh: '订阅 · %{plan}'
+chat.billing_subscription:
+  en: 'Subscription'
+  zh: '订阅'
 chat.codebase_detail:
   en: 'Codebase · %{n} files'
   zh: '代码库 · %{n} 个文件'
@@ -124,6 +133,18 @@ chat.message_agent:
 chat.model:
   en: 'Answering model'
   zh: '回答的模型'
+chat.model_default:
+  en: '%{name} (default)'
+  zh: '%{name}（默认）'
+chat.models_loading:
+  en: 'Reading the models…'
+  zh: '正在读取模型…'
+chat.models_none:
+  en: 'No model matches'
+  zh: '没有匹配的模型'
+chat.models_search:
+  en: 'Search models'
+  zh: '搜索模型'
 chat.name:
   en: 'Chat name'
   zh: '对话名字'

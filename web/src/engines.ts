@@ -14,8 +14,9 @@ export type EngineModel = { id: string; name: string; description?: string; isDe
 export type Engine = {
   id: EngineId;
   label: string;
-  available(): { ok: boolean; detail: string };
+  available(provider?: string): { ok: boolean; detail: string };
   models(): Promise<EngineModel[]>;
+  catalog?(): Promise<{ billing?: 'subscription' | 'key'; plan?: string; models: EngineModel[] }>;
   turn(i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult>;
 };
 
@@ -65,6 +66,7 @@ export const DESKTOP_ONLY = new Set([
   'list_chats',
   'get_chat',
   'list_engines',
+  'list_agent_models',
   // keys are the person's to give, in Settings
   'list_providers',
   'list_models',
@@ -103,8 +105,8 @@ const api: Engine = {
     const a = active();
     return 'missing' in a ? '自己的模型' : `${a.provider.label} · ${a.model}`;
   },
-  available: () => {
-    const a = active();
+  available: (provider?: string) => {
+    const a = active(readProviders(), provider);
     return 'missing' in a ? { ok: false, detail: a.missing } : { ok: true, detail: a.provider.label };
   },
   async models() {
@@ -114,7 +116,7 @@ const api: Engine = {
     return [a.model, ...ids.filter((m) => m !== a.model)].map((id, n) => ({ id, name: id, ...(n === 0 ? { isDefault: true } : {}) }));
   },
   async turn(i, on) {
-    const a = active();
+    const a = active(readProviders(), i.provider);
     if ('missing' in a) throw new Error(a.missing);
     return apiTurn(
       { url: a.url, key: a.key, model: i.model ?? a.model, provider: a.provider.id, headers: a.headers },

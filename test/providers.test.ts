@@ -80,3 +80,38 @@ test('list_models reads every model the service offers, in its own shape, and le
   assert.equal((await run('list_models', { provider: 'mistral' })).live, false);
   assert.deepEqual(await run('list_models', { provider: 'ollama' }), { provider: 'ollama', live: false, model: null, models: [] });
 });
+
+test("list_agent_models: every service with a key and its models, on a key; a conversation answers with the one picked", async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('https://openrouter.ai/')) return Response.json({ data: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }, { id: 'openai/gpt-5.5' }] });
+    if (url.startsWith('https://opencode.ai/')) return Response.json({ data: [{ id: 'deepseek-v4.1-flash' }, { id: 'glm-5.3' }] });
+    if (url.startsWith('http://localhost:')) throw new TypeError('fetch failed');
+    return new Response('{}', { status: 404 });
+  });
+  process.env.OPENROUTER_API_KEY = 'or-key';
+  process.env.OPENCODE_GO_API_KEY = 'go-key';
+  try {
+    const { groups } = await run('list_agent_models', { engine: 'api' });
+    const ids = groups.map((g: { provider: string }) => g.provider);
+    assert.ok(ids.includes('openrouter') && ids.includes('opencode-go'), ids.join());
+    // a local server that is not running is left out; a service with no key is not listed
+    assert.ok(!ids.includes('ollama') && !ids.includes('mistral'));
+    const or = groups.find((g: { provider: string }) => g.provider === 'openrouter');
+    assert.equal(or.billing, 'key');
+    assert.deepEqual(
+      or.models.map((m: { id: string }) => m.id),
+      ['deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5'],
+    );
+    const narrowed = await run('list_agent_models', { engine: 'api', q: 'glm' });
+    assert.deepEqual(
+      narrowed.groups.flatMap((g: { models: { id: string }[] }) => g.models.map((m) => m.id)),
+      ['glm-5.3'],
+    );
+    // picked: a conversation keeps its engine, service and model, and a reply says which answered
+    const c = await run('new_chat', { provider: 'openrouter', model: 'openai/gpt-5.5' });
+    assert.deepEqual([c.engine, c.provider, c.model], ['api', 'openrouter', 'openai/gpt-5.5']);
+  } finally {
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.OPENCODE_GO_API_KEY;
+  }
+});
