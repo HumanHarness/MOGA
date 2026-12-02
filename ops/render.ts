@@ -22,7 +22,7 @@ import type { SiteCapture, SitePart, SiteSection, SiteStyle } from './sites.ts';
 import { findSections, freezeParts, hideConsent, readSheets, readSiteStyle, type FrozenPart } from './site-style.ts';
 import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
-import type { Compiled, CompiledScene, Doc, Range, Sound, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledGroup, Doc, Range, Sound, TokenTree } from '../core/types.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { launchChromium } from './chromium.ts';
 
@@ -97,7 +97,7 @@ export type Job = {
 };
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 const STAGE_FILES = [
   'runtime/stage.html',
   'runtime/runtime.ts',
@@ -117,14 +117,18 @@ const attempt = <A>(what: string, f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (e) => new RenderError({ message: `${what}: ${(e as Error)?.message || e}` }) });
 
 // What a scene paints, without where it sits on the timeline.
-const sceneKey = (s: CompiledScene) => {
-  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, ...paint } = s;
-  return paint;
+// what a group paints, whatever time it is placed at: its elements with their windows counted from its start
+const sceneKey = (s: CompiledGroup) => {
+  const { start: _a, end: _b, startFrame: _c, endFrame: _d, index: _e, children: _f, layers, ...paint } = s;
+  return {
+    ...paint,
+    layers: layers.map(({ start: _s, end: _n, startFrame, endFrame, ...l }) => ({ ...l, from: startFrame - s.startFrame, to: endFrame - s.startFrame })),
+  };
 };
 
 // A video layer's frames come from its clip, so a frame's key also names the clip's size and age (a clip replaced
 // under the same name renders again).
-const footageStamp = (dir: string | undefined, s: CompiledScene) =>
+const footageStamp = (dir: string | undefined, s: CompiledGroup) =>
   s.layers
     .filter((l) => l.type === 'video')
     .map((l) => {
@@ -193,17 +197,17 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     code: stageCodeHash(),
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
     // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
-    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.scenes.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
+    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.groups.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
     quality: o.quality,
   });
-  const sceneHashes = new Map(c.scenes.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s)])]));
+  const sceneHashes = new Map(c.groups.map((s) => [s.id, sha1([sceneKey(s), footageStamp(o.dir, s)])]));
   return frames.map((n) =>
     sha1([
       global,
-      MG.scenesAt(c, n / fps).map((x) => [sceneHashes.get(x.scene.id), x.scene.index, Math.round(x.lt * fps), x.pin, x.inType, x.pout, x.outType]),
+      MG.groupsAt(c, n / fps).map((x) => [sceneHashes.get(x.group.id), x.group.index, Math.round(x.lt * fps), x.pin, x.inType, x.pout, x.outType]),
     ]),
   );
 }

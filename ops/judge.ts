@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import { fromCompletion, recordUsage } from './usage.ts';
 import path from 'node:path';
-import type { Doc, Note } from '../core/types.ts';
+import type { Compiled, Layer, Note } from '../core/types.ts';
+import { docLayers, groupAtTime, groupOf, layerOf } from '../core/core.ts';
 import { asNote, notesOf, statusOf } from './feedback.ts';
 import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
@@ -25,36 +26,42 @@ export type Verdict = {
   verdict: 'pass' | 'revise';
   scores: Record<(typeof CRITERIA)[number], number>;
   /** A finding is the model's view of a moment: bad (to fix) or good (worth keeping). People agree or disagree. */
-  notes: { t: number; scene?: string; layer?: string; text: string; verdict: 'good' | 'bad' }[];
+  notes: { t: number; layer?: string; text: string; verdict: 'good' | 'bad' }[];
   summary?: string;
 };
 export type JudgeResult = Verdict & { model: string; sheets: string[]; saved: Note[] };
 
-// What the model reads instead of the JSON: scenes in order, with their time, transition and the words on screen.
-function storyboard(doc: Doc, fps: number) {
-  const assets = doc.assets || {};
-  return (doc.scenes || []).map((s) => ({
-    scene: s.id,
-    start: s.start,
-    end: s.end,
-    transition: s.transition?.type ?? 'cut',
-    layers: (s.layers || []).map((l) => {
-      const a = l.use ? assets[l.use] : undefined;
-      const props = { ...a?.props, ...l.props } as Record<string, unknown>;
-      const attrs = props.attrs as Record<string, unknown> | undefined;
-      return {
-        layer: l.id,
-        type: l.type || a?.type,
-        ...(props.text ? { text: props.text } : {}),
-        ...(props.tag ? { component: props.tag, label: attrs?.label } : {}),
-        motion: (l.motion || a?.motion || []).map((m) => m.use),
-        ...(l.anim?.length || a?.anim?.length
-          ? { handKeyed: [...(a?.anim || []), ...(l.anim || [])].map((x) => x.prop).filter((p, k, all) => all.indexOf(p) === k) }
-          : {}),
-      };
-    }),
-    fps,
-  }));
+// What the model reads instead of the JSON: the shots in order (each group, and the composition's own elements), with
+// their time, transition and the words on screen.
+function storyboard(c: Compiled) {
+  const assets = c.doc.assets || {};
+  const raw = new Map(docLayers(c.doc).map((x) => [x.layer.id, x.layer]));
+  return c.groups
+    .filter((g) => g.layers.length || g.parent !== null)
+    .map((g) => ({
+      ...(g.id ? { group: g.id } : {}),
+      start: +g.start.toFixed(3),
+      end: +g.end.toFixed(3),
+      ...(g.parent !== null ? { transition: g.transition?.type ?? 'cut' } : {}),
+      layers: g.layers.map((cl) => {
+        const l: Layer = raw.get(cl.id) ?? { id: cl.id };
+        const a = l.use ? assets[l.use] : undefined;
+        const props = { ...a?.props, ...l.props } as Record<string, unknown>;
+        const attrs = props.attrs as Record<string, unknown> | undefined;
+        return {
+          layer: l.id,
+          type: l.type || a?.type,
+          ...(cl.start !== g.start || cl.end !== g.end ? { start: +cl.start.toFixed(3), end: +cl.end.toFixed(3) } : {}),
+          ...(props.text ? { text: props.text } : {}),
+          ...(props.tag ? { component: props.tag, label: attrs?.label } : {}),
+          motion: (l.motion || a?.motion || []).map((m) => m.use),
+          ...(l.anim?.length || a?.anim?.length
+            ? { handKeyed: [...(a?.anim || []), ...(l.anim || [])].map((x) => x.prop).filter((p, k, all) => all.indexOf(p) === k) }
+            : {}),
+        };
+      }),
+      fps: c.meta.fps,
+    }));
 }
 
 function parse(text: string, duration: number): Verdict {
@@ -66,7 +73,6 @@ function parse(text: string, duration: number): Verdict {
     .filter((n) => n && typeof n.text === 'string' && n.text.trim())
     .map((n) => ({
       t: Math.max(0, Math.min(duration, Number(n.t) || 0)),
-      ...(n.scene ? { scene: String(n.scene) } : {}),
       ...(n.layer ? { layer: String(n.layer) } : {}),
       text: n.text.trim(),
       verdict: n.verdict === 'good' ? ('good' as const) : ('bad' as const),
@@ -89,7 +95,6 @@ export async function judge(ctx: VerifyContext, i: { composition: string; lang?:
     sheets.push(contactSheet(files, path.join(dir, `sheet-${theme}.png`)));
   }
   const report = await check(ctx, { ...tg, render: true });
-  const doc = c.doc;
   const examples = new Library(ctx.project).examples();
   const openNotes = notesOf(ctx.project, i.composition).filter((n) => !n.mark && n.status !== 'resolved' && n.author !== 'judge');
   // what people said about the judge's earlier findings, across the project: rejected ones it must not raise again
@@ -114,18 +119,18 @@ ${taste.prose.style}
 ${taste.prose.project || '(none: the style alone applies)'}
 
 Answer with JSON only:
-{"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"scene":"scene id","layer":"layer id or omit","verdict":"bad"|"good","text":"bad: what to change and why; good: what works and should be kept, in one or two sentences"}]}
-Scores are the five criteria above. Give a bad note for every score below 4, at the moment it shows, and a good note for a moment that clearly works (people agree or disagree with each, so say what you see, not only what is wrong). Contact sheet tiles are labelled with their time and frame. Use the scene and layer ids from the storyboard. Write notes in the language of the on-screen copy.`;
+{"verdict":"pass"|"revise","summary":"one sentence","scores":{${CRITERIA.map((k) => `"${k}":1-5`).join(',')}},"notes":[{"t":seconds,"layer":"element or group id, or omit","verdict":"bad"|"good","text":"bad: what to change and why; good: what works and should be kept, in one or two sentences"}]}
+Scores are the five criteria above. Give a bad note for every score below 4, at the moment it shows, and a good note for a moment that clearly works (people agree or disagree with each, so say what you see, not only what is wrong). Contact sheet tiles are labelled with their time and frame. Use the element and group ids from the storyboard. Write notes in the language of the on-screen copy.`;
   const user = [
     {
       type: 'text',
       text: `Composition "${i.composition}"${i.lang ? ` in ${i.lang}` : ''}: ${duration.toFixed(2)} s at ${c.meta.fps} fps, ${c.meta.width}×${c.meta.height}.
 
 Storyboard:
-${JSON.stringify(storyboard(doc, c.meta.fps), null, 1)}
+${JSON.stringify(storyboard(c), null, 1)}
 
 Lint (${report.errors} errors, ${report.warnings} warnings):
-${JSON.stringify(report.issues.map((x) => ({ rule: x.rule, scene: x.scene, layer: x.layer, message: x.message })))}
+${JSON.stringify(report.issues.map((x) => ({ rule: x.rule, layer: x.layer, message: x.message })))}
 
 Bad examples people marked in this project (failures; flag anything that repeats one):
 ${JSON.stringify(examples.filter((e) => e.verdict === 'bad').map((e) => ({ scope: e.scope, scene: e.scene, layer: e.layer ?? e.track, note: e.note, tags: e.tags })))}
@@ -175,17 +180,18 @@ The two images are contact sheets of the key frames, light theme then dark theme
   let saved: Note[] = [];
   if (i.save !== false) {
     const lib = new Library(ctx.project);
-    const sceneAt = (t: number) => (c.scenes.find((s) => t >= s.start && t < s.end) || c.scenes[c.scenes.length - 1]).id;
     const stamp = Date.now().toString(36);
     for (const e of lib.examples({ composition: i.composition, all: true }))
       if (e.author === 'judge' && statusOf(e) !== 'resolved' && !e.answer && !isMark(e)) lib.remove(e.id);
     saved = v.notes.map((n, k) => {
+      // the nested composition it sits in, as add_note keeps it
+      const own = n.layer ? (layerOf(c, n.layer)?.group ?? groupOf(c, n.layer)?.id) : groupAtTime(c, n.t).id;
       const e: Example = {
         id: `j${stamp}${k}`,
         scope: 'frame',
         composition: i.composition,
+        ...(own ? { scene: own } : {}),
         t: +n.t.toFixed(3),
-        scene: n.scene && c.scenes.some((s) => s.id === n.scene) ? n.scene : sceneAt(n.t),
         ...(n.layer ? { layer: n.layer } : {}),
         note: n.text,
         verdict: n.verdict,

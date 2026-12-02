@@ -48,7 +48,7 @@ test('one server serves every project at /p/<id>/, each with its own operations 
     assert.notEqual(main.result.name, '另一个工程');
     assert.equal(p.result.name, '另一个工程');
     const stage = await fetch(`${base}/p/${e.id}/api/stage?composition=teaser`).then((r) => r.json());
-    assert.ok(stage.doc.scenes.length);
+    assert.ok(stage.doc.elements.length);
     // a composition the project lacks is an answer (404), which the compare tells apart from a failure to load
     assert.equal((await fetch(`${base}/p/${e.id}/api/stage?composition=nope`)).status, 404);
     assert.equal((await fetch(`${base}/p/${e.id}/runtime/stage.html`)).status, 200);

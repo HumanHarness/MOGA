@@ -19,14 +19,14 @@ export function compactResult(tool: string, text: string, max = FILE.has(tool) ?
     }
   }
   if (out.length <= max) return out;
-  return `${out.slice(0, max)}\n… [${tool}: ${out.length - max} more characters cut; ${FILE.has(tool) ? 'read on from where it stops' : 'ask for less (one scene, layer or stretch)'}]`;
+  return `${out.slice(0, max)}\n… [${tool}: ${out.length - max} more characters cut; ${FILE.has(tool) ? 'read on from where it stops' : 'ask for less (one element or stretch)'}]`;
 }
 
 /** An edit's answer without the document it saved: what lint found and any reminder, which are what the agent needs. */
 function edited(v: unknown): unknown {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
   const o = v as Record<string, unknown>;
-  if (!Array.isArray(o.scenes) || !('lint' in o || 'reminder' in o)) return v;
-  const { scenes, meta: _meta, version: _version, ...rest } = o;
-  return { saved: `${scenes.length} scenes (get_composition reads it)`, ...rest };
+  if (!Array.isArray(o.elements) || !('lint' in o || 'reminder' in o)) return v;
+  const { elements, meta: _meta, version: _version, camera: _camera, ...rest } = o;
+  return { saved: `${elements.length} elements (get_composition reads it)`, ...rest };
 }

@@ -9,15 +9,15 @@ import { tmpProject } from './helpers.ts';
 const ctx = createContext(tmpProject());
 const agent = { ...ctx, surface: 'mcp' as const, by: { chat: 'c1', message: 'm1' } };
 const run = (name: string, input: Record<string, unknown>, c = ctx): Promise<any> => registry.run(name, input, c);
-const logo = { composition: 'teaser', scene: 'endcard', layer: 'logo' };
+const logo = { composition: 'teaser', layer: 'logo' };
 const size = async () => {
   const d = await run('get_composition', { name: 'teaser' });
-  return d.scenes.find((s: any) => s.id === 'endcard').layers.find((l: any) => l.id === 'logo').props.fontSize;
+  return d.elements.find((s: any) => s.id === 'endcard').elements.find((l: any) => l.id === 'logo').props.fontSize;
 };
 
 let note: any;
 test('a note becomes a thread: the agent says what it changed, with the change it made', async () => {
-  note = await run('add_note', { composition: 'teaser', t: 9, scene: 'endcard', layer: 'logo', text: '结尾 logo 太小' });
+  note = await run('add_note', { composition: 'teaser', t: 9, layer: 'logo', text: '结尾 logo 太小' });
   await run('set_props', { ...logo, props: { fontSize: 200 } }, agent);
   const n = await run('resolve_note', { composition: 'teaser', id: note.id, resolution: '放大到 200' }, agent);
   assert.equal(n.review, 'waiting');
@@ -41,7 +41,7 @@ test('not fixed yet: the person says why, the note opens again and the thread go
 test('accepted: what the fixes changed is kept, from the first value to the last', async () => {
   const n = await run('review_note', { composition: 'teaser', id: note.id, verdict: 'accepted' });
   assert.equal(n.review, 'accepted');
-  const k = n.keep.find((x: any) => x.path === '/scenes/endcard/layers/logo/props/fontSize');
+  const k = n.keep.find((x: any) => x.path === '/elements/endcard/elements/logo/props/fontSize');
   assert.deepEqual([k.rejected, k.accepted], [160, 240]);
 });
 
@@ -50,7 +50,7 @@ test('setting an accepted value back is not blocked: the agent gets a reminder o
   assert.equal(await size(), 160);
   assert.match(r.reminder, /结尾 logo 太小/);
   // only what the change itself did: the next change elsewhere is not reminded again
-  const r2 = await run('set_props', { composition: 'teaser', scene: 'intro', layer: 'headline', props: { y: 480 } }, agent);
+  const r2 = await run('set_props', { composition: 'teaser', layer: 'headline', props: { y: 480 } }, agent);
   assert.equal(r2.reminder, undefined);
   await run('set_props', { ...logo, props: { fontSize: 240 } }, agent);
 });

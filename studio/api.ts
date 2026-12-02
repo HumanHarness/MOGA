@@ -137,6 +137,31 @@ export type Timeline = {
   examples: Example[];
   notes: Note[];
 };
+/** What the timeline operation answers: the compositions nested in this one, and each track's parts by element. */
+export type TimelineAnswer = Omit<Timeline, 'scenes' | 'tracks'> & {
+  compositions: { id: string; parent: string | null; start: number; end: number; transition: string }[];
+  tracks: (Omit<Timeline['tracks'][number], 'parts'> & { parts: { in: string; element: string; start: number; end: number }[] })[];
+};
+/**
+ * The timeline as the panels read it: a row for each composition nested directly in this one (or one row for the
+ * composition itself when it nests none), and each part with the row it is in. The timeline rebuild around nested
+ * compositions replaces this with the answer itself.
+ */
+export function timelineOf(t: TimelineAnswer): Timeline {
+  const { compositions, tracks, ...rest } = t;
+  const rows = compositions.filter((g) => g.parent === '');
+  const top = new Map<string, string>(rows.map((g) => [g.id, g.id]));
+  // an element deeper down sits in the row of its outermost nested composition
+  for (let k = 0; k < compositions.length; k++)
+    for (const g of compositions) if (!top.has(g.id) && g.parent && top.has(g.parent)) top.set(g.id, top.get(g.parent)!);
+  return {
+    ...rest,
+    scenes: rows.length
+      ? rows.map(({ id, start, end, transition }) => ({ id, start, end, transition }))
+      : [{ id: '', start: 0, end: t.duration, transition: 'cut' }],
+    tracks: tracks.map((x) => ({ ...x, parts: x.parts.map((p) => ({ scene: top.get(p.in) ?? '', layer: p.element, start: p.start, end: p.end })) })),
+  };
+}
 export type Info = {
   id: string;
   dir: string;

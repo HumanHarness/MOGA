@@ -9,6 +9,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Project } from './project.ts';
+import { migrate } from '../core/migrate.ts';
+
+/** A file's JSON as it is read today: a composition written before version 2 (scenes) as elements and compositions. */
+export const current = (file: string, v: unknown): unknown => (/^compositions\/.+\.json$/.test(file) && v && typeof v === 'object' ? migrate(v) : v);
 
 /** Who made a commit: a person or an agent, through which surface; an agent in a MOGA conversation names its turn (by),
  * one outside it the program it runs in (client, e.g. claude-code) and its connection (session), so its run of commits
@@ -217,7 +221,7 @@ export function show(p: Project, id: string, file: string): unknown {
   const h = get(p, id).tree[file];
   if (!h) throw new Error(`"${file}" is not in commit ${id}`);
   const text = fs.readFileSync(objFile(p, h), 'utf8');
-  return file.endsWith('.json') ? JSON.parse(text) : text;
+  return file.endsWith('.json') ? current(file, JSON.parse(text)) : text;
 }
 
 /** Makes the files match a commit (all tracked files, or only `paths`). The caller records it as a commit. */
@@ -320,7 +324,7 @@ export function diff(p: Project, from: string, to?: string, file?: string) {
   const read = (h: string | undefined, f: string) => {
     if (!h) return undefined;
     const text = fs.existsSync(objFile(p, h)) ? fs.readFileSync(objFile(p, h), 'utf8') : fs.readFileSync(path.join(p.dir, f), 'utf8');
-    return f.endsWith('.json') ? JSON.parse(text) : text;
+    return f.endsWith('.json') ? current(f, JSON.parse(text)) : text;
   };
   return {
     from,
