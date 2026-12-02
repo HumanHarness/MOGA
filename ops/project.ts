@@ -323,9 +323,10 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;
     } else if (op.op === 'replace') {
-      // a field of an object that is not there yet is set, as add would: naming a prop the layer takes from its asset
-      // is what an agent means by replacing it (an array index must exist)
-      if (Array.isArray(parent) && !(idx in parent)) throw new Error(`patch path ${op.path} does not exist`);
+      if (!(idx in parent))
+        throw new Error(
+          `patch path ${op.path} does not exist ("replace" needs a value already there; "add" sets one, e.g. a prop the layer takes from its asset, or use set_props)`,
+        );
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(idx, 1);
