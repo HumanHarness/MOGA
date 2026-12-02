@@ -4,41 +4,36 @@
 // unpacked once per app version into the app's data directory, and the server runs through the person's login shell
 // so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
 // A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
-import { signal, Storage } from "nsh";
-import { exists, mkdir, unlink, writeFile } from "fs/promises";
-import proc, { run, spawn, type ChildProcess } from "process";
-import part0 from "../engine/engine-0.tar.gz?url";
-import part1 from "../engine/engine-1.tar.gz?url";
-import part2 from "../engine/engine-2.tar.gz?url";
-import part3 from "../engine/engine-3.tar.gz?url";
-import part4 from "../engine/engine-4.tar.gz?url";
-import part5 from "../engine/engine-5.tar.gz?url";
-import part6 from "../engine/engine-6.tar.gz?url";
-import part7 from "../engine/engine-7.tar.gz?url";
-import { note } from "../log";
-import { server, WEB } from "../api";
-import { VERSION } from "./changelog";
+import { signal, Storage } from 'nsh';
+import { exists, mkdir, unlink, writeFile } from 'fs/promises';
+import proc, { run, spawn, type ChildProcess } from 'process';
+import part0 from '../engine/engine-0.tar.gz?url';
+import part1 from '../engine/engine-1.tar.gz?url';
+import part2 from '../engine/engine-2.tar.gz?url';
+import part3 from '../engine/engine-3.tar.gz?url';
+import part4 from '../engine/engine-4.tar.gz?url';
+import part5 from '../engine/engine-5.tar.gz?url';
+import part6 from '../engine/engine-6.tar.gz?url';
+import part7 from '../engine/engine-7.tar.gz?url';
+import { note } from '../log';
+import { server, WEB } from '../api';
+import { VERSION } from './changelog';
 
-export type EngineState =
-  | "idle"
-  | "unpacking"
-  | "starting"
-  | "running"
-  | "failed";
+export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'failed';
 /** Where starting the app's own MOGA is: idle until it is needed, failed with `engineProblem` saying why. */
-export const engineState = signal<EngineState>("idle");
-export const engineProblem = signal("");
+export const engineState = signal<EngineState>('idle');
+export const engineProblem = signal('');
 
 const os = proc.platform;
-const join = (...p: string[]) => p.join(os === "windows" ? "\\" : "/");
+const join = (...p: string[]) => p.join(os === 'windows' ? '\\' : '/');
 let child: ChildProcess | null = null;
 
 const answers = async () => {
   try {
     const r = await fetch(`${server()}/api/ops/beta`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{}",
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
     });
     return r.ok;
   } catch {
@@ -61,22 +56,12 @@ async function parts(): Promise<Uint8Array[]> {
 // the way arguments reach a Windows program
 const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
 function powershell(script: string): [string, string[]] {
-  let bin = "";
+  let bin = '';
   for (let i = 0; i < script.length; i++) {
     const c = script.charCodeAt(i);
     bin += String.fromCharCode(c & 0xff, c >> 8);
   }
-  return [
-    "powershell",
-    [
-      "-NoProfile",
-      "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-EncodedCommand",
-      btoa(bin),
-    ],
-  ];
+  return ['powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(bin)]];
 }
 
 const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
@@ -85,56 +70,47 @@ const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
  * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
  * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
 async function unpack(all: Uint8Array[]): Promise<string> {
-  const root = join(proc.dataDir!, "engine");
+  const root = join(proc.dataDir!, 'engine');
   const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
-  if (await exists(join(dir, ".ready"))) return dir;
-  engineState.set("unpacking");
-  const pieces = join(root, "pieces");
+  if (await exists(join(dir, '.ready'))) return dir;
+  engineState.set('unpacking');
+  const pieces = join(root, 'pieces');
   await mkdir(pieces, { recursive: true });
   await mkdir(dir, { recursive: true });
   const names: string[] = [];
   for (const bytes of all)
     for (let at = 0; at < bytes.length; at += PIECE) {
-      const name = `piece-${String(names.length).padStart(3, "0")}`;
+      const name = `piece-${String(names.length).padStart(3, '0')}`;
       await writeFile(join(pieces, name), bytes.subarray(at, at + PIECE));
       names.push(name);
     }
   const r =
-    os === "windows"
+    os === 'windows'
       ? await run(
-          ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, "engine.tar.gz"))})
-foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(", ")})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
+          ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, 'engine.tar.gz'))})
+foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
 $o.Close()
-& tar -xzf ${ps(join(pieces, "engine.tar.gz"))} -C ${ps(dir)}
+& tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
 exit $LASTEXITCODE`),
           { cwd: pieces, timeoutMs: 5 * 60_000 },
         )
-      : await run(
-          os === "macos" ? "/bin/zsh" : "/bin/bash",
-          ["-c", 'cat "$1"/piece-* | tar -xzf - -C "$2"', "sh", pieces, dir],
-          { timeoutMs: 5 * 60_000 },
-        );
-  for (const n of [...names, "engine.tar.gz"])
-    await unlink(join(pieces, n)).catch(() => {});
-  if (r.code !== 0)
-    throw new Error(`unpacking MOGA: ${r.stderr.trim() || `exit ${r.code}`}`);
-  await writeFile(join(dir, ".ready"), VERSION);
+      : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
+  for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
+  if (r.code !== 0) throw new Error(`unpacking MOGA: ${r.stderr.trim() || `exit ${r.code}`}`);
+  await writeFile(join(dir, '.ready'), VERSION);
   return dir;
 }
 
 /** The command that runs MOGA's server from the unpacked engine, through the person's login shell. */
 function command(dir: string, port: string): [string, string[]] {
-  const node =
-    os === "windows"
-      ? join(dir, "node", "node.exe")
-      : join(dir, "node", "bin", "node");
-  const cli = join(dir, "moga", "dist", "moga.js");
-  const args = [cli, "serve", "--port", port, "--desktop"];
-  if (os === "windows")
-    return powershell(`& ${[node, ...args].map(ps).join(" ")}
+  const node = os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node');
+  const cli = join(dir, 'moga', 'dist', 'moga.js');
+  const args = [cli, 'serve', '--port', port, '--desktop'];
+  if (os === 'windows')
+    return powershell(`& ${[node, ...args].map(ps).join(' ')}
 exit $LASTEXITCODE`);
-  const shell = os === "macos" ? "/bin/zsh" : "/bin/bash";
-  return [shell, ["-lc", 'exec "$0" "$@"', node, ...args]];
+  const shell = os === 'macos' ? '/bin/zsh' : '/bin/bash';
+  return [shell, ['-lc', 'exec "$0" "$@"', node, ...args]];
 }
 
 let starting: Promise<boolean> | null = null;
@@ -146,68 +122,62 @@ export function ensureEngine(): Promise<boolean> {
 
 async function start(): Promise<boolean> {
   // a test shows the lock in one of these states (`moga.engine` in the app's storage), starting nothing
-  const shown = await Storage.getItem("moga.engine").catch(() => null);
-  if (shown === "unpacking" || shown === "starting" || shown === "failed") {
-    engineProblem.set(shown === "failed" ? "exit 1" : "");
+  const shown = await Storage.getItem('moga.engine').catch(() => null);
+  if (shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
+    engineProblem.set(shown === 'failed' ? 'exit 1' : '');
     engineState.set(shown);
     return false;
   }
   if (WEB || (await answers())) return true;
-  const port = new URL(server()).port || "8790";
-  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server()))
-    return false;
+  const port = new URL(server()).port || '8790';
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server())) return false;
   try {
     // the lock says MOGA is starting from now: reading the parts takes a moment
-    engineState.set("starting");
+    engineState.set('starting');
     const all = await parts();
     if (!all.length) {
-      engineState.set("idle");
+      engineState.set('idle');
       return false;
     }
     const dir = await unpack(all);
-    engineState.set("starting");
+    engineState.set('starting');
     const [cmd, args] = command(dir, port);
     child?.kill();
     child = spawn(cmd, args, { lines: true });
     const tail: string[] = [];
-    const keep = (l: string) =>
-      void (tail.push(l), tail.length > 20 && tail.shift());
-    child.on("stdout", keep).on("stderr", keep);
-    child.on("exit", (e) => {
-      note("warn", "studio.engine.exit", {
+    const keep = (l: string) => void (tail.push(l), tail.length > 20 && tail.shift());
+    child.on('stdout', keep).on('stderr', keep);
+    child.on('exit', (e) => {
+      note('warn', 'studio.engine.exit', {
         data: {
           code: e.code ?? null,
           signal: e.signal ?? null,
-          tail: tail.join("\n"),
+          tail: tail.join('\n'),
         },
       });
       child = null;
-      if (engineState() !== "running") {
-        engineProblem.set(
-          tail.slice(-6).join("\n") || `exit ${e.code ?? e.signal}`,
-        );
-        engineState.set("failed");
+      if (engineState() !== 'running') {
+        engineProblem.set(tail.slice(-6).join('\n') || `exit ${e.code ?? e.signal}`);
+        engineState.set('failed');
       }
     });
     for (let k = 0; k < 120 && child; k++) {
       if (await answers()) {
-        engineState.set("running");
-        note("info", "studio.engine.started", { data: { dir } });
+        engineState.set('running');
+        note('info', 'studio.engine.started', { data: { dir } });
         return true;
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    if (engineState() !== "failed") {
-      engineProblem.set(
-        tail.slice(-6).join("\n") || "MOGA did not answer within a minute",
-      );
-      engineState.set("failed");
+    if (engineState() !== 'failed') {
+      engineProblem.set(tail.slice(-6).join('\n') || 'MOGA did not answer within a minute');
+      engineState.set('failed');
     }
     return false;
   } catch (e) {
     engineProblem.set((e as Error).message);
-    engineState.set("failed");
-    note("error", "studio.engine.failed", { msg: (e as Error).message });
+    engineState.set('failed');
+    note('error', 'studio.engine.failed', { msg: (e as Error).message });
     return false;
   }
 }
