@@ -1,0 +1,183 @@
+// MOGA itself, inside the desktop app. The Studio works on what `moga serve` serves; the released app carries that
+// server (Node, MOGA's bundled CLI and its packages, ffmpeg: engine/engine-<n>.tar.gz, slices of one archive under the 64 MiB an asset
+// may be, which `scripts/engine-build.ts` writes for each OS and architecture) and starts it when nothing answers at the server's address. The archive is
+// unpacked once per app version into the app's data directory, and the server runs through the person's login shell
+// so it finds what they installed (Claude Code, Codex) as it would in a terminal (PowerShell on Windows). It ends with the app.
+// A build from source ships empty parts and starts nothing: run `pnpm serve` beside it.
+import { signal, Storage } from 'nsh';
+import { exists, mkdir, unlink, writeFile } from 'fs/promises';
+import proc, { run, spawn, type ChildProcess } from 'process';
+import part0 from '../engine/engine-0.tar.gz?url';
+import part1 from '../engine/engine-1.tar.gz?url';
+import part2 from '../engine/engine-2.tar.gz?url';
+import part3 from '../engine/engine-3.tar.gz?url';
+import part4 from '../engine/engine-4.tar.gz?url';
+import part5 from '../engine/engine-5.tar.gz?url';
+import part6 from '../engine/engine-6.tar.gz?url';
+import part7 from '../engine/engine-7.tar.gz?url';
+import { note } from '../log';
+import { server, WEB } from '../api';
+import { VERSION } from './changelog';
+
+export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'failed';
+/** Where starting the app's own MOGA is: idle until it is needed, failed with `engineProblem` saying why. */
+export const engineState = signal<EngineState>('idle');
+export const engineProblem = signal('');
+
+const os = proc.platform;
+const join = (...p: string[]) => p.join(os === 'windows' ? '\\' : '/');
+let child: ChildProcess | null = null;
+
+const answers = async () => {
+  try {
+    const r = await fetch(`${server()}/api/ops/beta`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+};
+
+const PARTS = [part0, part1, part2, part3, part4, part5, part6, part7];
+/** The parts this app carries (none in a build from source, whose parts are empty files). */
+async function parts(): Promise<Uint8Array[]> {
+  const all: Uint8Array[] = [];
+  for (const url of PARTS) {
+    const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+    if (bytes.length) all.push(bytes);
+  }
+  return all;
+}
+
+// Windows: PowerShell with the script as -EncodedCommand (UTF-16LE, base64), so no path needs quoting for cmd or for
+// the way arguments reach a Windows program
+const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
+function powershell(script: string): [string, string[]] {
+  let bin = '';
+  for (let i = 0; i < script.length; i++) {
+    const c = script.charCodeAt(i);
+    bin += String.fromCharCode(c & 0xff, c >> 8);
+  }
+  return ['powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', btoa(bin)]];
+}
+
+const PIECE = 8 * 1024 * 1024; // the most fs.writeFile takes at once
+
+/** Unpacks this version's engine into the data directory once; returns its folder. The parts are one .tar.gz cut in
+ * slices: each is written in pieces, the pieces joined by the shell (PowerShell on Windows) and the whole unpacked by
+ * tar, which every desktop has (macOS, Linux, and Windows 10 and later in System32). */
+async function unpack(all: Uint8Array[]): Promise<string> {
+  const root = join(proc.dataDir!, 'engine');
+  const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
+  if (await exists(join(dir, '.ready'))) return dir;
+  engineState.set('unpacking');
+  const pieces = join(root, 'pieces');
+  await mkdir(pieces, { recursive: true });
+  await mkdir(dir, { recursive: true });
+  const names: string[] = [];
+  for (const bytes of all)
+    for (let at = 0; at < bytes.length; at += PIECE) {
+      const name = `piece-${String(names.length).padStart(3, '0')}`;
+      await writeFile(join(pieces, name), bytes.subarray(at, at + PIECE));
+      names.push(name);
+    }
+  const r =
+    os === 'windows'
+      ? await run(
+          ...powershell(`$o = [IO.File]::Create(${ps(join(pieces, 'engine.tar.gz'))})
+foreach ($p in @(${names.map((n) => ps(join(pieces, n))).join(', ')})) { $b = [IO.File]::ReadAllBytes($p); $o.Write($b, 0, $b.Length) }
+$o.Close()
+& tar -xzf ${ps(join(pieces, 'engine.tar.gz'))} -C ${ps(dir)}
+exit $LASTEXITCODE`),
+          { cwd: pieces, timeoutMs: 5 * 60_000 },
+        )
+      : await run(os === 'macos' ? '/bin/zsh' : '/bin/bash', ['-c', 'cat "$1"/piece-* | tar -xzf - -C "$2"', 'sh', pieces, dir], { timeoutMs: 5 * 60_000 });
+  for (const n of [...names, 'engine.tar.gz']) await unlink(join(pieces, n)).catch(() => {});
+  if (r.code !== 0) throw new Error(`unpacking MOGA: ${r.stderr.trim() || `exit ${r.code}`}`);
+  await writeFile(join(dir, '.ready'), VERSION);
+  return dir;
+}
+
+/** The command that runs MOGA's server from the unpacked engine, through the person's login shell. */
+function command(dir: string, port: string): [string, string[]] {
+  const node = os === 'windows' ? join(dir, 'node', 'node.exe') : join(dir, 'node', 'bin', 'node');
+  const cli = join(dir, 'moga', 'dist', 'moga.js');
+  const args = [cli, 'serve', '--port', port, '--desktop'];
+  if (os === 'windows')
+    return powershell(`& ${[node, ...args].map(ps).join(' ')}
+exit $LASTEXITCODE`);
+  const shell = os === 'macos' ? '/bin/zsh' : '/bin/bash';
+  return [shell, ['-lc', 'exec "$0" "$@"', node, ...args]];
+}
+
+let starting: Promise<boolean> | null = null;
+/** Starts the app's own MOGA when nothing answers at the server's address and this app carries one. True once MOGA
+ * answers (whoever started it). */
+export function ensureEngine(): Promise<boolean> {
+  return (starting ??= start().finally(() => (starting = null)));
+}
+
+async function start(): Promise<boolean> {
+  // a test shows the lock in one of these states (`moga.engine` in the app's storage), starting nothing
+  const shown = await Storage.getItem('moga.engine').catch(() => null);
+  if (shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
+    engineProblem.set(shown === 'failed' ? 'exit 1' : '');
+    engineState.set(shown);
+    return false;
+  }
+  if (WEB || (await answers())) return true;
+  const port = new URL(server()).port || '8790';
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server())) return false;
+  try {
+    // the lock says MOGA is starting from now: reading the parts takes a moment
+    engineState.set('starting');
+    const all = await parts();
+    if (!all.length) {
+      engineState.set('idle');
+      return false;
+    }
+    const dir = await unpack(all);
+    engineState.set('starting');
+    const [cmd, args] = command(dir, port);
+    child?.kill();
+    child = spawn(cmd, args, { lines: true });
+    const tail: string[] = [];
+    const keep = (l: string) => void (tail.push(l), tail.length > 20 && tail.shift());
+    child.on('stdout', keep).on('stderr', keep);
+    child.on('exit', (e) => {
+      note('warn', 'studio.engine.exit', {
+        data: {
+          code: e.code ?? null,
+          signal: e.signal ?? null,
+          tail: tail.join('\n'),
+        },
+      });
+      child = null;
+      if (engineState() !== 'running') {
+        engineProblem.set(tail.slice(-6).join('\n') || `exit ${e.code ?? e.signal}`);
+        engineState.set('failed');
+      }
+    });
+    for (let k = 0; k < 120 && child; k++) {
+      if (await answers()) {
+        engineState.set('running');
+        note('info', 'studio.engine.started', { data: { dir } });
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    if (engineState() !== 'failed') {
+      engineProblem.set(tail.slice(-6).join('\n') || 'MOGA did not answer within a minute');
+      engineState.set('failed');
+    }
+    return false;
+  } catch (e) {
+    engineProblem.set((e as Error).message);
+    engineState.set('failed');
+    note('error', 'studio.engine.failed', { msg: (e as Error).message });
+    return false;
+  }
+}
