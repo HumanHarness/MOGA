@@ -12,6 +12,12 @@ import { StagePage, canvasPng, type Theme } from './stage.ts';
 import { exportVideo } from './export.ts';
 
 export type { Theme };
+// ops/render.ts's constants, the same values: the registry and the exporter import them from it, and here this module is it
+export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
+export const ENCODE_DEFAULTS = {
+  final: { codec: 'h264', crf: 18, preset: 'veryfast', keyframe: 2, audio: 192 },
+  draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
+} as const;
 export type Still = { frame: number; t: number; file: string };
 export type Progress = (done: number, total: number) => void;
 export type VideoResult = { out: string; fromFrame: number; toFrame: number; frames: number; rendered: number; cached: number; seconds: number };

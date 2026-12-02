@@ -5,12 +5,10 @@ import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } fro
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
-import { Picker } from '../ui/select';
-import { engineBrand } from '../ui/brand';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { base, op, type Codebase, type Engine, type Example, type Message, type Quote, type Ref } from '../api';
+import { base, op, type Codebase, type Example, type Message, type Quote, type Ref } from '../api';
 import {
   chat,
   chats,
@@ -45,16 +43,13 @@ import {
   openChat,
   quote,
   send,
-  sendingTo,
   tell,
-  nextEngine,
   skills,
   stop,
   timeline,
   restoreTo,
   versions,
   listedAsNote,
-  engineLabel,
   sendKey,
 } from '../store';
 
@@ -62,6 +57,7 @@ import {
 const undo = signal<Record<string, string>>({});
 import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
+import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
@@ -69,8 +65,8 @@ import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
 
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
-/** An engine as the composer names it: the model alone for a model service (its maker's mark shows the rest). */
-const shortName = (e: Engine) => ENGINE_NAME[e.id] ?? (e.id === 'api' ? engineLabel(e).split(' · ').pop()! : engineLabel(e));
+/** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
+const MODEL_ICON_BELOW = 300;
 /** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
  * shell tools; one with no name there (another MCP server's) shows as it is called. */
 const toolName = (name: string) => {
@@ -957,6 +953,8 @@ function Composer() {
     }
   };
   const over = signal(false);
+  // how wide the composer is, which says how much its buttons may say
+  const boxWidth = signal(Infinity);
   return (
     <View
       class="gap-(--space-3) p-(--space-4)"
@@ -1057,6 +1055,7 @@ function Composer() {
       <View
         ref={spot('composer-box')}
         class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
+        onLayout={(e) => boxWidth.set(e.bounds.size.width)}
         testID="composer-box"
       >
         <Previews drafts={drafts()} />
@@ -1119,16 +1118,9 @@ function Composer() {
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
           <ApprovalPicker />
-          {/* a long model name gives way (truncated) before the send button does */}
+          {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
-            <Picker
-              items={engines().map((e) => ({ value: e.id, title: shortName(e), disabled: !e.ok, brand: engineBrand(e) }))}
-              value={sendingTo()}
-              placeholder={tr('chat.pick_model')}
-              onChange={(v) => nextEngine.set(v as Engine['id'])}
-              label={tr('chat.model')}
-              testID="engine-pick"
-            />
+            <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />
           </View>
           <If when={busy()} else={<IconButton icon="send" label={tr('chat.send')} variant="filled" onPress={submit} disabled={!sendable()} testID="send" />}>
             <IconButton icon="square" label={tr('chat.stop')} variant="tonal" onPress={stop} />

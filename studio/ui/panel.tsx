@@ -6,7 +6,25 @@ import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'ns
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
 import { Enter, SPRING } from './motion';
-import { canTab, dragAt, draggingPanel, dropAt, hide, open, panels, place, placeOf, shownPlaces, type Drop, type Edge, type Target } from '../panels';
+import {
+  canPopOut,
+  canTab,
+  dockBack,
+  dragAt,
+  draggingPanel,
+  dropAt,
+  hide,
+  isFloating,
+  open,
+  panels,
+  place,
+  placeOf,
+  popOut,
+  shownPlaces,
+  type Drop,
+  type Edge,
+  type Target,
+} from '../panels';
 import { Icon, type IconName } from './icon';
 import { t as tr } from 'nsh/i18n';
 
@@ -145,7 +163,8 @@ const WEB = platform.os === 'web';
 export function DragSource(props: { id: string; movable?: boolean; children?: JSX.Element }) {
   return (
     <View
-      onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && Math.hypot(g.dx, g.dy) > 4}
+      // a popped-out panel's window has no layout to drop into: it docks back from its menu
+      onMoveShouldSetResponderCapture={(_, g) => props.movable !== false && !isFloating(props.id) && Math.hypot(g.dx, g.dy) > 4}
       onResponderGrant={(e) => {
         draggingPanel.set(props.id);
         void measure().then(() => follow({ x: e.pageX, y: e.pageY }));
@@ -162,14 +181,22 @@ export function DragSource(props: { id: string; movable?: boolean; children?: JS
 
 const SIDE = (e: Edge) => tr(`layout.side.${e}`);
 const WINDOW = (e: Edge) => tr(`layout.window.${e}`);
-/** The moves a right click offers: into another place as a tab, beside a place, to the window's edge, or away. */
+/** The moves a right click offers: into another place as a tab, beside a place, to the window's edge, into a window
+ * of its own, or away. A popped-out panel's: back into the main window, or away. */
 export function placeMenu(id: string): MenuItem[] {
+  if (isFloating(id))
+    return [
+      { label: tr('layout.dock_back'), onSelect: () => dockBack(id) },
+      { type: 'separator' },
+      { label: tr('layout.hide'), onSelect: () => hide(id) },
+    ] as MenuItem[];
   const others = shownPlaces().filter((p) => !p.place.tabs.includes(id) || p.place.tabs.length > 1);
   const near = (p: (typeof others)[number]) => p.place.tabs.find((x) => x !== id)!;
   const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
     { label: tr('layout.hide'), onSelect: () => hide(id) },
+    ...(canPopOut(id) ? [{ label: tr('layout.pop_out'), onSelect: () => popOut(id) }] : []),
     { type: 'separator' },
     {
       label: tr('layout.menu_tab'),
