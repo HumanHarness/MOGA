@@ -158,26 +158,26 @@ const TIMELINE: Guide = {
         {
           do: 'gesture',
           gesture: 'pinch',
-          target: 'tracks',
-          from: [0.55, 0.4],
-          to: [0.55, 0.4],
+          target: 'timeline-lanes',
+          from: [0.6, 0.5],
+          to: [0.6, 0.5],
           act: () => tr('guide.act.pinch'),
           make: () => {
             const z = zoom();
-            return (s) => zoomTo(z * (1 + 3 * s));
+            return (s) => zoomTo(z * (1 + 1.5 * s));
           },
           say: () => tr('guide.timeline.zoom.say1'),
         },
         {
           do: 'gesture',
           gesture: 'swipe',
-          target: 'tracks',
-          from: [0.7, 0.4],
-          to: [0.35, 0.4],
+          target: 'timeline-lanes',
+          from: [0.75, 0.5],
+          to: [0.4, 0.5],
           act: () => tr('guide.act.swipe'),
           make: () => {
             const l = timeLeft();
-            return (s) => panTo(l + (d() / 4) * s);
+            return (s) => panTo(l + (d() / 8) * s);
           },
           say: () => tr('guide.timeline.zoom.say2'),
         },

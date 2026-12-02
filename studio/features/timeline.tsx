@@ -1307,7 +1307,7 @@ export function TimelinePanel() {
     <Panel testID="timeline">
       <Bar />
       <If when={tl()}>
-        <View class="relative flex-1" onPinch={pinch}>
+        <View class="relative flex-1" onPinch={pinch} ref={spot('timeline-lanes')}>
           {/* the ruler family stays put; the tracks scroll under it. A wheel over it zooms */}
           <View class="flex-row" onWheel={bind(wheel)}>
             <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>

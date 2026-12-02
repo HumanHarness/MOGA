@@ -696,8 +696,12 @@ function Pointer() {
           </View>
         }
       >
-        <View class="absolute" style={{ left: 0, top: 0 }} testID="guide-fingers">
-          <View class={FINGER} style={{ left: -FINGER_R, top: -FINGER_R, transform: [{ translateX: spreadX.mul(-1) }, { translateY: spreadY.mul(-1) }] }} />
+        <View class="absolute" style={{ left: 0, top: 0 }}>
+          <View
+            testID="guide-fingers"
+            class={FINGER}
+            style={{ left: -FINGER_R, top: -FINGER_R, transform: [{ translateX: spreadX.mul(-1) }, { translateY: spreadY.mul(-1) }] }}
+          />
           <View class={FINGER} style={{ left: -FINGER_R, top: -FINGER_R, transform: [{ translateX: spreadX }, { translateY: spreadY }] }} />
         </View>
       </If>
