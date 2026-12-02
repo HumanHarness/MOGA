@@ -1,0 +1,11 @@
+{
+  "note": "Live footage for the showcase teaser. Mixkit's free licence lets a video use these clips but not hand them on as files, so they are not in the repository: scripts/showcase.ts fetches each one, cuts it and saves it to the project's media/.",
+  "clips": [
+    { "file": "neon.mp4", "mixkit": 4447, "title": "Neon signs with Japanese letters", "from": 3, "dur": 6 },
+    { "file": "code.mp4", "mixkit": 1729, "title": "Software developer typing code, macro close up", "from": 0, "dur": 6 },
+    { "file": "servers.mp4", "mixkit": 23282, "title": "Bluish data center hallway", "from": 2, "dur": 6 },
+    { "file": "office.mp4", "mixkit": 39839, "title": "Man working on computer in an office at night", "from": 1, "dur": 6 },
+    { "file": "street.mp4", "mixkit": 4231, "title": "Pedestrian walk in Tokyo", "from": 4, "dur": 6 },
+    { "file": "sparks.mp4", "mixkit": 18151, "title": "Sparkles of neon lights flying in the dark", "from": 0, "dur": 6 }
+  ]
+}

@@ -188,6 +188,15 @@ Drag a line across both versions, or lay the old one over the new.
   <img src="docs/readme/studio/compare-wipe-en-light.webp" alt="Wipe and onion skin" width="100%">
 </picture>
 
+### Compare a whole step
+
+From the history, a whole step of agent changes before and after: both versions whole, each at its own length, with where the changes lie marked on the timeline.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-step-en-dark.webp">
+  <img src="docs/readme/studio/compare-step-en-light.webp" alt="Compare a whole step" width="100%">
+</picture>
+
 ### Library
 
 Compositions, assets, references and skills, with their good and bad marks, across every project.
@@ -260,6 +269,15 @@ Claude Code and Codex on your own subscription, DeepSeek on an OpenCode Go API k
   <img src="docs/readme/studio/settings-agent-en-light.webp" alt="Agents" width="100%">
 </picture>
 
+### Models
+
+Pick a model, not a product: Claude Code's and Codex's by your login, and every model of each service you have a key for.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/models-en-dark.webp">
+  <img src="docs/readme/studio/models-en-light.webp" alt="Models" width="100%">
+</picture>
+
 ### Shortcuts
 
 Every shortcut, and your own keys for any of them.
@@ -285,6 +303,15 @@ Show, hide and rearrange panels; a plugin panel with the same name replaces the 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/settings-panels-en-dark.webp">
   <img src="docs/readme/studio/settings-panels-en-light.webp" alt="Panels" width="100%">
+</picture>
+
+### Diagnostics
+
+Every operation and agent step is logged; errors carry a reference, and one button exports the logs for a bug report.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/diagnostics-en-dark.webp">
+  <img src="docs/readme/studio/diagnostics-en-light.webp" alt="Diagnostics" width="100%">
 </picture>
 
 ### Onboarding
