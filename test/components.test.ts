@@ -64,16 +64,15 @@ test('names, schemas and code are checked before they are written', async () => 
 test('a project component layer is linted against its schema and keyframes its animatable props', async () => {
   const put = await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
   assert.deepEqual(put.usedBy, []);
-  const scene = (await run('get_composition', { name: 'teaser' })).scenes.findIndex((s: any) => s.id === 'action');
+  const scene = (await run('get_composition', { name: 'teaser' })).elements.findIndex((s: any) => s.id === 'action');
   const layer = { id: 'ring', type: 'component', props: { tag: 'progress-ring', x: 1500, y: 200, w: 200, h: 200, attrs: { tone: 'loud', size: 3 } } };
-  await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/scenes/${scene}/layers/-`, value: layer }] });
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'add', path: `/elements/${scene}/elements/-`, value: layer }] });
   const bad = await rules();
   assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('loud')));
   assert.ok(bad.some((m: string) => m.startsWith('component/prop') && m.includes('no prop "size"')));
-  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'ring', props: { attrs: { tone: 'tertiary', label: 'Go' } } });
+  await run('set_props', { composition: 'teaser', layer: 'ring', props: { attrs: { tone: 'tertiary', label: 'Go' } } });
   await run('set_keyframe', {
     composition: 'teaser',
-    scene: 'action',
     layer: 'ring',
     prop: 'attr:value',
     at: 0.2,

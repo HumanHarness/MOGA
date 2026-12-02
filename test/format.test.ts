@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
@@ -34,7 +35,7 @@ test('a new composition has the frame rate and size asked for, and they can chan
 
 test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orientation turns them; any frame rate', async () => {
   const meta = async (input: Record<string, unknown>) => (await run('new_composition', input)).meta;
-  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light' });
+  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light', duration: 5 });
   const v = await meta({ name: 'f-short', format: 'vertical', fps: 60 });
   assert.deepEqual([v.width, v.height, v.fps], [1080, 1920, 60]);
   const p = await meta({ name: 'f-4k-tall', format: '4k', orientation: 'portrait', fps: 29.97 });
@@ -55,17 +56,17 @@ test('a composition nests in another as a layer, at its own size and time; never
   await run('new_composition', { name: 'card', format: 'vertical', duration: 2 });
   await run('patch_composition', {
     name: 'card',
-    patch: [{ op: 'add', path: '/scenes/0/layers/-', value: { id: 'title', type: 'text', props: { text: '竖屏', x: 540, y: 960, fontSize: 96 } } }],
+    patch: [{ op: 'add', path: '/elements/-', value: { id: 'title', type: 'text', props: { text: '竖屏', x: 540, y: 960, fontSize: 96 } } }],
   });
   await run('new_composition', { name: 'film', format: '1080p', duration: 4 });
   const r = await run('nest_composition', { composition: 'film', nested: 'card', h: 960, start: 1 });
-  assert.equal(r.layer, 'card');
+  assert.equal(r.element, 'card');
   assert.deepEqual(r.nested, { name: 'card', width: 1080, height: 1920, fps: 30 });
   // a side not given is the nested composition's own
   assert.deepEqual(r.box, { x: 960, y: 540, w: 1080, h: 960 });
   const c = ctx.project.compiled({ composition: 'film' });
   assert.ok(c.nested?.card, 'the nested composition is compiled with the outer one');
-  assert.equal(c.scenes[0].layers.find((l) => l.id === 'card')!.type, 'composition');
+  assert.equal(MG.layerOf(c, 'card')!.type, 'composition');
   assert.deepEqual((await run('info', {})).compositions.find((x: any) => x.name === 'film').nests, ['card']);
   // its time: held on its first frame before start, gone after its end unless it loops
   const { nestedTime } = await import('../core/core.ts');
@@ -79,10 +80,10 @@ test('a composition nests in another as a layer, at its own size and time; never
   await assert.rejects(run('nest_composition', { composition: 'film', nested: 'film', id: 'again' }), /nests itself/);
   await assert.rejects(run('nest_composition', { composition: 'film', nested: 'nowhere' }), /does not exist/);
   // a stretched one is a warning; a missing one an error
-  await run('set_props', { composition: 'film', scene: 'scene-1', layer: 'card', props: { fit: 'fill', w: 1920, h: 1080 } });
+  await run('set_props', { composition: 'film', layer: 'card', props: { fit: 'fill', w: 1920, h: 1080 } });
   await run('patch_composition', {
     name: 'film',
-    patch: [{ op: 'add', path: '/scenes/0/layers/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
+    patch: [{ op: 'add', path: '/elements/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
   });
   const lint = await run('lint', { composition: 'film', render: false });
   assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.layer === 'card'));

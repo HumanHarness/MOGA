@@ -130,7 +130,10 @@ for (const name of measures('render') ? COMPOSITIONS : []) {
   // the key frames CI checks, plus frames in the middle of every cut (where a frame off shows most), each painted as
   // a still with its neighbours (the path goldens and checks use) and compared with the same frame of the video
   const c = ctx.project.compiled({ composition: name });
-  const cuts = c.scenes.slice(1).map((sc) => Math.round(sc.start * c.meta.fps) + 2);
+  const cuts = c.groups
+    .filter((g) => g.parent === '')
+    .slice(1)
+    .map((sc) => Math.round(sc.start * c.meta.fps) + 2);
   const keys = [...new Set([...fs.readdirSync(path.join(dir, 'golden', name)).map((f) => parseInt(f.slice(1))), ...cuts])]
     .filter((n) => n > 0 && n < frames - 1)
     .sort((a, b) => a - b);

@@ -561,3 +561,13 @@ timeline.zoom_to:
   de: 'Vergrößern'
   fr: 'Zoomer'
   pt: 'Aproximar'
+timeline.feedback_lane:
+  en: 'Feedback'
+  zh: '反馈'
+  zh-Hant: '反饋'
+  ja: '意見'
+  ko: '피드백'
+  es: 'Notas'
+  de: 'Feedback'
+  fr: 'Avis'
+  pt: 'Feedback'

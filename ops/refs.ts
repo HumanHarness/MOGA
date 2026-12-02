@@ -18,6 +18,7 @@ import { describeRules, readTaste } from './taste.ts';
 import { phrases } from './ratings.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
+import { elementIds } from '../core/core.ts';
 
 export const REF_KINDS = ['rule', 'taste', 'feedback', 'commit', 'composition', 'asset', 'template', 'phrase', 'reference', 'media', 'skill'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
@@ -123,8 +124,8 @@ export function describe(ctx: Context, ref: string): RefBrief {
     case 'commit':
       return commitBrief(history.get(p, id));
     case 'composition': {
-      const d = p.get('compositions', id) as { meta?: { title?: string; width?: number; height?: number }; scenes?: unknown[] };
-      return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${d.scenes?.length ?? 0} scenes` });
+      const d = p.get('compositions', id);
+      return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${elementIds(d).length} elements` });
     }
     case 'asset': {
       const a = p.assets()[id];
@@ -232,10 +233,11 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       }
       case 'composition':
         return {
-          scenes: ((p.get('compositions', b.id) as { scenes?: { id: string; dur?: unknown; layers?: { id: string }[] }[] }).scenes ?? []).map((s) => ({
-            id: s.id,
-            dur: s.dur,
-            layers: (s.layers ?? []).map((l) => l.id),
+          elements: (p.get('compositions', b.id).elements ?? []).map((l) => ({
+            id: l.id,
+            ...(l.start !== undefined ? { start: l.start } : {}),
+            ...(l.end !== undefined ? { end: l.end } : {}),
+            ...(l.elements ? { elements: l.elements.map((x) => x.id) } : {}),
           })),
           read: `get_composition ${b.id}`,
         };

@@ -70,7 +70,7 @@ import {
   tags as betaTags,
 } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
-import type { Doc, Layer, Note } from '../core/types.ts';
+import type { Compiled, Doc, Layer, Note } from '../core/types.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -110,12 +110,13 @@ export type Operation = {
 
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
-// A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
+// A mark becomes a note-shaped case: its element, or its only circled element; with none it is judged on what is on screen.
 /** The linked videos (absolute paths) a composition's video layers use. */
 const clipsOf = (d: Doc) =>
-  (d.scenes ?? []).flatMap((sc) =>
-    (sc.layers ?? []).filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src))).map((l) => path.resolve(String(l.props!.src))),
-  );
+  MG.docLayers(d)
+    .map((x) => x.layer)
+    .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
+    .map((l) => path.resolve(String(l.props!.src)));
 /** Whether two files hold the same bytes, read a megabyte at a time. */
 function sameBytes(a: string, b: string) {
   if (fs.statSync(a).size !== fs.statSync(b).size) return false;
@@ -188,7 +189,7 @@ const S = {
     pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
     description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
   },
-  scene: { type: 'string', description: 'Scene id: limit to that scene' },
+  element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
   lang: {
     type: 'string',
     pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
@@ -235,7 +236,7 @@ const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (!i.from) throw new Error('give from (and to), or commit');
   return { from: i.from, to: i.to ?? 'now' };
 };
-const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { scene: i.scene, from: i.from, to: i.to });
+const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element ?? i.scene, from: i.from, to: i.to });
 const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
@@ -291,18 +292,18 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   if (e.from !== undefined) return real(e.from, e.to);
   const tl = (await registry.run('timeline', { composition: e.composition }, ctx)) as {
     duration: number;
-    scenes: { id: string; start: number; end: number }[];
-    tracks: { track: string; parts: { scene: string; layer: string; start: number; end: number }[] }[];
+    compositions: { id: string; start: number; end: number }[];
+    tracks: { track: string; parts: { in: string; element: string; start: number; end: number }[] }[];
   };
   if (e.scope === 'composition') return { from: 0, to: tl.duration };
   if (e.scope === 'scene') {
-    const sc = tl.scenes.find((x) => x.id === e.scene);
+    const sc = tl.compositions.find((x) => x.id === e.scene);
     return sc && real(sc.start, sc.end);
   }
   const parts = tl.tracks
     .filter((t) => (e.scope === 'track' ? t.track === e.track : true))
     .flatMap((t) => t.parts)
-    .filter((p) => (e.scope === 'layer' ? p.scene === e.scene && p.layer === e.layer : true));
+    .filter((p) => (e.scope === 'layer' ? p.element === e.layer : true));
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
@@ -424,14 +425,21 @@ function keepClip(ctx: Context, e: Example) {
 
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
   // a new name starts from an empty document (put_composition creates)
-  const draft: Doc = ctx.project.list('compositions').includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { scenes: [] };
-  const next = fn(draft) || draft;
+  const draft: Doc = ctx.project.list('compositions').includes(name)
+    ? structuredClone(ctx.project.get('compositions', name))
+    : { version: MG.DOC_VERSION, elements: [] };
+  const next = MG.migrate(fn(draft) || draft);
+  next.version = MG.DOC_VERSION;
+  // element ids name an element anywhere in the composition, so two may not share one
+  const ids = MG.elementIds(next);
+  const twice = ids.find((x, k) => ids.indexOf(x) !== k);
+  if (twice !== undefined) throw new Error(`two elements are named "${twice}": element ids are unique in a composition`);
   // throws on a broken doc, or one that nests itself (through the compositions it nests)
   MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
   return ctx.project.put('compositions', name, next);
 }
 /**
- * Where each note sits now: an anchored note follows its scene (its offset into it), is lost when its element is gone,
+ * Where each note sits now: an anchored note follows its element (its offset into it), is lost when the element is gone,
  * and is stale when what it is about changed after it was said (changed: how many fields).
  */
 function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['compiled']>, notes: Note[]) {
@@ -450,18 +458,21 @@ function placeNotes(ctx: Context, composition: string, c: ReturnType<Project['co
     return since.get(v)!;
   };
   return notes.map((n) => {
-    if (!n.anchor || !n.scene) return n;
-    const s = c.scenes.find((x) => x.id === n.scene);
-    const lost = !s || (n.layer !== undefined && !s.layers.some((l) => l.id === n.layer));
-    if (lost) return { ...n, lost: true };
+    const id = n.layer ?? n.scene;
+    if (!n.anchor || !id) return n;
+    // said about a scene that is now the composition itself (a version 1 document with one scene): on its clock
+    const whole = !n.layer && !MG.groupOf(c, id);
+    const s = whole ? c.groups[0] : (MG.groupOf(c, id) ?? MG.layerOf(c, id));
+    const at = whole ? { key: '' } : MG.findElement(c.doc, id);
+    if (!s || !at) return { ...n, lost: true };
     const t = +Math.min(s.start + n.anchor.offset, s.end).toFixed(3);
     const to = n.to !== undefined ? +Math.min(t + (n.to - n.t), s.end).toFixed(3) : undefined;
-    const under = `/scenes/${n.scene}${n.layer ? `/layers/${n.layer}` : ''}`;
-    // moving the scene in the cut is not a change to what the note is about
-    const moved = new Set([`/scenes/${n.scene}/start`, `/scenes/${n.scene}/end`]);
+    const under = at.key;
+    // moving it in the cut is not a change to what the note is about
+    const moved = new Set([`${under}/start`, `${under}/end`]);
     // counted from the last fix made for it: the fix itself is the answer, not a sign the note is out of date
     const from = [...(n.thread || [])].reverse().find((r) => r.commit)?.commit ?? n.anchor.version;
-    const changed = changedSince(from).filter((p) => (p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
+    const changed = changedSince(from).filter((p) => (!under || p === under || p.startsWith(under + '/')) && !moved.has(p)).length;
     return { ...n, t, ...(to !== undefined ? { to } : {}), ...(changed ? { changed } : {}) };
   });
 }
@@ -490,20 +501,28 @@ const MOTION_LIST = {
     additionalProperties: false,
   },
 };
-/** A layer by its id alone, when only one scene has it. */
-const layerAnywhere = (doc: Doc, layer: string): Layer => {
-  const found = (doc.scenes || []).flatMap((s) => (s.layers || []).filter((l) => l.id === layer).map((l) => ({ s: s.id, l })));
-  if (!found.length) throw new Error(`layer "${layer}" not found`);
-  if (found.length > 1) throw new Error(`layer "${layer}" is in scenes ${found.map((f) => f.s).join(', ')}: name the scene`);
-  return found[0].l;
+/** An element of a document by its id (unique in a composition), to edit in place. */
+const elementOf = (doc: Doc, id: string): Layer => {
+  const f = MG.findElement(doc, id);
+  if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  return f.el;
 };
-const layerIn = (doc: Doc, scene: string, layer: string): Layer => {
-  const s = (doc.scenes || []).find((x) => x.id === scene);
-  if (!s) throw new Error(`scene "${scene}" not found`);
-  const l = (s.layers || []).find((x) => x.id === layer);
-  if (!l) throw new Error(`layer "${layer}" not found in scene "${scene}"`);
-  return l;
+/** The list a new element goes into: a nested composition's (into), or the composition's own. */
+const listOf = (doc: Doc, into?: string): Layer[] => {
+  if (!into) return (doc.elements ??= []);
+  const g = elementOf(doc, into);
+  if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
+  return g.elements!;
 };
+
+/** Features of the elements of a compiled composition: one element, every element of a nested composition, or all. */
+function measuredOf(c: Compiled, element?: string): { in: string; element: string; features: Record<string, number | string> }[] {
+  const g = element !== undefined ? MG.groupOf(c, element) : undefined;
+  if (element && !g && !MG.layerOf(c, element)) throw new Error(`element "${element}" not found`);
+  return c.groups
+    .filter((x) => !g || x === g)
+    .flatMap((x) => x.layers.filter((l) => g || !element || l.id === element).map((l) => ({ in: x.id, element: l.id, features: features(c, x, l) })));
+}
 
 export const OPERATIONS: Operation[] = [
   // ------------------------------------------------------------------ read
@@ -523,7 +542,8 @@ export const OPERATIONS: Operation[] = [
           name: n,
           title: c.meta.title || n,
           duration: MG.duration(c),
-          scenes: c.scenes.length,
+          elements: MG.layersOf(c).length,
+          nested: c.groups.length - 1,
           width: c.meta.width,
           height: c.meta.height,
           fps: c.meta.fps,
@@ -547,12 +567,11 @@ export const OPERATIONS: Operation[] = [
       // which asset each layer of each composition shows, to credit examples judged on a layer to its asset
       const assetOf = new Map<string, string>();
       for (const n of ctx.project.list('compositions'))
-        for (const s of ctx.project.get('compositions', n).scenes || [])
-          for (const l of s.layers || [])
-            if (l.use) {
-              (uses[l.use] = uses[l.use] || new Set()).add(n);
-              assetOf.set(`${n}/${l.id}`, l.use);
-            }
+        for (const { layer: l } of MG.docLayers(ctx.project.get('compositions', n)))
+          if (l.use) {
+            (uses[l.use] = uses[l.use] || new Set()).add(n);
+            assetOf.set(`${n}/${l.id}`, l.use);
+          }
       const judged: Record<string, { good: string[]; bad: string[] }> = {};
       for (const e of new Library(ctx.project).examples()) {
         const names = new Set<string>();
@@ -593,29 +612,24 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_composition',
     fr: 'FR1',
-    description: 'Read one composition document (scenes, layers, keyframe segments), or only one scene or one layer of it (with its JSON Patch path).',
+    description:
+      'Read one composition document (its elements, the compositions nested in it, keyframes), or only one element of it (with its JSON Patch path).',
     input: {
       type: 'object',
       required: ['name'],
       properties: {
         name: { ...S.name, description: 'Composition name' },
-        scene: { type: 'string', description: 'Only this scene' },
-        layer: { type: 'string', description: 'Only this layer' },
+        element: { type: 'string', description: 'Only this element (or nested composition)' },
       },
     },
     positional: ['name'],
     run: (ctx, i) => {
       const doc = ctx.project.get('compositions', i.name);
-      if (!i.scene && !i.layer) return doc;
-      const scenes = doc.scenes ?? [];
-      for (const [si, sc] of scenes.entries()) {
-        if (i.layer) {
-          if (i.scene && sc.id !== i.scene) continue;
-          const li = (sc.layers ?? []).findIndex((l) => l.id === i.layer);
-          if (li >= 0) return { scene: sc.id, path: `/scenes/${si}/layers/${li}`, layer: sc.layers![li] };
-        } else if (sc.id === i.scene) return { path: `/scenes/${si}`, scene: sc };
-      }
-      throw new Error(`no ${i.layer ? `layer "${i.layer}"` : `scene "${i.scene}"`} in ${i.name} (scenes: ${scenes.map((x) => x.id).join(', ')})`);
+      const id = i.element ?? i.layer ?? i.scene;
+      if (!id) return doc;
+      const f = MG.findElement(doc, id);
+      if (!f) throw new Error(`no element "${id}" in ${i.name} (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+      return { path: f.path, element: f.el };
     },
   },
   {
@@ -786,15 +800,9 @@ export const OPERATIONS: Operation[] = [
               }))
           : []);
       const doc = {
-        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}' },
-        scenes: [
-          {
-            id: 'preview',
-            start: 0,
-            end: dur,
-            layers: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
-          },
-        ],
+        version: 2,
+        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}', duration: dur },
+        elements: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
       } as Doc;
       const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
@@ -989,7 +997,7 @@ export const OPERATIONS: Operation[] = [
     name: 'taste',
     fr: 'FR1',
     description:
-      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, the scene transitions (what each type does on the frame), and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
+      "The project's taste: the style package TASTE.md extends (name, version, hash), the colour scheme, motion presets and limits, maxHold, the transitions (what each type does on the frame), and the prose of the style and of TASTE.md. Diagnostics list anything in STYLE.md or TASTE.md that was ignored. TASTE.md is edited by hand; this only reads it.",
     input: { type: 'object', properties: {} },
     run: (ctx) => {
       const t = ctx.project.taste();
@@ -997,7 +1005,7 @@ export const OPERATIONS: Operation[] = [
         ...t,
         file: t.file && rel(ctx, t.file),
         motion: Object.fromEntries(Object.entries(t.motion).map(([k, p]) => [k, { role: p.role, description: p.description }])),
-        // a scene's transition: { type, dur } on the scene it leads into
+        // a transition: { type, dur } on the nested composition it leads into
         transitions: TRANSITIONS,
       };
     },
@@ -1061,7 +1069,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['name'],
     run: (ctx, i) => {
-      MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: 'a', use: i.name }] }], assets: { [i.name]: i.asset } }, ctx.project.tokens());
+      MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: i.name }], assets: { [i.name]: i.asset } } as Doc, ctx.project.tokens());
       return ctx.project.put('assets', i.name, i.asset);
     },
   },
@@ -1070,9 +1078,13 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document. Footage is a layer of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document with scenes is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
-    input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
+    input: {
+      type: 'object',
+      required: ['name', 'composition'],
+      properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
+    },
     positional: ['name'],
     run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition),
   },
@@ -1080,7 +1092,7 @@ export const OPERATIONS: Operation[] = [
     name: 'new_composition',
     fr: 'FR1',
     description:
-      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. One empty scene of `duration` seconds to start from. Nest it in another composition with nest_composition.',
+      'Start an empty composition with its format: a named size (`format`: 1080p, 2k, 4k, 720p, vertical = 9:16 1080×1920 for short video, vertical-2k, vertical-4k, square, portrait = 4:5, 4:3) or any width × height in pixels (even, 16 to 7680), and a frame rate (any from 1 to 120: 24, 25, 30, 50, 60…). `orientation` turns a named size: vertical 2k with "portrait", a vertical one on its side with "landscape". The format sets how the preview steps and what render writes; change it later with set_format. It lasts `duration` seconds (meta.duration) and holds no element yet. Nest it in another composition with nest_composition.',
     mutates: true,
     input: {
       type: 'object',
@@ -1103,9 +1115,9 @@ export const OPERATIONS: Operation[] = [
       const size = formatSize(i, { width: 1920, height: 1080 });
       evenSides(size);
       const doc = mutateComposition(ctx, i.name, () => ({
-        version: 1,
-        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, theme: i.theme ?? 'light' },
-        scenes: [{ id: 'scene-1', start: 0, end: i.duration ?? 5, layers: [] }],
+        version: MG.DOC_VERSION,
+        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
+        elements: [],
       }));
       return { name: i.name, meta: doc.meta };
     },
@@ -1115,7 +1127,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so scenes keep their length; frames are counted at the new rate. Layers keep their pixel positions: move them for the new frame.",
+      "Change a composition's size (a named `format`, or width and height in pixels; `orientation` turns it) or frame rate (1 to 120). Times stay in seconds, so elements keep their length; frames are counted at the new rate. Elements keep their pixel positions: move them for the new frame.",
     mutates: true,
     input: {
       type: 'object',
@@ -1137,7 +1149,7 @@ export const OPERATIONS: Operation[] = [
     name: 'nest_composition',
     fr: 'FR1',
     description:
-      'Place one composition inside another as a layer (a precomp, as in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, scenes and camera and plays from the layer\'s `start` (scene seconds) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any layer), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The layer is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
+      'Place one composition inside another as a layer (a precomp, as in After Effects): a 9:16 card in a 16:9 video, a 4K shot shrunk into a frame. The nested one keeps its own size, frame rate, nested compositions and camera and plays from the element\'s `start` (seconds into the element) at `rate`, beginning `in` seconds into it; past its end it is gone unless `loop`. Its box is w × h (default: its own size, so scale 1 is pixel for pixel; `scale` and keyframes move it like any layer), filled by `fit`: contain (whole picture, default), cover (fills, cropped) or fill (stretched). It paints its own background unless its meta.background is "transparent". A composition cannot nest itself, directly or through others. The layer is type "composition" with props.composition; change it later with set_props, set_motion, set_keyframe.',
     mutates: true,
     input: {
       type: 'object',
@@ -1145,8 +1157,8 @@ export const OPERATIONS: Operation[] = [
       properties: {
         composition: S.composition,
         nested: { type: 'string', description: 'The composition to place inside (list_compositions)' },
-        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
-        id: { type: 'string', description: "Layer id (default: the nested composition's name)" },
+        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
+        id: { type: 'string', description: "Element id (default: the nested composition's name)" },
         x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
         y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
         w: { type: 'number', exclusiveMinimum: 0, description: "Box width in px (default: the nested composition's width)" },
@@ -1154,7 +1166,7 @@ export const OPERATIONS: Operation[] = [
         scale: { type: 'number', exclusiveMinimum: 0 },
         fit: { enum: ['contain', 'cover', 'fill'], default: 'contain' },
         in: { type: 'number', minimum: 0, description: "Seconds into the nested composition at the layer's start" },
-        start: { type: 'number', minimum: 0, description: 'Scene seconds it starts playing (held on its first frame before)' },
+        start: { type: 'number', minimum: 0, description: 'Seconds into the element it starts playing (held on its first frame before)' },
         rate: { type: 'number', exclusiveMinimum: 0, maximum: 16, description: 'Playback speed (1 = as made)' },
         loop: { type: 'boolean', description: 'Start over at its end instead of disappearing' },
         radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
@@ -1168,20 +1180,15 @@ export const OPERATIONS: Operation[] = [
       const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
       for (const k of ['w', 'h', 'scale', 'fit', 'in', 'start', 'rate', 'loop', 'radius']) if (i[k] !== undefined) props[k] = i[k];
       mutateComposition(ctx, i.composition, (d) => {
-        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
-        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
-        s.layers = s.layers || [];
-        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
-        s.layers.push({ id, type: 'composition', props: props as Layer['props'] });
+        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        listOf(d, i.into ?? i.scene).push({ id, type: 'composition', props: props as Layer['props'] });
       });
       const c = ctx.project.compiled({ composition: i.composition });
-      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
-      const l = scene.layers.find((x) => x.id === id)!;
+      const l = MG.layerOf(c, id)!;
       const n = c.nested![i.nested].meta;
       return {
         composition: i.composition,
-        scene: scene.id,
-        layer: id,
+        element: id,
         nested: { name: i.nested, width: n.width, height: n.height, fps: n.fps },
         box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h },
       };
@@ -1200,13 +1207,13 @@ export const OPERATIONS: Operation[] = [
         composition: S.composition,
         html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
         file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
-        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
-        id: { type: 'string', description: 'Layer id (default: "code")' },
+        into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
+        id: { type: 'string', description: 'Element id (default: "code")' },
         x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
         y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
         w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
         h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: the frame height)' },
-        start: { type: 'number', minimum: 0, description: "Scene seconds where the page's time 0 falls (held on its first frame before)" },
+        start: { type: 'number', minimum: 0, description: "Seconds into the element where the page's time 0 falls (held on its first frame before)" },
         drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
         seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
         radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
@@ -1222,16 +1229,11 @@ export const OPERATIONS: Operation[] = [
       for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
       if (i.drive && i.drive !== 'auto') props.drive = i.drive;
       mutateComposition(ctx, i.composition, (d) => {
-        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
-        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
-        s.layers = s.layers || [];
-        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
-        s.layers.push({ id, type: 'code', props: props as Layer['props'] });
+        if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
+        listOf(d, i.into ?? i.scene).push({ id, type: 'code', props: props as Layer['props'] });
       });
-      const c = ctx.project.compiled({ composition: i.composition });
-      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
-      const l = scene.layers.find((x) => x.id === id)!;
-      return { composition: i.composition, scene: scene.id, layer: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+      const l = MG.layerOf(ctx.project.compiled({ composition: i.composition }), id)!;
+      return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
     },
   },
   {
@@ -1270,7 +1272,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index: /scenes/team/layers/card1/props/x (the scene and layer ids get_composition and layers_at show). A scene's transition in is { type, dur } on that scene: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index: /elements/team/elements/card1/props/x (the element ids get_composition and layers_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -1291,33 +1293,45 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => mutateComposition(ctx, i.name, (d) => applyPatch(d, i.patch)),
   },
   {
-    name: 'move_track',
+    name: 'move_element',
     fr: 'FR1',
     description:
-      "Change which layers a track sits above or below. In every scene the track is in, its layer moves among that scene's layers, which are drawn in order (the last on top): front (top of all), forward (above the next one), backward (below the one under it), back (under all).",
+      'Change where an element is drawn among the elements of the composition it is in (drawn in order, the last on top): front (top of all), forward (above the next one), backward (below the one under it), back (under all). elements moves several in one change, each among its own. With into, move it into a composition nested inline in this one (or "" for this composition itself), on top; its start and end stay counted from its new parent\'s start.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'track', 'to'],
-      properties: { composition: S.composition, track: { type: 'string' }, to: { enum: ['front', 'forward', 'backward', 'back'] } },
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        element: { type: 'string' },
+        elements: { type: 'array', items: { type: 'string' }, minItems: 1, description: 'Several elements in one change, instead of element' },
+        to: { enum: ['front', 'forward', 'backward', 'back'] },
+        into: { type: 'string', description: 'A nested composition id, or "" for this composition itself' },
+      },
     },
     run: (ctx, i) => {
-      let moved = 0;
+      if (!i.to && i.into === undefined) throw new Error('give to (front, forward, backward, back) or into');
+      const ids: string[] = i.elements ?? (i.element !== undefined ? [i.element] : []);
+      if (!ids.length) throw new Error('give element or elements');
       mutateComposition(ctx, i.composition, (d) => {
-        for (const s of d.scenes || []) {
-          const ls = s.layers || [];
-          const k = ls.findIndex((l) => trackOf(l) === i.track);
-          if (k < 0) continue;
+        for (const id of ids) {
+          const f = MG.findElement(d, id);
+          if (!f) throw new Error(`element "${id}" is not in ${i.composition}`);
+          if (i.into !== undefined) {
+            if (i.into === id || (i.into && MG.isGroup(f.el) && MG.findElement({ elements: f.el.elements }, i.into)))
+              throw new Error(`"${id}" cannot go into itself`);
+            f.list.splice(f.index, 1);
+            listOf(d, i.into).push(f.el);
+            continue;
+          }
+          const ls = f.list,
+            k = f.index;
           const to = i.to === 'front' ? ls.length - 1 : i.to === 'back' ? 0 : Math.max(0, Math.min(ls.length - 1, k + (i.to === 'forward' ? 1 : -1)));
-          if (to === k) continue;
           const [l] = ls.splice(k, 1);
           ls.splice(to, 0, l);
-          moved++;
         }
-        if (!moved && !(d.scenes || []).some((s) => (s.layers || []).some((l) => trackOf(l) === i.track)))
-          throw new Error(`track "${i.track}" is not in ${i.composition}`);
       });
-      return { track: i.track, to: i.to, scenes: moved };
+      return { elements: ids, ...(i.to ? { to: i.to } : {}), ...(i.into !== undefined ? { into: i.into } : {}) };
     },
   },
   {
@@ -1325,34 +1339,32 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Set static props on a layer, or on several layers at once with layers (each merged over what the layer has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}". scene may be left out when the layer id is used once in the composition.',
+      'Set static props on an element, or on several at once with layers (each merged over what the element has and its asset, so a prop it takes from its asset is set too). Values may be token refs like "{md.sys.color.primary}".',
     mutates: true,
     input: {
       type: 'object',
       required: ['composition'],
       properties: {
         composition: S.composition,
-        scene: { type: 'string' },
-        layer: { type: 'string' },
+        layer: { type: 'string', description: 'The element id' },
         props: { type: 'object' },
         layers: {
           type: 'array',
-          description: 'Several layers in one change, instead of scene, layer and props',
+          description: 'Several elements in one change, instead of layer and props',
           items: {
             type: 'object',
             required: ['layer', 'props'],
-            properties: { scene: { type: 'string' }, layer: { type: 'string' }, props: { type: 'object' } },
+            properties: { layer: { type: 'string' }, props: { type: 'object' } },
           },
         },
       },
     },
     run: (ctx, i) => {
-      const each: { scene?: string; layer: string; props: Layer['props'] }[] =
-        i.layers ?? (i.layer && i.props ? [{ scene: i.scene, layer: i.layer, props: i.props }] : []);
-      if (!each.length) throw new Error('set_props takes layer and props, or layers: [{ layer, props, scene? }]');
+      const each: { layer: string; props: Layer['props'] }[] = i.layers ?? (i.layer && i.props ? [{ layer: i.layer, props: i.props }] : []);
+      if (!each.length) throw new Error('set_props takes layer and props, or layers: [{ layer, props }]');
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
-          const l = x.scene ? layerIn(d, x.scene, x.layer) : layerAnywhere(d, x.layer);
+          const l = elementOf(d, x.layer);
           l.props = { ...l.props, ...x.props };
         }
       });
@@ -1362,15 +1374,14 @@ export const OPERATIONS: Operation[] = [
     name: 'set_keyframe',
     fr: 'FR1',
     description:
-      'Add a keyframe segment to a layer, or update the one with the same prop and index. "at" is the time from the scene start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer set_motion with a named preset: a hand-keyed move is a review finding.',
+      'Add a keyframe segment to an element, or update the one with the same prop and index. "at" is the time from the element\'s start: seconds, "12f" or "1b"; it snaps to a whole frame. ease must be a {md.sys.motion.spring.*} token. Prefer set_motion with a named preset: a hand-keyed move is a review finding.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'scene', 'layer', 'prop', 'to', 'at'],
+      required: ['composition', 'layer', 'prop', 'to', 'at'],
       properties: {
         composition: S.composition,
-        scene: { type: 'string', description: 'Scene id' },
-        layer: { type: 'string', description: 'Layer id' },
+        layer: { type: 'string', description: 'The element id' },
         prop: { type: 'string', description: 'The prop to move, e.g. x, opacity, scale' },
         from: { description: 'Value at the start of the segment' },
         to: { description: 'Value at its end' },
@@ -1381,7 +1392,7 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) =>
       mutateComposition(ctx, i.composition, (d) => {
-        const l = layerIn(d, i.scene, i.layer);
+        const l = elementOf(d, i.layer);
         l.anim = l.anim || [];
         const seg = {
           prop: i.prop,
@@ -1402,30 +1413,29 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Set a layer's motion presets, or several layers' at once with layers: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the scene start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the layer's list, and the asset's; [] means no preset motion, null goes back to the asset's. scene may be left out when the layer id is used once in the composition.",
+      "Set an element's motion presets, or several elements' at once with layers: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
     mutates: true,
     input: {
       type: 'object',
       required: ['composition'],
       properties: {
         composition: S.composition,
-        scene: { type: 'string' },
-        layer: { type: 'string' },
+        layer: { type: 'string', description: 'The element id' },
         motion: MOTION_LIST,
         layers: {
           type: 'array',
-          description: 'Several layers in one change, instead of scene, layer and motion',
-          items: { type: 'object', required: ['layer', 'motion'], properties: { scene: { type: 'string' }, layer: { type: 'string' }, motion: MOTION_LIST } },
+          description: 'Several elements in one change, instead of layer and motion',
+          items: { type: 'object', required: ['layer', 'motion'], properties: { layer: { type: 'string' }, motion: MOTION_LIST } },
         },
       },
     },
     run: (ctx, i) => {
-      const each: { scene?: string; layer: string; motion: Layer['motion'] | null }[] =
-        i.layers ?? (i.layer && i.motion !== undefined ? [{ scene: i.scene, layer: i.layer, motion: i.motion }] : []);
-      if (!each.length) throw new Error('set_motion takes layer and motion, or layers: [{ layer, motion, scene? }]');
+      const each: { layer: string; motion: Layer['motion'] | null }[] =
+        i.layers ?? (i.layer && i.motion !== undefined ? [{ layer: i.layer, motion: i.motion }] : []);
+      if (!each.length) throw new Error('set_motion takes layer and motion, or layers: [{ layer, motion }]');
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
-          const l = x.scene ? layerIn(d, x.scene, x.layer) : layerAnywhere(d, x.layer);
+          const l = elementOf(d, x.layer);
           if (x.motion === null) delete l.motion;
           else l.motion = x.motion;
         }
@@ -1436,16 +1446,19 @@ export const OPERATIONS: Operation[] = [
     name: 'stagger_layers',
     fr: 'FR1',
     description:
-      'Start a group of layers one after another, the way Anime.js stagger() does: each layer\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, a layer index, or [x, y] as fractions of the group\'s box). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each layer\'s new start (whole frames). Layers the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
+      'Start several elements one after another, the way Anime.js stagger() does: each layer\'s first motion preset starts at `at` plus `each` seconds per step of distance from where the wave starts (from: first, last, center, edges, random, a layer index, or [x, y] as fractions of the group\'s box). Distance is measured on the frame, so a grid of cards waves out in rings from the centre; ease (a named curve, "in(2)", "out(3)") bends the spread, seed fixes random. Returns each layer\'s new start (whole frames). Layers the wave starts together (mirrored cards) get allow.together, so motion/stagger knows it is meant.',
     mutates: true,
     input: {
       type: 'object',
-      required: ['composition', 'scene', 'layers', 'each'],
+      required: ['composition', 'layers', 'each'],
       properties: {
         composition: S.composition,
-        scene: { type: 'string' },
-        layers: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Layer ids, in order (first and last follow it)' },
-        at: { type: 'number', minimum: 0, description: 'Seconds from the scene start the first layer starts (default: the earliest start now)' },
+        layers: { type: 'array', items: { type: 'string' }, minItems: 2, description: 'Element ids, in order (first and last follow it)' },
+        at: {
+          type: 'number',
+          minimum: 0,
+          description: 'Seconds from the start of the composition the first element is in that the wave starts (default: the earliest start now)',
+        },
         each: { type: 'number', exclusiveMinimum: 0, maximum: 1, description: 'Seconds per step' },
         from: {
           oneOf: [
@@ -1460,28 +1473,34 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       const c = ctx.project.compiled(target(i));
-      const scene = c.scenes.find((s) => s.id === i.scene);
-      if (!scene) throw new Error(`scene "${i.scene}" not found`);
+      const compiled = (i.layers as string[]).map((id) => {
+        const k = MG.layerOf(c, id);
+        if (!k) throw new Error(`element "${id}" not found`);
+        return k;
+      });
+      // one clock for the wave: the composition the first element is in; each element's own times count from its start
+      const zero = MG.groupOf(c, compiled[0].group)!.start;
       const assets = ctx.project.assets();
       const out: { layer: string; at: number; frame: number }[] = [];
       mutateComposition(ctx, i.composition, (d) => {
-        const ls = (i.layers as string[]).map((id) => layerIn(d, i.scene, id));
+        const ls = (i.layers as string[]).map((id) => elementOf(d, id));
         const motions = ls.map((l) => structuredClone(l.motion ?? (l.use ? assets[l.use]?.motion : undefined) ?? []));
         const bare = ls.filter((_, j) => !motions[j].length).map((l) => l.id);
         if (bare.length) throw new Error(`no motion preset on ${bare.join(', ')}: give each layer an entrance with set_motion first`);
-        const points = ls.map((l): [number, number] => {
-          const p = scene.layers.find((x) => x.id === l.id)?.props || {};
+        const points = ls.map((_l, j): [number, number] => {
+          const p = compiled[j].props;
           const n = (k: string) => Number(MG.resolve(p[k] as any, c.tokens)) || 0;
           return [n('x') + n('w') / 2, n('y') + n('h') / 2];
         });
         // starts land on whole frames ("12f"), as everything that renders does
         const fps = c.meta.fps;
         const secs = (t: unknown) => (typeof t === 'string' && /^\d+f$/.test(t) ? parseInt(t) / fps : Number(t) || 0);
-        const base = i.at ?? Math.min(...motions.map((m) => secs(m[0].at)));
+        const off = compiled.map((k) => k.start - zero);
+        const base = i.at ?? Math.min(...motions.map((m, j) => off[j] + secs(m[0].at)));
         const delays = MG.staggerDelays(points, { each: i.each, from: i.from, ease: i.ease, seed: i.seed });
         ls.forEach((l, j) => {
           const f = Math.round((base + delays[j]) * fps);
-          motions[j][0].at = `${f}f`;
+          motions[j][0].at = `${f - Math.round(off[j] * fps)}f`;
           l.motion = motions[j];
           out.push({ layer: l.id, at: +(f / fps).toFixed(3), frame: f });
         });
@@ -1510,8 +1529,8 @@ export const OPERATIONS: Operation[] = [
       properties: {
         variants: { type: 'array', items: S.composition, minItems: 2, description: 'The compositions compared' },
         pick: { ...S.composition, description: 'The one the person chose (one of variants)' },
-        scene: { type: 'string', description: 'The scene compared (same id in every variant)' },
-        layer: { type: 'string', description: 'The layer compared (needs scene)' },
+        scene: { type: 'string', description: 'The nested composition compared (same id in every variant)' },
+        layer: { type: 'string', description: 'The element compared (same id in every variant)' },
         note: { type: 'string', minLength: 1, description: "Why, in the person's words" },
         still: { type: 'boolean', default: false, description: 'Render the judged frame next to each mark' },
       },
@@ -1519,7 +1538,6 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx, i) => {
       const variants = [...new Set(i.variants as string[])];
       if (!variants.includes(i.pick)) throw new Error(`pick "${i.pick}" is not one of the variants`);
-      if (i.layer && !i.scene) throw new Error('a layer needs its scene');
       for (const v of variants) ctx.project.get('compositions', v);
       const mark = OPERATIONS.find((o) => o.name === 'mark_example')!;
       const scope = i.layer ? 'layer' : i.scene ? 'scene' : 'composition';
@@ -1549,7 +1567,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_notes',
     fr: 'FR7',
     description:
-      "The review notes on one composition, each with its id, time, layer (if it is on one), text, author, verdict and status. Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. search finds feedback across every composition.",
+      "The review notes on one composition, each with its id, time, element (if it is on one), text, author, verdict and status. Before changing a composition read trail instead: it adds what each fix changed and the person's verdict on it. search finds feedback across every composition.",
     input: {
       type: 'object',
       required: ['composition'],
@@ -1575,10 +1593,10 @@ export const OPERATIONS: Operation[] = [
         t: S.t,
         to: { type: 'number', minimum: 0, description: 'End of the stretch the note is about (seconds); leave out for one moment.' },
         text: { type: 'string', minLength: 1, description: 'What the note says' },
-        scene: { type: 'string', description: 'Scene id' },
-        layer: { type: 'string', description: 'Layer id the note is about' },
+        layer: { type: 'string', description: 'The element the note is about' },
         author: { type: 'string', default: 'human', description: 'Who wrote it' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
+        about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
         tags: { type: 'array', items: { type: 'string' }, description: 'Words to group notes by' },
         scores: {
@@ -1591,17 +1609,19 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) => {
       const c = ctx.project.compiled({ composition: i.composition });
-      const scene = i.scene || (c.scenes.find((s) => i.t >= s.start && i.t < s.end) || c.scenes[c.scenes.length - 1]).id;
+      const own = i.layer ? MG.layerOf(c, i.layer) : undefined;
+      if (i.layer && !own && !MG.groupOf(c, i.layer)) throw new Error(`element "${i.layer}" is not in ${i.composition}`);
+      const sc = own ? MG.groupOf(c, own.group)! : (MG.groupOf(c, i.layer ?? '') ?? MG.groupAtTime(c, i.t));
+      const scene = sc.id;
       const t = +i.t.toFixed(3);
       const to = i.to !== undefined && i.to > i.t ? +i.to.toFixed(3) : undefined;
-      // where it sits is the element's, not the film's: it follows the scene when the cut moves, and knows the
-      // version it was said about, so a later change shows it may be out of date
-      const sc = c.scenes.find((s) => s.id === scene)!;
+      // where it sits is the composition's it is in, not the film's: it follows that composition when it moves, and
+      // knows the version it was said about, so a later change shows it may be out of date
       const e: Example = {
         id: 'n' + Date.now().toString(36) + crypto.randomBytes(1).toString('hex'),
         scope: to !== undefined ? 'range' : 'frame',
         composition: i.composition,
-        scene,
+        ...(scene ? { scene } : {}),
         ...(i.layer ? { layer: i.layer } : {}),
         t,
         ...(to !== undefined ? { from: t, to } : {}),
@@ -1613,6 +1633,7 @@ export const OPERATIONS: Operation[] = [
         ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
         ...(i.phrases?.length ? { phrases: i.phrases } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
+        ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,
         anchor: { offset: +(i.t - sc.start).toFixed(3), version: history.checkpoint(ctx.project) },
@@ -1626,55 +1647,44 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      "What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and its scene (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
-    input: {
-      type: 'object',
-      required: ['composition'],
-      properties: { composition: S.composition, scene: S.scene, layer: { type: 'string', description: 'Layer id; left out, every layer of scene' } },
-    },
+      "What can be measured about an element (or every element of a composition nested in this one): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and the composition it is in (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
+    input: { type: 'object', required: ['composition'], properties: { composition: S.composition, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
       const c = ctx.project.compiled({ composition: i.composition });
-      return c.scenes
-        .filter((s) => !i.scene || s.id === i.scene)
-        .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+      return measuredOf(c, i.element);
     },
   },
   {
     name: 'list_features',
     fr: 'FR3',
     description:
-      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and scene, layer), each listed feature carries its current values there.',
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and element), each listed feature carries its current values there.',
     input: {
       type: 'object',
       properties: {
         words: { type: 'string', description: "The person's feedback, in their words" },
         composition: S.composition,
-        scene: S.scene,
-        layer: { type: 'string' },
+        element: S.element,
       },
     },
     positional: ['words'],
     run: (ctx, i) => {
-      const measured: { scene: string; layer: string; features: Record<string, number | string> }[] = [];
-      if (i.composition) {
-        const c = ctx.project.compiled({ composition: i.composition });
-        for (const s of c.scenes.filter((x) => !i.scene || x.id === i.scene))
-          for (const l of s.layers.filter((x) => !i.layer || x.id === i.layer)) measured.push({ scene: s.id, layer: l.id, features: features(c, s, l) });
-      }
+      const measured = i.composition ? measuredOf(ctx.project.compiled({ composition: i.composition }), i.element) : [];
       const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
       const now = (name: string) => {
         const at = measured.filter((m) => m.features[name] !== undefined);
         if (!at.length) return {};
-        // a scene feature once per scene, a layer feature per layer
+        // a feature of the composition once per composition, an element's per element
+        const whole = name.startsWith('scene.');
         const seen = new Set<string>();
         return {
           now: at
             .filter((m) => {
-              const k = name.startsWith('scene.') ? m.scene : `${m.scene}/${m.layer}`;
+              const k = whole ? m.in : `${m.in}/${m.element}`;
               return !seen.has(k) && !!seen.add(k);
             })
-            .map((m) => ({ scene: m.scene, ...(name.startsWith('scene.') ? {} : { layer: m.layer }), value: m.features[name] })),
+            .map((m) => (whole ? { in: m.in, value: m.features[name] } : { element: m.element, value: m.features[name] })),
         };
       };
       const info = (name: string) => {
@@ -1740,7 +1750,7 @@ export const OPERATIONS: Operation[] = [
     name: 'check_lint_rule',
     fr: 'FR3',
     description:
-      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure). check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
+      "Check a code rule the agent wrote with its own file tools: lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }` written as plain JavaScript (no type annotations or imports: the web version runs it untranspiled, and everything it needs comes in x), for what a bound on one feature cannot say (a share of the frame, a relation between elements, a pixel measure). check gets x.doc (the compiled composition), x.groups (the composition itself, with an empty id, and the compositions nested in it, each with its elements), x.features(element) (every feature taste rules use; a nested composition's id gives its own), x.box(element), x.color (oklch, deltaE, contrast, family; a colour is a hex string or a pixel [r, g, b] from at) and, with frames: true, x.frames: the middle frame of each shot painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. With id: loads the file and runs it on every composition, and answers with what it finds on each now (with render, also the rules that read frames), or fails with why it does not load or run. Without id: every code rule and whether it loads.",
     input: {
       type: 'object',
       properties: {
@@ -1828,14 +1838,16 @@ export const OPERATIONS: Operation[] = [
         return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
       }
       if (i.kind === 'layer') {
-        // the layer as the composition writes it, not compiled: what a person or an agent would change; a project
-        // component's layer opens at the component's source
-        const [layerId, sceneId, comp] = i.name.split('#').reverse() as [string, string | undefined, string | undefined];
-        if (!comp || !sceneId) throw new Error(`a layer is named "<composition>#<scene>#<layer>", not "${i.name}"`);
-        const doc: { scenes?: { id: string; layers?: Layer[] }[] } = ctx.project.get('compositions', comp);
-        const l = doc.scenes?.find((x) => x.id === sceneId)?.layers?.find((x) => x.id === layerId);
-        if (!l) throw new Error(`no layer "${layerId}" in scene "${sceneId}" of "${comp}"`);
-        // a layer that shows the project's own component opens at its source, where what it draws is written
+        // the element as the composition writes it, not compiled: what a person or an agent would change; a project
+        // component's element opens at the component's source
+        const parts = i.name.split('#');
+        const comp = parts[0],
+          layerId = parts[parts.length - 1];
+        if (parts.length < 2 || !comp) throw new Error(`an element is named "<composition>#<element>", not "${i.name}"`);
+        const f = MG.findElement(ctx.project.get('compositions', comp), layerId);
+        if (!f) throw new Error(`no element "${layerId}" in "${comp}"`);
+        const l = f.el;
+        // an element that shows the project's own component opens at its source, where what it draws is written
         const own = l.type === 'component' ? componentFiles(ctx.project.dir, String(l.props?.tag ?? '')).source : null;
         if (own)
           return {
@@ -1855,7 +1867,7 @@ export const OPERATIONS: Operation[] = [
           format: 'code',
           language: html === null ? 'json' : 'html',
           text: html ?? JSON.stringify(l, null, 2),
-          path: `compositions/${comp}.json · ${sceneId} / ${layerId}`,
+          path: `compositions/${comp}.json · ${layerId}`,
         };
       }
       if (i.kind === 'component') {
@@ -1926,13 +1938,12 @@ export const OPERATIONS: Operation[] = [
       const hits: string[] = [];
       for (const n of ctx.project.list('compositions')) {
         if (n.startsWith('zz-example-')) continue;
-        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r]))
-          hits.push(`| ${cell(n)} | ${cell(x.scene ?? '')}${x.layer ? ' / ' + cell(x.layer) : ''} | ${cell(x.message)} |`);
+        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r])) hits.push(`| ${cell(n)} | ${cell(x.layer ?? '')} | ${cell(x.message)} |`);
       }
       lines.push(
         '## 现在在哪里报问题',
         '',
-        ...(hits.length ? ['| 合成 | 场景 / 图层 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
+        ...(hits.length ? ['| 合成 | 元素 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
         '',
       );
       return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
@@ -2093,7 +2104,7 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: scenes with their times, and tracks (every layer showing the same asset, or one inline layer id; composition names the composition a nested layer shows) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
+      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -2108,27 +2119,26 @@ export const OPERATIONS: Operation[] = [
           fps: r.fps,
           width: r.width,
           height: r.height,
-          scenes: [{ id: r.name, start: 0, end: r.duration, transition: 'cut' }],
-          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ scene: r.name, layer: r.name, start: 0, end: r.duration }] }],
+          compositions: [],
+          tracks: [{ track: r.name, asset: null, composition: null, type: 'video', parts: [{ in: '', element: r.name, start: 0, end: r.duration }] }],
           examples: new Library(ctx.project).examples({ reference: r.path }).map(({ snapshot: _s, ...e }) => e),
           notes: [],
         };
       }
       needTarget(i);
       const c = ctx.project.compiled(target(i));
-      const raw: { scenes?: { id: string; layers?: Layer[] }[] } = i.composition ? ctx.project.get('compositions', i.composition) : {};
+      const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
       const tracks = new Map<
         string,
-        { track: string; asset: string | null; composition: string | null; type: string; parts: { scene: string; layer: string; start: number; end: number }[] }
+        { track: string; asset: string | null; composition: string | null; type: string; parts: { in: string; element: string; start: number; end: number }[] }
       >();
-      for (const s of c.scenes)
-        for (const l of s.layers) {
-          const rawLayer = (raw.scenes || []).find((x) => x.id === s.id)?.layers?.find((x) => x.id === l.id);
+      for (const g of c.groups)
+        for (const l of g.layers) {
+          const rawLayer = raw ? MG.findElement(raw, l.id)?.el : undefined;
           const key = rawLayer ? trackOf(rawLayer) : l.id;
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
           const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, parts: [] };
-          const first = l.anim.length ? Math.min(...l.anim.map((a) => a.at)) : 0;
-          t.parts.push({ scene: s.id, layer: l.id, start: +(s.start + Math.min(first, 0)).toFixed(3), end: +s.end.toFixed(3) });
+          t.parts.push({ in: g.id, element: l.id, start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
@@ -2140,8 +2150,10 @@ export const OPERATIONS: Operation[] = [
         fps: c.meta.fps,
         width: c.meta.width,
         height: c.meta.height,
-        scenes: c.scenes.map((s) => ({ id: s.id, start: +s.start.toFixed(3), end: +s.end.toFixed(3), transition: s.transition?.type ?? 'cut' })),
-        // the top layer first, as an editor or Figma lists them: a scene draws its layers in order, the last on top
+        compositions: c.groups
+          .filter((g) => g.parent !== null)
+          .map((g) => ({ id: g.id, parent: g.parent, start: +g.start.toFixed(3), end: +g.end.toFixed(3), transition: g.transition?.type ?? 'cut' })),
+        // the top element first, as an editor or Figma lists them: a composition draws its elements in order, the last on top
         tracks: [...tracks.values()].reverse(),
         examples: examples.map(({ snapshot: _s, ...e }) => e),
         // every piece of feedback, comments and marks alike, where it sits now
@@ -2215,7 +2227,7 @@ export const OPERATIONS: Operation[] = [
       } else if (still !== false) {
         const tg: Target = e.scope === 'asset' ? { asset: e.asset! } : { composition: e.composition! };
         const c = ctx.project.compiled(tg);
-        const sc = e.scene ? c.scenes.find((x) => x.id === e.scene) : undefined;
+        const sc = e.scene ? MG.groupOf(c, e.scene) : undefined;
         const t = e.t ?? (e.from !== undefined ? ((e.from ?? 0) + (e.to ?? e.from)) / 2 : sc ? (sc.start + sc.end) / 2 : (c.frames - 1) / c.meta.fps);
         const frame = Math.min(c.frames - 1, Math.round(t * c.meta.fps));
         const [f] = await ctx.renderer.stills(tg, [frame], { outDir: path.join(ctx.outDir, 'tmp', 'examples') });
@@ -2590,9 +2602,8 @@ export const OPERATIONS: Operation[] = [
       for (const n of ctx.project.list('compositions'))
         if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
           mutateComposition(ctx, n, (d) => {
-            for (const sc of d.scenes ?? [])
-              for (const l of sc.layers ?? [])
-                if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
+            for (const { layer: l } of MG.docLayers(d, false))
+              if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
           });
       return r;
     },
@@ -2711,7 +2722,7 @@ export const OPERATIONS: Operation[] = [
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) throw new Error(`an asset is named by its file: letters, digits, - and _ (${base})`);
         if (ctx.project.list('assets').includes(name) && !i.replace) throw new Error(`asset ${name} exists already (replace=true to replace it)`);
         const asset = JSON.parse(bytes.toString('utf8'));
-        MG.compile({ scenes: [{ id: 'x', start: 0, end: 1, layers: [{ id: 'a', use: name }] }], assets: { [name]: asset } }, ctx.project.tokens());
+        MG.compile({ meta: { duration: 1 }, elements: [{ id: 'a', use: name }], assets: { [name]: asset } } as Doc, ctx.project.tokens());
         ctx.project.put('assets', name, asset);
         return { kind: 'asset', name, path: `assets/${name}.json` };
       }
@@ -2789,10 +2800,8 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: (ctx, i) => {
       ctx.project.get('assets', i.name);
-      const users = ctx.project
-        .list('compositions')
-        .filter((c) => (ctx.project.get('compositions', c).scenes || []).some((s) => (s.layers || []).some((l) => l.use === i.name)));
-      if (users.length) throw new Error(`asset "${i.name}" is still shown in ${users.join(', ')}: remove those layers first`);
+      const users = ctx.project.list('compositions').filter((c) => MG.docLayers(ctx.project.get('compositions', c)).some(({ layer: l }) => l.use === i.name));
+      if (users.length) throw new Error(`asset "${i.name}" is still shown in ${users.join(', ')}: remove those elements first`);
       ctx.project.remove('assets', i.name);
       forget(ctx.project, { kind: 'asset', name: i.name });
       return { deleted: i.name, ...dropMade(ctx, i.name), ...dropMarks(ctx, (e) => e.asset === i.name && !e.composition, i.examples) };
@@ -3041,12 +3050,12 @@ export const OPERATIONS: Operation[] = [
         good: ex.filter((e) => on(e) && e.verdict === 'good').length,
         bad: ex.filter((e) => on(e) && e.verdict === 'bad').length,
       });
-      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; scenes: number }[])
+      for (const c of (await registry.run('list_compositions', {}, ctx)) as { name: string; title?: string; duration: number; elements: number }[])
         rows.push({
           kind: 'composition',
           name: c.name,
           title: c.title || c.name,
-          detail: `合成 · ${c.duration.toFixed(1)} s · ${c.scenes} 个场景`,
+          detail: `合成 · ${c.duration.toFixed(1)} s · ${c.elements} 个元素`,
           duration: c.duration,
           folder: folderOf('composition', c.name),
           tags: [],
@@ -3426,9 +3435,7 @@ export const OPERATIONS: Operation[] = [
       const repeated = [];
       for (const n of names) {
         const l = await lint(ctx, { composition: n, render: false });
-        repeated.push(
-          ...l.issues.filter((x) => x.rule === 'example/repeat').map((x) => ({ composition: n, example: x.example, scene: x.scene, layer: x.layer })),
-        );
+        repeated.push(...l.issues.filter((x) => x.rule === 'example/repeat').map((x) => ({ composition: n, example: x.example, layer: x.layer })));
       }
       return {
         verdict: guarded.every((g) => g.caught) && !repeated.length ? 'pass' : 'fail',
@@ -3486,7 +3493,10 @@ export const OPERATIONS: Operation[] = [
       for (const [n, a] of Object.entries(t.assets)) if (!have.includes(n)) ctx.project.put('assets', n, a);
       const fps = ctx.project.compiled({ composition: i.composition }).meta.fps;
       const doc = mutateComposition(ctx, i.composition, (d) => applyTemplate(d, t, i.at ?? 0, fps));
-      return { composition: i.composition, scenes: (doc.scenes || []).map((s) => ({ id: s.id, start: s.start, end: s.end })) };
+      return {
+        composition: i.composition,
+        elements: (doc.elements || []).map((l) => ({ id: l.id, type: l.type, start: l.start ?? 0, ...(l.end !== undefined ? { end: l.end } : {}) })),
+      };
     },
   },
   // ------------------------------------------------------------------ conversations with an agent
@@ -4077,7 +4087,7 @@ export const OPERATIONS: Operation[] = [
     run: (ctx, i) => {
       const docs = i.composition
         ? [ctx.project.stageDoc(i.composition)]
-        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), scenes: [] }];
+        : [...ctx.project.list('compositions').map((n) => ctx.project.stageDoc(n)), { assets: ctx.project.assets(), elements: [] }];
       const found = new Map<string, Where[]>();
       for (const d of docs)
         for (const [s, w] of collectText(d, ctx.project.components())) {
@@ -4131,18 +4141,19 @@ export const OPERATIONS: Operation[] = [
     name: 'motion',
     fr: 'FR3',
     description:
-      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. list_motion lists the presets to move with; features measures one layer.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, scene: S.scene } },
+      'Motion table of a composition or an asset: every keyframed move with its layer, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. list_motion lists the presets to move with; features measures one element.',
+    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
       needTarget(i);
       const c = ctx.project.compiled(target(i));
-      return c.scenes
-        .filter((s) => !i.scene || s.id === i.scene)
-        .flatMap((s) =>
-          [...s.layers, ...(s.camera ? [s.camera] : [])].flatMap((l) =>
-            layerMoves(c, l, s.start).map(({ curve, ...m }) => ({
-              scene: s.id,
+      const only = i.element ? MG.groupOf(c, i.element) : undefined;
+      return c.groups
+        .filter((g) => !only || g === only)
+        .flatMap((g) =>
+          [...g.layers.filter((l) => only || !i.element || l.id === i.element), ...(g.camera && (only || !i.element) ? [g.camera] : [])].flatMap((l) =>
+            layerMoves(c, l, l.id === '@camera' ? g.start : l.start).map(({ curve, ...m }) => ({
+              ...(g.id ? { in: g.id } : {}),
               layer: l.id,
               ...m,
               ...(curve
@@ -4234,7 +4245,7 @@ export const OPERATIONS: Operation[] = [
     name: 'layers_at',
     fr: 'FR4',
     description:
-      'What is on screen (headless): the scene and every visible layer (its id, the id set_props and set_motion take) with its box in composition pixels, the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every layer seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the layers overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
+      'What is on screen (headless): the nested compositions showing (in a transition, both), and every visible element (its id, the id set_props and set_motion take) with its box in composition pixels, the nested composition it is in, the asset it shows and the good/bad examples judged on it. t is one time, or a list of times (one answer each). With to, the stretch from t to to: every element seen in it once, with when it is first and last on screen and its box then (boxTo when it moved), e.g. what shows during a transition. With region, only the elements overlapping it. Use it to find which element a person means by "that, there", and to check a change landed where it should.',
     input: {
       type: 'object',
       required: ['t'],
@@ -4256,9 +4267,8 @@ export const OPERATIONS: Operation[] = [
       needTarget(i);
       const c = ctx.project.compiled(target(i));
       const examples = new Library(ctx.project).examples(i.composition ? { composition: i.composition } : { asset: i.asset });
-      const use = new Map(c.scenes.flatMap((s) => s.layers.map((l) => [`${s.id}/${l.id}`, l.use ?? null] as const)));
-      const judged = <L extends { layer: string; scene: string }>(l: L) => {
-        const asset = use.get(`${l.scene}/${l.layer}`) ?? null;
+      const judged = <L extends { layer: string }>(l: L) => {
+        const asset = MG.layerOf(c, l.layer)?.use ?? null;
         const on = examples.filter((e) => e.layers?.includes(l.layer) || e.layer === l.layer || (asset && e.track === asset));
         return { ...l, asset, good: on.filter((e) => e.verdict === 'good').map((e) => e.id), bad: on.filter((e) => e.verdict === 'bad').map((e) => e.id) };
       };
@@ -4281,7 +4291,7 @@ export const OPERATIONS: Operation[] = [
         return {
           from: +(a / c.meta.fps).toFixed(3),
           to: +(b / c.meta.fps).toFixed(3),
-          scenes: [...new Set(seen.map((s) => s.scene).filter(Boolean))],
+          compositions: [...new Set(seen.flatMap((s) => s.groups))],
           layers: overStretch(frames, c.meta.fps, seen).map(judged),
         };
       }
@@ -4292,7 +4302,12 @@ export const OPERATIONS: Operation[] = [
         frames.map((f) => f / c.meta.fps),
         i.region,
       );
-      const one = (f: number, r: (typeof seen)[number]) => ({ t: +(f / c.meta.fps).toFixed(3), frame: f, scene: r.scene, layers: r.layers.map(judged) });
+      const one = (f: number, r: (typeof seen)[number]) => ({
+        t: +(f / c.meta.fps).toFixed(3),
+        frame: f,
+        compositions: r.groups,
+        layers: r.layers.map(judged),
+      });
       return Array.isArray(i.t) ? frames.map((f, k) => one(f, seen[k])) : one(frames[0], seen[0]);
     },
   },
@@ -4322,7 +4337,7 @@ export const OPERATIONS: Operation[] = [
     name: 'sheet',
     fr: 'FR4',
     description:
-      'Contact sheet (PNG grid) of a composition: several frames per scene, labelled with their time. For exact times use still; to see motion, preview.',
+      'Contact sheet (PNG grid) of a composition: several frames per shot (each composition nested in it, or the whole when it nests none), labelled with their time. For exact times use still; to see motion, preview.',
     input: {
       type: 'object',
       required: ['composition'],
@@ -4369,13 +4384,13 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR4',
     description:
-      'Render a composition, or one part of it (scene, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
+      'Render a composition, or one part of it (the time of an element, or from/to), to MP4: H.264, frame-exact, parallel workers. lang picks the language; lang="all" writes one video per language (<name>-<lang>.mp4). quality "draft" encodes fast at a lower quality; scale renders fewer pixels (0.5: 960×540 for 1080p). What is rendered is the composition as it was when render was called: edits made while it runs do not change it (a pin from `pin` freezes it earlier). For a quick look use preview.',
     input: {
       type: 'object',
       required: ['composition'],
       properties: {
         composition: S.composition,
-        scene: S.scene,
+        element: S.element,
         from: S.time,
         to: S.time,
         theme: S.theme,
@@ -4417,7 +4432,7 @@ export const OPERATIONS: Operation[] = [
         // a pin is already in its language
         const one = { ...i, composition, lang: undefined };
         const rg = range(ctx, one);
-        const part = i.scene || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
+        const part = i.element || i.from !== undefined || i.to !== undefined ? `-f${rg.fromFrame}-${rg.toFrame}` : '';
         const pinLang = Project.pinLang(composition);
         const suffix = pinLang ? '-' + pinLang : '';
         const out = path.resolve(ctx.project.dir, i.out || path.join(ctx.outDir, `${name}${suffix}${part}${i.theme ? '-' + i.theme : ''}.mp4`));
@@ -4459,13 +4474,13 @@ export const OPERATIONS: Operation[] = [
     name: 'preview',
     fr: 'FR4',
     description:
-      'Quick headless look at part of a composition or an asset: a small, fast-encoded MP4 of the range plus a strip of frames across it (returned as an image). Pick the part with scene, or from/to (seconds, "80f", "4b").',
+      'Quick headless look at part of a composition or an asset: a small, fast-encoded MP4 of the range plus a strip of frames across it (returned as an image). Pick the part with element (an element or nested composition), or from/to (seconds, "80f", "4b").',
     input: {
       type: 'object',
       properties: {
         composition: S.composition,
         asset: S.asset,
-        scene: S.scene,
+        element: S.element,
         from: S.time,
         to: S.time,
         theme: S.theme,
@@ -4853,7 +4868,7 @@ export const OPERATIONS: Operation[] = [
     name: 'diff',
     fr: 'FR1',
     description:
-      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (scenes, layers and other items with ids are matched by id, so a path reads /scenes/intro/layers/headline/props/y).',
+      'What changed between two commits (to defaults to the files as they are now): each file added, removed or changed, and for JSON every field that changed with its value before and after (elements and other items with ids are matched by id, so a path reads /elements/intro/elements/headline/props/y).',
     input: { type: 'object', required: ['from'], properties: { from: { type: 'string' }, to: { type: 'string' }, path: { type: 'string' } } },
     positional: ['from', 'to'],
     run: (ctx, i) => history.diff(ctx.project, i.from, i.to, i.path),
@@ -5121,6 +5136,12 @@ for (const o of OPERATIONS)
       description:
         'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
+    // and how sure the agent is of it: the person's threshold decides which changes stand by themselves
+    o.input.properties.confidence = {
+      enum: [...history.CONFIDENCE],
+      description:
+        "How sure you are this change is what the person wants. high: they asked for exactly this, or you measured it against a reference. medium: you inferred it from the taste, a rule or earlier feedback. low: you are guessing, or it changes something they did not ask about. The person's threshold decides which changes stand by themselves and which wait for them to keep; say it honestly on every change.",
+    };
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {
       type: 'array',
@@ -5151,6 +5172,7 @@ function commitOf(ctx: Context, op: string, i: In) {
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
+    ...(history.CONFIDENCE.includes(i.confidence) ? { confidence: i.confidence as history.Confidence } : {}),
   };
 }
 
