@@ -1549,7 +1549,7 @@ export const OPERATIONS: Operation[] = [
         to: { description: 'Value at its end' },
         at: S.time,
         ease: { type: 'string', default: '{md.sys.motion.spring.standard.spatial.default}', description: 'A spring token' },
-        index: { type: 'integer', minimum: 0, description: 'Update this segment (index in the element\'s anim) instead of adding one' },
+        index: { type: 'integer', minimum: 0, description: "Update this segment (index in the element's anim) instead of adding one" },
       },
     },
     run: (ctx, i) =>
@@ -2214,8 +2214,7 @@ export const OPERATIONS: Operation[] = [
       const verdict = n.verdict ?? 'bad';
       let example: string | undefined;
       if (i.answer === 'agree') {
-        const where =
-          n.layer ? { scope: 'element', element: n.layer } : { scope: 'frame', t: n.t };
+        const where = n.layer ? { scope: 'element', element: n.layer } : { scope: 'frame', t: n.t };
         const e = (await registry.run(
           'mark_example',
           {

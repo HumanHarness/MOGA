@@ -3,7 +3,7 @@
 // several become compositions nested in it, one per scene, with the scene's window, transition, background and camera. Times inside a
 // layer were counted from its scene's start and now count from the element's start, which is the scene's, so no time
 // changes and every frame renders as it did. The sound track (meta.sounds) becomes audio elements of the composition, and a rectangle a shape with no path.
-import type { Doc, DocV1, Layer, Note, Props, Scene } from './types.ts';
+import type { Doc, DocV1, Layer, Props, Scene } from './types.ts';
 
 /** The document version this MOGA writes. */
 export const DOC_VERSION = 2;

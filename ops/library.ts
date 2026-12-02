@@ -146,9 +146,7 @@ const sec = (n: number) => `${+n.toFixed(2)}s`;
  *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
  * A region adds #x,y,w,h.
  */
-export function addressOf(
-  e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>,
-): string {
+export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>): string {
   const when =
     e.t !== undefined && e.from === undefined
       ? `@${sec(e.t)}`
@@ -401,46 +399,46 @@ export class Library {
         return judgeTrack();
     }
     function judgeElement(): Example {
-        const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
-        const l = kl && all.find((x) => x.id === kl.id);
-        if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
-        const g = shotOf(c, kl.id)!;
-        const sc = scene(g);
-        // part of the element's time: keep it on the film's clock and on the element's own
-        let local: { from: number; to: number } | undefined;
-        if (i.from !== undefined) {
-          const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
-          const start = kl.start + Math.min(first, 0);
-          const to = i.to ?? i.from;
-          if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
-            throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
-          local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
-        }
-        return {
-          ...base,
-          ...(local ? { local } : {}),
-          track: trackOf(l),
-          snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
-          hash: fingerprint(layerLook(l, assets)),
-        };
+      const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
+      const l = kl && all.find((x) => x.id === kl.id);
+      if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
+      const g = shotOf(c, kl.id)!;
+      const sc = scene(g);
+      // part of the element's time: keep it on the film's clock and on the element's own
+      let local: { from: number; to: number } | undefined;
+      if (i.from !== undefined) {
+        const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
+        const start = kl.start + Math.min(first, 0);
+        const to = i.to ?? i.from;
+        if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
+          throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
+        local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
+      }
+      return {
+        ...base,
+        ...(local ? { local } : {}),
+        track: trackOf(l),
+        snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
+        hash: fingerprint(layerLook(l, assets)),
+      };
     }
     function judgeTrack(): Example {
-        if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
-        const parts = MG.layersOf(c)
-          .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
-          .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
-        if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
-        const ls = parts.map((p) => p.layer);
-        return {
-          ...base,
-          snapshot: {
-            meta: doc.meta,
-            track: i.track,
-            parts: parts.map((p) => ({ scene: p.scene.id, start: p.scene.start, end: p.scene.end, layer: p.layer })),
-            assets: used(ls),
-          },
-          hash: fingerprint(ls.map((l) => layerLook(l, assets))),
-        };
+      if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
+      const parts = MG.layersOf(c)
+        .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
+        .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
+      if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
+      const ls = parts.map((p) => p.layer);
+      return {
+        ...base,
+        snapshot: {
+          meta: doc.meta,
+          track: i.track,
+          parts: parts.map((p) => ({ scene: p.scene.id, start: p.scene.start, end: p.scene.end, layer: p.layer })),
+          assets: used(ls),
+        },
+        hash: fingerprint(ls.map((l) => layerLook(l, assets))),
+      };
     }
   }
 
