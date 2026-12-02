@@ -5,7 +5,7 @@
 // panel: waiting, exporting with progress, done, failed or stopped. Because every entry renders its pin, the
 // composition stays editable the whole time. When the queue is done, the desktop shows the file in the system's file
 // manager; the web version downloads each video as it is done.
-import { computed, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -13,6 +13,7 @@ import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { Empty } from '../ui/surface';
 import { Icon } from '../ui/icon';
+import { dialogBox } from '../ui/dialog';
 import { base, op, WEB } from '../api';
 import { composition, info, mode, playhead, selection, tell, timeline } from '../store';
 import { open as openPanel } from '../panels';
@@ -276,95 +277,97 @@ export function ExportDialog() {
       open={exportDialog()}
       onOpenChange={({ open }) => !open && exportDialog.set(false)}
       accessibilityLabel={tr('export.title')}
-      style={{ width: 520 }}
+      style={dialogBox(520)}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="export-dialog"
     >
       <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('export.title_of', { name: composition() })}</Text>
-      <View class="gap-(--space-2)">
-        <Text class={label}>{tr('export.file')}</Text>
-        <TextField
-          value={file()}
-          onChange={file.set}
-          onSubmit={() => void addToQueue()}
-          label={tr('export.file')}
-          placeholder={composition()}
-          testID="export-file"
-        />
-      </View>
-      <View class="gap-(--space-2)">
-        <Text class={label}>{tr('export.range')}</Text>
-        <Segmented
-          value={range()}
-          onChange={range.set}
-          items={[
-            { value: 'whole' as const, label: tr('export.range_whole') },
-            { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
-            ...(stretch() ? [{ value: 'selection' as const, label: tr('export.range_selection') }] : []),
-          ]}
-        />
-      </View>
-      <View class="flex-row gap-(--space-6)">
+      <Scroll class="shrink" contentClass="gap-(--space-5)" testID="export-body">
         <View class="gap-(--space-2)">
-          <Text class={label}>{tr('export.theme')}</Text>
-          <Segmented
-            value={themes()}
-            onChange={themes.set}
-            items={[
-              { value: 'light' as const, label: tr('export.light') },
-              { value: 'dark' as const, label: tr('export.dark') },
-              { value: 'both' as const, label: tr('export.both') },
-            ]}
+          <Text class={label}>{tr('export.file')}</Text>
+          <TextField
+            value={file()}
+            onChange={file.set}
+            onSubmit={() => void addToQueue()}
+            label={tr('export.file')}
+            placeholder={composition()}
+            testID="export-file"
           />
         </View>
         <View class="gap-(--space-2)">
-          <Text class={label}>{tr('export.quality')}</Text>
+          <Text class={label}>{tr('export.range')}</Text>
           <Segmented
-            value={quality()}
-            onChange={quality.set}
+            value={range()}
+            onChange={range.set}
             items={[
-              { value: 'final' as const, label: tr('export.final') },
-              { value: 'draft' as const, label: tr('export.draft') },
+              { value: 'whole' as const, label: tr('export.range_whole') },
+              { value: 'scene' as const, label: tr('export.range_scene_of', { id: sceneNow()?.id ?? '' }) },
+              ...(stretch() ? [{ value: 'selection' as const, label: tr('export.range_selection') }] : []),
             ]}
           />
         </View>
-      </View>
-      <If when={others().length}>
-        <View class="gap-(--space-2)">
-          <Text class={label}>{tr('export.langs')}</Text>
-          <View class="flex-row flex-wrap gap-(--space-2)">
-            <Chip
-              label={`${sourceLang() ?? ''} · ${tr('export.source_lang')}`}
-              selected={!langs().length}
-              onPress={() => langs.set([])}
-              testID="export-lang-source"
+        <View class="flex-row gap-(--space-6)">
+          <View class="gap-(--space-2)">
+            <Text class={label}>{tr('export.theme')}</Text>
+            <Segmented
+              value={themes()}
+              onChange={themes.set}
+              items={[
+                { value: 'light' as const, label: tr('export.light') },
+                { value: 'dark' as const, label: tr('export.dark') },
+                { value: 'both' as const, label: tr('export.both') },
+              ]}
             />
-            {others().map((l) => (
-              <Chip label={l} selected={langs().includes(l)} onPress={() => toggleLang(l)} testID={`export-lang-${l}`} />
-            ))}
+          </View>
+          <View class="gap-(--space-2)">
+            <Text class={label}>{tr('export.quality')}</Text>
+            <Segmented
+              value={quality()}
+              onChange={quality.set}
+              items={[
+                { value: 'final' as const, label: tr('export.final') },
+                { value: 'draft' as const, label: tr('export.draft') },
+              ]}
+            />
           </View>
         </View>
-      </If>
-      <View class="gap-(--space-2)">
-        <Text class={label}>{tr('export.size')}</Text>
-        <Segmented
-          value={size()}
-          onChange={size.set}
-          items={[
-            { value: 'full' as const, label: sizeOf(1) },
-            { value: 'half' as const, label: sizeOf(0.5) },
-          ]}
-        />
-      </View>
-      <View class="gap-(--space-1) rounded-(--radius) bg-surface-container p-(--space-4)">
-        <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-          {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: timeline()?.fps ?? 30 })}
-        </Text>
-        <Text class={note}>{WEB ? tr('export.codec_web') : quality() === 'draft' ? tr('export.codec_draft') : tr('export.codec_final')}</Text>
-        <Text class={note}>{tr('export.snapshot_note')}</Text>
-      </View>
-      {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+        <If when={others().length}>
+          <View class="gap-(--space-2)">
+            <Text class={label}>{tr('export.langs')}</Text>
+            <View class="flex-row flex-wrap gap-(--space-2)">
+              <Chip
+                label={`${sourceLang() ?? ''} · ${tr('export.source_lang')}`}
+                selected={!langs().length}
+                onPress={() => langs.set([])}
+                testID="export-lang-source"
+              />
+              {others().map((l) => (
+                <Chip label={l} selected={langs().includes(l)} onPress={() => toggleLang(l)} testID={`export-lang-${l}`} />
+              ))}
+            </View>
+          </View>
+        </If>
+        <View class="gap-(--space-2)">
+          <Text class={label}>{tr('export.size')}</Text>
+          <Segmented
+            value={size()}
+            onChange={size.set}
+            items={[
+              { value: 'full' as const, label: sizeOf(1) },
+              { value: 'half' as const, label: sizeOf(0.5) },
+            ]}
+          />
+        </View>
+        <View class="gap-(--space-1) rounded-(--radius) bg-surface-container p-(--space-4)">
+          <Text class="tabular-nums text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+            {tr('export.summary', { n: count(), secs: seconds().toFixed(1), size: pixels(), fps: timeline()?.fps ?? 30 })}
+          </Text>
+          <Text class={note}>{WEB ? tr('export.codec_web') : quality() === 'draft' ? tr('export.codec_draft') : tr('export.codec_final')}</Text>
+          <Text class={note}>{tr('export.snapshot_note')}</Text>
+        </View>
+        {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+      </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
         <Button label={tr('common.cancel')} variant="text" onPress={() => exportDialog.set(false)} testID="export-dialog-cancel" />
         <Button
