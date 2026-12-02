@@ -73,6 +73,16 @@ palette.kw.appearance:
 palette.kw.general:
   en: 'language preview language guide after saying'
   zh: '语言 界面语言 预览语言 引导'
+palette.kw.about:
+  en: 'about github stars open source licenses credits version'
+  zh: '关于 GitHub Star 开源 许可证 致谢 版本'
+  zh-Hant: '關於 GitHub Star 開源 授權 致謝 版本'
+  ja: '情報 GitHub スター オープンソース ライセンス クレジット バージョン'
+  ko: '정보 GitHub 스타 오픈소스 라이선스 크레딧 버전'
+  es: 'acerca github estrellas código abierto licencias créditos versión'
+  de: 'über github sterne open source lizenzen danksagung version'
+  fr: 'à propos github étoiles open source licences crédits version'
+  pt: 'sobre github estrelas código aberto licenças créditos versão'
 palette.kw.agent:
   en: 'agent model engine claude codex deepseek provider key'
   zh: '智能体 模型 引擎 服务 密钥'
