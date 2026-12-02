@@ -95,3 +95,37 @@ export function readSiteStyle(): SiteStyle {
     buttons: words('button, a[class*=button i], a[class*=btn i], [role=button]', 12),
   };
 }
+
+// Runs in the page: the page's parts, top to bottom (the hero, each band of features, the pricing, the footer), as
+// boxes in page pixels with their heading and first words, for a promo to show one at a time. A part is a wide block
+// between 240 and 1600 px tall that holds no other part; at most 10.
+export function findSections(): { x: number; y: number; w: number; h: number; heading: string; text: string }[] {
+  const wide = (r: DOMRect) => r.width >= innerWidth * 0.6 && r.height >= 240 && r.height <= 1600;
+  const all = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((e) => {
+    const cs = getComputedStyle(e);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.position !== 'fixed' && wide(e.getBoundingClientRect());
+  });
+  // the outermost wide blocks whose own children are not all wide blocks too
+  const parts = all.filter((e) => !all.some((o) => o !== e && o.contains(e)));
+  const split = (e: HTMLElement): HTMLElement[] => {
+    const kids = Array.from(e.children).filter((k) => all.includes(k as HTMLElement)) as HTMLElement[];
+    return kids.length >= 2 ? kids.flatMap(split) : [e];
+  };
+  const out = parts
+    .flatMap((e) => (e.getBoundingClientRect().height > innerHeight * 1.5 ? split(e) : [e]))
+    .map((e) => {
+      const r = e.getBoundingClientRect();
+      const h = e.querySelector('h1, h2, h3');
+      return {
+        x: Math.max(0, Math.round(r.left + scrollX)),
+        y: Math.max(0, Math.round(r.top + scrollY)),
+        w: Math.round(Math.min(r.width, innerWidth)),
+        h: Math.round(r.height),
+        heading: (h?.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120),
+        text: (e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 280),
+      };
+    })
+    .filter((p) => p.text)
+    .sort((a, b) => a.y - b.y);
+  return out.filter((p, i) => !out.slice(0, i).some((q) => p.y < q.y + q.h - 40)).slice(0, 10);
+}

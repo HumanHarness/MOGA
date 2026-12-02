@@ -18,8 +18,8 @@ import type { Browser, Page } from 'playwright';
 import { Effect, Data, Fiber, Exit, Cause, Schedule, Scope } from 'effect';
 import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
-import type { SiteCapture, SiteStyle } from './sites.ts';
-import { hideConsent, readSiteStyle } from './site-style.ts';
+import type { SiteCapture, SiteSection, SiteStyle } from './sites.ts';
+import { findSections, hideConsent, readSiteStyle } from './site-style.ts';
 import { openGrabber } from './frame-grab.ts';
 import * as diag from '../runtime/diag.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
@@ -567,7 +567,9 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         const b = yield* attempt('start browser', () => this.browser());
         let style: SiteStyle | null = null;
         let title = '';
+        let full = { w: 0, h: 0 };
         const shots: Record<string, string> = {};
+        const sections: SiteSection[] = [];
         for (const theme of ['light', 'dark'] as const) {
           const ctx = yield* Effect.acquireRelease(
             attempt('open browser context', () => b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme })),
@@ -583,9 +585,19 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
             yield* attempt('full page', () => p.screenshot({ path: shots.full, fullPage: true }));
             title = yield* attempt('title', () => p.title());
             style = (yield* attempt('read style', () => p.evaluate(readSiteStyle))) as SiteStyle;
+            full = (yield* attempt('page size', () => p.evaluate(() => ({ w: innerWidth, h: document.documentElement.scrollHeight })))) as {
+              w: number;
+              h: number;
+            };
+            const parts = yield* attempt('find sections', () => p.evaluate(findSections));
+            for (const [i, { x, y, w, h, heading, text }] of parts.entries()) {
+              const shot = path.join(outDir, `section-${i + 1}.png`);
+              yield* attempt('section', () => p.screenshot({ path: shot, fullPage: true, clip: { x, y, width: w, height: h } }));
+              sections.push({ shot, heading, text, y, w, h });
+            }
           } else style!.darkVars = ((yield* attempt('read dark style', () => p.evaluate(readSiteStyle))) as SiteStyle).vars;
         }
-        return { url, title, shots, style: style! };
+        return { url, title, shots, style: style!, sections, full };
       }),
     );
   }
