@@ -237,10 +237,20 @@ fs.writeFileSync(
 const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', session: 'sdemo01' };
 await registry.run(
   'set_props',
-  { composition: 'teaser', scene: 'intro', layer: 'headline', props: { y: 470 }, message: '标题往上挪一点，给副标题留气口' },
+  {
+    composition: 'teaser',
+    scene: 'intro',
+    layer: 'headline',
+    props: { y: 470 },
+    message: L('标题往上挪一点，给副标题留气口', 'Headline up a little to give the subtitle room'),
+  },
   outsider,
 );
-await registry.run('set_props', { composition: 'teaser', scene: 'intro', layer: 'sub', props: { y: 640 }, message: '副标题往下挪' }, outsider);
+await registry.run(
+  'set_props',
+  { composition: 'teaser', scene: 'intro', layer: 'sub', props: { y: 640 }, message: L('副标题往下挪', 'Subtitle down a little') },
+  outsider,
+);
 await clipsSettled();
 await ctx.renderer.close();
 console.log(dir);
