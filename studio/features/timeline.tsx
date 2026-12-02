@@ -1083,7 +1083,10 @@ function ClipActions(props: { p: Block; wide: boolean }) {
     </Press>
   );
   return (
-    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)">
+    // claims the press before the block under it does, so a press on a button is the button's, not a tap on the block
+    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)" onStartShouldSetResponder={() => true}>
+      {/* what a double click does: the asset it shows, the composition it nests, or its source, in a tab */}
+      {act('external-link', tr('timeline.open_clip'), () => openLayer(props.p.scene, props.p.layer), `part-open-${props.p.scene}-${props.p.layer}`)}
       {act(
         'quote',
         tr('common.quote'),
@@ -1155,7 +1158,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             </View>
             {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
             <If when={hoverPart() === p && !!composition()}>
-              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 150} />
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 220} />
             </If>
           </View>
         );
