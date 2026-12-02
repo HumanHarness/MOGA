@@ -51,6 +51,7 @@ import { keepOf, reminder, trail } from './trail.ts';
 import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
+import * as packages from './packages.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -645,12 +646,22 @@ export const OPERATIONS: Operation[] = [
         const own = mine.find((c) => c.tag === i.tag);
         if (!own) return { tag: i.tag, ...all[i.tag], source: 'kit' };
         const f = componentFiles(ctx.project.dir, i.tag);
-        return { tag: i.tag, ...all[i.tag], source: 'project', files: componentPaths(ctx.project.dir, i.tag), code: fs.readFileSync(f.source!, 'utf8') };
+        const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
+        return {
+          tag: i.tag,
+          ...all[i.tag],
+          source: 'project',
+          ...(pkg ? { package: { name: pkg.name, version: pkg.version, modified: pkg.modified } } : {}),
+          files: componentPaths(ctx.project.dir, i.tag),
+          code: fs.readFileSync(f.source!, 'utf8'),
+        };
       }
+      const pkgs = new Map(packages.packageStatus(ctx.project).map((x) => [x.tag, { name: x.name, version: x.version, modified: x.modified }]));
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
           source: s['x-moga-source'] ?? 'kit',
+          ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
           animatable: Object.entries(s.properties)
@@ -788,6 +799,71 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ write
+  {
+    name: 'pack_component',
+    fr: 'FR1',
+    description:
+      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
+    input: {
+      type: 'object',
+      required: ['tag', 'version'],
+      properties: {
+        tag: { type: 'string' },
+        version: { type: 'string', description: 'e.g. 1.0.0' },
+        name: { type: 'string', description: 'Package name, default the tag; e.g. @acme/price-ticker' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+      },
+    },
+    positional: ['tag', 'version'],
+    run: (ctx, i) => {
+      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, i as packages.PackOptions);
+      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, packages.fileName(manifest));
+      fs.writeFileSync(file, bytes);
+      const { files, ...m } = manifest;
+      return { file, bytes: bytes.length, ...m, files: Object.keys(files) };
+    },
+  },
+  {
+    name: 'import_package',
+    fr: 'FR1',
+    description:
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (list_components, preview_component).",
+    mutates: true,
+    input: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'A .mogapkg file' },
+        url: { type: 'string', description: 'https://…/<name>-<version>.mogapkg' },
+        data: { type: 'string', description: 'The file, base64' },
+        as: { type: 'string', description: 'Import under this tag instead of the one it was packed as' },
+        replace: { type: 'boolean', default: false, description: 'Overwrite what is under the tag, changes made here included' },
+      },
+    },
+    positional: ['path'],
+    run: async (ctx, i) => {
+      if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
+      const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
+      const bytes = i.data
+        ? Buffer.from(i.data, 'base64')
+        : fromUrl
+          ? await packages.fetchPackage(i.url)
+          : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
+    },
+  },
+  {
+    name: 'list_packages',
+    fr: 'FR1',
+    description:
+      "The component packages imported into this project (moga.json packages), by tag: name, version, hash, the address it came from, and whether its folder was changed here since (modified: it is the project's own from then on) or is gone (missing).",
+    input: { type: 'object', properties: {} },
+    run: (ctx) => packages.packageStatus(ctx.project),
+  },
   {
     name: 'taste',
     fr: 'FR1',
