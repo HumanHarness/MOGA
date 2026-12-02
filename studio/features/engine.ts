@@ -23,6 +23,12 @@ export type EngineState = 'idle' | 'unpacking' | 'starting' | 'running' | 'faile
 /** Where starting the app's own MOGA is: idle until it is needed, failed with `engineProblem` saying why. */
 export const engineState = signal<EngineState>('idle');
 export const engineProblem = signal('');
+/** What the lock's progress line shows while MOGA starts: the step (`files`: the app's parts written out; `unpack`:
+ * tar; `boot`: the server starting), how far a countable step is (0..1, null when it can't be counted) and when the
+ * start began (ms, for the time it has taken). */
+export type EngineStep = 'files' | 'unpack' | 'boot';
+export const engineStep = signal<{ step: EngineStep; value: number | null; first: boolean }>({ step: 'boot', value: null, first: false });
+export const engineSince = signal(0);
 
 const os = proc.platform;
 const join = (...p: string[]) => p.join(os === 'windows' ? '\\' : '/');
@@ -86,6 +92,9 @@ async function unpack(all: Uint8Array[]): Promise<string> {
   const dir = join(root, `${VERSION}-${all.reduce((n, b) => n + b.length, 0)}`);
   if ((await exists(join(dir, '.ready'))) && (await exists(nodeIn(dir)))) return dir;
   engineState.set('unpacking');
+  const total = all.reduce((n, b) => n + b.length, 0);
+  let written = 0;
+  engineStep.set({ step: 'files', value: 0, first: true });
   const pieces = join(root, 'pieces');
   await mkdir(pieces, { recursive: true });
   await mkdir(dir, { recursive: true });
@@ -95,7 +104,10 @@ async function unpack(all: Uint8Array[]): Promise<string> {
       const name = `piece-${String(names.length).padStart(3, '0')}`;
       await writeFile(join(pieces, name), bytes.subarray(at, at + PIECE));
       names.push(name);
+      written += Math.min(PIECE, bytes.length - at);
+      engineStep.set({ step: 'files', value: written / total, first: true });
     }
+  engineStep.set({ step: 'unpack', value: null, first: true });
   const r =
     os === 'windows'
       ? await run(
@@ -135,11 +147,19 @@ export function ensureEngine(): Promise<boolean> {
 }
 
 async function start(): Promise<boolean> {
-  // a test shows the lock in one of these states (`moga.engine` in the app's storage), starting nothing
+  // a test shows the lock in one of these states (`moga.engine` in the app's storage), 24 s in, starting nothing
   const shown = await Storage.getItem('moga.engine').catch(() => null);
-  if (shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
+  if (shown === 'files' || shown === 'unpacking' || shown === 'starting' || shown === 'failed') {
     engineProblem.set(shown === 'failed' ? 'exit 1' : '');
-    engineState.set(shown);
+    engineStep.set(
+      shown === 'files'
+        ? { step: 'files', value: 0.62, first: true }
+        : shown === 'unpacking'
+          ? { step: 'unpack', value: null, first: true }
+          : { step: 'boot', value: null, first: true },
+    );
+    engineSince.set(Date.now() - 24_000);
+    engineState.set(shown === 'files' ? 'unpacking' : shown);
     return false;
   }
   if (WEB || (await answers())) return true;
@@ -147,6 +167,8 @@ async function start(): Promise<boolean> {
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(server())) return false;
   try {
     // the lock says MOGA is starting from now: reading the parts takes a moment
+    engineSince.set(Date.now());
+    engineStep.set({ step: 'boot', value: null, first: false });
     engineState.set('starting');
     const all = await parts();
     if (!all.length) {
@@ -154,6 +176,7 @@ async function start(): Promise<boolean> {
       return false;
     }
     const dir = await unpack(all);
+    engineStep.set({ step: 'boot', value: null, first: engineStep().first });
     engineState.set('starting');
     const [cmd, args] = command(dir, port);
     child?.kill();

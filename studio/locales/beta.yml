@@ -121,6 +121,16 @@ beta.engine_body:
   de: 'MOGA läuft auf diesem Computer, in der App. Einen Moment.'
   fr: "MOGA tourne sur cet ordinateur, dans l'app. Un instant."
   pt: 'O MOGA roda neste computador, dentro do app. Só um momento.'
+beta.engine_elapsed:
+  en: '%{s} s'
+  zh: '%{s} 秒'
+  zh-Hant: '%{s} 秒'
+  ja: '%{s} 秒'
+  ko: '%{s}초'
+  es: '%{s} s'
+  de: '%{s} s'
+  fr: '%{s} s'
+  pt: '%{s} s'
 beta.engine_failed:
   en: "MOGA inside the app didn't start: %{why}"
   zh: 'App 内置的 MOGA 没能启动：%{why}'
@@ -141,6 +151,36 @@ beta.engine_starting:
   de: 'MOGA wird gestartet…'
   fr: 'Démarrage de MOGA…'
   pt: 'Iniciando o MOGA…'
+beta.engine_step_boot:
+  en: 'Step 3 of 3: starting MOGA'
+  zh: '第 3 步，共 3 步：启动 MOGA'
+  zh-Hant: '第 3 步，共 3 步：啟動 MOGA'
+  ja: 'ステップ 3/3：MOGA を起動'
+  ko: '3/3단계: MOGA 시작'
+  es: 'Paso 3 de 3: iniciando MOGA'
+  de: 'Schritt 3 von 3: MOGA wird gestartet'
+  fr: 'Étape 3 sur 3 : démarrage de MOGA'
+  pt: 'Etapa 3 de 3: iniciando o MOGA'
+beta.engine_step_files:
+  en: 'Step 1 of 3: copying MOGA out of the app'
+  zh: '第 1 步，共 3 步：从 App 中取出 MOGA'
+  zh-Hant: '第 1 步，共 3 步：從 App 中取出 MOGA'
+  ja: 'ステップ 1/3：アプリから MOGA を取り出し中'
+  ko: '1/3단계: 앱에서 MOGA 꺼내는 중'
+  es: 'Paso 1 de 3: copiando MOGA desde la app'
+  de: 'Schritt 1 von 3: MOGA wird aus der App kopiert'
+  fr: 'Étape 1 sur 3 : copie de MOGA hors de l’app'
+  pt: 'Etapa 1 de 3: copiando o MOGA do app'
+beta.engine_step_unpack:
+  en: 'Step 2 of 3: unpacking'
+  zh: '第 2 步，共 3 步：解压'
+  zh-Hant: '第 2 步，共 3 步：解壓縮'
+  ja: 'ステップ 2/3：展開中'
+  ko: '2/3단계: 압축 푸는 중'
+  es: 'Paso 2 de 3: descomprimiendo'
+  de: 'Schritt 2 von 3: wird entpackt'
+  fr: 'Étape 2 sur 3 : décompression'
+  pt: 'Etapa 2 de 3: descompactando'
 beta.engine_title:
   en: 'Starting MOGA'
   zh: '正在启动 MOGA'

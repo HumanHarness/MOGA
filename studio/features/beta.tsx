@@ -6,7 +6,7 @@
 // (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
 // app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
 // it stays locked (no answer is no pass).
-import { Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+import { cleanup, Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -16,10 +16,11 @@ import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
+import { LinearProgress } from '../ui/progress';
 import { op, server, WEB } from '../api';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
-import { engineProblem, engineState, ensureEngine } from './engine';
+import { engineProblem, engineSince, engineState, engineStep, ensureEngine } from './engine';
 
 export type BetaStatus = {
   unlocked: boolean;
@@ -495,10 +496,32 @@ const openLink = (url: string) => void openUrl(url).catch(() => {});
 const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting';
 
 function StartingMoga() {
+  // the time it has taken, once it is long enough to wonder about
+  const now = signal(Date.now());
+  const timer = setInterval(() => now.set(Date.now()), 1000);
+  cleanup(() => clearInterval(timer));
+  const seconds = () => Math.max(0, Math.round((now() - engineSince()) / 1000));
+  const label = () => {
+    const s = engineStep();
+    if (!s.first) return tr('beta.engine_starting');
+    return s.step === 'files' ? tr('beta.engine_step_files') : s.step === 'unpack' ? tr('beta.engine_step_unpack') : tr('beta.engine_step_boot');
+  };
   return (
-    <View class="flex-row items-center gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-engine-starting">
-      <Icon name="refresh-cw" size={16} tone="muted-foreground" />
-      <Text class={`${BODY} flex-1 text-foreground`}>{engineState() === 'unpacking' ? tr('beta.engine_unpacking') : tr('beta.engine_starting')}</Text>
+    <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-engine-starting">
+      <View class="flex-row items-baseline gap-(--space-3)">
+        <Text class={`${BODY} flex-1 font-medium text-foreground`} testID="beta-engine-step">
+          {label()}
+        </Text>
+        <If when={engineSince() > 0 && seconds() >= 10}>
+          <Text class={`${BODY} text-muted-foreground tabular-nums`} testID="beta-engine-elapsed">
+            {tr('beta.engine_elapsed', { s: seconds() })}
+          </Text>
+        </If>
+      </View>
+      <LinearProgress value={() => engineStep().value} testID="beta-engine-progress" />
+      <If when={engineStep().first}>
+        <Text class={`${BODY} text-muted-foreground`}>{tr('beta.engine_unpacking')}</Text>
+      </If>
     </View>
   );
 }
@@ -552,7 +575,7 @@ export function BetaLock() {
           <View class="w-full max-w-xl gap-(--space-8)">
             <View class="flex-row items-center gap-(--space-4)">
               <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary-container">
-                <LogoMark size={40} playing={() => false} tone="on-primary-container" />
+                <LogoMark size={40} playing={() => engineBusy() && !beta() && reachable() === false} tone="on-primary-container" />
               </View>
               <View class="flex-1 gap-(--space-1)">
                 <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
