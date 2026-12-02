@@ -42,12 +42,14 @@ import { spot, type Point } from '../ui/spot';
 import {
   hiddenTracks,
   noteFocused,
+  openLayer,
   pickComposition,
   pickFrame,
   pickLayer,
   pickScene,
   pickTrack,
   quoteSelection,
+  secondPress,
   seek,
   setEnd,
   soloTracks,
@@ -570,9 +572,10 @@ function brushEnd() {
   if (raf !== undefined) stopFrame(raf);
   drawn().edgeRaf = undefined;
   if (!b || b.moved) return;
-  // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
-  // go; either way, see that frame
+  // a tap: on an element, pick it (with Shift or Command, add it to what is picked; twice, open it in a tab); anywhere
+  // else, let the selection go; either way, see that frame
   if (b.part && b.adding) toggleLayer(b.part.scene, b.part.layer);
+  else if (b.part && secondPress(`part:${b.part.scene}/${b.part.layer}`)) return openLayer(b.part.scene, b.part.layer);
   else if (b.part) pickLayer(b.part.scene, b.part.layer);
   else if (!b.adding) selection.set(null);
   seek(b.t0);
