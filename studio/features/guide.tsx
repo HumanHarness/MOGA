@@ -498,8 +498,8 @@ const TIP_W = 240;
 const FINGER = 'absolute h-7 w-7 rounded-(--radius-full) bg-tertiary/45';
 const FINGER_R = 14;
 /** The mouse drawn left of the pointer while its wheel turns, and how far the wheel's mark rolls each notch. */
-const MOUSE_W = 22;
-const MOUSE_H = 32;
+const MOUSE_W = 26;
+const MOUSE_H = 38;
 const WHEEL_TRAVEL = 6;
 const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
 const body = 'text-(length:--type-body-medium) leading-(--type-body-medium-line)';
@@ -711,13 +711,15 @@ function Pointer() {
       </If>
       {/* a mouse wheel: a mouse beside the arrow, its wheel rolling the way it turns */}
       <If when={wheeling()}>
-        <View
-          class="absolute items-center rounded-(--radius-full) bg-surface-container-highest pt-(--space-2) shadow-lg"
-          style={{ left: -MOUSE_W - 14, top: 6, width: MOUSE_W, height: MOUSE_H }}
-          testID="guide-mouse"
-        >
-          <View class="h-3 w-1.5 overflow-hidden rounded-(--radius-full) bg-surface-container">
-            <View class="h-3 w-1.5 rounded-(--radius-full) bg-tertiary" style={{ transform: [{ translateY: roll }] }} />
+        <View class="absolute" style={{ left: -MOUSE_W - 14, top: 6 }}>
+          <View
+            class="items-center rounded-(--radius-full) bg-inverse-surface pt-(--space-2) shadow-lg"
+            style={{ width: MOUSE_W, height: MOUSE_H }}
+            testID="guide-mouse"
+          >
+            <View class="h-3.5 w-2 overflow-hidden rounded-(--radius-full) bg-inverse-on-surface/30">
+              <View class="h-3.5 w-2 rounded-(--radius-full) bg-tertiary" style={{ transform: [{ translateY: roll }] }} />
+            </View>
           </View>
         </View>
       </If>

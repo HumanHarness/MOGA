@@ -23,6 +23,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:rail-library', { timeout: 20000 });
     const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
+    // a wheel beat: its label names the wheel (滚轮)
+    const wheel = () => app.texts().some((t) => t.includes('滚轮'));
 
     // the library: no ⓘ until the pointer is over its tab
     await app.press('id:rail-library');
@@ -58,6 +60,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:guide-fingers', { timeout: 30000 });
     await app.wait(900);
     await shot('5-timeline-pinch');
+    // then the mouse way: a mouse beside the pointer, its wheel rolling up over the ruler
+    await app.waitUntil(wheel, { timeout: 20000 });
+    await app.wait(1300);
+    await shot('5b-timeline-wheel');
     await app.waitFor('id:guide-finish', { timeout: 60000 });
     await app.press('id:guide-finish');
 
@@ -67,7 +73,82 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:guide-fingers', { timeout: 20000 });
     await app.wait(900);
     await shot('6-preview-swipe');
+    await app.waitUntil(wheel, { timeout: 20000 });
+    await app.wait(1300);
+    await shot('6b-preview-wheel');
     await app.waitFor('id:guide-finish', { timeout: 60000 });
     await shot('7-preview-done');
     await app.press('id:guide-finish');
   }, 240000);
+
+/** Opens a panel from the rail (unless it shows), hovers its tab and plays its guide. */
+async function play(app: Awaited<ReturnType<typeof open>>, id: string) {
+  if (!app.count(`id:handle-${id}`)) await app.press(`id:rail-${id}`);
+  await app.hover(`id:handle-${id}`);
+  await app.waitFor(`id:panel-guide-${id}`, { timeout: 3000 });
+  await app.press(`id:panel-guide-${id}`);
+}
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`the other panels' guides (${colorScheme})`, async () => {
+    const app = await open('../App.tsx', {
+      locale: 'zh-CN',
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+    });
+    await app.waitFor('id:rail-library', { timeout: 20000 });
+    await app.wait(1000);
+    const shot = (name: string) => app.screenshot(out(`${name}-${colorScheme}`));
+    const finish = async () => {
+      await app.waitFor('id:guide-finish', { timeout: 90000 });
+      await app.press('id:guide-finish');
+      await app.wait(300);
+    };
+
+    // the chat: a message typed but never sent, @ opening its list, the list of conversations
+    await play(app, 'chat');
+    await app.waitUntil(() => (app.value('id:composer') ?? '').length > 3, { timeout: 15000 });
+    await app.wait(1200);
+    await shot('8-chat-write');
+    await app.waitFor('id:suggestions', { timeout: 20000 });
+    await app.wait(500);
+    await shot('9-chat-mention');
+    await finish();
+    expect((app.value('id:composer') ?? '').trim()).toBe('');
+
+    // feedback: the kind chips narrow the list
+    await play(app, 'comments');
+    await app.wait(2500);
+    await shot('10-comments');
+    await finish();
+
+    // history: a version name typed, never saved
+    await play(app, 'history');
+    await app.waitUntil(() => (app.value('id:snapshot-name') ?? '').length > 2, { timeout: 30000 });
+    await app.wait(800);
+    await shot('11-history-snapshot');
+    await finish();
+    expect(app.count('id:snapshot-name')).toBe(0);
+
+    // exports: the dialog, then two sample rows that are never rendered
+    await play(app, 'exports');
+    await app.waitFor('id:export-dialog', { timeout: 15000 });
+    await app.wait(1500);
+    await shot('12-exports-dialog');
+    await app.waitUntil(() => !app.count('id:export-dialog'), { timeout: 30000 });
+    await app.wait(2500);
+    await shot('13-exports-queue');
+    await finish();
+    expect(app.count('id:export-row--1')).toBe(0);
+
+    // projects: a name typed for a new one, never created
+    await play(app, 'projects');
+    await app.waitUntil(() => (app.value('id:project-name') ?? '').length > 1, { timeout: 30000 });
+    await app.wait(800);
+    await shot('14-projects-new');
+    await finish();
+    expect(app.count('id:project-name')).toBe(0);
+  }, 300000);
