@@ -30,6 +30,7 @@ import { openExport } from './export';
 import { exportProject, packProject } from './projects';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, onScope, perScope, scoped, scopeEffect } from '../scope';
+import { openFormat } from './format';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
 export function ExampleMedia(props: { e: Example; class: string }) {
@@ -1018,6 +1019,7 @@ export function AssetsPane() {
             testID="library-export"
           />
           <View class="flex-1" />
+          <IconButton icon="clapperboard" label={tr('preview.new_composition')} onPress={() => openFormat('new')} testID="new-composition" />
           <IconButton icon="folder-plus" label={tr('library.new_folder')} onPress={() => making.set(!making())} testID="new-folder" />
         </View>
       </View>

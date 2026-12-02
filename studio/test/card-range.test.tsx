@@ -21,7 +21,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.press('id:comment');
+    await app.keyboard.press('m');
     await app.waitFor('id:card-range', { timeout: 5000 });
     const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
     const before = spanOf(span());

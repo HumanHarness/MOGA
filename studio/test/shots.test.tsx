@@ -59,8 +59,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`circle-${colorScheme}`));
 
     // a second tab: one asset on its own, next to the composition
-    await app.press('id:open-tab');
-    await app.press('text:素材 · ctaButton');
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'ctaButton');
+    await app.press('id:palette-row-asset:ctaButton');
     await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
     await app.wait(1500);
     await app.press('id:play');

@@ -288,8 +288,9 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press(`label:${L.deselect}`);
 
         // one asset on its own tab, next to the composition
-        await app.press('id:open-tab');
-        await app.press(`text:${L.asset}`);
+        await app.keyboard.press('mod+k');
+        await app.type('id:palette-input', 'ctaButton');
+        await app.press('id:palette-row-asset:ctaButton');
         await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
         await app.drag('id:inspector', { x: 0 });
         await shot(app, 'asset-tab', lang, scheme, 1500);

@@ -45,7 +45,6 @@ import {
   noteFocused,
   openLayer,
   pickComposition,
-  pickFrame,
   pickLayer,
   pickTrack,
   quoteSelection,
@@ -118,26 +117,8 @@ function Bar() {
       <PanelHeader icon="panel-bottom" title={tr('panel.timeline')} handle="timeline">
         {/* the open tabs sit here while the timeline is shown (features/tabs.tsx) */}
         <If when={tabsInTimeline()} else={<View class="flex-1" />}>
-          <OpenTabs />
+          <OpenTabs add={false} />
         </If>
-        {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
-        <If when={composition() && !selection() && !writing()}>
-          <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
-          <Button
-            label={tr('common.comment')}
-            icon="message-square-plus"
-            variant="text"
-            size="sm"
-            onPress={() => {
-              pickFrame();
-              writing.set('note');
-            }}
-            testID="comment"
-          />
-        </If>
-        <View class="w-2" />
-        <IconButton icon="zoom-out" label={tr('timeline.zoom_out')} size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
-        <IconButton icon="zoom-in" label={tr('timeline.zoom_in')} size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </PanelHeader>
     </View>
   );
@@ -1171,7 +1152,7 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         testID={`group-block-${g.id}`}
       >
         <If when={n() === g.parts.length && n() > 0}>
-          <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+          <View class="absolute right-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
         </If>
         {/* the button claims the press before the block does: it opens or closes the group, and picks nothing */}
         <View onStartShouldSetResponder={() => true}>
@@ -1257,7 +1238,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
           >
             {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
             <If when={picked(p)}>
-              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+              <View class="absolute right-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
             </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>

@@ -1,4 +1,4 @@
-// The timeline's header says something about the frame at the playhead: 批注 opens a card already scoped to that frame of
+// M (the comment key) says something about the frame at the playhead: it opens a card already scoped to that frame of
 // the open film, and the note lands at that time.
 import { expect, open, test } from 'nsh/test';
 
@@ -8,7 +8,7 @@ const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`comment on the current frame from the timeline header (${colorScheme})`, async () => {
+  test(`comment on the current frame with M (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:timeline-selection')).toBe(false);
     await app.type('id:clock', '6.2');
     await app.submit('id:clock');
-    await app.press('id:comment');
+    await app.keyboard.press('m');
     // the scope is there at once: this frame, of this film
     await app.waitFor('id:level-frame', { timeout: 5000 });
     expect(app.shows('label:画面 6.20 s')).toBe(true);
