@@ -182,8 +182,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "15f"
+              "use": "rise",
+              "at": "14f"
             }
           ],
           "allow": {
@@ -473,8 +473,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "33f"
+              "use": "rise",
+              "at": "32f"
             }
           ],
           "allow": {
@@ -743,8 +743,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "49f"
+              "use": "rise",
+              "at": "48f"
             }
           ],
           "allow": {
@@ -992,8 +992,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "62f"
+              "use": "rise",
+              "at": "61f"
             }
           ],
           "allow": {
@@ -1220,8 +1220,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "73f"
+              "use": "rise",
+              "at": "72f"
             }
           ],
           "allow": {
@@ -1427,8 +1427,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "82f"
+              "use": "rise",
+              "at": "81f"
             }
           ],
           "allow": {
@@ -1606,8 +1606,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "90f"
+              "use": "rise",
+              "at": "89f"
             }
           ],
           "allow": {
@@ -1764,8 +1764,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "97f"
+              "use": "rise",
+              "at": "96f"
             }
           ],
           "allow": {
@@ -1901,8 +1901,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "102f"
+              "use": "rise",
+              "at": "101f"
             }
           ],
           "allow": {
@@ -2016,8 +2016,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "107f"
+              "use": "rise",
+              "at": "106f"
             }
           ],
           "allow": {

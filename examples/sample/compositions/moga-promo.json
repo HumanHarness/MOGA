@@ -10,7 +10,8 @@
       {
         "src": "media/launch-sequence.mp3",
         "at": 0,
-        "dur": 94.333,
+        "dur": 94.3333,
+        "volume": 1,
         "fadeOut": 2
       }
     ]

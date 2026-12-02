@@ -237,8 +237,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "51f"
+              "use": "rise",
+              "at": "50f"
             }
           ],
           "allow": {
@@ -373,8 +373,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "104f"
+              "use": "rise",
+              "at": "102f"
             }
           ],
           "allow": {
@@ -509,8 +509,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "155f"
+              "use": "rise",
+              "at": "153f"
             }
           ],
           "allow": {

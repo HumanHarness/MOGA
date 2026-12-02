@@ -172,9 +172,17 @@
             "font": "flex",
             "w": 560,
             "align": "left",
-            "caret": true
+            "caret": true,
+            "opacity": 0
           },
           "anim": [
+            {
+              "prop": "opacity",
+              "to": 1,
+              "at": "18f",
+              "dur": 0.03,
+              "ease": "linear"
+            },
             {
               "prop": "opacity",
               "to": 0,
@@ -303,8 +311,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "68f"
+              "use": "rise",
+              "at": "66f"
             }
           ],
           "allow": {
@@ -547,8 +555,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "99f"
+              "use": "rise",
+              "at": "98f"
             }
           ],
           "allow": {
@@ -571,8 +579,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "100f"
+              "use": "rise",
+              "at": "98f"
             }
           ],
           "allow": {
@@ -702,8 +710,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "117f"
+              "use": "rise",
+              "at": "116f"
             }
           ],
           "allow": {
@@ -726,8 +734,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "118f"
+              "use": "rise",
+              "at": "116f"
             }
           ],
           "allow": {
@@ -857,8 +865,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "135f"
+              "use": "rise",
+              "at": "134f"
             }
           ],
           "allow": {
@@ -881,8 +889,8 @@
           },
           "motion": [
             {
-              "use": "fade",
-              "at": "136f"
+              "use": "rise",
+              "at": "134f"
             }
           ],
           "allow": {
@@ -1764,28 +1772,28 @@
           "path": [
             {
               "at": 0,
-              "x": 760,
-              "y": 1070
+              "x": 786.6,
+              "y": 1109.5
             },
             {
               "at": "16f",
-              "x": 420,
-              "y": 940
+              "x": 446.6,
+              "y": 979.5
             },
             {
               "at": "42f",
-              "x": 560,
-              "y": 990
+              "x": 586.6,
+              "y": 1029.5
             },
             {
               "at": "63f",
-              "x": 868,
-              "y": 930
+              "x": 894.6,
+              "y": 969.5
             },
             {
               "at": "90f",
-              "x": 1010,
-              "y": 1010
+              "x": 1036.6,
+              "y": 1049.5
             }
           ],
           "hotspot": [
