@@ -183,7 +183,9 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
   // a good or a bad shows in the badge already; a note's or a finding's verdict shows as a chip
   const v = e?.verdict ?? it.note?.verdict;
   const verdict = v === it.kind ? undefined : v;
-  const when = (e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where]).filter(Boolean);
+  const when = (e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where]).filter(
+    Boolean,
+  );
   // the changes agents made for it: the one it was resolved with is its fix, the ones taken back are tries
   const tries = it.note?.attempts ?? [];
   const lastKept = [...tries].reverse().find((a) => a.outcome === 'accepted');
@@ -263,7 +265,14 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
                 />
               ) : null}
               {scores().length ? (
-                <Chip size="sm" icon="star" label={scores().map((x) => `${x.name} ${x.n}`).join(' · ')} testID={`scores-${it.key}`} />
+                <Chip
+                  size="sm"
+                  icon="star"
+                  label={scores()
+                    .map((x) => `${x.name} ${x.n}`)
+                    .join(' · ')}
+                  testID={`scores-${it.key}`}
+                />
               ) : null}
               {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
               {kept ? (
@@ -303,7 +312,9 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
             />
           </View>
         </If>
-        {mine ? <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void settleNote(id!, 'resolved')} testID={`resolve-${id}`} /> : null}
+        {mine ? (
+          <IconButton icon="check" label={tr('comments.resolve')} size="sm" onPress={() => void settleNote(id!, 'resolved')} testID={`resolve-${id}`} />
+        ) : null}
       </View>
     </View>
   );
