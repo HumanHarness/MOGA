@@ -13,8 +13,9 @@ import path from 'node:path';
 import { home } from './projects.ts';
 import { addSink, type Entry } from '../core/log.ts';
 
-/** PostHog's public project key: write-only, safe to ship. Empty: analytics is off and the Studio does not ask. */
-const DEFAULT_KEY = '';
+/** PostHog's public project key (HumanHarness org, project 783515, US): write-only, safe to ship. Empty: analytics is off
+ * and the Studio does not ask. */
+const DEFAULT_KEY = 'phc_CEwAPYkWvmERbZ74izQDkJrf7EUWsMUdyR27KXcygjwA';
 const DEFAULT_HOST = 'https://us.i.posthog.com';
 const env = () => (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const key = () => env().MOGA_POSTHOG_KEY ?? DEFAULT_KEY;
