@@ -831,3 +831,10 @@ test('remove deletes any kind through the operation that owns it', async () => {
   assert.ok(!ctx.project.list('assets').includes('scrap'));
   await assert.rejects(run('remove', { kind: 'asset', id: 'scrap' }), /scrap/);
 });
+
+test('a nested composition named as a composition goes to the composition that holds it', async () => {
+  const r = await run('set_props', { composition: 'team', element: 'card1', props: { fill: '{md.sys.color.secondary}' } });
+  assert.equal(r.elements.find((e: any) => e.id === 'team').elements.find((e: any) => e.id === 'card1').props.fill, '{md.sys.color.secondary}');
+  assert.equal((await run('get_composition', { name: 'team' })).path, '/elements/1');
+  await assert.rejects(run('get_composition', { name: 'nope' }), /composition "nope" not found/);
+});

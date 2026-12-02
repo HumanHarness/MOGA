@@ -5441,6 +5441,23 @@ export function renamedArgs(i: In, schema?: { properties?: Record<string, any> }
 }
 // confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
 // leaves it out, counts as medium
+/**
+ * A nested composition named where a composition is asked for (composition "intro" for the intro inside "teaser"):
+ * a model reads "the compositions nested in it" and takes one for a composition of its own. The call goes to the
+ * composition that holds it, on that element when the operation takes one and was given none.
+ */
+function nestedTarget(ctx: Context, op: string, i: In, schema: { properties?: Record<string, any> }): In {
+  const key = typeof i.composition === 'string' ? 'composition' : NAMES_A_COMPOSITION.has(op) && typeof i.name === 'string' ? 'name' : undefined;
+  if (!key) return i;
+  const id = i[key] as string;
+  const holder = ctx.project.holderOf(id);
+  if (!holder) return i;
+  const out: In = { ...i, [key]: holder };
+  if ('element' in (schema.properties ?? {}) && out.element === undefined && out.elements === undefined) out.element = id;
+  return out;
+}
+/** Operations that name the composition they read or change `name`. */
+const NAMES_A_COMPOSITION = new Set(['get_composition']);
 for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
@@ -5491,6 +5508,7 @@ export const registry = {
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     let i = structuredClone((input || {}) as In);
     i = renamedArgs(i, op.input as { properties?: Record<string, any> }) ?? i;
+    i = nestedTarget(ctx, name, i, op.input as { properties?: Record<string, any> });
     if (!op.validate!(i)) {
       const why = `invalid input for ${name}: ${inputErrors(op.validate!.errors)}`;
       // models often send a list or an object as its JSON text (kind: "[\"rule\"]"): take it as what it says
