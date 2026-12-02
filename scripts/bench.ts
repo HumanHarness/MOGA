@@ -78,10 +78,23 @@ async function sampled<T>(work: () => Promise<T>): Promise<{ value: T; seconds: 
   }
 }
 
+// parseInt: ffprobe 9 ends a csv row with a comma ("320,")
 const probeFrames = (f: string) =>
-  +execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_frames', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', f])
-    .toString()
-    .trim();
+  parseInt(
+    execFileSync('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-count_frames',
+      '-show_entries',
+      'stream=nb_read_frames',
+      '-of',
+      'csv=p=0',
+      f,
+    ]).toString(),
+    10,
+  );
 /** Frames n-1, n and n+1 of a video as PNGs. */
 function framesAround(video: string, n: number): PNG[] {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bench-f-'));

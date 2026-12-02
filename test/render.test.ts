@@ -608,7 +608,7 @@ test('a sound that ends before the video does not cut the video short', async ()
     'csv=p=0',
     path.join(ctx.project.dir, 'out', 'short-sound.mp4'),
   ]).toString();
-  assert.ok(Math.abs(Number(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
+  assert.ok(Math.abs(parseFloat(v) - 2) < 0.1, `the video runs ${v} s, the composition 2 s`);
 });
 
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
