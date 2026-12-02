@@ -30,6 +30,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:compare-span-after', { timeout: 10000 });
     await app.wait(3000);
     await app.screenshot(out(`compare-step-${colorScheme}`));
+    // the corner labels turn off, to see the frames' corners, and back on
+    await app.press('id:compare-labels');
+    await app.wait(800);
+    await app.screenshot(out(`compare-step-no-labels-${colorScheme}`));
+    await app.press('id:compare-labels');
     await app.press('id:look-wipe');
     await app.wait(2500);
     await app.screenshot(out(`compare-step-wipe-${colorScheme}`));

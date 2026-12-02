@@ -12,6 +12,7 @@ import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
 import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
+import { runCodeRules } from './code-rules.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
@@ -91,6 +92,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   });
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
+  // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
+  issues.push(...(await runCodeRules(ctx, target(i), c, i.render !== false)));
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
@@ -174,7 +177,9 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
         const D = new PNG({ width: A.width, height: A.height });
         const n = A.width === B.width && A.height === B.height ? pixelmatch(A.data, B.data, D.data, A.width, A.height, { threshold: 0.1 }) : A.width * A.height;
         const ratio = n / (A.width * A.height);
-        if (ratio > 0.001) {
+        // 0.3%: Chromium on macOS anti-aliases small CJK text differently from Linux (up to 0.22% of a frame);
+        // a real change to layout or colour moves far more than that
+        if (ratio > 0.003) {
           const df = path.join(ciDir, 'diff', key, path.basename(f.file));
           fs.mkdirSync(path.dirname(df), { recursive: true });
           fs.writeFileSync(df, PNG.sync.write(D));

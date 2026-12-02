@@ -10,17 +10,31 @@ import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
 import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
+import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
+import {
+  codebases,
+  checkCodebaseName,
+  cloneDir,
+  cloneRepo,
+  findCode,
+  inside,
+  isGitUrl,
+  nameFor,
+  repoName,
+  splitCodeId,
+  summarize,
+  type Codebase,
+} from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
-import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
+import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
-import { listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, distill, features, regressions, type Case } from '../core/taste-rules.ts';
+import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
+import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
@@ -31,17 +45,21 @@ import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
-import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
+import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
+import { logBundle, queryLog } from './log-store.ts';
+import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
+import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
+import * as refs from './refs.ts';
 
 /** What search finds. */
-const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
+const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -62,6 +80,28 @@ export type Operation = {
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
+/** The linked videos (absolute paths) a composition's video layers use. */
+const clipsOf = (d: Doc) =>
+  (d.scenes ?? []).flatMap((sc) =>
+    (sc.layers ?? []).filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src))).map((l) => path.resolve(String(l.props!.src))),
+  );
+/** Whether two files hold the same bytes, read a megabyte at a time. */
+function sameBytes(a: string, b: string) {
+  if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+  const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
+  try {
+    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
+    for (let at = 0; ;) {
+      const n = fs.readSync(fa, x, 0, x.length, at);
+      if (n === 0) return true;
+      if (fs.readSync(fb, y, 0, n, at) !== n || !x.subarray(0, n).equals(y.subarray(0, n))) return false;
+      at += n;
+    }
+  } finally {
+    fs.closeSync(fa);
+    fs.closeSync(fb);
+  }
+}
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at a layer or a scene with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
@@ -132,7 +172,12 @@ const S = {
 const ENGINE = {
   enum: ['api', 'claude', 'codex', 'deepseek'],
   description:
-    'api: the model service set up with set_provider, on your own key; claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
+};
+const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
+const PROVIDER = {
+  type: 'string',
+  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -615,7 +660,7 @@ export const OPERATIONS: Operation[] = [
     name: 'put_composition',
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document. Footage is a layer of type "video" (props src under media/, in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
+      'Create or replace a whole composition document. Footage is a layer of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects go in meta.sounds (see add_sound).',
     mutates: true,
     input: { type: 'object', required: ['name', 'composition'], properties: { name: S.name, composition: { type: 'object', required: ['scenes'] } } },
     positional: ['name'],
@@ -1091,7 +1136,7 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      'What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, and its scene (transition in and out, length). Taste rules and cases speak in these names.',
+      "What can be measured about a layer (or every layer of a scene): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and its scene (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, scene: S.scene, layer: { type: 'string' } } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -1099,6 +1144,59 @@ export const OPERATIONS: Operation[] = [
       return c.scenes
         .filter((s) => !i.scene || s.id === i.scene)
         .flatMap((s) => s.layers.filter((l) => !i.layer || l.id === i.layer).map((l) => ({ scene: s.id, layer: l.id, features: features(c, s, l) })));
+    },
+  },
+  {
+    name: 'list_features',
+    fr: 'FR3',
+    description:
+      'Turn vague feedback into something measurable. Lists the colour and layout features (what each measures, its unit, how to make variants that differ in it alone); with words (the person\'s feedback, e.g. "颜色有点土", "太挤了"), also the features those words point at, strongest first, so the agent can ask which one the person means, make two or three variants that change only that, record the pick with pick_variant, and after a few picks propose the rule distill finds. With composition (and scene, layer), each listed feature carries its current values there.',
+    input: {
+      type: 'object',
+      properties: {
+        words: { type: 'string', description: "The person's feedback, in their words" },
+        composition: S.composition,
+        scene: S.scene,
+        layer: { type: 'string' },
+      },
+    },
+    positional: ['words'],
+    run: (ctx, i) => {
+      const measured: { scene: string; layer: string; features: Record<string, number | string> }[] = [];
+      if (i.composition) {
+        const c = ctx.project.compiled({ composition: i.composition });
+        for (const s of c.scenes.filter((x) => !i.scene || x.id === i.scene))
+          for (const l of s.layers.filter((x) => !i.layer || x.id === i.layer)) measured.push({ scene: s.id, layer: l.id, features: features(c, s, l) });
+      }
+      const known = [...new Set([...DESIGN_FEATURES.map((f) => f.name), ...measured.flatMap((m) => Object.keys(m.features))])];
+      const now = (name: string) => {
+        const at = measured.filter((m) => m.features[name] !== undefined);
+        if (!at.length) return {};
+        // a scene feature once per scene, a layer feature per layer
+        const seen = new Set<string>();
+        return {
+          now: at
+            .filter((m) => {
+              const k = name.startsWith('scene.') ? m.scene : `${m.scene}/${m.layer}`;
+              return !seen.has(k) && !!seen.add(k);
+            })
+            .map((m) => ({ scene: m.scene, ...(name.startsWith('scene.') ? {} : { layer: m.layer }), value: m.features[name] })),
+        };
+      };
+      const info = (name: string) => {
+        const f = DESIGN_FEATURES.find((x) => x.name === name);
+        if (!f) return {};
+        const { name: _, ...rest } = f;
+        return rest;
+      };
+      return {
+        ...(i.words
+          ? {
+              pointedAt: suggestFeatures(i.words, known).map((x) => ({ ...x, ...info(x.feature), ...now(x.feature) })),
+            }
+          : {}),
+        features: DESIGN_FEATURES.map((f) => ({ ...f, ...now(f.name) })),
+      };
     },
   },
   {
@@ -1140,6 +1238,182 @@ export const OPERATIONS: Operation[] = [
       if (broken.length) throw new Error(`the rule contradicts its own cases: ${broken.join('; ')}`);
       writeRule(ctx.project.dir, rule);
       return { rule, file: 'TASTE.md' };
+    },
+  },
+  {
+    name: 'put_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description:
+      "Write a lint rule as code, for what a bound on one feature cannot say (a share of the frame, a relation between layers or scenes, a pixel measure): lint/<id>.ts, a module that does `export default { description, severity?, frames?, themes?, check(x) }`. check gets x.doc (the compiled composition), x.scenes, x.features(scene, layer?) (every feature taste rules use), x.box(scene, layer), x.color (oklch, deltaE, contrast, family) and, with frames: true, x.frames: each scene's middle frame painted (light, or themes), with width, height, RGBA data and at(x, y) in composition pixels. It returns [{ message, fix?, scene?, layer?, t?, severity? }], reported as project/<id> on every composition and asset lint checks; guard_example proves one catches a bad example. The module must load and check must run on every composition, or nothing is written. Returns what it finds on each composition now (with render, also the rules that read frames).",
+    input: {
+      type: 'object',
+      required: ['id', 'code'],
+      properties: {
+        id: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        code: { type: 'string', minLength: 1, description: 'The TypeScript module (erasable syntax only)' },
+        render: { type: 'boolean', default: false, description: 'Also paint frames for a rule that reads pixels' },
+      },
+    },
+    run: async (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, i.code);
+      const undo = () => (before === null ? fs.rmSync(file, { force: true }) : fs.writeFileSync(file, before));
+      try {
+        const rule = await loadRule(file);
+        const found: Record<string, unknown[]> = {};
+        for (const n of ctx.project.list('compositions')) {
+          if (n.startsWith('zz-example-')) continue;
+          const tg = { composition: n };
+          const c = ctx.project.compiled(tg);
+          const hits = await runCodeRules(ctx, tg, c, !!i.render, [rule]);
+          const broken = hits.find((h) => / failed: /.test(h.message));
+          if (broken) throw new Error(`${broken.message} (on ${n})`);
+          found[n] = hits;
+        }
+        return { id: rule.id, file: path.relative(ctx.project.dir, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
+      } catch (e) {
+        undo();
+        throw new Error(`lint/${i.id}.ts not written: ${(e as Error).message.split('\n')[0]}`);
+      }
+    },
+  },
+  {
+    name: 'get_lint_rule',
+    fr: 'FR3',
+    description: 'A code rule (lint/<id>.ts): its source, description and severity; or, without id, every code rule and whether it loads.',
+    input: { type: 'object', properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: async (ctx, i) => {
+      if (!i.id)
+        return (await codeRules(ctx.project)).map((r) =>
+          'error' in r ? { id: r.id, error: r.error } : { id: r.id, description: r.description, severity: r.severity, frames: r.frames },
+        );
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}" (lint/${i.id}.ts)`);
+      const code = fs.readFileSync(file, 'utf8');
+      try {
+        const r = await loadRule(file);
+        return { id: r.id, file: path.relative(ctx.project.dir, file), description: r.description, severity: r.severity, frames: r.frames, code };
+      } catch (e) {
+        return { id: i.id, file: path.relative(ctx.project.dir, file), error: (e as Error).message.split('\n')[0], code };
+      }
+    },
+  },
+  {
+    name: 'delete_lint_rule',
+    fr: 'FR3',
+    mutates: true,
+    description: 'Remove a code rule (lint/<id>.ts). Bad examples it guarded need another guard.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    positional: ['id'],
+    run: (ctx, i) => {
+      const file = ruleFile(ctx.project, i.id);
+      if (!fs.existsSync(file)) throw new Error(`no code rule "${i.id}"`);
+      fs.rmSync(file);
+      forget(ctx.project, { kind: 'rule', name: i.id });
+      return { removed: i.id };
+    },
+  },
+  {
+    name: 'read_item',
+    fr: 'FR1',
+    description:
+      'A library item that is text, as the Studio shows it in a document tab (an agent with file tools reads the files themselves): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['rule', 'skill', 'code'] }, name: { type: 'string', minLength: 1 } },
+    },
+    positional: ['kind', 'name'],
+    run: async (ctx, i) => {
+      const LANG: Record<string, string> = {
+        ts: 'typescript',
+        tsx: 'tsx',
+        js: 'javascript',
+        jsx: 'jsx',
+        mjs: 'javascript',
+        json: 'json',
+        css: 'css',
+        html: 'html',
+        yml: 'yaml',
+        yaml: 'yaml',
+        py: 'python',
+        rs: 'rust',
+        swift: 'swift',
+        kt: 'kotlin',
+        go: 'go',
+        sh: 'bash',
+        toml: 'toml',
+      };
+      const langOf = (f: string) => LANG[path.extname(f).slice(1).toLowerCase()] ?? '';
+      if (i.kind === 'skill') {
+        const k = ctx.chats.skills().find((x) => x.name === i.name);
+        if (!k) throw new Error(`no skill "${i.name}"`);
+        return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'code') {
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const f = inside(codebase, rel);
+        if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
+        if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
+        const text = fs.readFileSync(f, 'utf8');
+        const md = /\.(md|markdown|mdx)$/i.test(f);
+        return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
+      }
+      const taste = ctx.project.taste();
+      const r = taste.rules.find((x) => x.id === i.name);
+      if (!r) {
+        const file = ruleFile(ctx.project, i.name);
+        if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
+        return {
+          kind: 'rule',
+          name: i.name,
+          title: i.name,
+          format: 'code',
+          language: 'typescript',
+          text: fs.readFileSync(file, 'utf8'),
+          path: path.relative(ctx.project.dir, file),
+        };
+      }
+      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const lines = [
+        `# ${r.id}`,
+        '',
+        r.because ? `${r.because}\n` : '',
+        `- **量什么**：\`${r.feature}\``,
+        `- **边界**：${boundOf(r).slice(r.feature.length).trim()}`,
+        `- **严重程度**：${r.severity}`,
+        `- **写在**：${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : 'TASTE.md'}`,
+        `- **lint**：\`taste/${r.id}\``,
+        '',
+      ];
+      const cs = r.cases ?? [];
+      if (cs.length)
+        lines.push(
+          '## 来自这些例子',
+          '',
+          '| 例子 | 判断 | 当时的值 |',
+          '| --- | --- | --- |',
+          ...cs.map((k) => `| ${cell(k.id)} | ${k.verdict === 'good' ? '好' : '不好'} | ${cell(k.value)} |`),
+          '',
+        );
+      const hits: string[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n.startsWith('zz-example-')) continue;
+        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r]))
+          hits.push(`| ${cell(n)} | ${cell(x.scene ?? '')}${x.layer ? ' / ' + cell(x.layer) : ''} | ${cell(x.message)} |`);
+      }
+      lines.push(
+        '## 现在在哪里报问题',
+        '',
+        ...(hits.length ? ['| 合成 | 场景 / 图层 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
+        '',
+      );
+      return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   },
   {
@@ -1565,7 +1839,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words: compositions, assets, reference videos, pictures, sounds and subtitles under media/, judged examples (good and bad, by address, note, tags, @mentions and phrases), templates and reusable feedback phrases. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
+      'Find anything in the project by words, in brief: compositions, assets, reference videos, pictures, sounds and subtitles under media/, feedback (comments, findings and good / bad marks, by address, note, tags, @mentions and phrases), templates, reusable feedback phrases, lint and taste rules (rule), and earlier changes in the history (commit: by message, operation, the feedback it answered and what it was based on). Each hit is a ref (feedback:<id>, rule:<id>, commit:<id>, asset:<name>…) with a title and a one-line detail: pick the few that matter and open each with lookup, as a web search is followed by opening a page. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. No words lists everything of the kinds asked (newest change first). #word (or tag) keeps hits with that tag. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
     input: {
       type: 'object',
       required: ['q'],
@@ -1575,12 +1849,17 @@ export const OPERATIONS: Operation[] = [
           anyOf: [{ enum: [...SEARCH_KINDS] }, { type: 'array', items: { enum: [...SEARCH_KINDS] } }],
           description: 'One kind, or a list of kinds',
         },
+        tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
       },
     },
     positional: ['q'],
     run: async (ctx, i) => {
       const lib = new Library(ctx.project);
+      // #tag in the words, or tag: hits with that tag
+      const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
+      if (i.tag) tagged.push(String(i.tag).toLowerCase());
+      i.q = String(i.q).replace(/(?:^|\s)#\S+/gu, ' ');
       const verdictWords: Record<string, 'good' | 'bad'> = { good: 'good', bad: 'bad', 好: 'good', 不好: 'bad', 正例: 'good', 反例: 'bad' };
       const words = String(i.q).toLowerCase().split(/\s+/).filter(Boolean);
       const verdict = words.map((w) => verdictWords[w]).find(Boolean);
@@ -1603,7 +1882,10 @@ export const OPERATIONS: Operation[] = [
         verdict?: string;
         tags?: string[];
         scores?: Record<string, number>;
+        ref?: string;
       };
+      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
+      const want = (k: string) => !kinds || kinds.has(k);
       const all: Hit[] = [
         ...ctx.project.list('compositions').map((n) => {
           const d = ctx.project.get('compositions', n) as { meta?: { title?: string } };
@@ -1624,7 +1906,8 @@ export const OPERATIONS: Operation[] = [
           detail: `${r.duration} s · ${r.width}×${r.height}`,
         })),
         ...listMedia(ctx.project.dir).map((m) => ({ kind: 'media', id: m.path, title: m.name, address: m.path, detail: m.kind })),
-        ...lib.examples().map((e) => ({
+        // every piece of feedback: comments and findings as well as marks
+        ...lib.examples({ all: true }).map((e) => ({
           kind: 'example',
           id: e.id,
           title: e.note,
@@ -1644,7 +1927,33 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+        // rules and the history only when asked for, or for words: a bare palette query is about the project's things
+        ...(want('rule') && (kinds || terms.length || tagged.length)
+          ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
+          : []),
+        ...(want('commit') && (kinds || terms.length)
+          ? history
+              .commits(ctx.project)
+              .reverse()
+              .map((c) => ({
+                kind: 'commit',
+                id: c.id,
+                title: c.message,
+                address: `commit:${c.id}`,
+                detail: [c.at.slice(0, 16).replace('T', ' '), c.op, ...(c.feedback ?? []).map((f) => `feedback:${f}`), ...(c.basis ?? [])].join(' '),
+                tags: [c.author.kind, c.op],
+              }))
+          : []),
       ];
+      // the ref a hit is opened with (lookup) and named by on a change (basis)
+      const refOf = (h: Hit) =>
+        h.kind === 'example'
+          ? `feedback:${h.id}`
+          : h.kind === 'composition'
+            ? `composition:${h.id}`
+            : h.kind === 'reference' || h.kind === 'media'
+              ? `${h.kind}:${h.id}`
+              : h.address;
       const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? [])];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
@@ -1658,19 +1967,22 @@ export const OPERATIONS: Operation[] = [
           );
         return s || 1;
       };
-      const kinds = i.kind === undefined ? null : new Set<string>([i.kind].flat());
       const keyOf = (h: Hit) => `${h.kind}:${h.id}`;
+      const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const found = await matching(
         ctx.project.dir,
         all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
         terms,
       );
-      return all
-        .filter((h) => found.has(keyOf(h)))
-        .filter((h) => (!kinds || kinds.has(h.kind)) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
-        .map((h) => ({ ...h, score: score(h) }))
-        .sort((a, b) => b.score - a.score)
-        .slice(0, i.limit ?? 20);
+      return (
+        all
+          .filter((h) => found.has(keyOf(h)))
+          .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
+          // in brief: a title and one line, so a page of hits stays small; lookup has the rest
+          .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, i.limit ?? 20)
+      );
     },
   },
   {
@@ -1704,6 +2016,54 @@ export const OPERATIONS: Operation[] = [
       cfg.references = [...new Set([...(cfg.references ?? []), r.path])];
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
+      return r;
+    },
+  },
+  {
+    name: 'missing_references',
+    fr: 'FR1',
+    description:
+      'Linked videos (used where they are on disk, not copied) that are no longer there, moved or deleted, with the compositions whose video layers use each. Point the project at where one is now with relink_reference.',
+    input: { type: 'object', properties: {} },
+    run: (ctx) =>
+      (ctx.project.config.references ?? [])
+        .map((r) => path.resolve(ctx.project.dir, r))
+        .filter((f) => !fs.existsSync(f))
+        .map((f) => ({
+          path: f,
+          name: path.basename(f),
+          compositions: ctx.project.list('compositions').filter((n) => clipsOf(ctx.project.get('compositions', n) as Doc).includes(f)),
+        })),
+  },
+  {
+    name: 'relink_reference',
+    fr: 'FR1',
+    description:
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video layer that used from now use to. Returns the video as list_references does.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['from', 'to'],
+      properties: { from: { type: 'string', description: 'The old absolute path' }, to: { type: 'string', description: 'Where the video is now, absolute' } },
+    },
+    positional: ['from', 'to'],
+    run: async (ctx, i) => {
+      if (!path.isAbsolute(i.to)) throw new Error('to must be an absolute path');
+      const from = path.resolve(i.from);
+      if (!(ctx.project.config.references ?? []).some((r) => path.resolve(ctx.project.dir, r) === from)) throw new Error(`${i.from} is not a linked video`);
+      const r = (await registry.run('link_reference', { path: path.resolve(i.to) }, ctx)) as Reference;
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      cfg.references = (cfg.references as string[]).filter((x) => path.resolve(ctx.project.dir, x) !== from);
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.references = cfg.references;
+      for (const n of ctx.project.list('compositions'))
+        if (clipsOf(ctx.project.get('compositions', n) as Doc).includes(from))
+          mutateComposition(ctx, n, (d) => {
+            for (const sc of d.scenes ?? [])
+              for (const l of sc.layers ?? [])
+                if (l.type === 'video' && path.isAbsolute(String(l.props?.src)) && path.resolve(String(l.props!.src)) === from) l.props!.src = r.path;
+          });
       return r;
     },
   },
@@ -1755,14 +2115,18 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video, image, sound or subtitle file goes under media/ (a video then lists with list_references, the rest with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The file name, with its extension (default: the name in path)' },
         data: { type: 'string', description: 'The bytes, base64' },
-        path: { type: 'string', description: 'Or an absolute path on this computer to copy from (a file dropped on the Studio)' },
+        path: {
+          type: 'string',
+          description: 'Or an absolute path on this computer (a file dropped on the Studio): a video is linked where it is, anything else copied',
+        },
+        copy: { type: 'boolean', default: false, description: 'Copy a video given by path into media/ instead of linking it' },
         replace: { type: 'boolean', default: false },
       },
     },
@@ -1776,9 +2140,33 @@ export const OPERATIONS: Operation[] = [
       }
       const base = path.basename(i.name ?? i.path);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
+      const media = mediaKind(base);
+      // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
+      // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
+      // missing_references says so and relink_reference points the project at it again.
+      if (media === 'video' && i.path && !i.data && !i.copy) {
+        const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
+        return { kind: media, name: base, path: r.path };
+      }
+      // anything else on disk (or a video asked to be copied) is copied as it is, never read whole into memory (a
+      // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+      if (media && i.path && !i.data) {
+        const f = path.join(ctx.project.dir, 'media', base);
+        const rel = path.relative(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) {
+          if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
+          throw new Error(`${rel} exists already (replace=true to replace it)`);
+        }
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        const tmp = `${f}.part-${process.pid}`;
+        // beside the server, which keeps answering while a disk without clones copies gigabytes
+        await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
+        fs.renameSync(tmp, f);
+        return { kind: media, name: base, path: rel };
+      }
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
@@ -1787,7 +2175,6 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return path.relative(ctx.project.dir, f);
       };
-      const media = mediaKind(base);
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
@@ -2019,7 +2406,7 @@ export const OPERATIONS: Operation[] = [
     name: 'browse',
     fr: 'FR1',
     description:
-      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
+      'The project as a library you browse, like After Effects\' Project panel: the folders inside folder ("" is the top) with how much each holds, then compositions, assets, reference videos, linked codebases (the product\'s source; with kind code and q, the files and folders in them whose path matches), templates, skills (what /name asks the agent to do), rules (the rules lint applies: taste rules from TASTE.md and its style, with how many good and bad cases back each, and code rules from lint/<id>.ts) and judged examples filed there. kind narrows to some kinds; q (every word must match the name, title, note, tags or address) and tag search every folder below; deep=true lists everything below too. Each item says its folder, so one call can show a filtered view.',
     input: {
       type: 'object',
       properties: {
@@ -2163,6 +2550,30 @@ export const OPERATIONS: Operation[] = [
           detail: `技能 · ${k.source === 'project' ? '这个工程的' : 'MOGA 自带'}${k.description ? ' · ' + k.description : ''}`,
           folder: folderOf('skill', k.name),
           tags: [],
+        });
+      // the project's lint rules are 素材 too: code logic lint runs (TASTE.md rules:), each with the cases it came from
+      const taste = ctx.project.taste();
+      for (const r of taste.rules) {
+        const cs = r.cases ?? [];
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · ${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : '这个工程的'} · ${boundOf(r)}${r.because ? ' · ' + r.because : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: [r.severity, r.feature.split('.')[0]],
+          good: cs.filter((k) => k.verdict === 'good').length,
+          bad: cs.filter((k) => k.verdict === 'bad').length,
+        });
+      }
+      for (const r of describeRules(ctx.project))
+        rows.push({
+          kind: 'rule',
+          name: r.id,
+          title: r.id,
+          detail: `规则 · 代码 · lint/${r.id}.ts${r.description ? ' · ' + r.description : ''}`,
+          folder: folderOf('rule', r.id),
+          tags: ['code'],
         });
       for (const e of ex)
         rows.push({
@@ -2518,10 +2929,75 @@ export const OPERATIONS: Operation[] = [
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
   },
   {
+    name: 'list_agent_models',
+    fr: 'FR8',
+    description:
+      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
+      },
+    },
+    positional: ['q'],
+    run: async (_ctx, i) => {
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const only = (ms: { id: string; name?: string }[]) =>
+        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
+      const agents = (['claude', 'codex'] as const)
+        .filter((id) => !i.engine || i.engine === id)
+        .map(async (id) => {
+          const e = ENGINES[id];
+          const ok = e.available();
+          const base = { engine: id, label: e.label };
+          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
+          try {
+            const c = await e.catalog!();
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
+          } catch (err) {
+            return { ...base, ok: false, detail: (err as Error).message, models: [] };
+          }
+        });
+      const s = readProviders();
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
+        // a server on this computer that is not running has no models to offer
+        if (p.local && !r.live) return null;
+        const model = s.models[p.id] ?? p.models[0] ?? null;
+        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
+        return {
+          engine: 'api' as const,
+          provider: p.id,
+          label: p.label,
+          ok: !('error' in r),
+          detail: 'error' in r ? r.error : p.label,
+          billing: 'key' as const,
+          // the service the api engine answers with when a conversation names none
+          ...(s.active === p.id ? { active: true } : {}),
+          live: r.live,
+          model,
+          models: only(models),
+        };
+      });
+      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+    },
+  },
+  {
     name: 'list_providers',
     fr: 'FR8',
     description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, any OpenAI-compatible URL): each with whether a key is set (never the key), its model, its suggested models and where to get a key; and the active one.',
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key; and the active one. list_models gives every model a service offers.',
     input: { type: 'object', properties: {} },
     run: () => {
       const s = readProviders();
@@ -2531,7 +3007,10 @@ export const OPERATIONS: Operation[] = [
           id: p.id,
           label: p.label,
           keyUrl: p.keyUrl ?? null,
-          hasKey: !!(s.keys[p.id] ?? (p.id === 'opencode-go' && process.env.OPENCODE_GO_API_KEY)),
+          hasKey: hasKey(p, s),
+          keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
+          ...(p.local ? { local: true } : {}),
+          ...(p.env ? { env: p.env } : {}),
           model: s.models[p.id] ?? p.models[0] ?? null,
           models: p.models,
           ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
@@ -2558,14 +3037,39 @@ export const OPERATIONS: Operation[] = [
       const s = readProviders();
       const p = providerOf(i.provider)!;
       if (i.url !== undefined && p.id === 'custom') s.url = i.url;
-      const key = i.key?.trim() || s.keys[p.id] || (p.id === 'opencode-go' ? process.env.OPENCODE_GO_API_KEY : undefined);
-      const models = key ? await listModels(p, key, s) : p.models;
+      const key = i.key?.trim() || keyOf(p, s);
+      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
       if (i.key?.trim()) s.keys[p.id] = i.key.trim();
       if (i.model) s.models[p.id] = i.model;
       else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
       s.active = p.id;
       writeProviders(s);
       return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+    },
+  },
+  {
+    name: 'list_models',
+    fr: 'FR8',
+    description:
+      "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
+    input: {
+      type: 'object',
+      required: ['provider'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
+        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+      },
+    },
+    positional: ['provider', 'q'],
+    run: async (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      const r = await listModelInfo(p, i.key?.trim() || keyOf(p, s), i.url !== undefined && p.id === 'custom' ? { ...s, url: i.url } : s);
+      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
+      return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
     },
   },
   {
@@ -2583,6 +3087,78 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['period'],
     run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+  },
+  {
+    name: 'logs',
+    fr: 'FR11',
+    description:
+      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
+      },
+    },
+    positional: ['ref'],
+    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
+  },
+  {
+    name: 'export_logs',
+    fr: 'FR11',
+    description:
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        version: { type: 'string', description: "The app's version, as the app knows it" },
+        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => {
+      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
+      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+    },
+  },
+  {
+    name: 'analytics',
+    fr: 'FR12',
+    description:
+      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
+    input: { type: 'object', properties: {} },
+    run: () => analyticsStatus(),
+  },
+  {
+    name: 'set_analytics',
+    fr: 'FR12',
+    description:
+      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
+    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
+    positional: ['enabled'],
+    run: (_ctx, i) => setAnalytics(i.enabled),
+  },
+  {
+    name: 'track',
+    fr: 'FR12',
+    description:
+      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
+    input: {
+      type: 'object',
+      required: ['event'],
+      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
+    },
+    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
   },
   {
     name: 'list_prices',
@@ -2643,8 +3219,13 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) => ctx.chats.create(i.engine || (ENGINES.api.available().ok ? 'api' : 'deepseek'), i.composition, i.title),
+    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    run: (ctx, i) =>
+      ctx.chats.create(
+        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        i.composition,
+        i.title,
+      ),
   },
   {
     name: 'chat_send',
@@ -2660,6 +3241,8 @@ export const OPERATIONS: Operation[] = [
         text: { type: 'string' },
         skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
         engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
         refs: {
           type: 'array',
           items: {
@@ -2667,7 +3250,22 @@ export const OPERATIONS: Operation[] = [
             required: ['kind', 'id'],
             properties: {
               kind: {
-                enum: ['composition', 'scene', 'track', 'layer', 'asset', 'example', 'template', 'note', 'reference', 'media', 'codebase', 'code', 'site'],
+                enum: [
+                  'composition',
+                  'scene',
+                  'track',
+                  'layer',
+                  'asset',
+                  'example',
+                  'template',
+                  'note',
+                  'reference',
+                  'media',
+                  'codebase',
+                  'code',
+                  'site',
+                  'rule',
+                ],
               },
               id: { type: 'string' },
               scene: { type: 'string' },
@@ -3467,8 +4065,34 @@ export const OPERATIONS: Operation[] = [
     positional: ['from', 'to'],
     run: (ctx, i) => {
       const r = stretch(ctx, i);
-      return review.changes(ctx.project, r.from, r.to);
+      const c = review.changes(ctx.project, r.from, r.to);
+      // what the change was based on, in brief: a title and a line for each ref, and which elements it shaped
+      if (!c.basis) return c;
+      const said = refs.describeAll(
+        ctx,
+        c.basis.map((b) => b.ref),
+      );
+      return { ...c, basis: c.basis.map((b, k) => ({ ...said[k]!, units: b.units, commits: b.commits })) };
     },
+  },
+  {
+    name: 'lookup',
+    fr: 'FR1',
+    description:
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+    input: {
+      type: 'object',
+      required: ['ref'],
+      properties: {
+        ref: {
+          anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
+          description:
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<path>, skill:<name>',
+        },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => (Array.isArray(i.ref) ? i.ref.map((r: string) => refs.open(ctx, r)) : refs.open(ctx, i.ref)),
   },
   {
     name: 'pending_changes',
@@ -3631,7 +4255,18 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
+export const ANY_PROJECT = new Set([
+  'list_projects',
+  'open_project',
+  'new_project',
+  'indexed_folders',
+  'index_folder',
+  'logs',
+  'export_logs',
+  'analytics',
+  'set_analytics',
+  'track',
+]);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
@@ -3645,6 +4280,14 @@ for (const o of OPERATIONS)
       items: { type: 'string' },
       description:
         'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
+    };
+    // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
+    o.input.properties.basis = {
+      type: 'array',
+      items: { type: 'string' },
+      maxItems: 12,
+      description:
+        'What you read and followed to make this change, as refs from search or lookup: rule:<lint or taste rule>, taste, feedback:<id> (earlier feedback this follows; what it answers goes in feedback), commit:<id> (an earlier change it builds on), asset:, template:, skill:… The person sees them under the change, so they know why it is this way. Name only what shaped it.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
@@ -3667,16 +4310,57 @@ function commitOf(ctx: Context, op: string, i: In) {
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
+    ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
   };
 }
 
 const ajv = new Ajv({ allErrors: true, useDefaults: true, strict: false });
 for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 
+// the operations that edit an asset or a composition, after which the target is linted (data rules only)
+const LINT_AFTER = new Set([
+  'put_asset',
+  'put_composition',
+  'new_composition',
+  'set_format',
+  'nest_composition',
+  'patch_composition',
+  'move_track',
+  'set_props',
+  'set_keyframe',
+  'set_motion',
+  'stagger_layers',
+]);
+
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
-  async run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+  /** Runs an operation as one step of the log (FR11): which surface it came through, the turn it works for, how long
+   * it took, and on failure the error with a reference the person sees (error.ref). */
+  run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    const parent = currentScope().call;
+    const scope = {
+      call: newCallId(),
+      ...(parent ? { parent } : {}),
+      ...(ctx.surface ? { surface: ctx.surface } : {}),
+      ...(ctx.by ? { chat: ctx.by.chat, turn: ctx.by.message } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+    };
+    return withScope(scope, async () => {
+      const t0 = performance.now();
+      const mutates = !!OPS[name]?.mutates;
+      try {
+        const r = await registry.runOp(name, input, ctx);
+        // a change is a step a person would look for; a read is kept only in memory, for an export
+        log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
+        return r;
+      } catch (e) {
+        logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });
+        throw e;
+      }
+    });
+  },
+  async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
@@ -3695,6 +4379,15 @@ export const registry = {
       });
       if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
     }
+    // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
+    if (who.basis) {
+      const missing = refs.missing(ctx, who.basis);
+      if (missing.length) throw new Error(`nothing at ref "${missing.join('", "')}" (search finds refs; lookup opens one)`);
+      // the feedback it answers already shows beside it: the basis is what else it followed
+      const answers = new Set((who.feedback ?? []).map((id) => `feedback:${id}`));
+      who.basis = [...new Set(who.basis.map((r) => refs.describe(ctx, r).ref))].filter((r) => !answers.has(r));
+      if (!who.basis.length) delete who.basis;
+    }
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
@@ -3702,6 +4395,21 @@ export const registry = {
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
+    }
+    // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
+    // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
+    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+      const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
+      const there =
+        'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);
+      if (there)
+        try {
+          const r = await lint(ctx, { ...tg, render: false });
+          const worst = r.issues.filter((x) => x.severity !== 'review').slice(0, 12);
+          result = { ...result, lint: { errors: r.errors, warnings: r.warnings, reviews: r.reviews, issues: worst } };
+        } catch {
+          // a check that cannot run says nothing here; lint says why
+        }
     }
     if (op.mutates && ctx.onChange) ctx.onChange({ op: name, input: i });
     return result;

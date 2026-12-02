@@ -1,7 +1,7 @@
 // M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter. A chip never
 // grows past the line it is in: in a wrapping row a long one takes a line of its own, and its label wraps inside it
 // (plain wrapping: a line clamp makes the browser measure the label a little narrow, so a chip that fits wraps).
-import { Text, View } from 'nsh';
+import { Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
@@ -83,6 +83,16 @@ export function Chip(props: {
   ) : (
     <View ref={spot(props.testID)} testID={props.testID} class="max-w-full min-w-0">
       {body}
+    </View>
+  );
+}
+
+/** Chips that choose one thing between them (a mode, a look), held together on one tonal block as a button group:
+ * one group per choice, so choices sit apart. The chips keep their own on and off. */
+export function ChipGroup(props: { children: JSX.Element | JSX.Element[]; testID?: string }) {
+  return (
+    <View class="flex-row flex-wrap items-center gap-(--space-1) self-start rounded-(--radius) bg-surface-container-high p-(--space-1)" testID={props.testID}>
+      {props.children}
     </View>
   );
 }

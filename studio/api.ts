@@ -1,5 +1,6 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { computed, signal, Storage } from 'nsh';
+import { note, noteError } from './log';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin.
@@ -17,10 +18,20 @@ export const projectId = signal('');
 export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {
-  const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-  const body = (await r.json()) as { ok: boolean; result: T; error?: string };
-  if (!body.ok) throw new Error(body.error);
-  return body.result;
+  const t0 = Date.now();
+  try {
+    const r = await fetch(`${base()}/api/ops/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+    const body = (await r.json()) as { ok: boolean; result: T; error?: string; ref?: string };
+    if (!body.ok) throw Object.assign(new Error(body.error), body.ref ? { ref: body.ref } : {});
+    // the export carries the Studio's own log: it would only repeat itself
+    if (name !== 'export_logs') note('debug', `studio.op.${name}`, { ok: true, ms: Date.now() - t0 });
+    return body.result;
+  } catch (e) {
+    // MOGA logged its own failure (the error has its reference); the Studio notes that it met it, and a request that
+    // never reached MOGA (the server is down, the network failed) gets a reference here
+    noteError(`studio.op.${name}`, e, { ms: Date.now() - t0 });
+    throw e;
+  }
 }
 
 // ---- what the operations return (see ops/registry.ts)
@@ -133,7 +144,7 @@ export type Lint = {
   issues: { rule: string; severity: string; message: string; scene?: string; layer?: string }[];
 };
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -160,6 +171,7 @@ export type Message = {
   skill?: string;
   engine?: string;
   model?: string;
+  provider?: string;
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
@@ -169,6 +181,8 @@ export type Message = {
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error's reference in the log (Settings › Diagnostics, `moga logs <ref>`). */
+  ref?: string;
   /** The version the project was at when this reply started. */
   checkpoint?: string;
 };
@@ -227,7 +241,25 @@ export type Attempt = {
   /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
   fixed?: boolean;
 };
-export type Changes = { from: string; to: string; units: Unit[] };
+export type Changes = { from: string; to: string; units: Unit[]; basis?: Basis[] };
+/**
+ * What a change was based on, as the agent named it (`basis` on its operations): a rule, the taste, a piece of
+ * feedback, an earlier change… (ops/refs.ts), in brief, with the elements it shaped and the commits that named it.
+ */
+export type Basis = {
+  ref: string;
+  kind: 'rule' | 'taste' | 'feedback' | 'commit' | 'composition' | 'asset' | 'template' | 'phrase' | 'reference' | 'media' | 'skill';
+  id: string;
+  title: string;
+  summary?: string;
+  tags?: string[];
+  /** It is not there any more (a deleted asset). */
+  gone?: true;
+  units: string[];
+  commits: string[];
+};
+/** A ref in full (lookup): its brief, and what it holds. */
+export type RefDetail = Omit<Basis, 'units' | 'commits'> & { detail: Record<string, unknown> | undefined };
 /** One agent's run of changes that waits for a look: a reply in a conversation here, or an agent outside (MCP, CLI). */
 export type Batch = {
   from: string;
@@ -242,7 +274,7 @@ export type Batch = {
   pending: Unit[];
 };
 export type Diff = { from: string; to: string; files: { path: string; status: 'added' | 'removed' | 'changed'; changes: FieldChange[] }[] };
-export type Chat = { id: string; title: string; engine: EngineId; composition?: string; messages: Message[] };
+export type Chat = { id: string; title: string; engine: EngineId; model?: string; provider?: string; composition?: string; messages: Message[] };
 export type ChatSummary = {
   id: string;
   title: string;
@@ -254,6 +286,24 @@ export type ChatSummary = {
 };
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type Engine = { id: EngineId; label: string; ok: boolean; detail: string };
+/** A model to answer with, picked in the composer: the engine's own (Claude Code's, Codex's) or a service's (api). */
+export type Pick = { model?: string; provider?: string };
+export type AgentModel = { id: string; name?: string; isDefault?: boolean };
+/** Who serves a set of models (list_agent_models): Claude Code or Codex on its login (a subscription or a key), or a
+ * model service on its key. */
+export type ModelGroup = {
+  engine: EngineId;
+  provider?: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+  billing?: 'subscription' | 'key';
+  plan?: string;
+  model?: string | null;
+  /** The service the api engine answers with when a conversation names none. */
+  active?: boolean;
+  models: AgentModel[];
+};
 export type Skill = { name: string; description: string };
 
 export type ProjectEntry = { id: string; dir: string; name: string; openedAt: string; missing?: boolean; found?: string };

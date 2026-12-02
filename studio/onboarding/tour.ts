@@ -105,7 +105,7 @@ export const beginnerTour: { id: string; title: string; steps: TourStep[] } = {
       id: 'quote',
       target: 'id:card-quote',
       title: '发给 AI',
-      body: '点「引用」，把它带进对话。',
+      body: '点「引用到对话」，把它带进对话。',
       action: 'press',
       waitFor: 'id:composer-box',
       hold: 1500,

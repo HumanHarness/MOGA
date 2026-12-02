@@ -12,6 +12,7 @@ import { ANY_PROJECT, registry, OPS } from '../ops/registry.ts';
 import { createContext, type Context } from '../ops/context.ts';
 import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
+import { logError, type LoggedError } from '../core/log.ts';
 
 type Content = { type: 'text'; text: string } | { type: 'image'; mimeType: string; data: string };
 
@@ -79,7 +80,7 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
       }
       return { content };
     } catch (e) {
-      return { isError: true, content: [{ type: 'text', text: (e as Error).message }] };
+      return { isError: true, content: [{ type: 'text', text: `${(e as Error).message} [${(e as LoggedError).ref ?? logError(`op.${name}`, e)}]` }] };
     }
   });
   return { server, current: () => ctx };

@@ -89,7 +89,7 @@ const quality = signal<'final' | 'draft'>('final');
 type Codec = 'h264' | 'h265';
 type Enc = { codec: Codec; rate: 'crf' | 'bitrate'; crf: number; mbps: number; preset: string; keyframe: number; audio: number };
 const DEFAULTS: Record<'final' | 'draft', Enc> = {
-  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'medium', keyframe: 2, audio: 192 },
+  final: { codec: 'h264', rate: 'crf', crf: 18, mbps: 8, preset: 'veryfast', keyframe: 2, audio: 192 },
   draft: { codec: 'h264', rate: 'crf', crf: 26, mbps: 3, preset: 'ultrafast', keyframe: 2, audio: 128 },
 };
 const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
@@ -121,7 +121,7 @@ const encodeInput = () => {
   };
 };
 const codecName = (c: Codec) => (c === 'h265' ? 'H.265' : 'H.264');
-/** The encoding in a line: H.264 · CRF 18 · medium · 关键帧 2 秒 · 声音 192 kbps. */
+/** The encoding in a line: H.264 · CRF 18 · veryfast · 关键帧 2 秒 · 声音 192 kbps. */
 const encLine = (e: Enc) =>
   [
     codecName(e.codec),
@@ -447,7 +447,7 @@ function Advanced(props: { label: string; note: string }) {
           <Picker
             label={tr('export.preset')}
             value={enc().preset}
-            items={PRESETS.map((p) => ({ value: p, title: p === 'medium' ? `${p} · ${tr('export.preset_default')}` : p }))}
+            items={PRESETS.map((p) => ({ value: p, title: p === DEFAULTS.final.preset ? `${p} · ${tr('export.preset_default')}` : p }))}
             onChange={(p) => setEnc({ preset: p })}
             outlined
             testID="export-preset"

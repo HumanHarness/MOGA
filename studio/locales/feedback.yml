@@ -1,6 +1,13 @@
-# The Studio's words for feedback, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for feedback, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 feedback.fix_this:
   en: 'Fix it as this feedback says'
   zh: '按这条反馈改'
+  zh-Hant: '按這條反饋改'
+  ja: 'このフィードバックどおりに直す'
+  ko: '이 피드백대로 고치기'
+  es: 'Arreglarlo como dice este comentario'
+  de: 'So beheben, wie dieses Feedback sagt'
+  fr: 'Corriger comme le dit cet avis'
+  pt: 'Corrigir como este feedback diz'

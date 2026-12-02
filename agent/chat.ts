@@ -14,8 +14,10 @@ import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
 import { getSite, siteTokens } from '../ops/sites.ts';
+import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
+import { log, logError, withScope } from '../core/log.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -47,7 +49,7 @@ const exampleAttrs = (e: Example) =>
     .join(' ');
 /** Something the person @-mentioned, or (focus) the tab they had open when they wrote. */
 export type Ref = {
-  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site';
+  kind: 'composition' | 'scene' | 'track' | 'layer' | 'asset' | 'example' | 'template' | 'note' | 'reference' | 'media' | 'codebase' | 'code' | 'site' | 'rule';
   /** A codebase by its name; a code file as "<codebase>/<path>"; a site by its name. */
   id: string;
   scene?: string;
@@ -72,6 +74,8 @@ export type Message = {
   skill?: string;
   engine?: EngineId;
   model?: string;
+  /** The api engine's model service that answered (OpenRouter, OpenCode Go …). */
+  provider?: string;
   tools?: ToolCall[];
   /** What the model thought, each at the length of the text and the number of tools that came before it. */
   thinking?: { text: string; at: number; tools: number }[];
@@ -81,10 +85,26 @@ export type Message = {
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error's reference in the log (logs <ref>), shown beside it. */
+  ref?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
   checkpoint?: string;
 };
-export type Chat = { id: string; title: string; engine: EngineId; composition?: string; session?: string; createdAt: string; messages: Message[] };
+/** A conversation, and who answers in it: an engine, the model it answers with (the engine's default without one), and
+ * for the api engine the model service (the one Settings made active without one). */
+export type Chat = {
+  id: string;
+  title: string;
+  engine: EngineId;
+  model?: string;
+  provider?: string;
+  composition?: string;
+  session?: string;
+  createdAt: string;
+  messages: Message[];
+};
+/** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
+export type Target = { engine: EngineId; model?: string; provider?: string };
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
 
 const ID = /^c[a-z0-9]{4,24}$/;
@@ -146,8 +166,18 @@ export class Chats {
     fs.writeFileSync(this.file(c.id), JSON.stringify(c, null, 2) + '\n');
     return c;
   }
-  create(engine: EngineId, composition?: string, title?: string): Chat {
-    return this.save({ id: newId('c'), title: title || '新对话', engine, ...(composition ? { composition } : {}), createdAt: now(), messages: [] });
+  create(to: EngineId | Target, composition?: string, title?: string): Chat {
+    const t = typeof to === 'string' ? { engine: to } : to;
+    return this.save({
+      id: newId('c'),
+      title: title || '新对话',
+      engine: t.engine,
+      ...(t.model ? { model: t.model } : {}),
+      ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
+      ...(composition ? { composition } : {}),
+      createdAt: now(),
+      messages: [],
+    });
   }
   rename(id: string, title: string): Chat {
     const c = this.get(id);
@@ -273,6 +303,20 @@ export class Chats {
   <buttons>${esc(st.buttons.join(' | '))}</buttons>
 </${tag}>`;
       }
+      if (r.kind === 'rule') {
+        // a lint rule of the project's taste: what it measures and bounds, why, and the cases it must keep telling apart
+        const taste = this.project.taste();
+        const x = taste.rules.find((k) => k.id === r.id);
+        if (x)
+          return `<${tag} kind="rule" id="${x.id}" from="${taste.ruleFrom[x.id] === 'style' ? `style ${taste.style.name}` : 'TASTE.md'}" lint="taste/${x.id}" severity="${x.severity}" bound="${esc(boundOf(x))}">${x.because ? `\n  <because>${x.because}</because>` : ''}${(
+            x.cases ?? []
+          )
+            .map((k) => `\n  <case id="${esc(k.id)}" verdict="${k.verdict}" value="${esc(String(k.value))}"/>`)
+            .join('')}\n</${tag}>`;
+        const code = describeRules(this.project).find((k) => k.id === r.id);
+        if (code)
+          return `<${tag} kind="rule" id="${code.id}" from="lint/${code.id}.ts" lint="project/${code.id}" path="${esc(code.file)}">${code.description}</${tag}>`;
+      }
       if (r.kind === 'media') return `<${tag} kind="media" path="${esc(r.id)}" type="${mediaKind(r.id) ?? ''}"/>`;
       if (r.kind === 'note' && r.composition) {
         const n = notesOf(this.project, r.composition).find((x) => x.id === r.id);
@@ -294,10 +338,11 @@ export class Chats {
 
   system(c: Chat): string {
     return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then build the promo in its style: its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object), and carry its type, corners and the feel of its components into the assets; its own words and logo stay out unless it is the person's product.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to take the look from: open its pictures (and the site itself if you can browse), then build the promo in its style: its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object), and carry its type, corners and the feel of its components into the assets; its own words and logo stay out unless it is the person's product. A <mention kind="rule"> is one of the project's lint rules (taste/<id>): the feature it measures and its bound, why, and the good and bad cases it must keep telling apart; to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is a rule written as code: read it with get_lint_rule and change it with put_lint_rule.
 ${this.codeNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
-When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When a change answers feedback (a note or mark the person pointed at, or one in the trail), name it: pass feedback: [its id] on every operation that makes that change, so the person sees which feedback each change is for; when they keep the change it joins the feedback's record and they mark the feedback resolved once it is fully fixed (a kept change can be partial; if it stays open, it is not done yet), and when they take it back it opens again with their reason. Do not resolve feedback yourself. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
+Vague feedback on a look ("颜色有点土", "感觉廉价", "太挤了") is not the end of it: most of it can be measured. Run list_features with their words (and the composition) to see which colour or layout features the words point at and their values now; ask the person which one they mean in plain words (too grey? too dark? the hue?), offering the two or three likeliest; then make two or three variants that change only that feature (copies of the composition, as list_features says how), let them compare, and record the choice with pick_variant. After a few picks run distill and offer its top proposal as a rule in their words, with its number ("彩度不低于 0.11"); write it with accept_rule only when they agree. When a standard needs more than one bound on one feature (a share of the frame in a colour, a relation between layers or scenes, something measured on the painted pixels), write it as code with put_lint_rule: it then runs on every lint like the built-in rules, and every edit of an asset or composition answers with what lint finds (lint in the result). Taste that nothing measurable captures stays a note.
+When the person says something is good or bad, record it with mark_example (scope and region exactly as they pointed) before changing anything: bad examples are regression cases the rules and review check from then on; good ones can be promoted to assets and templates. Before changing a composition, read its trail: every note is a thread of what the person said, what each earlier fix changed and whether they accepted it. Build on that, one step forward at a time: do not undo an accepted fix or bring back what they moved away from on your own (a change that does gets a reminder in its result). When they ask for an older value or version, do it: set it, or restore. When a change answers feedback (a note or mark the person pointed at, or one in the trail), name it: pass feedback: [its id] on every operation that makes that change, so the person sees which feedback each change is for; when they keep the change it joins the feedback's record and they mark the feedback resolved once it is fully fixed (a kept change can be partial; if it stays open, it is not done yet), and when they take it back it opens again with their reason. Do not resolve feedback yourself. Say what each change is based on: before changing something, find what applies with search (feedback, lint and taste rules, earlier changes in the history: kind, words or #tag; hits are refs with one line each) and open only the few that matter with lookup; then pass basis: [the refs you followed] on the change (rule:…, feedback:…, commit:…, taste), so the person sees under the change what you read to make it this way. Name only what shaped the change, not everything you looked at. Every change you make is kept in history (diff, restore). After a change, run lint and look at the frame you changed (still). Reply in the person's language, briefly: what you changed, and at which moment.`;
   }
 
   /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
@@ -308,17 +353,27 @@ When the person says something is good or bad, record it with mark_example (scop
     quotes?: Quote[];
     skill?: string;
     engine?: EngineId;
+    /** The model to answer with from here on; with engine, that engine's (none: its default). */
+    model?: string;
+    /** The api engine's model service to answer with from here on. */
+    provider?: string;
     background?: boolean;
   }): Promise<{ chat: Chat; reply: Message }> {
     const c = this.get(i.chat);
     if (this.running.has(c.id)) throw new Error('the agent is still answering in this chat; wait, or stop it');
-    if (i.engine && i.engine !== c.engine) {
-      // a new engine cannot resume another engine's session
-      c.engine = i.engine;
+    // a model service named alone is the api engine's
+    const to = i.engine ?? (i.provider ? 'api' : undefined);
+    if (to && to !== c.engine) {
+      // a new engine cannot resume another engine's session, nor answer with the last one's model
+      c.engine = to;
       delete c.session;
+      delete c.model;
+      delete c.provider;
     }
+    if (i.model) c.model = i.model;
+    if (i.provider && c.engine === 'api') c.provider = i.provider;
     const engine = ENGINES[c.engine];
-    const ok = engine.available();
+    const ok = engine.available(c.provider);
     if (!ok.ok) throw new Error(`${engine.label} is not available: ${ok.detail}`);
     const user: Message = {
       id: newId('m'),
@@ -345,6 +400,8 @@ When the person says something is good or bad, record it with mark_example (scop
       text: '',
       at: now(),
       engine: c.engine,
+      ...(c.model ? { model: c.model } : {}),
+      ...(c.provider ? { provider: c.provider } : {}),
       tools: [],
       status: 'running',
       checkpoint: versions.checkpoint(this.project),
@@ -363,64 +420,86 @@ When the person says something is good or bad, record it with mark_example (scop
       last = Date.now();
       this.save(c);
     };
-    const run = engine
-      .turn(
-        {
-          system: this.system(c),
-          prompt: history ? `${history}\n\n${prompt}` : prompt,
-          session: c.session,
-          conversation: c.id,
-          turn: reply.id,
-          projectDir: this.project.dir,
-          dirs: codebases(this.project.config).map((x) => x.path),
-          repo: this.repo,
-          signal: abort.signal,
-          ask: (a) =>
-            new Promise<boolean>((answer) => {
-              const id = newId('q');
-              this.asks.set(id, { chat: c.id, reply, answer });
-              reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
-              abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
-              live.events.push({ kind: 'ask', ask: { id, ...a } });
-              tell();
-              flush(true);
-            }),
-        },
-        (e) => {
-          // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
-          if (e.kind === 'usage') {
-            const u = reply.usage ?? {};
-            reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
-            return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+    // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
+    const scope = { chat: c.id, turn: reply.id };
+    log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
+    const run = withScope(scope, () =>
+      engine
+        .turn(
+          {
+            system: this.system(c),
+            prompt: history ? `${history}\n\n${prompt}` : prompt,
+            session: c.session,
+            conversation: c.id,
+            turn: reply.id,
+            projectDir: this.project.dir,
+            dirs: codebases(this.project.config).map((x) => x.path),
+            repo: this.repo,
+            signal: abort.signal,
+            ...(c.model ? { model: c.model } : {}),
+            ...(c.provider ? { provider: c.provider } : {}),
+            ask: (a) =>
+              new Promise<boolean>((answer) => {
+                const id = newId('q');
+                this.asks.set(id, { chat: c.id, reply, answer });
+                reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
+                abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
+                log('info', 'agent.ask', { ...scope, data: { ask: id, tool: a.tool, title: a.title } });
+                live.events.push({ kind: 'ask', ask: { id, ...a } });
+                tell();
+                flush(true);
+              }),
+          },
+          (e) => {
+            // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
+            if (e.kind === 'usage') {
+              const u = reply.usage ?? {};
+              reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
+              return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+            }
+            if (e.kind === 'tool')
+              log(e.call.ok === false ? 'warn' : 'info', 'agent.tool', { ...scope, ok: e.call.ok !== false, data: { tool: e.call.name, input: e.call.input } });
+            if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
+            else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
+            else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
+            live.events.push(e);
+            tell();
+            flush();
+          },
+        )
+        .then((r: TurnResult) => {
+          reply.text = r.text || reply.text;
+          // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
+          reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
+          reply.status = 'done';
+          reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
+          if (r.model) reply.model = r.model;
+          if (r.session) c.session = r.session;
+          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
+        })
+        .catch((e: Error) => {
+          reply.status = 'error';
+          reply.error = e.message;
+          reply.ref = logError('agent.turn_end', e, {
+            ...scope,
+            ms: Date.now() - Date.parse(reply.at),
+            data: { engine: c.engine, tools: reply.tools?.length ?? 0 },
+          });
+        })
+        .finally(() => {
+          // files the agent changed with its own tools after its last MOGA operation are this turn's change too
+          try {
+            versions.settle(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } });
+          } catch {
+            // history that cannot be written does not end the turn badly; the next change records it
           }
-          if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
-          else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
-          else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
-          live.events.push(e);
+          this.running.delete(c.id);
+          flush(true);
+          live.end = reply;
           tell();
-          flush();
-        },
-      )
-      .then((r: TurnResult) => {
-        reply.text = r.text || reply.text;
-        // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
-        reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
-        reply.status = 'done';
-        reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
-        if (r.model) reply.model = r.model;
-        if (r.session) c.session = r.session;
-      })
-      .catch((e: Error) => {
-        reply.status = 'error';
-        reply.error = e.message;
-      })
-      .finally(() => {
-        this.running.delete(c.id);
-        flush(true);
-        live.end = reply;
-        tell();
-        if (this.live.get(c.id) === live) this.live.delete(c.id);
-      });
+          if (this.live.get(c.id) === live) this.live.delete(c.id);
+        }),
+    );
     if (!i.background) await run;
     return { chat: c, reply };
   }
@@ -487,6 +566,7 @@ When the person says something is good or bad, record it with mark_example (scop
     this.asks.delete(id);
     q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow } : x));
     q.answer(allow);
+    log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow } });
     const live = this.live.get(chat);
     if (live) {
       live.events.push({ kind: 'answered', id, allow });

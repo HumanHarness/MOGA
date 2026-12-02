@@ -106,7 +106,15 @@
       "fr": "Show any moment of a video, the same way every time.",
       "dp": "DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it.",
       "level": 2,
-      "modules": ["runtime/stage.html", "runtime/runtime.ts", "runtime/footage.ts", "runtime/protocol.ts", "runtime/host.ts", "ops/stage-server.ts"],
+      "modules": [
+        "runtime/stage.html",
+        "runtime/runtime.ts",
+        "runtime/footage.ts",
+        "runtime/diag.ts",
+        "runtime/protocol.ts",
+        "runtime/host.ts",
+        "ops/stage-server.ts"
+      ],
       "dependsOn": ["DP1"]
     },
     {
@@ -114,13 +122,13 @@
       "fr": "Find craft problems before a person looks.",
       "dp": "DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint.",
       "level": 3,
-      "modules": ["core/lint.ts", "runtime/inspect.ts", "core/taste-rules.ts"],
+      "modules": ["core/lint.ts", "runtime/inspect.ts", "core/taste-rules.ts", "core/design-features.ts"],
       "dependsOn": ["DP1", "DP2"],
       "children": [
         {
           "id": "FR3.1",
           "fr": "Learn what a person wants from what they keep and what they reject.",
-          "dp": "DP3.1 Taste rules: good and bad notes measured as features of their layer or scene, bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from."
+          "dp": "DP3.1 Taste rules: good and bad notes measured as features of their layer or scene (motion, text, and colour and layout read from the document), bounds that separate them proposed as rules, accepted rules kept in TASTE.md and checked against the cases they came from."
         }
       ]
     },
@@ -147,9 +155,9 @@
     {
       "id": "FR5",
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
-      "dp": "DP5 Verification: rules over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
+      "dp": "DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
       "level": 5,
-      "modules": ["ops/verify.ts", "ops/judge.ts", "ops/compare.ts"],
+      "modules": ["ops/verify.ts", "ops/judge.ts", "ops/compare.ts", "ops/code-rules.ts"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP10"],
       "children": [
         {
@@ -175,7 +183,7 @@
       "dp": "DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server.",
       "level": 5,
       "modules": ["agent/", "skills/"],
-      "dependsOn": ["DP1", "DP10"]
+      "dependsOn": ["DP1", "DP10", "DP11"]
     },
     {
       "id": "FR10",
@@ -186,12 +194,35 @@
       "dependsOn": ["DP1"]
     },
     {
+      "id": "FR11",
+      "fr": "Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.",
+      "dp": "DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out.",
+      "level": 2,
+      "modules": ["core/log.ts", "ops/log-store.ts"],
+      "dependsOn": ["DP1"]
+    },
+    {
+      "id": "FR12",
+      "fr": "Learn which parts people use and where they get stuck, only from people who agreed.",
+      "dp": "DP12 Usage analytics: a fixed list of events, each with the names and numbers it may carry (never words a person wrote, a file or a project), derived from the event log and a few the app reports itself; sent anonymously, only after the person said yes once, the answer kept in the MOGA home for every process.",
+      "level": 3,
+      "modules": ["ops/analytics.ts"],
+      "dependsOn": ["DP1", "DP11"]
+    },
+    {
       "id": "FR6",
       "fr": "Let any actor perform every action through one contract.",
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
-      "modules": ["ops/registry.ts", "ops/context.ts", "cli/", "mcp/", "server/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10"]
+      "modules": ["ops/registry.ts", "ops/context.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12"],
+      "children": [
+        {
+          "id": "FR6.1",
+          "fr": "Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.",
+          "dp": "DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review."
+        }
+      ]
     },
     {
       "id": "FR7",
@@ -207,7 +238,7 @@
       "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach.",
       "level": 8,
       "modules": ["web/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP6", "DP7", "DP8"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP6", "DP7", "DP8", "DP11", "DP12"]
     }
   ],
   "tooling": {

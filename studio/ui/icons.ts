@@ -10,6 +10,7 @@ import folderInput from '../icons/folder-input.svg';
 import folderCode from '../icons/folder-code.svg';
 import fileCode from '../icons/file-code.svg';
 import globe from '../icons/globe.svg';
+import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
@@ -82,6 +83,8 @@ import server from '../icons/server.svg';
 import slidersHorizontal from '../icons/sliders-horizontal.svg';
 import panelsTopLeft from '../icons/panels-top-left.svg';
 import download from '../icons/download.svg';
+import info from '../icons/info.svg';
+import externalLink from '../icons/external-link.svg';
 
 export const ICONS = {
   'message-square': messageSquare,
@@ -95,6 +98,7 @@ export const ICONS = {
   'folder-code': folderCode,
   'file-code': fileCode,
   globe: globe,
+  ruler: ruler,
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
@@ -167,5 +171,7 @@ export const ICONS = {
   'sliders-horizontal': slidersHorizontal,
   'panels-top-left': panelsTopLeft,
   download: download,
+  info: info,
+  'external-link': externalLink,
 };
 export type IconName = keyof typeof ICONS;

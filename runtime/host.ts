@@ -21,6 +21,7 @@
 //                                                            again); hidden layers stay hidden either way
 // Answers go through window.nsh.postMessage (NSH's web view) or, in a plain iframe, to the parent window.
 import './protocol.ts';
+import * as diag from './diag.ts';
 
 type Msg = {
   type: string;
@@ -117,10 +118,11 @@ async function loadReference(ref: string, src?: string, seq?: number) {
 
 // Scrubbing sends a frame per pointer move. Like WeftCut's scrub coalescer, only the latest time counts: the stage
 // draws it once on the next animation frame, and a video seeks again only after the seek in flight has landed.
+// It paints with decoded frames at once, without waiting for stills (protocol.ts scrub).
 let drawing = false;
 function draw() {
   drawing = false;
-  window.renderFrame(t);
+  window.MOGA.scrub(t);
   applySolo();
 }
 function drawSoon() {
@@ -184,7 +186,7 @@ async function handle(m: Msg) {
       if (at === null) return reply({ type: 'ended' });
       t = at;
       applySolo();
-      reply({ type: 'time', t: at });
+      diag.span('host.time', () => reply({ type: 'time', t: at }));
     });
   } else if (m.type === 'pause') {
     t = window.MOGA.pause();

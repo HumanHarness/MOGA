@@ -2,7 +2,7 @@
 // version since (desktop and web alike); Settings › 通用 › 更新日志 opens the whole list, and both link to the
 // website's /changelog (an anchor per version, #v0.1.0). Each change is written in Chinese and English; the Studio's
 // language picks one. The versions are studio/changelog.json; the running version is studio/nsh.json's.
-import { locale, openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
+import { openUrl, Scroll, signal, Storage, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
@@ -11,14 +11,15 @@ import { dialogBox } from '../ui/dialog';
 import app from '../nsh.json';
 import log from '../changelog.json';
 import { splashDone } from './splash';
-import { releasesSince, whatsNew, type Release } from '../changelog';
+import { releasesSince, whatsNew, type Release, type Text as Words } from '../changelog';
+import { uiLocale } from '../store';
 
 export const VERSION: string = app.version;
 export const CHANGELOG_URL = 'https://trymoga.app/changelog';
-/** The changelog's language: Chinese when the Studio speaks it, English otherwise. */
-const lang = (): 'zh' | 'en' => (locale().toLowerCase().startsWith('zh') ? 'zh' : 'en');
+/** The changelog's text in the Studio's language, else in English (each change is written in zh and en, and may be in more). */
+const said = (t: Words): string => t[uiLocale() as keyof Words] ?? t.en;
 /** The website's changelog in the Studio's language (English lives at /en/changelog). */
-const webUrl = (version: string) => `${lang() === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', '/en/changelog')}#v${version}`;
+const webUrl = (version: string) => `${uiLocale() === 'zh' ? CHANGELOG_URL : CHANGELOG_URL.replace('/changelog', '/en/changelog')}#v${version}`;
 const RELEASES = log.versions as Release[];
 const SEEN_KEY = 'moga.seen-version';
 // set once the onboarding has been offered: someone who has it but no seen version used MOGA before versions were kept
@@ -26,6 +27,9 @@ const ONBOARDED_KEY = 'moga.onboarded';
 
 /** The versions the dialog lists, newest first; null while it is closed. `fresh` is true when it opened by itself. */
 const shown = signal<{ releases: Release[]; fresh: boolean } | null>(null);
+
+/** Whether the dialog is showing (other first-launch dialogs wait for it). */
+export const whatsNewOpen = () => !!shown();
 
 /** Every version up to this one (Settings' 更新日志). */
 export function openChangelog() {
@@ -56,14 +60,14 @@ function ReleaseBlock(props: { r: Release; latest: boolean }) {
         ) : null}
         <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{props.r.date}</Text>
       </View>
-      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{props.r.summary[lang()]}</Text>
+      <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground">{said(props.r.summary)}</Text>
       <View class="gap-(--space-2)">
         {props.r.changes.map((c) => (
           <View class="flex-row gap-(--space-3)">
             <View class="h-5 w-5 items-center justify-center">
               <View class="h-1.5 w-1.5 rounded-(--radius-full) bg-primary" />
             </View>
-            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{c[lang()]}</Text>
+            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{said(c)}</Text>
           </View>
         ))}
       </View>

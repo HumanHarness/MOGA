@@ -332,7 +332,10 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
   assert.equal(browser.contexts().length, 0, 'every stage page closed');
-  const ffmpeg = execFileSync('sh', ['-c', 'pgrep -x ffmpeg || true']).toString().trim();
+  // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
+  const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
+    .toString()
+    .trim();
   assert.equal(ffmpeg, '', 'no encoder left running');
   const list: any = await registry.run('jobs', {}, live);
   assert.equal(list.find((j: any) => j.id === job.id).status, 'cancelled');
@@ -531,13 +534,18 @@ test('a video layer shows its clip frame by frame, and sounds are mixed under th
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
 // answered its first beginFrame in single-process mode), opening one must fail in bounded time, so the render falls
 // back to screenshots instead of hanging.
-test('a frame grabber opens and paints a frame on this platform', { timeout: 120000 }, async () => {
+test('a frame grabber opens and paints a frame on this platform', { timeout: 120000 }, async (t) => {
   const { openGrabber } = await import('../ops/frame-grab.ts');
   const { createStageHandler, listen } = await import('../ops/stage-server.ts');
   const server = await listen(createStageHandler(ctx.project), 0);
   const port = (server.address() as { port: number }).port;
   try {
-    const g = await openGrabber(`http://127.0.0.1:${port}/runtime/stage.html?composition=teaser`, 1920, 1080);
+    const g = await openGrabber(`http://127.0.0.1:${port}/runtime/stage.html?composition=teaser`, 1920, 1080).catch((e: Error) => {
+      // Chromium has no begin-frame control on macOS; render.ts then takes screenshots instead, which other tests cover
+      if (/BeginFrameControl is not supported/.test(e.message)) return null;
+      throw e;
+    });
+    if (!g) return t.skip('Chromium has no begin-frame control on this platform; renders fall back to screenshots');
     try {
       const jpeg = await g.frame(60, 80);
       assert.equal(jpeg[0], 0xff);
@@ -548,4 +556,38 @@ test('a frame grabber opens and paints a frame on this platform', { timeout: 120
   } finally {
     server.close();
   }
+});
+
+test('a code rule reads the painted frames: the brand colour must cover a share of each one', async () => {
+  // what share of the middle frame of each scene is close to the primary colour (pixels, both themes)
+  const code = `export default {
+  description: '品牌主色在每个画面里至少占 5%',
+  frames: true,
+  themes: ['light', 'dark'],
+  check({ frames, doc, color }) {
+    const out = [];
+    for (const f of frames) {
+      const brand = doc.tokens['md.sys.color.primary'];
+      const hex = f.theme === 'dark' && brand.dark ? brand.dark : brand.value;
+      let near = 0, n = 0;
+      for (let y = 0; y < doc.meta.height; y += 24)
+        for (let x = 0; x < doc.meta.width; x += 24) {
+          const [r, g, b] = f.at(x, y);
+          const h = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+          n++;
+          if (color.deltaE(h, hex) < 8) near++;
+        }
+      if (near / n < 0.05) out.push({ scene: f.scene, t: f.t, message: f.scene + ' (' + f.theme + '): primary covers ' + Math.round((near / n) * 100) + '%' });
+    }
+    return out;
+  },
+};
+`;
+  const put = await run('put_lint_rule', { id: 'brand-share', code, render: true });
+  const hit = (put.found.teaser as any[]).map((x) => x.scene);
+  // the end card is painted in the primary colour, the opening on a plain surface
+  assert.ok(hit.includes('intro') && !hit.includes('endcard'));
+  // without rendering, a rule that reads pixels waits for a full lint
+  assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/brand-share'));
+  await run('delete_lint_rule', { id: 'brand-share' });
 });

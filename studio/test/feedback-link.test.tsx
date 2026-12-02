@@ -36,6 +36,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:unit-chips-c:teaser/intro/headline', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
+    // the panel lists its elements once pending changes have loaded
+    await app.waitFor('id:review-side >> id:accept-c:teaser/endcard/logo', { timeout: 10000 });
     await app.press('id:review-side >> id:accept-c:teaser/endcard/logo');
     // kept, the logo's comment is not done until the person says so: the row offers 标记已解决
     await app.wait(2500);
@@ -46,8 +48,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:comments-all');
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-comments-${colorScheme}`));
-    // the pointer over a bad mark: quoting it and making it a rule show on its row, as on a timeline block
-    await app.hover('text:按钮按下的时候形状来回变形，看着很晃。');
+    // the pointer over a bad mark: its toolbar (make a rule, quote, resolve) floats over the row's top right
+    await app.hover('label:不好：按钮按下的时候形状来回变形，看着很晃。');
     await app.wait(600);
     await app.screenshot(out(`feedback-link-comments-hover-${colorScheme}`));
     // the history: one agent run is one list card; the pointer over a step offers taking back that step alone
