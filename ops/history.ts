@@ -28,6 +28,8 @@ export type Commit = {
   /** An undo names the commit it took back; a redo, the commit it put back. */
   undoes?: string;
   redoes?: string;
+  /** The feedback (library example or note ids) this change answers, as the agent named it. */
+  feedback?: string[];
 };
 
 const dirOf = (p: Project) => path.join(p.dir, 'history');
@@ -106,7 +108,7 @@ const diffTrees = (a: Record<string, string>, b: Record<string, string>): Change
  */
 export function record(
   p: Project,
-  c: { author: Author; op: string; message: string; snapshot?: string; undoes?: string; redoes?: string },
+  c: { author: Author; op: string; message: string; snapshot?: string; undoes?: string; redoes?: string; feedback?: string[] },
   base?: Record<string, string>,
 ): Commit | null {
   let last = head(p);
@@ -138,7 +140,7 @@ function write(p: Project, c: Commit): Commit {
  * Wraps one operation that changes the project: an edit made outside MOGA since the last commit is recorded first (as
  * the person), then the operation's own change is recorded under its author.
  */
-export async function around<T>(p: Project, c: { author: Author; op: string; message: string }, run: () => T | Promise<T>): Promise<T> {
+export async function around<T>(p: Project, c: { author: Author; op: string; message: string; feedback?: string[] }, run: () => T | Promise<T>): Promise<T> {
   const base = treeNow(p);
   // the very first change in a project: what was there before is where history starts
   if (!head(p)) {

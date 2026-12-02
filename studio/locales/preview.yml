@@ -67,6 +67,12 @@ preview.kind.media:
 preview.kind.reference:
   en: 'Video'
   zh: '视频'
+preview.failed:
+  en: "The preview couldn't open. Edit it or switch tabs to try again"
+  zh: '预览打不开，改一下或切换标签页再试'
+preview.failed_ref:
+  en: "The preview couldn't open (%{ref}). Edit it or switch tabs to try again; Settings › Diagnostics has the details"
+  zh: '预览打不开（%{ref}），改一下或切换标签页再试；详情在设置 › 诊断'
 preview.loading:
   en: 'Loading the preview…'
   zh: '预览加载中…'

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
-import { contactSheet, type Progress } from './render.ts';
+import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
 import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
@@ -31,9 +31,11 @@ import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
-import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
+import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
+import { logBundle, queryLog } from './log-store.ts';
+import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -132,7 +134,12 @@ const S = {
 const ENGINE = {
   enum: ['api', 'claude', 'codex', 'deepseek'],
   description:
-    'api: the model service set up with set_provider, on your own key; claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
+};
+const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
+const PROVIDER = {
+  type: 'string',
+  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -230,6 +237,68 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
+/**
+ * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
+ * one was written). A mark with no kept change archives nothing.
+ */
+function fixOf(e: Example): Partial<Example> {
+  const a = e.attempts?.findLast((x) => x.outcome === 'accepted');
+  if (!a) return {};
+  for (const x of e.attempts!) delete x.fixed;
+  a.fixed = true;
+  return e.resolution ? {} : { resolution: a.message };
+}
+
+/** What a verdict did to the feedback the change answered, for the result. */
+const feedbackOf = (fb: { answered: string[]; reopened: string[]; waiting: string[] }) => ({
+  ...(fb.answered.length ? { answered: fb.answered } : {}),
+  ...(fb.reopened.length ? { reopened: fb.reopened } : {}),
+  ...(fb.waiting.length ? { waiting: fb.waiting } : {}),
+});
+
+/** The heights a kept clip can have, and the default: short clips at 720p are light enough to keep with every case. */
+export const CLIP_HEIGHTS = [480, 720, 1080] as const;
+const clipHeight = (ctx: Context) => ctx.project.config.clipHeight ?? 720;
+/** The render scale that makes a target's clip the project's clip height (its shorter side, so a vertical video too). */
+function clipScale(ctx: Context, tg: Target) {
+  const m = ctx.project.compiled(tg).meta;
+  return Math.min(1, clipHeight(ctx) / Math.min(m.width, m.height));
+}
+/** Renders a stretch of a composition (or asset) as a short MP4 at the clip height, with a strip of frames if asked. */
+async function renderClip(ctx: Context, tg: Target, at: { from: number; to: number }, name: string, strip = 0) {
+  const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
+  return ctx.renderer.run(
+    ctx.renderer.previewE(tg, { range: rg, scale: clipScale(ctx, tg), strip, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name }),
+  );
+}
+
+/** Keeps how a fix looked: the stretch its elements are in, as the files hold them now (the change just kept). */
+function keepFixClip(ctx: Context, id: string, span: { composition: string; from: number; to: number }) {
+  const job = (async () => {
+    const lib = new Library(ctx.project);
+    const n = lib.example(id).attempts?.length ?? 0;
+    if (!n) return;
+    const r = await renderClip(ctx, { composition: span.composition }, span, `${id}-fix${n}`);
+    if (!r.video) return;
+    const clip = lib.fixClipPath(id, n);
+    fs.mkdirSync(path.dirname(clip), { recursive: true });
+    fs.copyFileSync(r.video, clip);
+    let now: Example;
+    try {
+      now = lib.example(id);
+    } catch {
+      return fs.rmSync(clip, { force: true });
+    }
+    const a = now.attempts?.[n - 1];
+    if (!a || a.outcome !== 'accepted') return fs.rmSync(clip, { force: true });
+    a.clip = rel(ctx, clip);
+    lib.save(now);
+    ctx.onChange?.({ op: 'review_change', input: { id, clip: true } });
+  })().catch((err) => console.error(`keeping the fix clip of ${id} failed: ${err instanceof Error ? err.message : err}`));
+  clipping.add(job);
+  void job.finally(() => clipping.delete(job));
+}
+
 /** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
 function keepClip(ctx: Context, e: Example) {
   const job = (async () => {
@@ -251,7 +320,7 @@ function keepClip(ctx: Context, e: Example) {
         '-i',
         referenceFile(ctx.project.dir, e.reference!),
         '-vf',
-        'scale=-2:540',
+        `scale=-2:${clipHeight(ctx)}`,
         '-c:v',
         'libx264',
         '-preset',
@@ -264,10 +333,7 @@ function keepClip(ctx: Context, e: Example) {
       if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
     } else {
       const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
-      const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
-      const r = await ctx.renderer.run(
-        ctx.renderer.previewE(tg, { range: rg, scale: 0.5, strip: 6, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name: e.id }),
-      );
+      const r = await renderClip(ctx, tg, at, e.id, 6);
       if (!r.video) return;
       fs.copyFileSync(r.video, clip);
       if (r.strip) fs.copyFileSync(r.strip, (strip = lib.stripPath(e.id)));
@@ -1115,7 +1181,7 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
-        note.status = i.status;
+        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
       }),
   },
   {
@@ -1148,7 +1214,7 @@ export const OPERATIONS: Operation[] = [
       onNote(ctx, i.composition, i.id, (note) => {
         if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
         if (i.verdict === 'accepted')
-          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) });
+          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []), ...fixOf(note) });
         else Object.assign(note, { status: 'open', review: 'rejected' });
       }),
   },
@@ -1646,6 +1712,25 @@ export const OPERATIONS: Operation[] = [
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       return r;
+    },
+  },
+  {
+    name: 'clip_height',
+    fr: 'FR1',
+    description:
+      'How tall the short clips kept with feedback are: a mark\'s stretch, and how a kept fix looked. height sets it (480, 720 or 1080; kept in moga.json "clipHeight"); without it, says what it is. Default 720.',
+    mutates: true,
+    input: { type: 'object', properties: { height: { enum: [...CLIP_HEIGHTS] } } },
+    positional: ['height'],
+    run: (ctx, i) => {
+      if (i.height === undefined) return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (i.height === 720) delete cfg.clipHeight;
+      else cfg.clipHeight = i.height;
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.clipHeight = cfg.clipHeight;
+      return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
   {
@@ -2440,10 +2525,75 @@ export const OPERATIONS: Operation[] = [
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
   },
   {
+    name: 'list_agent_models',
+    fr: 'FR8',
+    description:
+      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
+      },
+    },
+    positional: ['q'],
+    run: async (_ctx, i) => {
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const only = (ms: { id: string; name?: string }[]) =>
+        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
+      const agents = (['claude', 'codex'] as const)
+        .filter((id) => !i.engine || i.engine === id)
+        .map(async (id) => {
+          const e = ENGINES[id];
+          const ok = e.available();
+          const base = { engine: id, label: e.label };
+          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
+          try {
+            const c = await e.catalog!();
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
+          } catch (err) {
+            return { ...base, ok: false, detail: (err as Error).message, models: [] };
+          }
+        });
+      const s = readProviders();
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
+        // a server on this computer that is not running has no models to offer
+        if (p.local && !r.live) return null;
+        const model = s.models[p.id] ?? p.models[0] ?? null;
+        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
+        return {
+          engine: 'api' as const,
+          provider: p.id,
+          label: p.label,
+          ok: !('error' in r),
+          detail: 'error' in r ? r.error : p.label,
+          billing: 'key' as const,
+          // the service the api engine answers with when a conversation names none
+          ...(s.active === p.id ? { active: true } : {}),
+          live: r.live,
+          model,
+          models: only(models),
+        };
+      });
+      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+    },
+  },
+  {
     name: 'list_providers',
     fr: 'FR8',
     description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, any OpenAI-compatible URL): each with whether a key is set (never the key), its model, its suggested models and where to get a key; and the active one.',
+      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key; and the active one. list_models gives every model a service offers.',
     input: { type: 'object', properties: {} },
     run: () => {
       const s = readProviders();
@@ -2453,7 +2603,10 @@ export const OPERATIONS: Operation[] = [
           id: p.id,
           label: p.label,
           keyUrl: p.keyUrl ?? null,
-          hasKey: !!(s.keys[p.id] ?? (p.id === 'opencode-go' && process.env.OPENCODE_GO_API_KEY)),
+          hasKey: hasKey(p, s),
+          keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
+          ...(p.local ? { local: true } : {}),
+          ...(p.env ? { env: p.env } : {}),
           model: s.models[p.id] ?? p.models[0] ?? null,
           models: p.models,
           ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
@@ -2480,14 +2633,39 @@ export const OPERATIONS: Operation[] = [
       const s = readProviders();
       const p = providerOf(i.provider)!;
       if (i.url !== undefined && p.id === 'custom') s.url = i.url;
-      const key = i.key?.trim() || s.keys[p.id] || (p.id === 'opencode-go' ? process.env.OPENCODE_GO_API_KEY : undefined);
-      const models = key ? await listModels(p, key, s) : p.models;
+      const key = i.key?.trim() || keyOf(p, s);
+      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
       if (i.key?.trim()) s.keys[p.id] = i.key.trim();
       if (i.model) s.models[p.id] = i.model;
       else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
       s.active = p.id;
       writeProviders(s);
       return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
+    },
+  },
+  {
+    name: 'list_models',
+    fr: 'FR8',
+    description:
+      "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
+    input: {
+      type: 'object',
+      required: ['provider'],
+      properties: {
+        provider: { enum: PROVIDERS.map((p) => p.id) },
+        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
+        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+      },
+    },
+    positional: ['provider', 'q'],
+    run: async (_ctx, i) => {
+      const s = readProviders();
+      const p = providerOf(i.provider)!;
+      const r = await listModelInfo(p, i.key?.trim() || keyOf(p, s), i.url !== undefined && p.id === 'custom' ? { ...s, url: i.url } : s);
+      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+      const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
+      return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
     },
   },
   {
@@ -2505,6 +2683,49 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['period'],
     run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
+  },
+  {
+    name: 'logs',
+    fr: 'FR11',
+    description:
+      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
+      },
+    },
+    positional: ['ref'],
+    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
+  },
+  {
+    name: 'export_logs',
+    fr: 'FR11',
+    description:
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        version: { type: 'string', description: "The app's version, as the app knows it" },
+        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => {
+      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
+      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+    },
   },
   {
     name: 'list_prices',
@@ -2565,8 +2786,13 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) => ctx.chats.create(i.engine || (ENGINES.api.available().ok ? 'api' : 'deepseek'), i.composition, i.title),
+    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    run: (ctx, i) =>
+      ctx.chats.create(
+        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        i.composition,
+        i.title,
+      ),
   },
   {
     name: 'chat_send',
@@ -2582,6 +2808,8 @@ export const OPERATIONS: Operation[] = [
         text: { type: 'string' },
         skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
         engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
         refs: {
           type: 'array',
           items: {
@@ -2935,6 +3163,20 @@ export const OPERATIONS: Operation[] = [
         theme: S.theme,
         lang: { ...S.lang, pattern: '^(all|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$', description: S.lang.description + '. "all" renders one video per language' },
         quality: { enum: ['final', 'draft'], default: 'final', description: 'final: x264 medium, CRF 18; draft: x264 ultrafast, CRF 26, for a quick check' },
+        encode: {
+          type: 'object',
+          description:
+            'Advanced encoding, over quality: codec (h264, or h265 for smaller files), crf (0-51, lower is better; h264 18 looks lossless, 23 is the usual default) or bitrate (kbps, a target instead of a constant quality), preset (encoder speed: slower makes smaller files of the same quality), keyframe (seconds between keyframes), audio (the sound in kbps). The web version encodes by bitrate: a crf there becomes a bitrate and preset does not apply.',
+          additionalProperties: false,
+          properties: {
+            codec: { enum: ['h264', 'h265'] },
+            crf: { type: 'number', minimum: 0, maximum: 51 },
+            bitrate: { type: 'number', minimum: 100, maximum: 200000 },
+            preset: { enum: [...PRESETS] },
+            keyframe: { type: 'number', minimum: 0.1, maximum: 60 },
+            audio: { type: 'number', minimum: 32, maximum: 512 },
+          },
+        },
         scale: { type: 'number', minimum: 0.25, maximum: 1, default: 1, description: 'Pixel scale of the video' },
         workers: { type: 'integer', minimum: 1, maximum: 8, default: 3 },
         out: { type: 'string' },
@@ -2964,7 +3206,7 @@ export const OPERATIONS: Operation[] = [
         return {
           rg,
           target: target(one),
-          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft' },
+          options: { out, workers: i.workers || 3, theme: i.theme, range: rg, scale: i.scale ?? 1, fast: i.quality === 'draft', encode: i.encode },
         };
       });
       const release = () => pins.forEach((p) => ctx.project.unpin(p));
@@ -3390,7 +3632,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back. feedback (with rollback): why, as a bad note on each element, made before it is taken back so the note is about what the agent did; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -3403,6 +3645,7 @@ export const OPERATIONS: Operation[] = [
         units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
+        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
       },
     },
     run: async (ctx, i) => {
@@ -3416,17 +3659,37 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
-        return { decision: 'accepted', units: ids };
+        // the feedback these elements answer hears of it once every element that answers it is kept; the person marks it resolved
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
+        for (const id of fb.answered) {
+          const a = new Library(ctx.project).example(id).attempts?.at(-1);
+          const span =
+            a &&
+            review.spanOf(
+              ctx.project,
+              all.from,
+              all.to,
+              a.units.map((u) => u.id),
+            );
+          if (span && i.clip !== false) keepFixClip(ctx, id, span);
+        }
+        if (fb.answered.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.answered } });
+        return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
       const names = units.map(review.label).join('、');
       const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
       return history.around(ctx.project, { ...who, message }, async () => {
-        // the note first, while the element is still what the agent made: it is a case of what the person did not want
+        // the note first, while the element is still what the agent made: it is a case of what the person did not want.
+        // An element made for a piece of feedback takes the reason back to that feedback (it opens again) instead
         const notes: Record<string, string> = {};
         if (i.feedback)
           for (const u of units) {
+            if (u.feedback?.length) {
+              notes[u.id] = u.feedback[0]!.id;
+              continue;
+            }
             if (!u.composition) continue;
             const note = (await OPS.add_note!.run(ctx, {
               composition: u.composition,
@@ -3443,7 +3706,8 @@ export const OPERATIONS: Operation[] = [
           }
         const done = review.rollback(ctx.project, all.from, all.to, ids);
         review.record(ctx.project, all.from, all.to, ids, 'rolled_back', notes);
-        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes };
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'rolled_back', i.feedback);
+        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes, ...feedbackOf(fb) };
       });
     },
   },
@@ -3517,13 +3781,22 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
+export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
 // every change can say why in one line, kept in the history
 for (const o of OPERATIONS)
-  if (o.mutates && !o.keepsHistory) o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+  if (o.mutates && !o.keepsHistory) {
+    o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+    // and which feedback it answers: the person keeps the change, then marks that feedback resolved with it as the fix
+    o.input.properties.feedback = {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
+    };
+  }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
 function commitOf(ctx: Context, op: string, i: In) {
   const what = i.name ?? i.composition ?? i.asset ?? i.template ?? '';
@@ -3543,6 +3816,7 @@ function commitOf(ctx: Context, op: string, i: In) {
     },
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+    ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
   };
 }
 
@@ -3552,12 +3826,50 @@ for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
-  async run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+  /** Runs an operation as one step of the log (FR11): which surface it came through, the turn it works for, how long
+   * it took, and on failure the error with a reference the person sees (error.ref). */
+  run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    const parent = currentScope().call;
+    const scope = {
+      call: newCallId(),
+      ...(parent ? { parent } : {}),
+      ...(ctx.surface ? { surface: ctx.surface } : {}),
+      ...(ctx.by ? { chat: ctx.by.chat, turn: ctx.by.message } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+    };
+    return withScope(scope, async () => {
+      const t0 = performance.now();
+      const mutates = !!OPS[name]?.mutates;
+      try {
+        const r = await registry.runOp(name, input, ctx);
+        // a change is a step a person would look for; a read is kept only in memory, for an export
+        log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
+        return r;
+      } catch (e) {
+        logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });
+        throw e;
+      }
+    });
+  },
+  async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
     const who = commitOf(ctx, name, i);
+    // the feedback a change says it answers must be there: an id made up would link the change to nothing
+    if (who.feedback) {
+      const lib = new Library(ctx.project);
+      const missing = who.feedback.filter((id) => {
+        try {
+          lib.example(id);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
+    }
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;

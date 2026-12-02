@@ -30,6 +30,7 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     ...(e.review ? { review: e.review } : {}),
     ...(e.keep ? { keep: e.keep } : {}),
     ...(e.anchor ? { anchor: e.anchor } : {}),
+    ...(e.attempts?.length ? { attempts: e.attempts } : {}),
     ...(isMark(e) ? { mark: true } : {}),
   };
 }

@@ -12,7 +12,7 @@ import { createContext } from '../ops/context.ts';
 import * as history from '../ops/history.ts';
 import { showcase } from './showcase.ts';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const flag = process.argv.indexOf('--reference');
 const en = process.argv[process.argv.indexOf('--lang') + 1] === 'en' && process.argv.includes('--lang');
 /** The words in the seed's language: Chinese, or English with `--lang en`. */
@@ -145,21 +145,17 @@ const small = await run('add_note', {
   layer: 'logo',
   text: L('logo 再大一点，手机上看不清', 'Make the logo a bit bigger; it is hard to read on a phone'),
 });
+// each change names the comment it answers, so the reply's card says which feedback each element is for
 await registry.run(
   'patch_composition',
   {
     name: 'teaser',
     patch: [{ op: 'replace', path: `/scenes/2/layers/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
+    feedback: [press.id],
   },
   agent,
 );
-await registry.run(
-  'resolve_note',
-  { composition: 'teaser', id: press.id, resolution: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay') },
-  agent,
-);
-await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 await registry.run(
   'set_props',
   {
@@ -168,10 +164,13 @@ await registry.run(
     layer: 'logo',
     props: { fontSize: 260 },
     message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
+    feedback: [small.id],
   },
   agent,
 );
-await registry.run('resolve_note', { composition: 'teaser', id: small.id, resolution: L('放大到 260', 'Scaled up to 260') }, agent);
+// the person kept the press and marked its comment resolved, so that change is its fix; the logo still waits for a look
+await run('review_change', { from: checkpoint, to: history.head(ctx.project)!.id, units: ['c:teaser/action/cta'], decision: 'accept' });
+await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();
@@ -235,6 +234,13 @@ fs.writeFileSync(
 // an agent outside MOGA (Claude Code over MCP, no conversation here) changed two things on its own: they wait for a
 // look in the stack over the preview
 const outsider = { ...ctx, surface: 'mcp' as const, client: 'claude-code', session: 'sdemo01' };
+const tight = await run('add_note', {
+  composition: 'teaser',
+  t: 1.2,
+  scene: 'intro',
+  layer: 'headline',
+  text: L('标题和副标题挤在一起', 'The title and the subtitle are crammed together'),
+});
 await registry.run(
   'set_props',
   {
@@ -243,12 +249,8 @@ await registry.run(
     layer: 'headline',
     props: { y: 470 },
     message: L('标题往上挪一点，给副标题留气口', 'Headline up a little to give the subtitle room'),
+    feedback: [tight.id],
   },
-  outsider,
-);
-await registry.run(
-  'set_props',
-  { composition: 'teaser', scene: 'intro', layer: 'sub', props: { y: 640 }, message: L('副标题往下挪', 'Subtitle down a little') },
   outsider,
 );
 await clipsSettled();

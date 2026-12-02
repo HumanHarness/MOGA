@@ -8,7 +8,7 @@
 import type { Compiled, Doc, Issue, TokenTree } from '../core/types.ts';
 
 export type Stage = {
-  load(doc: Doc, tokens: TokenTree): Promise<void>;
+  load(doc: Doc, tokens: TokenTree, opts?: { wait?: number }): Promise<void>;
   setTheme(theme: 'light' | 'dark'): void;
   /** Plays from t on the stage's own clock, frame-exact; onFrame hears each frame's time, then null at the end. */
   play(t: number, onFrame?: (t: number | null) => void): Promise<void>;

@@ -9,6 +9,8 @@ import {
   type Commit,
   type ChatSummary,
   type Engine,
+  type ModelGroup,
+  type Pick,
   type Media,
   type Reference,
   type Example,
@@ -27,6 +29,7 @@ import {
   type Timeline,
 } from './api';
 import { streamTurn } from './chat-stream';
+import { withRef } from './log';
 import { openSide } from './panels';
 import { setLocale, t as tr } from 'nsh/i18n';
 
@@ -64,6 +67,10 @@ export const reference = signal('');
 /** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
 export const mediaFile = signal('');
 export const timeline = signal<Timeline | null>(null);
+/** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
+export const compareLength = signal(0);
+/** How long the playhead may run: the composition, or in a compare tab whichever of its two versions is longer. */
+export const duration = computed(() => Math.max(timeline()?.duration ?? 0, compareLength()));
 export const examples = signal<Example[]>([]);
 /**
  * One feedback record, listed once: a good or bad mark is listed as an example (its snapshot, scores, clip), except a
@@ -196,7 +203,7 @@ export async function loadProject() {
     if (!tabs().length && i.compositions[0]) openTab({ kind: 'composition', name: i.compositions[0].name });
     else await refresh();
   } catch (e) {
-    error.set((e as Error).message);
+    error.set(withRef(e));
   }
 }
 /** Moves this window to another project: its tabs, conversation and library are that project's from now on. */
@@ -509,6 +516,23 @@ export const focusRef = (): Ref | null => {
   return { kind: t.kind, id: t.name, focus: true };
 };
 
+/** Every model a conversation can answer with, by who serves it (list_agent_models): asked once the chat opens, and
+ * again as the menu opens when what it knows is a minute old (Claude Code and Codex take seconds to answer). */
+export const agentModels = signal<ModelGroup[] | null>(null);
+let modelsAt = 0;
+let modelsAsking: Promise<void> | null = null;
+export function loadAgentModels(force = false) {
+  if (modelsAsking || (!force && agentModels() && Date.now() - modelsAt < 60000)) return modelsAsking ?? Promise.resolve();
+  modelsAsking = op<{ groups: ModelGroup[] }>('list_agent_models')
+    .then((r) => {
+      agentModels.set(r.groups);
+      modelsAt = Date.now();
+    })
+    .catch(() => agentModels.set(agentModels() ?? []))
+    .finally(() => (modelsAsking = null));
+  return modelsAsking;
+}
+
 export async function loadChats() {
   const [e, s, c] = await Promise.all([op<Engine[]>('list_engines'), op<Skill[]>('list_skills'), op<ChatSummary[]>('list_chats')]);
   batch(() => {
@@ -516,6 +540,7 @@ export async function loadChats() {
     skills.set(s);
     chats.set(c);
   });
+  void loadAgentModels();
   if (!chat() && c[0]) await openChat(c[0].id);
 }
 export async function openChat(id: string) {
@@ -526,8 +551,13 @@ export async function openChat(id: string) {
   });
   if (c.messages.at(-1)?.status === 'running') follow(id);
 }
-export async function newChat(engine: Engine['id']) {
-  const c = await op<Chat>('new_chat', { engine, ...(composition() ? { composition: composition() } : {}) });
+export async function newChat(engine: Engine['id'], pick: Pick = {}) {
+  const c = await op<Chat>('new_chat', {
+    engine,
+    ...(pick.model ? { model: pick.model } : {}),
+    ...(engine === 'api' && pick.provider ? { provider: pick.provider } : {}),
+    ...(composition() ? { composition: composition() } : {}),
+  });
   batch(() => {
     chat.set(c);
     sessionsOpen.set(false);
@@ -579,6 +609,8 @@ export function unmention(r: Ref) {
 
 /** The model the next message goes to, picked in the composer; null keeps the conversation's own. */
 export const nextEngine = signal<Engine['id'] | null>(null);
+/** With nextEngine: which of its models (and for the api engine which service) the composer picked. */
+export const nextPick = signal<Pick | null>(null);
 /** Who answers the next message: the one picked, else the conversation's, else the default, else the first ready. */
 // one that can answer: a conversation begun before any agent was set up (a model service added on the web's first
 // screen) goes to the one that now can
@@ -586,19 +618,33 @@ export const sendingTo = computed<Engine['id'] | null>(() => {
   const ok = (id?: Engine['id'] | null) => !!id && engines().some((e) => e.id === id && e.ok);
   return [nextEngine(), chat()?.engine, defaultEngine()].find(ok) ?? engines().find((e) => e.ok)?.id ?? null;
 });
+/** The model of the engine the next message goes to: the one picked, else the conversation's own while it stays on
+ * that engine, else none (the engine's default; for the api engine, the service and model Settings chose). */
+export const sendingPick = computed<Pick>(() => {
+  const to = sendingTo();
+  if (nextEngine() === to && nextPick()) return nextPick()!;
+  const c = chat();
+  return c && c.engine === to ? { ...(c.model ? { model: c.model } : {}), ...(c.provider ? { provider: c.provider } : {}) } : {};
+});
 
 export async function send(text: string, skill?: string) {
   let c = chat();
   const to = sendingTo();
+  const pick = sendingPick();
   if (!c) {
     const ready = engines().find((e) => e.ok && (!to || e.id === to)) ?? engines().find((e) => e.ok);
     if (!ready) throw new Error(tr('chat.no_agent'));
-    await newChat(ready.id);
+    await newChat(ready.id, ready.id === to ? pick : {});
     c = chat()!;
   }
   // a model switched to mid-conversation answers from here on; the server hands it the conversation so far
   const engine = to && to !== c.engine ? to : undefined;
-  nextEngine.set(null);
+  const model = pick.model && pick.model !== c.model ? pick.model : undefined;
+  const provider = pick.provider && pick.provider !== c.provider ? pick.provider : undefined;
+  batch(() => {
+    nextEngine.set(null);
+    nextPick.set(null);
+  });
   const quotes = draftQuotes();
   const f = withTab() ? focusRef() : null;
   const refs = [...(f ? [f] : []), ...draftRefs()];
@@ -609,10 +655,20 @@ export async function send(text: string, skill?: string) {
   // the person's message and the agent's, shown at once; the agent's fills in as the stream arrives
   const mine: Message = { id: 'local-user', role: 'user', text, at: new Date().toISOString(), refs, quotes, ...(skill ? { skill } : {}) };
   const reply: Message = { id: 'local-reply', role: 'agent', text: '', at: mine.at, engine: engine ?? c.engine, tools: [], status: 'running' };
-  chat.set({ ...c, ...(engine ? { engine } : {}), messages: [...c.messages, mine, reply] });
+  const switched = engine ? { engine, model: pick.model, provider: pick.provider } : { ...(model ? { model } : {}), ...(provider ? { provider } : {}) };
+  chat.set({ ...c, ...switched, messages: [...c.messages, mine, reply] });
   const id = c.id;
   const r = await streamTurn(
-    { chat: id, text, ...(engine ? { engine } : {}), ...(skill ? { skill } : {}), ...(quotes.length ? { quotes } : {}), ...(refs.length ? { refs } : {}) },
+    {
+      chat: id,
+      text,
+      ...(engine ? { engine } : {}),
+      ...(model ? { model } : {}),
+      ...(provider ? { provider } : {}),
+      ...(skill ? { skill } : {}),
+      ...(quotes.length ? { quotes } : {}),
+      ...(refs.length ? { refs } : {}),
+    },
     (m) => {
       const cur = chat();
       if (cur?.id !== id) return;

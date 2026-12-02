@@ -152,7 +152,33 @@ export type Note = {
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
   anchor?: { offset: number; version: string };
+  /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
+  attempts?: Attempt[];
   mark?: boolean;
+};
+/**
+ * One try at a piece of feedback: an agent's change that named it (the operations it ran took `feedback: [id]`), and the
+ * person's verdict on it. Kept with the feedback as its record: which change fixed it, what the elements were before
+ * and after (their fields, which are cheap to keep), and for the one kept a short clip of how it looked.
+ */
+export type Attempt = {
+  /** When the person decided. */
+  at: string;
+  outcome: 'accepted' | 'rolled_back';
+  /** The change, as versions: from..to is the agent's batch, commits the ones in it that named this feedback. */
+  from: string;
+  to: string;
+  commits: string[];
+  /** What the agent said it did (the commits' messages). */
+  message: string;
+  /** Each element the commits changed, field by field, before and after. */
+  units: { id: string; fields: { path: string; before?: unknown; after?: unknown }[] }[];
+  /** Why the person took it back. */
+  why?: string;
+  /** The kept change as it looked, relative to the project (a short MP4 at the project's clip height). */
+  clip?: string;
+  /** The change that fixed it: the last kept one when the person marked the feedback resolved. */
+  fixed?: boolean;
 };
 export type NoteReply = { author: 'person' | 'agent'; text: string; at: string; commit?: string };
 /**

@@ -1,7 +1,8 @@
 // Settings: what a person sets once and then forgets, kept off the working panels. A screen of its own over the panels
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
 // the colour scheme, the language the preview shows, the agent new conversations start with, shortcuts, rating
-// dimensions, project folders and the server, and which panels exist (MOGA's own and the project's plugins).
+// dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
+// the latest errors with their references and the log packed for a report.
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
@@ -11,6 +12,7 @@ import { Chip } from '../ui/chip';
 import { Icon, type IconName } from '../ui/icon';
 import { Button, IconButton } from '../ui/button';
 import { startGuide } from './guide';
+import { DiagnosticsPage } from './diagnostics';
 import { spot } from '../ui/spot';
 import { op, server, DEFAULT_SERVER } from '../api';
 import {
@@ -195,7 +197,7 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
-export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels' | 'diagnostics';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
@@ -205,6 +207,7 @@ const SECTION_ICONS: [Section, IconName][] = [
   ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
+  ['diagnostics', 'wrench'],
 ];
 export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
   id,
@@ -393,6 +396,8 @@ function Page(props: { id: Section }) {
       );
     case 'usage':
       return <UsagePage />;
+    case 'diagnostics':
+      return <DiagnosticsPage />;
     case 'keys':
       return (
         <Row title={tr('settings.section.keys')} body={tr('settings.keys_body')}>

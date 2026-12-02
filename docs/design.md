@@ -36,7 +36,7 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   - **FR1.9** Let a person keep or take back each part of a change on its own, after seeing it before and after.
     DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage.
 - **FR2** Show any moment of a video, the same way every time.
-  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
+  DP2 Deterministic stage: a pure paint of the compiled document at time t, plus the server that feeds it. (`runtime/stage.html`, `runtime/runtime.ts`, `runtime/footage.ts`, `runtime/diag.ts`, `runtime/protocol.ts`, `runtime/host.ts`, `ops/stage-server.ts`)
 - **FR3** Find craft problems before a person looks.
   DP3 Rule set: data rules on the document (including motion audited from each preset's measured curve) and layout rules on a painted frame, each with an id, a severity and a fix hint. (`core/lint.ts`, `runtime/inspect.ts`, `core/taste-rules.ts`)
   - **FR3.1** Learn what a person wants from what they keep and what they reject.
@@ -59,6 +59,8 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
   DP8 Conversations: a store of chats whose messages carry quotes and mentions as data, skills invoked by name, and engines that run a subscribed coding agent or a model on the project's operations through the agent tool server. (`agent/`, `skills/`)
 - **FR10** Show a person what the agents' model calls used and what they cost, by service and model, over time.
   DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read. (`ops/usage.ts`, `ops/pricing.ts`)
+- **FR11** Let a person see what happened, step by step, when something goes wrong, and hand it to whoever helps them.
+  DP11 Event log: one entry per step (an operation, an agent's turn, tool call or question, an error) with its time, level, the call and turn it belongs to, how long it took and, for an error, a short reference shown beside the message; kept in a ring in each process and a week of daily records in the MOGA home, read back by reference and packed for a bug report with secrets and the home folder taken out. (`core/log.ts`, `ops/log-store.ts`)
 - **FR6** Let any actor perform every action through one contract.
   DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
 - **FR7** Let a person watch, scrub, judge and talk about a video.
@@ -69,18 +71,19 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Design matrix
 
 Row FRi, column DPj: X when DPj affects FRi. Every X sits on or below the diagonal, so the design is decoupled:
-fix DPs in order DP1 → DP10 and each FR can be adjusted without breaking the ones before it.
+fix DPs in order DP1 → DP11 and each FR can be adjusted without breaking the ones before it.
 `pnpm lint` fails on any import that would put an X above the diagonal.
 
-| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP6 | DP7 | DP9 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| **FR1** | **X** |  |  |  |  |  |  |  |  |  |
-| **FR2** | X | **X** |  |  |  |  |  |  |  |  |
-| **FR3** | X | X | **X** |  |  |  |  |  |  |  |
-| **FR4** | X | X |  | **X** |  |  |  |  |  |  |
-| **FR5** | X | X | X | X | **X** |  | X |  |  |  |
-| **FR8** | X |  |  |  |  | **X** | X |  |  |  |
-| **FR10** | X |  |  |  |  |  | **X** |  |  |  |
-| **FR6** | X | X | X | X | X | X | X | **X** |  |  |
-| **FR7** | X | X |  |  |  |  |  | X | **X** |  |
-| **FR9** | X | X | X |  |  | X |  | X | X | **X** |
+| | DP1 | DP2 | DP3 | DP4 | DP5 | DP8 | DP10 | DP11 | DP6 | DP7 | DP9 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **FR1** | **X** |  |  |  |  |  |  |  |  |  |  |
+| **FR2** | X | **X** |  |  |  |  |  |  |  |  |  |
+| **FR3** | X | X | **X** |  |  |  |  |  |  |  |  |
+| **FR4** | X | X |  | **X** |  |  |  |  |  |  |  |
+| **FR5** | X | X | X | X | **X** |  | X |  |  |  |  |
+| **FR8** | X |  |  |  |  | **X** | X | X |  |  |  |
+| **FR10** | X |  |  |  |  |  | **X** |  |  |  |  |
+| **FR11** | X |  |  |  |  |  |  | **X** |  |  |  |
+| **FR6** | X | X | X | X | X | X | X | X | **X** |  |  |
+| **FR7** | X | X |  |  |  |  |  |  | X | **X** |  |
+| **FR9** | X | X | X |  |  | X |  |  | X | X | **X** |

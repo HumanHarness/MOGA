@@ -14,8 +14,14 @@ type Index = {
   frames: number[];
 };
 
-/** Frames decoded ahead of the one on screen. */
+/** Frames decoded ahead of the one on screen: 8, or fewer where 8 would hold more than BUDGET bytes of picture. */
 const AHEAD = 8;
+/**
+ * Bytes of decoded frames ahead of the playhead, per clip (4:2:0, 1.5 bytes a pixel): 8 frames of 2160p fit, fewer of
+ * larger frames. Fewer than 8 at 2160p60 (5 is 83 ms) let a hiccup of the decoder show as dropped frames (measured on
+ * Windows, RTX 3090: 45 to 58 fps and 1 to 4 % dropped at 2 tracks, against a steady 60 with 8).
+ */
+const BUDGET = 128 << 20;
 /** Bytes fetched at a time: a run of samples from a key frame, so one request feeds about a second of decoding. */
 const RUN = 4 << 20;
 
@@ -34,6 +40,7 @@ export class Footage {
   private gen = 0;
   private runs: { from: number; to: number; bytes: Promise<{ at: number; buf: ArrayBuffer }> }[] = [];
   private config: VideoDecoderConfig;
+  private ahead: number;
   closed = false;
 
   /**
@@ -62,6 +69,7 @@ export class Footage {
     this.ix = ix;
     this.config = config;
     this.url = url;
+    this.ahead = Math.max(3, Math.min(AHEAD, Math.floor(BUDGET / (ix.width * ix.height * 1.5))));
     this.byShown = ix.samples.map((_, i) => i).sort((a, b) => ix.samples[a].t - ix.samples[b].t);
     this.shownOf = new Map(this.byShown.map((d, p) => [Math.round(ix.samples[d].t * 1e6), p]));
   }
@@ -78,7 +86,7 @@ export class Footage {
     let late = -1;
     for (const k of this.frames.keys()) if (k < p && k > late) late = k;
     for (const [k, f] of this.frames)
-      if ((k < p && k !== late) || k > p + AHEAD * 2) {
+      if ((k < p && k !== late) || k > p + this.ahead * 2) {
         f.close();
         this.frames.delete(k);
       }
@@ -130,7 +138,7 @@ export class Footage {
         if (gen !== this.gen || p === undefined) return f.close();
         this.out = Math.max(this.out, p);
         // late frames still come in: the latest of them is what shows until the playhead's frame is there
-        if (p > this.want + AHEAD * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
+        if (p > this.want + this.ahead * 2 || [...this.frames.keys()].some((k) => k > p && k <= this.want)) return f.close();
         for (const [k, g] of this.frames)
           if (k < p && k < this.want) {
             g.close();
@@ -163,7 +171,7 @@ export class Footage {
           break;
         }
         // decode order runs ahead of presentation by the reorder depth: a few samples past the last frame wanted
-        if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + AHEAD)] + 4) break;
+        if (this.fed > this.byShown[Math.min(this.byShown.length - 1, this.want + this.ahead)] + 4) break;
         const gen = this.gen;
         const s = S[this.fed];
         const { at, buf } = await this.run(this.fed);
@@ -196,4 +204,49 @@ export class Footage {
     this.runs.push({ from: i, to: j, bytes });
     return bytes;
   }
+}
+
+/**
+ * How a decoded frame reaches its layer's canvas: `2d` (drawImage, the default) or `webgl` (the frame uploaded as a
+ * texture and drawn as one quad), chosen by stage.html?draw=webgl. Both scale the frame to w × h with the same
+ * filtering a canvas uses; which is faster depends on the engine (WebKit's drawImage of a VideoFrame waits on the GPU).
+ */
+const DRAW = new URLSearchParams(globalThis.location?.search ?? '').get('draw') === 'webgl' ? 'webgl' : '2d';
+const gls = new WeakMap<HTMLCanvasElement, { gl: WebGLRenderingContext; tex: WebGLTexture }>();
+export function drawFrame(cv: HTMLCanvasElement, f: VideoFrame, w: number, h: number) {
+  if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
+  if (DRAW === '2d') return cv.getContext('2d')!.drawImage(f, 0, 0, w, h);
+  let g = gls.get(cv);
+  if (!g) {
+    const gl = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true })!;
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const p = gl.createProgram()!;
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0,1);}'));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,v);}'));
+    gl.linkProgram(p);
+    gl.useProgram(p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const [k, v] of [
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+      [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    ])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gls.set(cv, (g = { gl, tex }));
+  }
+  const { gl } = g;
+  gl.viewport(0, 0, w, h);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, f);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }

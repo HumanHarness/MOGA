@@ -9,6 +9,8 @@ import { createHandler, listen, withProjects } from '../server/http.ts';
 import { openProject, projectById } from '../ops/projects.ts';
 import type { RequestListener } from 'node:http';
 import type { CheckResult } from '../ops/verify.ts';
+import { setSource, type LoggedError } from '../core/log.ts';
+import { keepLogOnDisk } from '../ops/log-store.ts';
 
 type Schema = { type?: string | string[]; items?: Schema; enum?: string[]; description?: string };
 
@@ -65,6 +67,9 @@ function printLint(r: CheckResult) {
 
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
+  // every MOGA process on the computer keeps its steps in the same daily log (logs, export_logs)
+  setSource(cmd === 'serve' ? 'server' : cmd === 'mcp' ? 'mcp' : 'cli');
+  keepLogOnDisk();
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   if (cmd === 'mcp') {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];
@@ -109,7 +114,8 @@ function printLint(r: CheckResult) {
     else console.log(JSON.stringify(r, null, 2));
     if ((cmd === 'lint' && r.errors) || (cmd === 'ci' && r.verdict === 'fail')) process.exitCode = 1;
   } catch (e) {
-    console.error('error: ' + (e as Error).message);
+    const ref = (e as LoggedError).ref;
+    console.error('error: ' + (e as Error).message + (ref ? ` (${ref}: moga logs ${ref})` : ''));
     process.exitCode = 2;
   } finally {
     await clipsSettled(); // a mark's clip renders after it is saved: let it land before the browser closes

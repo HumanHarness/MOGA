@@ -7,10 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { PROVIDERS } from '../agent/providers.ts';
 import { tmpProject } from './helpers.ts';
 
 process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
-delete process.env.OPENCODE_GO_API_KEY;
+// keys in this machine's environment would count as set
+for (const p of PROVIDERS) if (p.env) delete process.env[p.env];
 const ctx = createContext(tmpProject());
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
@@ -31,4 +33,86 @@ test('a refused key is not kept; an accepted one readies the api engine', async 
   const api = (await run('list_engines', {})).find((e: { id: string }) => e.id === 'api');
   assert.deepEqual([api.ok, api.label], [true, 'DeepSeek · deepseek-chat']);
   assert.equal((await run('new_chat', {})).engine, 'api');
+});
+
+test('list_models reads every model the service offers, in its own shape, and leaves out the ones that do not chat', async (t) => {
+  const asked: { url: string; headers: Headers }[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    asked.push({ url, headers: new Headers(init.headers) });
+    if (url.startsWith('https://openrouter.ai/'))
+      return Response.json({ data: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }, { id: 'openai/text-embedding-3-small' }] });
+    if (url.startsWith('https://api.anthropic.com/'))
+      return url.includes('after_id')
+        ? Response.json({ data: [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }], has_more: false })
+        : Response.json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5' }], has_more: true, last_id: 'claude-opus-5-5' });
+    if (url.startsWith('https://generativelanguage.googleapis.com/'))
+      return Response.json({ data: [{ id: 'models/gemini-3-pro' }, { id: 'models/gemini-embedding-2' }] });
+    if (url.startsWith('https://api.together.xyz/'))
+      return Response.json([
+        { id: 'deepseek-ai/DeepSeek-V4.1-Flash', display_name: 'DeepSeek V4.1 Flash', type: 'chat' },
+        { id: 'BAAI/bge-large', type: 'embedding' },
+      ]);
+    if (url.startsWith('http://localhost:11434/')) throw new TypeError('fetch failed');
+    return new Response('{}', { status: 404 });
+  });
+  // OpenRouter's catalogue answers without a key
+  const or = await run('list_models', { provider: 'openrouter' });
+  assert.deepEqual(or.models, [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }]);
+  assert.equal(or.live, true);
+  // Anthropic: its own headers, every page
+  const an = await run('list_models', { provider: 'anthropic', key: 'sk-ant' });
+  assert.deepEqual(
+    an.models.map((m: { id: string }) => m.id),
+    ['claude-opus-5-5', 'claude-haiku-5-5'],
+  );
+  const a = asked.find((x) => x.url.startsWith('https://api.anthropic.com/'))!;
+  assert.deepEqual([a.headers.get('x-api-key'), a.headers.get('anthropic-version'), a.headers.get('authorization')], ['sk-ant', '2023-06-01', null]);
+  // Gemini's ids lose their models/ prefix; a key from the environment is used when none is saved
+  process.env.GEMINI_API_KEY = 'env-key';
+  const ge = await run('list_models', { provider: 'gemini' });
+  delete process.env.GEMINI_API_KEY;
+  assert.deepEqual(ge.models, [{ id: 'gemini-3-pro' }]);
+  assert.equal(asked.at(-1)!.headers.get('authorization'), 'Bearer env-key');
+  // a bare list with types; and words narrow it
+  const to = await run('list_models', { provider: 'together', key: 'k', q: 'v4.1 flash' });
+  assert.deepEqual(to.models, [{ id: 'deepseek-ai/DeepSeek-V4.1-Flash', name: 'DeepSeek V4.1 Flash' }]);
+  // no key: the suggested models; a local server that is not running: the same
+  assert.equal((await run('list_models', { provider: 'mistral' })).live, false);
+  assert.deepEqual(await run('list_models', { provider: 'ollama' }), { provider: 'ollama', live: false, model: null, models: [] });
+});
+
+test('list_agent_models: every service with a key and its models, on a key; a conversation answers with the one picked', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.startsWith('https://openrouter.ai/'))
+      return Response.json({ data: [{ id: 'deepseek/deepseek-v4.1-flash', name: 'DeepSeek: V4.1 Flash' }, { id: 'openai/gpt-5.5' }] });
+    if (url.startsWith('https://opencode.ai/')) return Response.json({ data: [{ id: 'deepseek-v4.1-flash' }, { id: 'glm-5.3' }] });
+    if (url.startsWith('http://localhost:')) throw new TypeError('fetch failed');
+    return new Response('{}', { status: 404 });
+  });
+  process.env.OPENROUTER_API_KEY = 'or-key';
+  process.env.OPENCODE_GO_API_KEY = 'go-key';
+  try {
+    const { groups } = await run('list_agent_models', { engine: 'api' });
+    const ids = groups.map((g: { provider: string }) => g.provider);
+    assert.ok(ids.includes('openrouter') && ids.includes('opencode-go'), ids.join());
+    // a local server that is not running is left out; a service with no key is not listed
+    assert.ok(!ids.includes('ollama') && !ids.includes('mistral'));
+    const or = groups.find((g: { provider: string }) => g.provider === 'openrouter');
+    assert.equal(or.billing, 'key');
+    assert.deepEqual(
+      or.models.map((m: { id: string }) => m.id),
+      ['deepseek/deepseek-v4.1-flash', 'openai/gpt-5.5'],
+    );
+    const narrowed = await run('list_agent_models', { engine: 'api', q: 'glm' });
+    assert.deepEqual(
+      narrowed.groups.flatMap((g: { models: { id: string }[] }) => g.models.map((m) => m.id)),
+      ['glm-5.3'],
+    );
+    // picked: a conversation keeps its engine, service and model, and a reply says which answered
+    const c = await run('new_chat', { provider: 'openrouter', model: 'openai/gpt-5.5' });
+    assert.deepEqual([c.engine, c.provider, c.model], ['api', 'openrouter', 'openai/gpt-5.5']);
+  } finally {
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.OPENCODE_GO_API_KEY;
+  }
 });

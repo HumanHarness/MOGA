@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const FILE = path.join(REPO, 'bench/baseline.json');
 /** Times may grow by this much before it counts (machines are noisy); memory likewise. */
 export const TIME_SLACK = 0.25;

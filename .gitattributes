@@ -1,0 +1,2 @@
+# LF everywhere, so a Windows checkout (core.autocrlf=true) matches what oxfmt and the goldens expect
+* text=auto eol=lf
