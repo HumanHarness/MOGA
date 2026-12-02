@@ -64,7 +64,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a model, never a product: Claude Code's and Codex's models by their logins (a subscription or an API key), then
     // each service with a key and every model it offers
     await app.press('id:engine-pick');
-    await app.waitUntil(() => app.texts().some((t) => /^Claude Code · /.test(t)), { timeout: 40000 });
+    await app.waitUntil(() => app.texts().some((t) => t.startsWith('Claude Code · ')), { timeout: 40000 });
     await app.wait(300);
     await app.screenshot(out(`composer-menu-${colorScheme}`));
     expect(app.texts().some((t) => /^Claude Code · (API|订阅)/.test(t))).toBe(true);
