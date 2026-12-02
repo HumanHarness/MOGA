@@ -59,7 +59,7 @@ import { quoteLabel } from './describe';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, localDetail, refOfImport, type Imported } from './assets';
 import { quoteSelection } from './feedback';
 import { Starters } from './starters';
 import { t as tr } from 'nsh/i18n';
@@ -470,6 +470,8 @@ type Option = {
 const codebases = signal<Codebase[]>([]);
 /** Websites kept for their look (list_sites). */
 const sites = signal<{ name: string; url: string; title: string }[]>([]);
+/** The project's lint rules (taste rules), as browse lists them: @ one to talk about it. */
+const rules = signal<{ name: string; detail: string }[]>([]);
 /** A file or folder of a codebase, as browse lists it for @. */
 type CodeRow = { name: string; title: string; detail: string; isFolder?: boolean };
 const codeHits = signal<CodeRow[]>([]);
@@ -499,6 +501,17 @@ function codeOptions(query: string): Option[] {
         icon: 'globe',
         search: w.url,
         ref: { kind: 'site', id: w.name, label: w.name },
+      });
+  for (const r of rules())
+    if (words.every((x) => `${r.name} ${r.detail} 规则 lint rule`.toLowerCase().includes(x)))
+      out.push({
+        key: 'rule:' + r.name,
+        label: r.name,
+        detail: localDetail(r.detail),
+        group: tr('chat.g.rules'),
+        icon: 'ruler',
+        search: r.detail,
+        ref: { kind: 'rule', id: r.name, label: r.name },
       });
   for (const f of codeHits()) {
     const at = f.name.slice(0, f.name.lastIndexOf('/'));
@@ -565,6 +578,21 @@ function mentionOptions(query: string): Option[] {
   }
   for (const t of tabs()) {
     if (t.kind === 'compare') continue;
+    if (t.kind === 'doc') {
+      // an open rule or code file is offered as itself; a skill is reached with /
+      const [kind, ...rest] = t.name.split(':');
+      const id = rest.join(':');
+      if (kind === 'rule' || kind === 'code')
+        out.push({
+          key: `tab:doc:${t.name}`,
+          label: id,
+          detail: tabTitle(t.kind, t.name),
+          group: tr('chat.g.tabs'),
+          icon: kind === 'rule' ? 'ruler' : 'file-code',
+          ref: { kind, id, label: id },
+        });
+      continue;
+    }
     out.push({
       key: `tab:${t.kind}:${t.name}`,
       label: tabTitle(t.kind, t.name),
@@ -796,6 +824,10 @@ function Composer() {
     if (at && !open) {
       void op<Codebase[]>('list_codebases').then(codebases.set, () => codebases.set([]));
       void op<{ name: string; url: string; title: string }[]>('list_sites').then(sites.set, () => sites.set([]));
+      void op<{ items: { name: string; detail: string }[] }>('browse', { kind: ['rule'] }).then(
+        (r) => rules.set(r.items),
+        () => rules.set([]),
+      );
     }
     open = at;
     latest = at ? a!.query.trim() : '';
