@@ -22,6 +22,7 @@ for (const colorScheme of ['light', 'dark'] as const)
         'moga.seen-version': '99.0.0',
         'moga.onboarded': '1',
         'moga.beta': 'on',
+        'moga.ask-analytics': 'off',
       },
     });
     await app.waitFor('id:beta-lock', { timeout: 30000 });
@@ -40,9 +41,24 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(300);
     await app.screenshot(out(`beta-profile-${colorScheme}`));
 
-    // the waitlist instead: what was typed carries over; then what it says once sent
+    // the waitlist instead: what was typed carries over; who they are from the tags people chose (with how many chose
+    // each), a tag of their own typed in, where they publish, and one other way to reach them
     await app.press('id:beta-to-apply');
     await app.waitFor('id:beta-apply-form');
+    await app.waitFor('id:beta-tag-youtuber');
+    // a chosen tag brings the ones chosen with it, each round in a tint of its own (the local site's sample people)
+    await app.press('id:beta-tag-vtuber');
+    await app.waitFor('id:beta-tag-耳语', { timeout: 10000 });
+    await app.press('id:beta-tag-asmr');
+    await app.waitFor('id:beta-tag-雨声', { timeout: 10000 });
+    await app.type('id:beta-tag-search-input', '开源作者');
+    await app.wait(400);
+    await app.screenshot(out(`beta-apply-tags-${colorScheme}`));
+    await app.press('label:添加「开源作者」');
+    await app.waitFor('id:beta-tag-开源作者');
+    await app.press('id:beta-platform-youtube');
+    await app.press('id:beta-platform-bilibili');
+    await app.press('id:beta-reach-x');
     await app.type('id:beta-apply-contact', '@ada');
     await app.wait(300);
     await app.screenshot(out(`beta-apply-${colorScheme}`));
@@ -58,9 +74,10 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.shows('id:beta-lock')).toBe(false);
 
     await app.press('id:rail-settings');
+    await app.waitFor('id:settings-nav-beta');
     await app.press('id:settings-nav-beta');
     await app.waitFor('id:beta-invites-card', { timeout: 15000 });
     await app.wait(1200);
     await app.screenshot(out(`beta-settings-${colorScheme}`));
     await app.press('id:beta-sign-out');
-  });
+  }, 120000);

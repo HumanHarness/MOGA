@@ -2,6 +2,7 @@
 // an API key or a subscription. The marks and the way a name finds its maker are Tobs' own, so both apps agree.
 import { Image, token } from 'nsh';
 import { BRANDS, type Brand } from './brands';
+import { PLATFORM_MARKS, type PlatformMark } from './platforms';
 import { Icon, type Tone } from './icon';
 
 export type { Brand };
@@ -86,6 +87,22 @@ export function BrandIcon(props: { brand?: Brand; size?: 16 | 18 | 20 | 24; tone
     />
   );
 }
+
+/** A platform's mark (YouTube, Bilibili, WeChat, …), as trymoga.app/join draws it: in its brand colour, or tinted like
+ * an icon when it is near-black (X, TikTok). A platform with no mark (other) gets the globe icon. */
+export function PlatformIcon(props: { name: string; size?: 16 | 18 | 20; tone?: Tone }) {
+  const size = props.size ?? 16;
+  const m = props.name in PLATFORM_MARKS ? PLATFORM_MARKS[props.name as PlatformMark] : undefined;
+  if (!m) return <Icon name="globe" size={size} tone={props.tone ?? 'muted-foreground'} />;
+  return (
+    <Image
+      src={m.src}
+      style={m.tint ? { width: size, height: size, tintColor: token(props.tone ?? 'foreground') } : { width: size, height: size }}
+      testID={`platform-${props.name}`}
+    />
+  );
+}
+export type { PlatformMark };
 
 // a family's own name at the start of a model's, which its mark already says
 const FAMILY_PREFIXES: Partial<Record<Brand, RegExp>> = {
