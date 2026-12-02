@@ -98,24 +98,34 @@ export function openProject(dir: string): ProjectEntry {
 }
 
 /** Makes an empty project: in `dir`, or a folder named after it under the MOGA home's projects/. */
-/** The sample project MOGA ships (examples/sample): a short film with its footage, pictures and music, to try things on. */
+/** The sample project MOGA ships: a short film with its footage, pictures and music, to try things on. It comes in two
+ * languages, examples/sample (Chinese) and examples/sample-en (any other); a checkout without the English one copies
+ * the Chinese one. */
 export const SAMPLE = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
+export function sampleDir(lang = 'en'): string {
+  const en = `${SAMPLE}-en`;
+  return lang.startsWith('zh') || !fs.existsSync(en) ? SAMPLE : en;
+}
+/** The sample's name in each language; the Studio shows the same two (guide.sample_name). */
+export const sampleName = (lang = 'en') => (lang.startsWith('zh') ? 'MOGA 样例工程' : 'MOGA sample project');
 
-/** Makes a project: empty, or (sample) a copy of the sample project that is the person's own to change. A sample
- * already copied under that name is opened again rather than copied twice. */
-export function newProject(name: string, dir?: string, sample = false): ProjectEntry {
+/** Makes a project: empty, or (sample) a copy of the sample project in `lang` that is the person's own to change. A
+ * sample already copied under that name is opened again rather than copied twice, so the person's changes stay. */
+export function newProject(name: string, dir?: string, sample = false, lang?: string): ProjectEntry {
   const d = path.resolve(dir ?? path.join(home(), 'projects', name.replace(/[\\/:*?"<>|]/g, '-')));
   if (fs.existsSync(path.join(d, 'moga.json'))) {
     if (sample) return openProject(d);
     throw new Error(`${d} is a project already (open_project opens it)`);
   }
   if (sample) {
+    // a caller that names no language (the 0.1.0 app) gets the one its sample's name is in
+    const from = sampleDir(lang ?? (name === sampleName('zh') ? 'zh' : 'en'));
     // renders and golden frames are made again where they are needed
-    fs.cpSync(SAMPLE, d, {
+    fs.cpSync(from, d, {
       recursive: true,
       filter: (f) =>
         !path
-          .relative(SAMPLE, f)
+          .relative(from, f)
           .split(path.sep)
           .some((p) => p === 'out' || p === 'golden'),
     });

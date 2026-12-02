@@ -18,6 +18,7 @@ import { openSide } from '../panels';
 import { Chip } from '../ui/chip';
 import { ProviderSettings } from './providers';
 import { goTo } from './projects';
+import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
@@ -246,7 +247,8 @@ function Ask() {
 function Page() {
   effect(() => {
     const set = all.set;
-    if (launching()) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
+    // asked again once MOGA answers, when it was started only after the app (the beta lock asked for `moga serve`)
+    if (launching() && reachable() !== false) void op<ProjectEntry[]>('list_projects').then(set, () => set([]));
   });
   const go = async () => {
     const v = text().trim();

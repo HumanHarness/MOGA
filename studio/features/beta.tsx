@@ -2,8 +2,10 @@
 // this computer holds a beta pass (`beta`), a screen over the whole window takes an invite code and an email
 // (`beta_redeem`), asks a new member who they are when the code needs it, and lets anyone without a code join the
 // waitlist from here (`beta_apply`). Settings › Beta shows the pass and the member's own invite codes to give on
-// (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work.
-import { Clipboard, effect, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
+// (`beta_invites`). A build from source (`nsh run`, `pnpm web`) never asks; its operations still work. The desktop
+// app is the Studio only: while nothing answers at the server's address the lock shows how to start MOGA instead, and
+// it stays locked (no answer is no pass).
+import { Clipboard, effect, openUrl, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { shellInfo } from 'nsh/updater';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -13,7 +15,7 @@ import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB } from '../api';
+import { op, server, WEB } from '../api';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
 
@@ -34,22 +36,30 @@ const forced = Storage.getItem('moga.beta')
   .catch(() => {});
 
 export const beta = signal<BetaStatus | null>(null);
+/** MOGA answered: false while nothing answers at the server's address (the desktop app needs `moga serve` running). */
+export const reachable = signal<boolean | null>(null);
 /** Asks MOGA whether this computer may use the beta (checked on this computer only). */
 export const loadBeta = () =>
   op<BetaStatus>('beta').then(
-    (s) => (beta.set(s), s),
-    () => null,
+    (s) => (reachable.set(true), beta.set(s), s),
+    () => (reachable.set(false), null),
   );
 // checked once on launch: unlocking is once, so there is nothing to check again
 const first = Promise.all([forced, loadBeta()]);
 
-/** The lock shows: a build that asks, and MOGA said this computer has no valid pass. */
-export const locked = () => betaBuild() && beta() !== null && !beta()!.unlocked;
+/** The lock shows in a build that asks until MOGA says this computer holds a valid pass: no answer locks too. */
+export const locked = () => betaBuild() && !beta()?.unlocked;
 
-/** Resolves once the lock is not showing (at once in a build that does not ask). */
-export async function untilUnlocked() {
+/** Resolves once the lock is not showing (at once in a build that does not ask). While MOGA does not answer, asks
+ * again every two seconds. True when MOGA answered only after the launch, so what the launch loaded is to load again. */
+export async function untilUnlocked(): Promise<boolean> {
   await first;
-  while (locked()) await new Promise((r) => setTimeout(r, 300));
+  const late = betaBuild() && reachable() === false;
+  for (let k = 1; locked(); k++) {
+    if (!beta() && k % 7 === 0) await loadBeta();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return late;
 }
 
 /** A refusal in words: the code trymoga.app or MOGA gave, or the generic one. */
@@ -467,7 +477,53 @@ function Sent() {
 }
 
 /** Over the whole window while this build asks for a code and none is held. */
+// ---- MOGA is not running: the desktop app is the Studio only, and works on what `moga serve` serves
+export const SERVE_COMMAND = 'npx -y moga serve';
+const commandCopied = signal(false);
+async function copyCommand() {
+  await Clipboard.writeText(SERVE_COMMAND).catch(() => {});
+  commandCopied.set(true);
+  setTimeout(() => commandCopied.set(false), 1600);
+}
+const openLink = (url: string) => void openUrl(url).catch(() => {});
+
+function StartMoga() {
+  return (
+    <View class="gap-(--space-5)" testID="beta-start-moga">
+      <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)">
+        <Text class={`${BODY} text-foreground`}>{tr('beta.start_step')}</Text>
+        <View class="flex-row items-center gap-(--space-3) rounded-(--radius) bg-surface-container-highest px-(--space-4) py-(--space-3)">
+          <Icon name="server" size={16} tone="muted-foreground" />
+          <Text class={`${BODY} flex-1 font-mono text-foreground`} testID="beta-start-command">
+            {SERVE_COMMAND}
+          </Text>
+          <Button
+            size="sm"
+            variant="tonal"
+            icon={commandCopied() ? 'check' : 'copy'}
+            label={commandCopied() ? tr('beta.copied') : tr('beta.copy_command')}
+            onPress={() => void copyCommand()}
+            testID="beta-start-copy"
+          />
+        </View>
+        <Text class={`${SMALL} text-muted-foreground`}>{tr('beta.start_node')}</Text>
+      </View>
+      <View class="flex-row items-center gap-(--space-3)">
+        <Icon name="refresh-cw" size={16} tone="muted-foreground" />
+        <Text class={`${SMALL} flex-1 text-muted-foreground`} testID="beta-start-waiting">
+          {tr('beta.start_waiting', { server: server() })}
+        </Text>
+      </View>
+      <View class="flex-row flex-wrap gap-(--space-3)">
+        <Button variant="outlined" icon="download" label={tr('beta.start_get_node')} onPress={() => openLink('https://nodejs.org/en/download')} />
+        <Button variant="text" icon="globe" label={tr('beta.start_web')} onPress={() => openLink('https://app.trymoga.app')} testID="beta-start-web" />
+      </View>
+    </View>
+  );
+}
+
 export function BetaLock() {
+  const starting = () => !beta() && reachable() === false;
   return (
     <If when={locked()}>
       <View class="absolute inset-0 bg-surface-container-low" testID="beta-lock">
@@ -479,12 +535,14 @@ export function BetaLock() {
               </View>
               <View class="flex-1 gap-(--space-1)">
                 <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
-                  {mode() === 'code' ? tr('beta.title') : tr('beta.apply_title')}
+                  {starting() ? tr('beta.start_title') : mode() === 'code' ? tr('beta.title') : tr('beta.apply_title')}
                 </Text>
-                <Text class={`${BODY} text-muted-foreground`}>{mode() === 'code' ? tr('beta.body') : tr('beta.apply_body')}</Text>
+                <Text class={`${BODY} text-muted-foreground`}>
+                  {starting() ? tr('beta.start_body') : mode() === 'code' ? tr('beta.body') : tr('beta.apply_body')}
+                </Text>
               </View>
             </View>
-            {mode() === 'code' ? <CodeForm /> : mode() === 'apply' ? <ApplyForm /> : <Sent />}
+            {starting() ? <StartMoga /> : !beta() ? null : mode() === 'code' ? <CodeForm /> : mode() === 'apply' ? <ApplyForm /> : <Sent />}
           </View>
         </Scroll>
       </View>
