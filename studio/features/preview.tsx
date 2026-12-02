@@ -19,7 +19,7 @@ import {
   type WebViewRef,
   type JSX,
 } from 'nsh';
-import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider, TextView } from 'nsh/base';
+import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
 import { Picker } from '../ui/select';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -1267,6 +1267,12 @@ const DOC_MD = {
   code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
   codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
 };
+function wrapCode(b: TextViewBlock): TextViewBlock {
+  if (b.type === 'codeBlock') return { ...b, wrap: true };
+  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
+  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
+  return b;
+}
 /** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
 function DocStage(props: { item: string }) {
   const doc = signal<DocText | null>(null);
@@ -1277,11 +1283,13 @@ function DocStage(props: { item: string }) {
     failed.set('');
     op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
   });
-  // code shows as one fenced block, in its language
-  const text = () => {
+  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
+  const page = (): TextViewDocument => {
     const d = doc();
-    if (!d) return '';
-    return d.format === 'code' ? '```' + (d.language ?? '') + '\n' + d.text.replace(/\n$/, '') + '\n```' : d.text;
+    if (!d) return { blocks: [] };
+    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
+    const md = TextView.parse(d.text);
+    return { ...md, blocks: md.blocks.map(wrapCode) };
   };
   return (
     <View class="flex-1 pl-(--space-3)" testID="doc-stage">
@@ -1292,7 +1300,7 @@ function DocStage(props: { item: string }) {
               {doc()?.path ?? ''}
             </Text>
           </If>
-          <TextView markdown={text()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
+          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
         </Scroll>
       </If>
     </View>
