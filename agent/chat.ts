@@ -16,6 +16,7 @@ import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codeba
 import { getSite, siteTokens } from '../ops/sites.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
+import { log, logError, withScope } from '../core/log.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
@@ -81,6 +82,8 @@ export type Message = {
   asks?: { id: string; tool: string; title?: string; allow?: boolean }[];
   status?: 'running' | 'done' | 'error';
   error?: string;
+  /** The error's reference in the log (logs <ref>), shown beside it. */
+  ref?: string;
   /** The version the project was at when this reply started: going back to before the reply restores it. */
   checkpoint?: string;
 };
@@ -363,64 +366,78 @@ When the person says something is good or bad, record it with mark_example (scop
       last = Date.now();
       this.save(c);
     };
-    const run = engine
-      .turn(
-        {
-          system: this.system(c),
-          prompt: history ? `${history}\n\n${prompt}` : prompt,
-          session: c.session,
-          conversation: c.id,
-          turn: reply.id,
-          projectDir: this.project.dir,
-          dirs: codebases(this.project.config).map((x) => x.path),
-          repo: this.repo,
-          signal: abort.signal,
-          ask: (a) =>
-            new Promise<boolean>((answer) => {
-              const id = newId('q');
-              this.asks.set(id, { chat: c.id, reply, answer });
-              reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
-              abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
-              live.events.push({ kind: 'ask', ask: { id, ...a } });
-              tell();
-              flush(true);
-            }),
-        },
-        (e) => {
-          // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
-          if (e.kind === 'usage') {
-            const u = reply.usage ?? {};
-            reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
-            return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
-          }
-          if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
-          else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
-          else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
-          live.events.push(e);
+    // every step of the turn, and every operation it runs in this process, carries the turn in the log (FR11)
+    const scope = { chat: c.id, turn: reply.id };
+    log('info', 'agent.turn', { ...scope, data: { engine: c.engine, skill: i.skill ?? null, chars: i.text.length } });
+    const run = withScope(scope, () =>
+      engine
+        .turn(
+          {
+            system: this.system(c),
+            prompt: history ? `${history}\n\n${prompt}` : prompt,
+            session: c.session,
+            conversation: c.id,
+            turn: reply.id,
+            projectDir: this.project.dir,
+            dirs: codebases(this.project.config).map((x) => x.path),
+            repo: this.repo,
+            signal: abort.signal,
+            ask: (a) =>
+              new Promise<boolean>((answer) => {
+                const id = newId('q');
+                this.asks.set(id, { chat: c.id, reply, answer });
+                reply.asks = [...(reply.asks ?? []), { id, tool: a.tool, ...(a.title ? { title: a.title } : {}) }];
+                abort.signal.addEventListener('abort', () => this.answer(c.id, id, false), { once: true });
+                log('info', 'agent.ask', { ...scope, data: { ask: id, tool: a.tool, title: a.title } });
+                live.events.push({ kind: 'ask', ask: { id, ...a } });
+                tell();
+                flush(true);
+              }),
+          },
+          (e) => {
+            // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
+            if (e.kind === 'usage') {
+              const u = reply.usage ?? {};
+              reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
+              return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
+            }
+            if (e.kind === 'tool')
+              log(e.call.ok === false ? 'warn' : 'info', 'agent.tool', { ...scope, ok: e.call.ok !== false, data: { tool: e.call.name, input: e.call.input } });
+            if (e.kind === 'text') reply.text += (reply.text ? '\n\n' : '') + e.text;
+            else if (e.kind === 'thinking') reply.thinking = [...(reply.thinking ?? []), { text: e.text, at: reply.text.length, tools: reply.tools!.length }];
+            else if (e.kind === 'tool') reply.tools!.push({ ...e.call, at: reply.text.length });
+            live.events.push(e);
+            tell();
+            flush();
+          },
+        )
+        .then((r: TurnResult) => {
+          reply.text = r.text || reply.text;
+          // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
+          reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
+          reply.status = 'done';
+          reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
+          if (r.model) reply.model = r.model;
+          if (r.session) c.session = r.session;
+          log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
+        })
+        .catch((e: Error) => {
+          reply.status = 'error';
+          reply.error = e.message;
+          reply.ref = logError('agent.turn_end', e, {
+            ...scope,
+            ms: Date.now() - Date.parse(reply.at),
+            data: { engine: c.engine, tools: reply.tools?.length ?? 0 },
+          });
+        })
+        .finally(() => {
+          this.running.delete(c.id);
+          flush(true);
+          live.end = reply;
           tell();
-          flush();
-        },
-      )
-      .then((r: TurnResult) => {
-        reply.text = r.text || reply.text;
-        // where each call fell in the text, as it streamed (the engine's list is the same calls, in the same order)
-        reply.tools = r.tools.map((t, k) => ({ ...t, at: t.at ?? reply.tools?.[k]?.at }));
-        reply.status = 'done';
-        reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
-        if (r.model) reply.model = r.model;
-        if (r.session) c.session = r.session;
-      })
-      .catch((e: Error) => {
-        reply.status = 'error';
-        reply.error = e.message;
-      })
-      .finally(() => {
-        this.running.delete(c.id);
-        flush(true);
-        live.end = reply;
-        tell();
-        if (this.live.get(c.id) === live) this.live.delete(c.id);
-      });
+          if (this.live.get(c.id) === live) this.live.delete(c.id);
+        }),
+    );
     if (!i.background) await run;
     return { chat: c, reply };
   }
@@ -487,6 +504,7 @@ When the person says something is good or bad, record it with mark_example (scop
     this.asks.delete(id);
     q.reply.asks = q.reply.asks?.map((x) => (x.id === id ? { ...x, allow } : x));
     q.answer(allow);
+    log('info', 'agent.answered', { chat, turn: q.reply.id, data: { ask: id, allow } });
     const live = this.live.get(chat);
     if (live) {
       live.events.push({ kind: 'answered', id, allow });

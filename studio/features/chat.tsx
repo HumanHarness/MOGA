@@ -389,7 +389,7 @@ function Bubble(props: { m: Message }) {
           <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
         </If>
         <If when={m.error}>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.error}</Text>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{m.ref ? `${m.error} (${m.ref})` : m.error}</Text>
         </If>
         {(m.asks ?? []).map((a) => (
           <Asked a={a} running={m.status === 'running'} />
