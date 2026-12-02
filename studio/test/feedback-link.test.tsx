@@ -35,12 +35,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.waitFor('id:unit-chips-c:teaser/intro/headline', { timeout: 5000 });
     await app.wait(800);
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
-    // keeping the logo resolves the comment it was made for
     await app.press('id:review-side >> id:accept-c:teaser/endcard/logo');
     // kept, the logo's comment is not done until the person says so: the row offers 标记已解决
     await app.wait(2500);
     await app.screenshot(out(`feedback-link-accepted-${colorScheme}`));
-    // the comments: each resolved one says which change fixed it
+    // the comments: a resolved one says which change fixed it, the logo's says its change is kept but not marked resolved
     await app.press('id:rail-comments');
     await app.waitFor('id:comments', { timeout: 10000 });
     await app.press('id:comments-all');
