@@ -23,3 +23,14 @@ export async function libraryBesideChat(app: App) {
   await dragTo(app, 'id:handle-library', { x: stage.x + 30, y: stage.y + stage.height / 2 });
   await app.waitFor('id:panel-chat');
 }
+/** Presses a chip in the library's filter menu (`kind-asset`, `media-video`, `scope-all`): opens the menu, presses
+ * it, and shuts the menu again so what follows sees the list. */
+export async function pickFilter(app: App, chip: string) {
+  if (!app.shows(`id:${chip}`)) {
+    await app.press('id:library-filter');
+    await app.waitFor(`id:${chip}`, { timeout: 5000 });
+  }
+  await app.press(`id:${chip}`);
+  await app.keyboard.press('escape');
+  await app.wait(300);
+}

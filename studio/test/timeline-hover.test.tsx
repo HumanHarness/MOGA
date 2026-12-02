@@ -9,7 +9,7 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 /** Zooms the timeline in until the headline's block is wide enough to show its buttons. */
 async function wide(app: Awaited<ReturnType<typeof open>>) {
   for (let i = 0; i < 6 && (app.layout('id:part-intro-headline')?.width ?? 0) < 320; i++) {
-    await app.press('id:zoom-in');
+    await app.keyboard.press('mod+plus');
     await app.wait(300);
   }
 }
@@ -23,7 +23,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:part-intro-headline', { timeout: 20000 });
     expect(app.shows('id:part-quote-intro-headline')).toBe(false);

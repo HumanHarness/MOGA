@@ -28,8 +28,9 @@ for (const colorScheme of ['light', 'dark'] as const)
     // in a headless browser the page's first click only wakes it: spend it on the logo
     await app.drag('id:rail-logo', { x: 0, y: 0 });
     // a second tab beside the composition
-    await app.press('id:open-tab');
-    await app.press('text:素材 · ctaButton');
+    await app.keyboard.press('mod+k');
+    await app.type('id:palette-input', 'ctaButton');
+    await app.press('id:palette-row-asset:ctaButton');
     await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
     await app.wait(1500);
 

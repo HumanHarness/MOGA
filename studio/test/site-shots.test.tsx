@@ -1,6 +1,7 @@
 // Pictures of a website kept for its look: the library's 网站 素材, and @ in the composer.
 // nsh test --target web test/site-shots.test.tsx, against the seeded demo with a site added (add_site).
 import { open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -28,8 +29,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.clear('id:composer');
     await app.press('id:rail-library');
     await app.waitFor('id:browser', { timeout: 10000 });
-    await app.press('id:kind-asset');
-    await app.press('id:media-web');
+    await pickFilter(app, 'kind-asset');
     await app.press('id:import-more');
     await app.press('label:添加文件夹引用（代码仓库）…');
     await app.type('id:codebase-path', 'https://deepseekbot.app');

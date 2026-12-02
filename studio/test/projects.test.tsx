@@ -1,6 +1,7 @@
 // Projects: the start screen (全部工程) lists the projects, and a new one made there starts empty in a window of its own (every project is a
 // window, test/windows.test.tsx), with its own tabs, library and conversation.
 import { expect, open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -53,12 +54,12 @@ for (const colorScheme of ['light', 'dark'] as const)
     await fresh.screenshot(out(`projects-new-${colorScheme}`));
 
     // the library over every project: the first project's film, imported, opens here as this project's own copy
-    await fresh.press('id:scope-all');
+    await pickFilter(fresh, 'scope-all');
     await fresh.waitFor('label:把 Tobs 的合成 Tobs teaser 复制到这个工程', { timeout: 10000 });
     await fresh.screenshot(out(`library-all-${colorScheme}`));
     await fresh.press('label:把 Tobs 的合成 Tobs teaser 复制到这个工程');
     await fresh.waitFor('id:stage-ready', { timeout: 20000 });
-    await fresh.press('id:scope-here');
+    await pickFilter(fresh, 'scope-here');
     await fresh.waitFor('id:item-composition-teaser');
     expect(fresh.texts()).toContain('来自 Tobs');
     await fresh.screenshot(out(`library-imported-${colorScheme}`));
@@ -72,8 +73,8 @@ for (const colorScheme of ['light', 'dark'] as const)
 
     // and back in the first project's window: its library says another project uses its film
     await app.press('id:rail-library');
-    await app.press('id:scope-shared');
+    await pickFilter(app, 'scope-shared');
     await app.waitFor('id:used-composition-teaser', { timeout: 10000 });
     await app.screenshot(out(`library-shared-${colorScheme}`));
-    await app.press('id:scope-here');
+    await pickFilter(app, 'scope-here');
   }, 120000);
