@@ -100,7 +100,7 @@ test('one item where a list is wanted becomes a list of one', () => {
 test('replace of a key that is not there says to add it', () => {
   assert.throws(
     () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),
-    /there: x\); to set a key that is not there yet, use op "add"/,
+    /there: x\); "replace" needs a value already there; "add" sets one/,
   );
 });
 
