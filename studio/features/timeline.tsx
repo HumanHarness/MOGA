@@ -1159,8 +1159,8 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         }}
         onResponderTerminate={brushEnd}
         class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) pl-(--space-1) pr-(--space-3) ${
-          n() && n() === g.parts.length ? 'bg-primary' : 'bg-secondary-container'
-        } ${n() && n() < g.parts.length ? 'border-2 border-primary' : ''}`}
+          n() === 0 ? 'bg-secondary-container' : n() === g.parts.length ? 'bg-primary' : 'bg-primary/30'
+        }`}
         style={{ left: g.start * props.pps + 1, width: Math.max(6, (g.end - g.start) * props.pps - 2) }}
         accessibilityLabel={tr('timeline.group', { name: g.id, n: g.parts.length })}
         testID={`group-block-${g.id}`}
@@ -1185,7 +1185,7 @@ function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; i
         </View>
         <If when={w() >= 96}>
           <Text
-            class={`flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
+            class={`flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
           >
             {g.id}
           </Text>
