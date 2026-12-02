@@ -7,8 +7,6 @@
 // manager; the web version downloads each video as it is done.
 import { computed, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
-import { run } from 'process';
-import { platform } from 'os';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
@@ -162,7 +160,7 @@ async function drain() {
     draining = false;
   }
   // the desktop shows the last file once the queue is done, not a window per video
-  if (last?.status === 'done' && last.out && !WEB) await showInFolder(last.out).catch(() => {});
+  if (last?.status === 'done' && last.out && !WEB) await op('reveal', { path: last.out }).catch(() => {});
 }
 
 async function runEntry(e: Entry): Promise<Entry> {
@@ -217,14 +215,9 @@ function retry(e: Entry) {
 }
 const clearFinished = () => queue.update((q) => q.filter((e) => e.status === 'waiting' || e.status === 'running'));
 
-export const reveal = (out: string) => showInFolder(out).catch(() => tell(tr('export.saved_at', { path: out })));
-/** Finder, Explorer or the file manager, with the file selected where the system can. */
-async function showInFolder(abs: string) {
-  const os = platform();
-  if (os === 'macos') await run('open', ['-R', abs]);
-  else if (os === 'windows') await run('explorer.exe', [`/select,${abs}`]);
-  else await run('xdg-open', [abs.replace(/[\\/][^\\/]*$/, '')]);
-}
+/** Finder, Explorer or the file manager, with the file selected where the system can: MOGA's own `reveal` runs it
+ * (the Studio's sandbox runs no programs), and says where the file is if that fails. */
+export const reveal = (out: string) => op('reveal', { path: out }).catch(() => tell(tr('export.saved_at', { path: out })));
 
 /** A video MOGA in the page wrote, saved as a download: the Studio runs in a frame of trymoga.app, so the page's own
  * document holds the link, to the file's bytes (a plain link to /files/ is a navigation the service worker does not see). */

@@ -117,3 +117,11 @@ test('a project packed as one .moga file opens as a new project, the same either
   assert.ok((await run('list_projects', {})).some((p: any) => p.id === a.id));
   await assert.rejects(run('open_pack', { data: Buffer.from('not a zip').toString('base64') }));
 });
+
+test('reveal shows a file that is there and refuses one that is not', async () => {
+  fs.mkdirSync(ctx.outDir, { recursive: true });
+  fs.writeFileSync(path.join(ctx.outDir, '样例 测试.mp4'), 'x');
+  // the file manager may be missing here: spawning it never fails the operation
+  assert.equal((await run('reveal', { path: 'out/样例 测试.mp4' })).path, path.join(ctx.outDir, '样例 测试.mp4'));
+  await assert.rejects(run('reveal', { path: 'out/nope.mp4' }), /no such file/);
+});

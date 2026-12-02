@@ -15,7 +15,7 @@ import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, 
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFolder, renameFolder, type Item } from './organize.ts';
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
@@ -3171,6 +3171,27 @@ export const OPERATIONS: Operation[] = [
       fs.mkdirSync(ctx.outDir, { recursive: true });
       fs.writeFileSync(file, bytes);
       return { file, bytes: bytes.length };
+    },
+  },
+  {
+    name: 'reveal',
+    fr: 'FR4',
+    description:
+      "Show a file in the system's file manager on the computer MOGA runs on, selected where the system can (Finder: open -R; Explorer: /select; elsewhere its folder opens): an exported video, a .moga file. path is absolute or relative to the project. Returns the path.",
+    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', minLength: 1 } } },
+    run: (ctx, i) => {
+      const f = path.resolve(ctx.project.dir, i.path);
+      if (!fs.existsSync(f)) throw new Error(`no such file: ${f}`);
+      const [cmd, args] =
+        process.platform === 'darwin'
+          ? ['open', ['-R', f]]
+          : process.platform === 'win32'
+            ? ['explorer.exe', [`/select,${f}`]]
+            : ['xdg-open', [path.dirname(f)]];
+      spawn(cmd, args, { detached: true, stdio: 'ignore' })
+        .on('error', () => {})
+        .unref();
+      return { path: f };
     },
   },
   {
