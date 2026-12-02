@@ -46,7 +46,12 @@ fs.cpSync(path.join(REPO, 'examples/tobs'), dir, { recursive: true, filter: (s) 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit) => {
   for (let k = 0; ; k++) {
-    const r = await realFetch(url, init);
+    // a request that hangs is cut after two minutes and sent again
+    const r = await realFetch(url, { ...init, signal: AbortSignal.any([...(init?.signal ? [init.signal] : []), AbortSignal.timeout(120_000)]) }).catch((e: Error) => {
+      if (k >= 2 || init?.signal?.aborted) throw e;
+      return undefined;
+    });
+    if (!r) continue;
     if (r.status !== 429 || k >= 5) return r;
     await new Promise((ok) => setTimeout(ok, 15_000));
   }

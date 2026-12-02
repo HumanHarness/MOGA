@@ -2,7 +2,9 @@
 // The model is a stub server speaking the OpenAI chat API; the MCP server is the real one.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { tmpProject } from './helpers.ts';
 
@@ -118,24 +120,49 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
 });
 
-test('a second message carries the conversation so far, quoting the agent', async () => {
+test('a second message goes on from the conversation as the model read it: same prefix, the index only when it changed', async () => {
   const [chat] = await run('list_chats', {});
   const before = await run('get_chat', { id: chat.id });
+  const last = seen.at(-1)!.body;
   seen.length = 0;
   await run('chat_send', { chat: chat.id, text: '对，就是这个', quotes: [{ kind: 'message', message: before.messages[1].id }] });
-  const prompt = seen[0].body.messages[1].content;
-  assert.match(prompt, /<user>[\s\S]*这里按钮按下时形状来回变形[\s\S]*<\/user>/);
+  const body = seen[0].body;
+  // everything the model read before comes again byte for byte, with the same functions: the provider's cache holds
+  assert.deepEqual(body.messages.slice(0, last.messages.length), last.messages);
+  assert.deepEqual(body.tools, last.tools);
+  // then its own answer, and the new message
+  assert.equal(body.messages[last.messages.length].content, '已记录为反例。');
+  const prompt = body.messages.at(-1).content;
   assert.match(prompt, /<quote from="agent">已记录为反例。<\/quote>/);
-  // what the first message brought in full (the skill, the layer's fields) is only named when it is replayed
-  assert.match(prompt, /<user>\n<skill name="mark"\/>/);
-  assert.match(prompt, /<moment composition="teaser" t="6.200" region="[^"]+" layers="cta"\/>/);
-  assert.doesNotMatch(prompt, /One `mark_example` per judgement/);
-  assert.doesNotMatch(prompt, /path="\/scenes\/2\/layers\/1"/);
-  // only the latest message carries the index
-  assert.equal(prompt.match(/<composition-now /g)?.length, 1);
-  // a turn sends the operations editing needs and load_tools, not all of them
-  const names = seen[0].body.tools.map((t: any) => t.function.name);
-  assert.ok(names.includes('set_props') && names.includes('load_tools') && !names.includes('chat_send') && !names.includes('distill'), names.join(' '));
+  // the composition did not change but for what the agent did itself: no index again
+  assert.doesNotMatch(prompt, /<composition-now |<composition-changed /);
+  assert.equal(body.messages.filter((m: any) => m.role === 'system').length, 1);
+});
+
+test('a change the person made between turns reaches the agent as the lines that changed', async () => {
+  const [chat] = await run('list_chats', {});
+  await run('set_props', { composition: 'teaser', scene: 'action', layer: 'cta', props: { y: 777 } });
+  seen.length = 0;
+  await run('chat_send', { chat: chat.id, text: '再看看' });
+  const prompt = seen[0].body.messages.at(-1).content;
+  assert.match(prompt, /<composition-changed name="teaser" since="your last turn">\n- cta [^\n]*\n\+ cta [^\n]*"y":777/);
+  assert.doesNotMatch(prompt, /<composition-now /);
+});
+
+test('a conversation grown past the limit is compacted: earlier turns as a summary, the last one kept, the index again', async () => {
+  const [chat] = await run('list_chats', {});
+  const file = path.join(ctxRef.project.dir, 'chats', chat.id + '.context');
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...kept, tokens: 1e9 }));
+  seen.length = 0;
+  await run('chat_send', { chat: chat.id, text: '好了' });
+  const msgs = seen[0].body.messages;
+  assert.equal(msgs[0].role, 'system');
+  assert.match(msgs[1].content, /^<earlier-in-this-chat compacted="true">\n- asked: 这里按钮按下时形状来回变形\n  you called: mark_example \{/);
+  // the last turn is kept as it was, after the summary
+  assert.match(msgs[1].content, /<\/earlier-in-this-chat>\n\n[\s\S]*再看看/);
+  assert.match(msgs.at(-1).content, /<composition-now name="teaser"/);
+  assert.ok(msgs.length < kept.transcript.messages.length);
 });
 
 test('switching the model mid-conversation drops the old session and hands the new one the conversation so far', async () => {

@@ -1,7 +1,9 @@
 // Which tools an agent turn sends the model (DP8). MOGA has some 150 operations; their schemas are ~43k tokens, and an
 // API model reads every one of them again on every step of a turn, so a turn of ten steps read ~450k tokens of schemas
-// alone. A turn starts with the operations that editing a composition needs (CORE) and the file tools; every other
-// operation is one line in load_tools' description, and its schema joins the turn once the model loads or calls it.
+// alone. A conversation sends the operations that editing a composition needs (CORE) and the file tools; every other
+// operation is one line in load_tools' description, which answers with its schema, and run calls it. The functions sent
+// never change within a conversation: they come before the messages, so a change would void the provider's cache of
+// everything after them.
 // Operations that belong to the app rather than to the work (chats, engines, beta, analytics, projects) are left out.
 /** A tool as a source lists it (the same shape as api-chat.ts's Tool). */
 type Tool = { name: string; description?: string; inputSchema: unknown };
@@ -14,7 +16,6 @@ export const CORE = [
   'set_props',
   'set_motion',
   'patch_composition',
-  'lint',
   'still',
   'list_assets',
   'list_motion',
@@ -70,30 +71,38 @@ export function gist(description = ''): string {
   return first.length > 56 ? first.slice(0, 53).replace(/\s+\S*$/, '') + '…' : first;
 }
 
+export const RUN = 'run';
+
 export type Toolset = {
-  /** The functions to send on the next request. */
+  /** The functions to send: the same on every request of a conversation, so its cached prefix holds (tools come
+   * before the messages: a tool added later would make the provider read the whole conversation again). */
   functions(): { type: 'function'; function: { name: string; description?: string; parameters: unknown } }[];
-  /** Whether a call names an operation that exists (loaded or not). */
+  /** Whether a call names an operation that exists (sent or not). */
   has(name: string): boolean;
-  /** Load operations by name (an unknown name is reported, not fatal); returns what was loaded. */
-  load(names: string[]): { loaded: string[]; unknown: string[] };
-  /** The names sent now. */
+  /** What load_tools answers: each operation's description and input schema, for run (an unknown name is reported). */
+  load(names: string[]): string;
+  /** The names sent, to send the same ones on the conversation's next turn. */
   loaded(): string[];
 };
 
-/** The toolset of one turn: CORE, the file tools and any operation the prompt names, the rest on demand. */
-export function toolset(all: Tool[], prompt = ''): Toolset {
+/** The toolset of a conversation: CORE, the file tools and any operation its first message names, the rest through
+ * load_tools (which answers with their schemas) and run. Given the names an earlier turn sent, exactly those. */
+export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
-  const code = CODE.test(prompt);
-  for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
-  // a skill or a message that names an operation will use it: load it from the start
-  for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
-  // written once, so the request's prefix (tools come first) stays the same and the provider's cache keeps hitting
+  if (sent) {
+    for (const n of sent) if (byName.has(n)) on.add(n);
+  } else {
+    const code = CODE.test(prompt);
+    for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
+    // a skill or a message that names an operation will use it: send it from the start
+    for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+  }
+  // written from the full list, so the text is the same whatever was sent
   const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
   const loader = {
     name: LOAD,
-    description: `Load more of MOGA's operations for this turn, then call them like the others (calling one by name loads it too). The others: ${rest
+    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others: ${rest
       .map((n) => `${n} (${gist(byName.get(n)!.description)})`)
       .join('; ')}.`,
     parameters: {
@@ -102,26 +111,34 @@ export function toolset(all: Tool[], prompt = ''): Toolset {
       properties: { names: { type: 'array', items: { type: 'string' }, description: 'Operation names from the list' } },
     },
   };
+  const runner = {
+    name: RUN,
+    description: `Call an operation that is not one of your functions, by name, with its input as ${LOAD} described it.`,
+    parameters: {
+      type: 'object',
+      required: ['name', 'input'],
+      properties: { name: { type: 'string' }, input: { type: 'object' } },
+    },
+  };
   return {
     functions: () => [
       ...[...on].map((n) => {
         const t = byName.get(n)!;
         return { type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } };
       }),
-      ...(rest.length ? [{ type: 'function' as const, function: loader }] : []),
+      ...(rest.length ? [{ type: 'function' as const, function: loader }, { type: 'function' as const, function: runner }] : []),
     ],
     has: (name) => byName.has(name),
     load(names) {
-      const loaded: string[] = [];
-      const unknown: string[] = [];
-      for (const n of names) {
-        if (!byName.has(n)) unknown.push(n);
-        else if (!on.has(n)) {
-          on.add(n);
-          loaded.push(n);
-        }
-      }
-      return { loaded, unknown };
+      const known = names.filter((n) => byName.has(n));
+      const unknown = names.filter((n) => !byName.has(n));
+      return [
+        ...known.map((n) => {
+          const t = byName.get(n)!;
+          return `${n}${on.has(n) ? ' (one of your functions: call it directly)' : ''}: ${t.description ?? ''}\ninput: ${JSON.stringify(t.inputSchema)}`;
+        }),
+        ...(unknown.length ? [`no such operation: ${unknown.join(', ')}`] : []),
+      ].join('\n\n');
     },
     loaded: () => [...on],
   };

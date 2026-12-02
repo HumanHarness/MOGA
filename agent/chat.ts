@@ -24,6 +24,7 @@ import type { Time } from '../core/types.ts';
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
+import type { Transcript } from './turn.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -110,8 +111,21 @@ export type Target = { engine: EngineId; model?: string; provider?: string };
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
 
 const ID = /^c[a-z0-9]{4,24}$/;
+/** The engines that run the API loop (api-chat.ts): their conversation is kept here, message for message. */
+const APPEND_ONLY = new Set<EngineId>(['deepseek', 'api']);
+/** A conversation the model reads more than this many tokens of is compacted before the next turn. */
+const COMPACT_AT = Number(process.env.MOGA_COMPACT_AT) || 48_000;
+/** An api conversation as the model last read it, how big it was, and the composition's index the agent last had. */
+type Context = { transcript: Transcript; tokens: number; seen?: { composition: string; index: string } };
 const now = () => new Date().toISOString();
 const newId = (p: string) => p + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
+
+/** How to treat a kind of thing once the person points at one. */
+const GUIDE = {
+  reference: `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`,
+  site: `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html layer takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`,
+  rule: `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`,
+};
 
 export class Chats {
   private project: Project;
@@ -129,6 +143,62 @@ export class Chats {
   private file(id: string) {
     if (!ID.test(id)) throw new Error(`invalid chat id "${id}"`);
     return path.join(this.project.dir, 'chats', id + '.json');
+  }
+  /** An api conversation's context (chats/<id>.context), if it has one. */
+  private context(id: string): Context | undefined {
+    try {
+      return JSON.parse(fs.readFileSync(this.file(id).replace(/\.json$/, '.context'), 'utf8'));
+    } catch {
+      return undefined;
+    }
+  }
+  private keep(id: string, x: Context) {
+    fs.writeFileSync(this.file(id).replace(/\.json$/, '.context'), JSON.stringify(x));
+  }
+  /** A conversation grown too long, made short: the turns before the last one become a summary of what was asked,
+   * done and said (the tool calls name every change), the last turn stays as it was, and the next message carries the
+   * composition's whole index again. The provider's cache starts over once, from the system prompt. */
+  private compact(c: Chat, x: Context): Context {
+    const msgs = x.transcript.messages as { role: string; content: string | null }[];
+    const starts = msgs.flatMap((m, k) => (m.role === 'user' ? [k] : []));
+    const keep = starts.length > 1 ? starts.at(-1)! : msgs.length;
+    const done = c.messages.filter((m, k, all) => m.role === 'agent' && m.status === 'done' && all[k - 1]?.role === 'user');
+    const turns = (keep < msgs.length ? done.slice(0, -1) : done).map((r) => {
+      const asked = c.messages[c.messages.indexOf(r) - 1].text.replace(/\s+/g, ' ').slice(0, 200);
+      const did = (r.tools ?? []).map((t) => `${t.name}${t.ok === false ? ' (failed)' : ''} ${JSON.stringify(t.input ?? {}).slice(0, 120)}`);
+      return `- asked: ${asked}\n  you called: ${did.join('; ') || 'nothing'}\n  you said: ${r.text.replace(/\s+/g, ' ').slice(0, 240)}`;
+    });
+    const summary = `<earlier-in-this-chat compacted="true">\n${turns.join('\n')}\n</earlier-in-this-chat>`;
+    const rest = msgs.slice(keep);
+    log('info', 'agent.compact', { chat: c.id, data: { tokens: x.tokens, turns: turns.length, kept: rest.length } });
+    return {
+      tokens: 0,
+      transcript: {
+        tools: x.transcript.tools,
+        messages: [
+          { role: 'system', content: this.system(c) },
+          ...(rest.length ? [{ ...rest[0], content: `${summary}\n\n${rest[0].content ?? ''}` }, ...rest.slice(1)] : [{ role: 'user', content: summary }, { role: 'assistant', content: 'OK.' }]),
+        ],
+      },
+    };
+  }
+  /** What changed in a composition's index since the agent last had it: each line gone (-) and new (+), a changed
+   * layer's two lines together. '' when nothing did. */
+  private changed(name: string, before: string): string {
+    const now = this.current(name);
+    if (now === before) return '';
+    const a = before.split('\n');
+    const b = now.split('\n');
+    const key = (l: string) => l.trim().split(' ')[0];
+    const gone = a.filter((l) => !b.includes(l));
+    const out: string[] = [];
+    for (const l of b.filter((x) => !a.includes(x))) {
+      const was = gone.findIndex((g) => key(g) === key(l));
+      if (was >= 0) out.push('- ' + gone.splice(was, 1)[0].trim());
+      out.push('+ ' + l.trim());
+    }
+    out.push(...gone.map((g) => '- ' + g.trim()));
+    return `<composition-changed name="${name}" since="your last turn">\n${out.join('\n')}\n</composition-changed>`;
   }
   /** Most recently active first, each with how many messages it has, when it last moved, whether the agent is still answering,
    * and the start of its last message: what a list of sessions shows. */
@@ -188,6 +258,7 @@ export class Chats {
   }
   remove(id: string) {
     fs.rmSync(this.file(id));
+    fs.rmSync(this.file(id).replace(/\.json$/, '.context'), { force: true });
   }
 
   skills(): Skill[] {
@@ -211,8 +282,10 @@ export class Chats {
 
   /** The words the engine gets for one message: the skill it invokes, what was quoted and mentioned, then the text.
    * brief: an earlier message replayed as history, where a skill, a site or a layer's fields once said are only named
-   * (they were for that turn; the model reads what is current from the latest message and its tools). */
-  compose(c: Chat, m: Message, brief = false): string {
+   * (they were for that turn; the model reads what is current from the latest message and its tools).
+   * now: what to say of the composition the person is on instead of its whole index (an api conversation that has
+   * the index already gets only what changed since; '' says nothing). */
+  compose(c: Chat, m: Message, brief = false, now?: string): string {
     const parts: string[] = [];
     const skill = m.skill ?? (m.refs?.some((r) => r.kind === 'site') ? 'site-promo' : undefined);
     if (skill) {
@@ -221,6 +294,7 @@ export class Chats {
       // a website @-mentioned with no skill asks for its promo
       if (s) parts.push(brief ? `<skill name="${s.name}"/>` : `<skill name="${s.name}">\n${s.body}\n</skill>`);
     }
+    if (!brief) parts.push(...this.guide(c, m));
     for (const q of m.quotes ?? []) {
       if (q.kind === 'message') {
         const src = c.messages.find((x) => x.id === q.message);
@@ -248,7 +322,7 @@ export class Chats {
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(this.current(on));
+    if (!brief && on) parts.push(now ?? this.current(on));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -497,42 +571,28 @@ export class Chats {
     return `The product's own source is linked (${all.map((c) => `${c.name} at ${c.path}`).join('; ')}). When a video shows the product, build it from that source: read its tokens and components with your file tools, carry its colours, corners, type and motion into the project's tokens, and rebuild its screens with the same structure, copy and spacing. A <mention kind="code">, "code-folder" or "codebase" is what the person pointed at: read it first. Never change files in a codebase.`;
   }
 
-  /** The standing instructions of a turn: how to work, kept short, plus a paragraph for each kind of thing the
-   * conversation has pointed at (a site, a rule, a reference, linked code) only once it has. */
-  system(c: Chat): string {
-    const refs = new Set(c.messages.flatMap((m) => (m.refs ?? []).map((r) => r.kind)));
-    const notes = c.composition ? this.openNotes(c.composition) : 0;
+  /** The standing instructions of a conversation: how to work, kept short, the same on every turn (it opens every
+   * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
+   * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
+  system(_c?: Chat): string {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): browse lists what it holds (compositions, assets, templates, media, references, examples, rules), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. Not every MOGA operation is loaded: load_tools lists the others.`,
-      c.composition ? `The person is looking at composition "${c.composition}"${notes ? ` (${notes} open feedback)` : ''}.` : '',
       `Work quickly, in few steps. Most requests are one or two edits:
 1. Find it. <composition-now> indexes the composition as it is now: scenes with times, one line per layer (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, scene } or { name, layer }: keyframes, long props; layers_at: what is on screen at a time). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. Do not call list_*, taste, search or features unless the request needs them. Call reads that do not depend on each other together, in one step.
 2. Change it. Props of one or several layers: set_props (layers: [...] for several, in one call; it sets props a layer takes from its asset too). Motion: set_motion (layers: [...] for several). Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (list_assets). Every edit answers with lint: fix what it reports, no separate lint call.
 3. Check. The edit's lint is the check. Call still only if you can see images (it answers with image files); otherwise use layers_at at the changed moment when position or size matters. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: list_features with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
-      refs.has('reference')
-        ? `Reference videos carry marks: the seconds and region worth copying (good) or to avoid (bad); look with reference_frame, and recreate exactly the marked stretch and region.`
-        : '',
-      refs.has('site')
-        ? `A <mention kind="site"> is a website to make a promo of (the site-promo skill), rebuilt from its own elements (an html layer takes a <part> or <element> html) and words, its fonts usable by name when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already project tokens ({site.<name>.*}, light and dark): colour with those refs (a colour is one string; there is no {light, dark} object).`
-        : '',
-      refs.has('rule')
-        ? `A <mention kind="rule"> is one of the project's lint rules (taste/<id>): to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is code: edit it at its path, then check_lint_rule.`
-        : '',
       this.codeNote(),
     ];
     return parts.filter(Boolean).join('\n');
   }
-  /** How much feedback is open on a composition (notes and bad marks the person has not settled). */
-  private openNotes(composition: string): number {
-    try {
-      return notesOf(this.project, composition).filter((n) => n.status === 'open').length;
-    } catch {
-      return 0;
-    }
+  /** How to treat a kind of thing the person points at, said with the first message that points at one. */
+  private guide(c: Chat, m: Message): string[] {
+    const before = new Set(c.messages.filter((x) => x.id !== m.id && x.at <= m.at).flatMap((x) => (x.refs ?? []).map((r) => r.kind)));
+    const now = new Set((m.refs ?? []).map((r) => r.kind));
+    return (Object.keys(GUIDE) as (keyof typeof GUIDE)[]).filter((k) => now.has(k) && !before.has(k)).map((k) => `<how-to kind="${k}">${GUIDE[k]}</how-to>`);
   }
-
   /** Add the person's message and run the agent's turn. With background, return at once; the chat file updates as the turn goes. */
   async send(i: {
     chat: string;
@@ -555,6 +615,7 @@ export class Chats {
       // a new engine cannot resume another engine's session, nor answer with the last one's model
       c.engine = to;
       delete c.session;
+      fs.rmSync(this.file(c.id).replace(/\.json$/, '.context'), { force: true });
       delete c.model;
       delete c.provider;
     }
@@ -572,16 +633,24 @@ export class Chats {
       ...(i.quotes?.length ? { quotes: i.quotes } : {}),
       ...(i.skill ? { skill: i.skill } : {}),
     };
-    const prompt = this.compose(c, user);
-    // an engine without a session of this conversation (DeepSeek always; any engine switched to mid-conversation, whose
-    // session cannot carry over) gets the conversation so far, so a switch keeps the thread
-    const history = c.session
-      ? ''
-      : c.messages
-          // a turn that failed taught the model nothing: leave it and its question out
-          .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
-          .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m, true) : m.text}\n</${m.role}>`)
-          .join('\n');
+    const on = user.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
+    // an api engine goes on from the conversation as the model last read it (prefix cached): the composition's index
+    // once, then only what changed since the agent last looked (the agent knows its own edits from its tool calls)
+    const api = APPEND_ONLY.has(c.engine);
+    let context = api ? this.context(c.id) : undefined;
+    if (context && context.tokens > COMPACT_AT) context = this.compact(c, context);
+    const seen = context?.seen;
+    const prompt = this.compose(c, user, false, on && seen?.composition === on ? this.changed(on, seen.index) : undefined);
+    // an engine without a session of this conversation (DeepSeek before this, any engine switched to mid-conversation,
+    // whose session cannot carry over) gets the conversation so far, so a switch keeps the thread
+    const history =
+      c.session || context
+        ? ''
+        : c.messages
+            // a turn that failed taught the model nothing: leave it and its question out
+            .filter((m, k, all) => m.status !== 'error' && !(m.role === 'user' && all[k + 1]?.status === 'error'))
+            .map((m) => `<${m.role}>\n${m.role === 'user' ? this.compose(c, m, true) : m.text}\n</${m.role}>`)
+            .join('\n');
     const reply: Message = {
       id: newId('m'),
       role: 'agent',
@@ -603,6 +672,8 @@ export class Chats {
     this.live.set(c.id, live);
     const tell = () => live.listeners.forEach((f) => f());
     let last = 0;
+    // how much the model read on the turn's last request: how big the conversation has grown
+    let read = 0;
     const flush = (force = false) => {
       if (!force && Date.now() - last < 250) return;
       last = Date.now();
@@ -618,6 +689,7 @@ export class Chats {
             system: this.system(c),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
+            ...(context ? { transcript: context.transcript } : {}),
             conversation: c.id,
             turn: reply.id,
             projectDir: this.project.dir,
@@ -641,6 +713,7 @@ export class Chats {
           (e) => {
             // what a model call used goes to the usage ledger; the reply keeps only its totals, to show under it once done
             if (e.kind === 'usage') {
+              read = e.usage.input + e.usage.cacheRead + e.usage.cacheWrite;
               const u = reply.usage ?? {};
               reply.usage = { input: (u.input ?? 0) + e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, output: (u.output ?? 0) + e.usage.output };
               return recordUsage({ ...e.usage, engine: c.engine, purpose: 'chat', billing: e.billing, project: this.project.name, chat: c.id });
@@ -663,6 +736,8 @@ export class Chats {
           reply.usage = { ...reply.usage, ms: Date.now() - Date.parse(reply.at) };
           if (r.model) reply.model = r.model;
           if (r.session) c.session = r.session;
+          if (api && r.transcript)
+            this.keep(c.id, { transcript: r.transcript, tokens: read, ...(on ? { seen: { composition: on, index: this.current(on) } } : {}) });
           log('info', 'agent.turn_end', { ...scope, ok: true, ms: reply.usage.ms, data: { model: r.model, tools: r.tools.length, ...reply.usage } });
         })
         .catch((e: Error) => {
