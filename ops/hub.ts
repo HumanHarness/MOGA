@@ -21,7 +21,7 @@ export type HubCard = {
   size: number;
   imports: number;
   updated: string;
-  /** light and dark contact sheets, when the package has them */
+  /** light and dark covers (the settled last frame), when the package has them */
   previews: Record<string, string>;
 };
 export type HubVersion = { version: string; hash: string; size: number; state: 'listed' | 'yanked'; reason?: string; published: string; url?: string };

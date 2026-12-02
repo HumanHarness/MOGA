@@ -30,7 +30,6 @@ type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 export type Env = { DB: D1; BLOBS: R2; RATE?: Limiter; HUB_ADMIN_TOKEN?: string };
 type Ctx = { waitUntil(p: Promise<unknown>): void };
 
-const IMMUTABLE = 'public, max-age=31536000, immutable';
 const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type',
@@ -147,7 +146,8 @@ async function preview(env: Env, hash: string, file: string): Promise<Response> 
   if (!/^sha256-[0-9a-f]{64}$/.test(hash) || !/^(light|dark)\.png$/.test(file)) return fail(400, 'not a preview');
   const o = await env.BLOBS.get(`previews/${hash}/${file}`);
   if (!o) return fail(404, 'no such preview');
-  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'image/png', 'cache-control': IMMUTABLE, ...cors } });
+  // a cover can be replaced (it is outside the package hash), so it is cached for an hour, not for good
+  return new Response(await o.arrayBuffer(), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600', ...cors } });
 }
 
 async function publish(env: Env, req: Request, who: string): Promise<Response> {
@@ -161,10 +161,16 @@ async function publish(env: Env, req: Request, who: string): Promise<Response> {
   }
   const m = pkg.manifest;
   const had = await env.DB.prepare(`SELECT hash FROM versions WHERE name = ? AND version = ?`).bind(m.name, m.version).first<{ hash: string }>();
-  if (had)
-    return had.hash === m.hash
-      ? json({ name: m.name, version: m.version, hash: m.hash, already: true }, 200, 'no-store')
-      : fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
+  if (had && had.hash !== m.hash) return fail(409, `${m.name}@${m.version} is already published with other content; publish a new version`);
+  if (had) {
+    // the same content again: its covers (outside the hash) may be new, so they replace the old ones
+    for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });
+    if (Object.keys(pkg.previews).length)
+      await env.DB.prepare(`UPDATE versions SET previews = ? WHERE name = ? AND version = ?`)
+        .bind(JSON.stringify(Object.keys(pkg.previews)), m.name, m.version)
+        .run();
+    return json({ name: m.name, version: m.version, hash: m.hash, already: true }, 200, 'no-store');
+  }
   const owner = await env.DB.prepare(`SELECT tag FROM packages WHERE name = ?`).bind(m.name).first();
   await env.BLOBS.put(`blobs/${m.hash}.mogapkg`, bytes, { httpMetadata: { contentType: 'application/zip' } });
   for (const [file, b] of Object.entries(pkg.previews)) await env.BLOBS.put(`previews/${m.hash}/${file}`, b, { httpMetadata: { contentType: 'image/png' } });

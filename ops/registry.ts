@@ -816,7 +816,11 @@ export const OPERATIONS: Operation[] = [
         description: { type: 'string' },
         license: { type: 'string', default: 'MIT' },
         to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: { type: 'boolean', default: true, description: 'Put light and dark contact sheets in it (preview_component), shown on its card' },
+        preview: {
+          type: 'boolean',
+          default: true,
+          description: 'Put light and dark covers in it (the settled last frame, from preview_component), shown on its card',
+        },
       },
     },
     positional: ['tag', 'version'],
@@ -825,14 +829,14 @@ export const OPERATIONS: Operation[] = [
       let previews: Record<string, Uint8Array> | undefined;
       if (i.preview !== false)
         try {
-          const pv = (await registry.run('preview_component', { tag: i.tag, theme: 'both', frames: 6 }, ctx)) as {
-            sheets: Record<string, string>;
+          // the cover is one frame, the last: the animation has settled there, so it shows the component whole
+          const pv = (await registry.run('preview_component', { tag: i.tag, theme: 'both', frames: 2 }, ctx)) as {
+            frames: { file: string; theme: string }[];
             errors: string[];
           };
           if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-          previews = Object.fromEntries(
-            Object.entries(pv.sheets).map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]),
-          );
+          const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
+          previews = Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
         } catch (e) {
           warnings.push(`packed without a preview: ${(e as Error).message}`);
         }

@@ -1,5 +1,5 @@
 // The library's 在线 section: MOGA Hub's packages beside the project's own, searched with the same field, imported with
-// one press. Against `moga serve` started with MOGA_HUB_URL on `pnpm hub:local` (the example components, published).
+// one press. Against `moga serve` (MOGA Hub, or MOGA_HUB_URL on `pnpm hub:local`), which lists the example components.
 // nsh test --target web test/online.test.tsx
 import { expect, open, test } from 'nsh/test';
 
@@ -20,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:rail-library');
     await app.waitFor('id:scope-online');
     await app.press('id:scope-online');
-    await app.waitFor('id:online-@moga/stat-tile', { timeout: 15000 });
+    await app.waitFor('text:Stat tile', { timeout: 15000 });
     expect(app.texts()).toContain('Stat tile');
     await app.wait(1500);
     await app.screenshot(out(`online-${colorScheme}`));
