@@ -1,6 +1,6 @@
 // The app's state: signals read by the panes, and the functions that change them (through operations).
 import { batch, computed, effect, localeSettings, setColorScheme, setTheme, signal, Storage } from 'nsh';
-import { here, perScope, scoped, scopedComputed } from './scope';
+import { here, perScope, scoped, scopedComputed, scopeEffect } from './scope';
 import { langTag, pickLanguage } from './languages';
 import base from './theme.json';
 import themes from './themes.json';
@@ -801,16 +801,47 @@ function follow(id: string) {
   };
   setTimeout(tick, 500);
 }
-// the agent's questions already notified about, by id: each asks once
+// ---- agreeing by default: a person who does not want to press 同意 on every element lets each reply's changes stand
+// as it finishes (each still shows, and can still be taken back), and lets the agent go on with what it asks first (a
+// command, a read outside the project): it is allowed as soon as it is asked. Kept on this device.
+export const autoApprove = signal(false);
+void Storage.getItem('moga.review').then((v) => {
+  if (v) autoApprove.set((JSON.parse(v) as { auto?: boolean }).auto === true);
+});
+export function setAutoApprove(on: boolean) {
+  autoApprove.set(on);
+  void Storage.setItem('moga.review', JSON.stringify({ auto: on }));
+}
+// the agent's questions already notified about or answered, by id: each asks once
 const asked = new Set<string>();
-/** The agent asks before doing something its settings do not allow by themselves: it waits on the person, so say so. */
+/** The agent asks before doing something its settings do not allow by themselves: agreeing by default answers it,
+ * otherwise it waits on the person, so say so. */
 function askedNow(c: Chat, asks: Message['asks']) {
   for (const a of asks ?? []) {
     if (a.allow !== undefined || asked.has(a.id)) continue;
     asked.add(a.id);
+    if (autoApprove()) {
+      allowNow(c.id, a.id);
+      continue;
+    }
     void notify('agentAsks', { id: `ask:${a.id}`, title: tr('notify.agent_asks'), body: a.title ?? a.tool ?? c.title });
   }
 }
+// the questions agreeing by default answered, by id: each once (again if the answer did not go through)
+const allowed = new Set<string>();
+function allowNow(id: string, ask: string) {
+  if (allowed.has(ask)) return;
+  allowed.add(ask);
+  void op('answer_agent', { chat: id, ask, allow: true }).catch(() => allowed.delete(ask));
+}
+// turned on while the agent waits on a question: it goes on at once
+scopeEffect(() => {
+  if (!autoApprove()) return;
+  const c = chat();
+  const last = c?.messages.at(-1);
+  if (!c || last?.role !== 'agent' || last.status !== 'running') return;
+  for (const a of last.asks ?? []) if (a.allow === undefined) allowNow(c.id, a.id);
+});
 /** A reply that took a while and ended while MOGA was not in front: the system says it is done (or failed), with its
  * first line. */
 function turnEnded(c: Chat, ms: number) {
