@@ -3,7 +3,7 @@ _version: 2
 
 review.accept_all:
   en: 'Accept all'
-  zh: '全部接受'
+  zh: '全部同意'
 review.accepted:
   en: 'Accepted'
   zh: '已接受'
@@ -19,6 +19,9 @@ review.agree:
 review.agree_to:
   en: 'Accept %{name}'
   zh: '同意 %{name}'
+review.all_done:
+  en: 'All changes looked at'
+  zh: '改动都看完了'
 review.all_seen:
   en: 'All reviewed'
   zh: '都看过了'
@@ -79,6 +82,9 @@ review.reject_title:
 review.removed:
   en: 'Removed'
   zh: '删除'
+review.roll_back_note:
+  en: 'Roll back and note why'
+  zh: '回滚并记下原因'
 review.roll_back_only:
   en: 'Just roll back'
   zh: '只回滚'
@@ -97,9 +103,21 @@ review.send_back_prompt:
 review.sent_back:
   en: 'Sent back with a reason'
   zh: '已退回并说明'
+review.source_chat:
+  en: 'Agent in a chat'
+  zh: '对话里的 Agent'
+review.source_cli:
+  en: 'Agent on the command line'
+  zh: '命令行里的 Agent'
+review.source_outside:
+  en: 'Outside agent'
+  zh: '外部 Agent'
 review.toast_not_sent:
   en: 'Sent %{names} back and saved the reason as a comment, but could not send it to the agent: %{why}'
   zh: '退回了 %{names}，原因记成了批注，但没能发给 Agent：%{why}'
+review.toast_noted_outside:
+  en: 'Rolled back %{names}; the reason is kept as a note the outside agent sees when it reads notes'
+  zh: '退回了 %{names}，原因记成了批注，外部 Agent 读批注时会看到'
 review.toast_rolled_back:
   en: 'Rolled back %{names}'
   zh: '回滚了 %{names}'
@@ -112,3 +130,21 @@ review.why:
 review.why_hint:
   en: 'Say what is wrong (optional). If you do, the agent gets it and redoes the change'
   zh: '说说哪里不对（可不写）。写了会发给 Agent 照着重改'
+review.why_hint_outside:
+  en: 'What is wrong (optional). It is kept as a note the agent reads and redoes from'
+  zh: '说说哪里不对（可不写）。写了会记成批注，Agent 读到后照着重改'
+review.for_feedback:
+  en: 'For “%{text}”'
+  zh: '针对「%{text}」'
+review.for_feedback_done:
+  en: 'Resolved “%{text}”'
+  zh: '已解决「%{text}」'
+review.toast_resolved:
+  en: 'Marked the feedback “%{text}” resolved, with this change as its fix'
+  zh: '反馈「%{text}」已标记为已解决，由这次改动解决'
+review.toast_answered:
+  en: 'Kept it. If it fully fixes “%{text}”, mark that feedback resolved'
+  zh: '已接受。若「%{text}」已完全改好，可将它标记为已解决'
+review.mark_resolved:
+  en: 'Mark resolved'
+  zh: '标记已解决'

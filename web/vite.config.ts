@@ -71,6 +71,46 @@ function bootTile(): string {
   return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot path{transform-origin:${T / 2}px ${T / 2}px;animation:moga-spin ${SPIN_MS}ms linear infinite}@keyframes moga-spin{to{transform:rotate(360deg)}}#status .spinner{display:none}@media (prefers-reduced-motion:reduce){#moga-boot path{animation:none}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div><script>document.querySelector('#moga-boot path').style.animationDelay=-(Date.now()%${SPIN_MS})+'ms'</script>`;
 }
 
+/** The window's ground in light and dark (studio/theme.json), for the browser's bar and the installed app's splash. */
+function themeGround(): Record<'light' | 'dark', string> {
+  const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
+  return { light: theme.cssVars.light.background!, dark: theme.cssVars.dark.background! };
+}
+
+/**
+ * The page installs as an app (Chrome's Install, Safari's and iPad Chrome's Add to Home Screen). NSH writes a manifest
+ * with the packaged icons, which keep the macOS margin; this one uses the icon cropped to its tile (public/icon-*.png,
+ * rendered from favicon.svg) and a maskable one whose tile colour fills the square, opens at the site's root, and
+ * names the app as the page does. The id stays NSH's, so an app installed before keeps its place.
+ */
+function manifest(ground: Record<'light' | 'dark', string>) {
+  return {
+    id: 'app.moga.studio',
+    name: 'MOGA',
+    short_name: 'MOGA',
+    description: '用对话指挥 Agent 做动效视频',
+    lang: 'zh-CN',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    background_color: ground.light,
+    theme_color: ground.light,
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  };
+}
+
+/** What Safari on iPhone and iPad reads when the page is added to the Home Screen: open full screen, under this name. */
+const HOME_SCREEN = [
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-title" content="MOGA">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+].join('\n');
+
 function studioPage(): Plugin {
   let boot = '';
   let out = '';
@@ -92,11 +132,24 @@ function studioPage(): Plugin {
       const html = fs.readFileSync(page, 'utf8');
       const start = /<script type="module" src="(nsh-start\.[0-9a-f]+\.js)"><\/script>/.exec(html);
       if (!start) throw new Error("the packaged Studio's page has no nsh-start script");
+      const ground = themeGround();
+      fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify(manifest(ground), null, 2));
       fs.writeFileSync(
         page,
         html
           .replace('<html lang="en">', '<html lang="zh-CN">')
           .replace(/<title>[^<]*<\/title>/, '<title>MOGA · 在浏览器里试用</title>')
+          // the app icon cropped to its tile (public/): the packaged icons keep the macOS margin and show small in a tab
+          .replace(
+            /<link rel="icon"[^>]*>/,
+            '<link rel="icon" type="image/svg+xml" href="/favicon.svg">\n<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">',
+          )
+          .replace(/<link rel="apple-touch-icon"[^>]*>/, '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
+          .replace(
+            /<meta name="theme-color" content="[^"]*" media="\(prefers-color-scheme: (light|dark)\)">/g,
+            (_m, t: 'light' | 'dark') => `<meta name="theme-color" content="${ground[t]}" media="(prefers-color-scheme: ${t})">`,
+          )
+          .replace('<link rel="manifest"', `${HOME_SCREEN}\n<link rel="manifest"`)
           .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile()}`)
           .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
       );

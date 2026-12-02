@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
-import type { Asset, Doc, Layer, NoteReply, Scene } from '../core/types.ts';
+import type { Asset, Attempt, Doc, Layer, NoteReply, Scene } from '../core/types.ts';
 import type { Project } from './project.ts';
 import { probeReference } from './references.ts';
 
@@ -21,6 +21,9 @@ export type Verdict = 'good' | 'bad';
 export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
 /** A circled part of the frame, in composition pixels (1920 × 1080 for 1080p), or a reference video's own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
+/** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
+const filesOf = (e: Example): string[] => [e.still, e.clip, e.strip, ...(e.attempts ?? []).map((a) => a.clip)].filter((f): f is string => !!f);
+
 export type Example = {
   id: string;
   /** Good or bad; a plain comment has none. */
@@ -82,6 +85,7 @@ export type Example = {
   review?: 'waiting' | 'accepted' | 'rejected';
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   anchor?: { offset: number; version: string };
+  attempts?: Attempt[];
 };
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
 export const isMark = (e: Example) => e.snapshot !== undefined && e.snapshot !== null;
@@ -246,13 +250,17 @@ export class Library {
   remove(id: string) {
     const e = this.example(id);
     fs.rmSync(this.exampleFile(id));
-    for (const f of [e.still, e.clip, e.strip]) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
+    for (const f of filesOf(e)) if (f) fs.rmSync(path.join(this.project.dir, f), { force: true });
   }
   stillPath(id: string) {
     return path.join(this.dir('examples'), id + '.png');
   }
   clipPath(id: string) {
     return path.join(this.dir('examples'), id + '.mp4');
+  }
+  /** The clip of a fix: the kept change as it looked, next to the feedback it answered. */
+  fixClipPath(id: string, n: number) {
+    return path.join(this.dir('examples'), `${id}-fix${n}.mp4`);
   }
   stripPath(id: string) {
     return path.join(this.dir('examples'), id + '-strip.png');
@@ -261,7 +269,7 @@ export class Library {
   orphans(): string[] {
     const d = this.dir('examples');
     if (!fs.existsSync(d)) return [];
-    const kept = new Set(this.examples().flatMap((e) => [e.still, e.clip, e.strip].filter(Boolean) as string[]));
+    const kept = new Set(this.examples().flatMap(filesOf));
     return fs
       .readdirSync(d)
       .filter((f) => !f.endsWith('.json'))

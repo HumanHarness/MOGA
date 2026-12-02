@@ -1,8 +1,8 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
-import { Button as Press, Tooltip } from 'nsh/base';
+import { platform, reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
+import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
 import { Enter, SPRING } from './motion';
@@ -27,7 +27,7 @@ export function PanelHeader(props: {
   title?: string;
   onClose?: () => void;
   inset?: boolean;
-  /** The panel's id: its icon and title become the handle that moves it (drag) and hides it (press). */
+  /** The panel's id: its icon and title become the handle that moves it (drag) and closes it (right-click menu). */
   handle?: string;
   /** Panels sharing this place, in their order, each a handle; `front` is the one showing. */
   stack?: { id: string; icon: IconName; title: string }[];
@@ -59,7 +59,8 @@ export function PanelHeader(props: {
               compact={t.id !== props.front}
               tab
               onPress={() => {
-                if (t.id === props.front) return hide(t.id);
+                // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
+                if (t.id === props.front) return;
                 // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
                 // to its icon; only this row moves, and the panel's content switches at once
                 if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
@@ -69,7 +70,7 @@ export function PanelHeader(props: {
           ))}
         </View>
       ) : props.handle ? (
-        <Handle id={props.handle} icon={props.icon} title={props.title} front onPress={() => hide(props.handle!)} />
+        <Handle id={props.handle} icon={props.icon} title={props.title} front />
       ) : (
         label
       )}
@@ -80,8 +81,8 @@ export function PanelHeader(props: {
 }
 
 /** A panel's icon and title: dragged, it moves the panel (to another place's header as a tab, beside a place, or to
- * the window's edge); pressed, `onPress`; right-clicked, a menu of the same moves. `compact`: the icon alone. */
-function Handle(props: { id: string; icon?: IconName; title?: string; front?: boolean; compact?: boolean; tab?: boolean; onPress: () => void }) {
+ * the window's edge); pressed, `onPress`; right-clicked, a menu that closes it and makes the same moves. `compact`: the icon alone. */
+function Handle(props: { id: string; icon?: IconName; title?: string; front?: boolean; compact?: boolean; tab?: boolean; onPress?: () => void }) {
   const name = () => (
     <Text
       class={`text-(length:--type-title-small) leading-(--type-title-small-line) font-semibold ${
@@ -92,12 +93,12 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
     </Text>
   );
   const hint = () => (props.front ? tr('layout.handle_front') : tr('layout.handle_back'));
-  return (
+  const handle = (
     <DragSource id={props.id}>
       <Press
         ref={(r: ViewRef) => handles.set(props.id, r)}
         onPress={props.onPress}
-        onContextMenu={(e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
+        onContextMenu={WEB ? undefined : (e) => void Menu.popup(placeMenu(props.id), e.pagePosition)}
         class={`h-8 flex-row items-center overflow-hidden ${
           props.tab
             ? `gap-(--space-2) rounded-(--radius-full) px-(--space-3) ${props.front ? 'bg-secondary-container' : 'hover:bg-accent'}`
@@ -120,7 +121,24 @@ function Handle(props: { id: string; icon?: IconName; title?: string; front?: bo
       </Press>
     </DragSource>
   );
+  // the browser has no menus of the system's: a drawn one, that closes the panel (moving it is the drag's there)
+  return WEB ? (
+    <ContextMenu trigger={handle} popupClass="min-w-40 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg">
+      <DrawnItem
+        onSelect={() => hide(props.id)}
+        class="h-10 flex-row items-center gap-(--space-3) rounded-(--radius-sm) px-(--space-3) hover:bg-accent"
+        testID={`close-${props.id}`}
+      >
+        <Icon name="x" size={18} tone="foreground" />
+        <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) text-foreground">{tr('layout.hide')}</Text>
+      </DrawnItem>
+    </ContextMenu>
+  ) : (
+    handle
+  );
 }
+
+const WEB = platform.os === 'web';
 
 /** What moves a panel when dragged: its header's handle (or a tab), or its switch on the rail. A move past a few
  * points claims the pointer from the press inside; from then on it is a drag, and the window shows where it lands. */
@@ -151,6 +169,8 @@ export function placeMenu(id: string): MenuItem[] {
   const none = [{ label: tr('layout.no_other_panels'), disabled: true }];
   const tabs = others.filter((p) => !p.place.tabs.includes(id) && canTab(id, near(p)));
   return [
+    { label: tr('layout.hide'), onSelect: () => hide(id) },
+    { type: 'separator' },
     {
       label: tr('layout.menu_tab'),
       submenu: tabs.length ? tabs.map((p) => ({ label: p.title, onSelect: () => place(id, { near: near(p), where: 'tab' }) })) : none,
@@ -161,8 +181,6 @@ export function placeMenu(id: string): MenuItem[] {
     })),
     { type: 'separator' },
     ...(['left', 'right', 'bottom'] as Edge[]).map((e) => ({ label: tr('layout.menu_edge', { edge: WINDOW(e) }), onSelect: () => place(id, { edge: e }) })),
-    { type: 'separator' },
-    { label: tr('layout.hide'), onSelect: () => hide(id) },
   ] as MenuItem[];
 }
 

@@ -4,7 +4,7 @@
 // files, parallel workers and cancellation live. Every resource a job opens (a stage page, an ffmpeg process)
 // is acquired in the job's scope and released when the job ends, fails or is cancelled.
 //
-// Pipeline for a video:  range → frame keys → cache lookup → render missing frames on N pages → encode.
+// Pipeline for a video:  range → frame keys → cache lookup → render missing frames on N grabbers → encode.
 // A frame's cache key hashes what is on screen at that frame (the live scenes' content, scene-local time,
 // transition state), the theme, the pixel scale and the stage code. Editing one scene re-renders only the
 // frames where that scene is visible; moving a scene in time reuses its frames.
@@ -20,6 +20,7 @@ import { createStageHandler, listen } from './stage-server.ts';
 import { MG, REPO, type Project, type Target } from './project.ts';
 import type { SiteCapture, SiteStyle } from './sites.ts';
 import { hideConsent, readSiteStyle } from './site-style.ts';
+import { openGrabber } from './frame-grab.ts';
 import type { Compiled, CompiledScene, Range, Sound } from '../core/types.ts';
 
 export class RenderError extends Data.TaggedError('RenderError')<{ message: string }> {}
@@ -39,7 +40,45 @@ export type PreviewResult = {
   cached?: number;
 };
 export type Progress = (done: number, total: number) => void;
-export type VideoOptions = { out: string; workers?: number; theme?: Theme; range?: Range; scale?: number; fast?: boolean; onFrame?: Progress };
+/** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
+ * keyframe interval and the sound's bitrate. Each one left out takes final's (or draft's) value. */
+export type Encode = {
+  codec?: 'h264' | 'h265';
+  /** Constant quality, 0 (lossless) to 51; lower is better and larger. */
+  crf?: number;
+  /** A target bitrate in kbps instead of a constant quality. */
+  bitrate?: number;
+  preset?: (typeof PRESETS)[number];
+  /** Seconds between keyframes. */
+  keyframe?: number;
+  /** The sound's bitrate in kbps. */
+  audio?: number;
+};
+export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
+/** What final and draft are, so the Studio can show them and a person start from one. */
+export const ENCODE_DEFAULTS = {
+  final: { codec: 'h264', crf: 18, preset: 'medium', keyframe: 2, audio: 192 },
+  draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
+} as const;
+/** ffmpeg's video arguments for an encode. */
+export function encodeArgs(fps: number, fast: boolean, e: Encode = {}): string[] {
+  const d = ENCODE_DEFAULTS[fast ? 'draft' : 'final'];
+  const h265 = (e.codec ?? d.codec) === 'h265';
+  const rate = e.bitrate
+    ? ['-b:v', `${Math.round(e.bitrate)}k`, '-maxrate', `${Math.round(e.bitrate * 1.5)}k`, '-bufsize', `${Math.round(e.bitrate * 2)}k`]
+    : ['-crf', String(e.crf ?? d.crf)];
+  return [
+    '-c:v',
+    h265 ? 'libx265' : 'libx264',
+    '-preset',
+    e.preset ?? d.preset,
+    ...rate,
+    '-g',
+    String(Math.max(1, Math.round(fps * (e.keyframe ?? d.keyframe)))),
+    ...(h265 ? ['-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : []),
+  ];
+}
+export type VideoOptions = { out: string; workers?: number; theme?: Theme; range?: Range; scale?: number; fast?: boolean; encode?: Encode; onFrame?: Progress };
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   id: string;
@@ -92,7 +131,7 @@ const footageStamp = (dir: string | undefined, s: CompiledScene) =>
     });
 
 // The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, as AAC.
-function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number) {
+function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
   const inputs: string[] = [];
   const chains: string[] = [];
   sounds.forEach((s, i) => {
@@ -132,7 +171,7 @@ function mixSounds(dir: string, video: string, sounds: Sound[], from: number, le
     '-c:a',
     'aac',
     '-b:a',
-    '192k',
+    `${kbps}k`,
     '-shortest',
     tmp,
   ]);
@@ -146,6 +185,8 @@ export function frameKeys(c: Compiled, frames: number[], o: { theme?: Theme; sca
     v: CACHE_VERSION,
     code: stageCodeHash(),
     meta: { w: c.meta.width, h: c.meta.height, fps, bg: c.meta.background },
+    // what nested compositions paint (their documents and clips); which of their frames shows follows the outer time
+    nested: Object.entries(c.nested || {}).map(([name, n]) => [name, n.meta, n.scenes.map((s) => [sceneKey(s), footageStamp(o.dir, s)])]),
     tokens: c.tokens,
     theme: o.theme || c.meta.theme,
     scale: o.scale,
@@ -178,15 +219,24 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   browser(): Promise<Browser> {
     this.starting ??= (async () => {
       const { chromium } = await import('playwright');
+      await this.stage();
       this.launched = await chromium.launch();
+      return this.launched;
+    })();
+    return this.starting;
+  }
+  // the stage server the pages load from (a renderer given a base URL uses that one)
+  private serving: Promise<string> | null = null;
+  stage(): Promise<string> {
+    this.serving ??= (async () => {
       if (!this.baseUrl) {
         this.server = await listen(createStageHandler(this.project));
         const addr = this.server.address();
         this.baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
       }
-      return this.launched;
+      return this.baseUrl;
     })();
-    return this.starting;
+    return this.serving;
   }
   cacheDir(): string {
     return path.join(this.project.dir, 'out', 'cache', 'frames');
@@ -214,9 +264,33 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       (p) => Effect.promise(() => p.close().catch(() => {})),
     );
   }
+  // A frame grabber on the stage (ops/frame-grab.ts), closed when the scope ends; where one cannot be had, or for
+  // fewer pixels than the composition's (a grabber's capture ignores the device scale), a stage page and its
+  // screenshots (the same pixels, slower).
+  grabberR(target: Target, theme: Theme | undefined, scale: number): Effect.Effect<(n: number, quality: number) => Promise<Buffer>, RenderError, Scope.Scope> {
+    return Effect.gen({ self: this }, function* () {
+      const grab = yield* Effect.acquireRelease(
+        Effect.promise(async () => {
+          const base = await this.stage();
+          const c = this.project.compiled(target);
+          const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });
+          if (theme) q.set('theme', theme);
+          if (target.lang) q.set('lang', target.lang);
+          return scale === 1 ? openGrabber(`${base}/runtime/stage.html?${q}`, c.meta.width, c.meta.height).catch(() => null) : null;
+        }),
+        (g) => Effect.promise(() => g?.close() ?? Promise.resolve()),
+      );
+      if (grab) return (n: number, quality: number) => grab.frame(n, quality);
+      const p = yield* this.pageR(target, theme, scale);
+      return async (n: number, quality: number) => {
+        await p.evaluate((x) => window.renderFrameIndex(x), n);
+        return p.screenshot({ type: 'jpeg', quality });
+      };
+    });
+  }
   // An ffmpeg encoder fed JPEG frames on stdin; killed if the scope ends before it finishes.
-  encoderR(out: string, fps: number, fast: boolean): Effect.Effect<Encoder, never, Scope.Scope> {
-    const enc = fast ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', 'medium', '-crf', '18'];
+  encoderR(out: string, fps: number, fast: boolean, e?: Encode): Effect.Effect<Encoder, never, Scope.Scope> {
+    const enc = encodeArgs(fps, fast, e);
     return Effect.acquireRelease(
       Effect.sync(() => {
         fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -232,8 +306,6 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
           'mjpeg',
           '-i',
           '-',
-          '-c:v',
-          'libx264',
           ...enc,
           '-pix_fmt',
           'yuv420p',
@@ -241,10 +313,17 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         ]) as Encoder;
         let stderr = '';
         ff.stderr.on('data', (d) => (stderr += d));
+        // a cancelled job kills ffmpeg while a frame is on its way: the broken pipe is the cancel, not a server crash
+        ff.stdin.on('error', () => {});
         ff.finished = new Promise((r) => ff.on('close', (code) => r({ code, stderr })));
         return ff;
       }),
-      (ff) => Effect.sync(() => void (ff.exitCode === null && ff.kill('SIGKILL'))),
+      // wait for the killed encoder to exit, so a cancel that returns has nothing left running
+      (ff) =>
+        Effect.promise(async () => {
+          if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
+          await ff.finished;
+        }),
     );
   }
 
@@ -272,12 +351,11 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       const renderChunk = (chunk: typeof todo) =>
         Effect.scoped(
           Effect.gen({ self: this }, function* () {
-            const p = yield* this.pageR(target, o.theme, o.scale);
+            const grab = yield* this.grabberR(target, o.theme, o.scale);
             for (const { n: f, key } of chunk) {
               if (fs.existsSync(file(key))) continue; // a retry resumes where it stopped
               yield* attempt(`frame ${f}`, async () => {
-                await p.evaluate((x) => window.renderFrameIndex(x), f);
-                const buf = await p.screenshot({ type: 'jpeg', quality: o.quality });
+                const buf = await grab(f, o.quality);
                 const tmp = `${file(key)}.${process.pid}.tmp`;
                 fs.writeFileSync(tmp, buf);
                 fs.renameSync(tmp, file(key));
@@ -327,7 +405,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       });
       const encoded = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
-          const ff = yield* this.encoderR(o.out, c.meta.fps, fast);
+          const ff = yield* this.encoderR(o.out, c.meta.fps, fast, o.encode);
           yield* attempt('encode', async () => {
             for (const f of r.files) if (!ff.stdin.write(fs.readFileSync(f))) await new Promise((res) => ff.stdin.once('drain', res));
             ff.stdin.end();
@@ -338,7 +416,14 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
       if (c.meta.sounds?.length)
         yield* attempt('sound', async () =>
-          mixSounds(this.project.dir, o.out, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps),
+          mixSounds(
+            this.project.dir,
+            o.out,
+            c.meta.sounds!,
+            range.fromFrame / c.meta.fps,
+            (range.toFrame - range.fromFrame) / c.meta.fps,
+            o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+          ),
         );
       return {
         out: o.out,
@@ -512,10 +597,12 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     if (this.server) {
       this.server.closeAllConnections(); // keep-alive sockets would hold the process open
       this.server.close();
+      this.baseUrl = null; // ours: the next job starts a new one
     }
     this.launched = null;
     this.starting = null;
     this.server = null;
+    this.serving = null;
   }
 }
 

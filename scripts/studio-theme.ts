@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string> } };
 const kit = JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8'));
 const color = kit.md.sys.color as Record<string, Tok>;
@@ -139,6 +139,8 @@ const theme = {
       'radius-sm': corner.small.$value,
       radius: corner.medium.$value,
       'radius-lg': corner.large.$value,
+      // large-increased (20px): half a 40px control, the outer corners of a split button at its full size
+      'radius-lg-increased': corner['large-increased'].$value,
       'radius-xl': corner['extra-large'].$value,
       'radius-full': '9999px',
       // M3 spacing: space-1 is 2px, space-3 8px, space-5 16px, ... (p-(--space-3), gap-(--space-2))

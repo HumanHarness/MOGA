@@ -1,17 +1,21 @@
 // History: every change to what the video is made of, newest first, by the person or an agent (with the conversation
-// turn that made it). A row opens what changed field by field; any version can be restored, or undone back to just
-// before it. Restoring is a change of its own, so it can be undone too. A snapshot names the version as it is now.
-import { computed, effect, Scroll, signal, Text, View } from 'nsh';
+// turn that made it), as list cards: the steps of one agent's run join into one card. A row opens what changed element
+// by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
+// kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
+// it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
+import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Commit, type Diff, type FieldChange } from '../api';
-import { asset, composition, loadVersions, restoreTo, versions } from '../store';
+import { op, type Commit } from '../api';
+import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import { openCompare } from './review';
+import { badgeOf, batches, changes, focused, KIND_ICON, loadChanges, openCompare, rollback, sourceOf, unitName, unitState } from './review';
+import { cornersOf, ListCard } from '../ui/list';
+import { chipText } from './compare';
 import { t as tr } from 'nsh/i18n';
 
 const OPS = new Set([
@@ -39,6 +43,7 @@ const OPS = new Set([
   'redo',
   'new_composition',
   'set_format',
+  'nest_composition',
 ]);
 /** An operation in words, in the app's language; one without words keeps its name. */
 export const opName = (o: string) => (OPS.has(o) ? tr(`op.${o}`) : o);
@@ -52,7 +57,13 @@ export function commitTitle(c: Commit) {
   return c.message;
 }
 const who = (c: Commit) =>
-  c.op === 'outside' ? tr('history.outside') : c.author.kind === 'agent' ? (c.author.by ? tr('history.agent_chat') : 'Agent') : tr('history.me');
+  c.op === 'outside'
+    ? tr('history.outside')
+    : c.author.kind === 'agent'
+      ? c.author.by
+        ? tr('history.agent_chat')
+        : sourceOf({ by: null, client: c.author.client, surface: c.author.surface })
+      : tr('history.me');
 const icon = (c: Commit): IconName => (c.snapshot ? 'bookmark' : c.op === 'restore' ? 'undo-2' : c.author.kind === 'agent' ? 'bot' : 'user');
 export function when(at: string) {
   const d = new Date(at);
@@ -68,11 +79,6 @@ export function fieldName(path: string) {
   const i = parts.findIndex((x) => ['props', 'anim', 'meta', 'motion', 'preview'].includes(x));
   return i < 0 ? parts.join(' › ') : [...parts.slice(0, i), parts.slice(i).join('.')].join(' › ');
 }
-const short = (v: unknown) => {
-  if (v === undefined) return tr('history.none');
-  const s = typeof v === 'string' ? v : JSON.stringify(v);
-  return s.length > 48 ? s.slice(0, 47) + '…' : s;
-};
 
 const onlyHere = signal(true);
 const open = signal<string | null>(null);
@@ -82,7 +88,6 @@ export function showVersion(id: string) {
   open.set(id);
   openSide('history');
 }
-const diffs = signal<Record<string, Diff>>({});
 const naming = signal(false);
 const snapName = signal('');
 const here = computed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
@@ -90,55 +95,52 @@ const shown = computed(() => {
   const h = here();
   return onlyHere() && h ? versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === h)) : versions();
 });
-effect(() => {
-  const id = open();
-  const c = id && versions().find((x) => x.id === id);
-  if (!c || !c.parent || diffs()[c.id]) return;
-  void op<Diff>('diff', { from: c.parent, to: c.id }).then((d) => diffs.set({ ...diffs(), [c.id]: d }));
-});
 
-function Change(props: { f: FieldChange }) {
-  const f = props.f;
-  return (
-    <View class="gap-(--space-1) rounded-(--radius-sm) bg-surface-container px-(--space-3) py-(--space-2)">
-      <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{fieldName(f.path)}</Text>
-      <View class="flex-row flex-wrap items-center gap-(--space-2)">
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground line-through">{short(f.before)}</Text>
-        <Icon name="chevron-right" size={16} tone="muted-foreground" />
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{short(f.after)}</Text>
-      </View>
-    </View>
-  );
-}
+/** The row the pointer is over: it shows its quiet action (take back this step, or this element), as the timeline's blocks do. */
+const hovered = signal<string | null>(null);
+const leave = (key: string) => hovered() === key && hovered.set(null);
+/** Takes back what a step did, all of it or some elements, keeping everything after it. */
+const takeBack = (c: Commit, units = changes()[`${c.parent}..${c.id}`]?.units ?? []) => (units.length ? rollback(c.parent!, c.id, units) : Promise.resolve());
 
 function Detail(props: { c: Commit }) {
   const c = props.c;
-  const d = computed(() => diffs()[c.id]);
+  // what the step did, element by element, in words: each opens before and after in the preview, on that element
+  const key = c.parent ? `${c.parent}..${c.id}` : '';
+  if (c.parent && !changes()[key]) void loadChanges(c.parent, c.id);
+  const units = computed(() => changes()[key]?.units ?? []);
+  const title = commitTitle(c);
   return (
-    <View class="gap-(--space-3) px-(--space-3) pt-(--space-2) pb-(--space-4)" testID={`version-detail-${c.id}`}>
-      {(d()?.files ?? []).map((f) => (
-        <View class="gap-(--space-2)">
-          <View class="flex-row items-center gap-(--space-2)">
-            <Icon name={FILE_ICON(f.path)} size={16} tone="primary" />
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-              {fileName(f.path)}
-              {f.status === 'added'
-                ? tr('history.file_added')
-                : f.status === 'removed'
-                  ? tr('history.file_removed')
-                  : tr(f.changes.length === 1 ? 'history.file_changed_one' : 'history.file_changed', { n: f.changes.length })}
-            </Text>
-          </View>
-          {f.changes.slice(0, 12).map((x) => (
-            <Change f={x} />
-          ))}
-          <If when={f.changes.length > 12}>
-            <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-              {tr('history.more', { n: f.changes.length - 12 })}
-            </Text>
-          </If>
-        </View>
-      ))}
+    <View class="gap-(--space-3) pl-(--space-6) pr-(--space-1) pb-(--space-1)" testID={`version-detail-${c.id}`}>
+      <View class="gap-(--space-1)">
+        {units().map((u) => {
+          const state = () => unitState(u);
+          const on = () => focused() === u.id && activeTab()?.compare?.to === c.id;
+          const k = `${c.id}/${u.id}`;
+          return (
+            <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => hovered.set(k)} onMouseLeave={() => leave(k)}>
+              <Press
+                onPress={() => openCompare({ from: c.parent!, to: c.id, title, unit: u })}
+                selected={on()}
+                // the element being compared keeps its highlight while the pointer still rests on it
+                class={`min-w-0 flex-1 flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-2) py-(--space-1) ${on() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+                accessibilityLabel={tr('review.compare_unit', { name: unitName(u) })}
+                testID={`version-unit-${u.id}`}
+              >
+                <View class={`h-6 w-6 items-center justify-center rounded-(--radius-full) ${badgeOf(u).box}`}>
+                  <Icon name={KIND_ICON[u.kind]} size={16} tone={badgeOf(u).ink} />
+                </View>
+                <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
+                {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
+              </Press>
+              <View class="w-10 items-center">
+                <If when={hovered() === k && u.decision !== 'rolled_back'}>
+                  <IconButton icon="undo-2" label={tr('history.undo_unit')} size="sm" onPress={() => void takeBack(c, [u])} testID={`undo-unit-${u.id}`} />
+                </If>
+              </View>
+            </View>
+          );
+        })}
+      </View>
       <View class="flex-row flex-wrap gap-(--space-2)">
         <If when={c.parent}>
           <Button
@@ -149,53 +151,99 @@ function Detail(props: { c: Commit }) {
             onPress={() => openCompare({ from: c.parent!, to: c.id, title: commitTitle(c) })}
             testID="version-compare"
           />
+          <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
         </If>
-        <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="tonal" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
+        <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="text" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
         <If when={c.parent}>
-          <Button label={tr('history.before')} icon="undo-2" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
+          <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
         </If>
       </View>
     </View>
   );
 }
 
-function Row(props: { c: Commit; latest: boolean }) {
+/** One step, a row of its run's list card: the badge says who, the title what, then who · when and the files. */
+function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
   const c = props.c;
   const opened = () => open() === c.id;
+  // an agent's step in a batch no one has looked at yet
+  const waiting = () => batches().some((b) => b.pending.length && b.commits.includes(c.id));
+  const undoable = !!c.parent && c.op !== 'start';
   return (
-    <View class={`rounded-(--radius-lg) ${opened() ? 'bg-surface-container-high' : ''}`}>
-      <Press
-        onPress={() => open.set(opened() ? null : c.id)}
-        selected={opened()}
-        class="flex-row items-start gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) hover:bg-accent"
-        accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
-        testID={`version-${c.id}`}
-      >
-        <View
-          class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${c.author.kind === 'agent' ? 'bg-primary-container' : 'bg-secondary-container'}`}
+    <View
+      class={`gap-(--space-1) ${cornersOf(props.index, props.count)} ${opened() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
+      onMouseEnter={() => hovered.set(c.id)}
+      onMouseLeave={() => leave(c.id)}
+    >
+      <View class="flex-row items-start gap-(--space-1)">
+        <Press
+          onPress={() => {
+            open.set(opened() ? null : c.id);
+            // a step opens before and after in the preview, to look at and keep or take back there
+            if (!opened() || !c.parent || c.op === 'start') return;
+            openCompare({ from: c.parent, to: c.id, title: commitTitle(c) });
+          }}
+          selected={opened()}
+          class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
+          accessibilityLabel={tr('history.row', { title: commitTitle(c), who: who(c), when: when(c.at) })}
+          testID={`version-${c.id}`}
         >
-          <Icon name={icon(c)} size={16} tone={c.author.kind === 'agent' ? 'on-primary-container' : 'on-secondary-container'} />
-        </View>
-        <View class="flex-1 gap-(--space-1)">
-          <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{commitTitle(c)}</Text>
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
-          </Text>
-          <If when={c.changes.length && c.op !== 'start'}>
-            <View class="flex-row flex-wrap gap-(--space-1)">
-              {c.changes.slice(0, 4).map((x) => (
-                <Chip label={fileName(x.path)} icon={FILE_ICON(x.path)} />
-              ))}
-              {c.changes.length > 4 ? <Chip label={`+${c.changes.length - 4}`} /> : null}
+          <View
+            class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${c.author.kind === 'agent' ? 'bg-primary-container' : 'bg-secondary-container'}`}
+          >
+            <Icon name={icon(c)} size={16} tone={c.author.kind === 'agent' ? 'on-primary-container' : 'on-secondary-container'} />
+          </View>
+          <View class="min-w-0 flex-1 gap-(--space-2)">
+            <View>
+              <Text class="line-clamp-2 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{commitTitle(c)}</Text>
+              <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+                {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
+              </Text>
             </View>
+            <If when={waiting() || (c.changes.length && c.op !== 'start')}>
+              <View class="flex-row flex-wrap gap-(--space-1)">
+                {waiting() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
+                {c.op !== 'start' ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} />) : null}
+                {c.op !== 'start' && c.changes.length > 3 ? <Chip size="sm" label={`+${c.changes.length - 3}`} /> : null}
+              </View>
+            </If>
+          </View>
+        </Press>
+        {/* taking back this step alone: shown while the pointer is over it (opened, the detail has it as a button) */}
+        <View class="w-10 items-center pt-(--space-1)">
+          <If when={undoable && hovered() === c.id && !opened()}>
+            <IconButton
+              icon="undo-2"
+              label={tr('history.undo_step')}
+              size="sm"
+              onPress={async () => {
+                if (!changes()[`${c.parent}..${c.id}`]) await loadChanges(c.parent!, c.id);
+                await takeBack(c);
+              }}
+              testID={`undo-step-${c.id}`}
+            />
           </If>
         </View>
-      </Press>
+      </View>
       <If when={opened()}>
         <Detail c={c} />
       </If>
     </View>
   );
+}
+
+/** Steps in runs: an agent's batch (or one conversation turn) is one card, anything else a card of its own. */
+function runsOf(cs: Commit[]) {
+  const keyOf = (c: Commit) => batches().find((b) => b.commits.includes(c.id))?.from ?? (c.author.by ? JSON.stringify(c.author.by) : c.id);
+  const runs: Commit[][] = [];
+  let last = '';
+  for (const c of cs) {
+    const k = keyOf(c);
+    if (runs.length && k === last) runs.at(-1)!.push(c);
+    else runs.push([c]);
+    last = k;
+  }
+  return runs;
 }
 
 export function HistoryPane() {
@@ -232,9 +280,13 @@ export function HistoryPane() {
           <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
         </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-1) px-(--space-2) pb-(--space-4)" testID="history">
-        {shown().map((c, k) => (
-          <Row c={c} latest={k === 0 && c.id === versions()[0]?.id} />
+      <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
+        {runsOf(shown()).map((run) => (
+          <ListCard>
+            {run.map((c, i) => (
+              <Row c={c} latest={c.id === versions()[0]?.id} index={i} count={run.length} />
+            ))}
+          </ListCard>
         ))}
         <If when={!shown().length}>
           <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />

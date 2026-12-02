@@ -31,3 +31,60 @@ test('a new composition has the frame rate and size asked for, and they can chan
   assert.deepEqual([t2.width, t2.height, t2.fps], [1920, 1080, 24]);
   assert.equal((await run('info', {})).compositions.find((x: any) => x.name === 'vertical').fps, 24);
 });
+
+test('named formats: 16:9 at 720p to 4K, 9:16 for short video, 1:1, 4:5; an orientation turns them; any frame rate', async () => {
+  const meta = async (input: Record<string, unknown>) => (await run('new_composition', input)).meta;
+  assert.deepEqual(await meta({ name: 'f-2k', format: '2k' }), { width: 2560, height: 1440, fps: 30, theme: 'light' });
+  const v = await meta({ name: 'f-short', format: 'vertical', fps: 60 });
+  assert.deepEqual([v.width, v.height, v.fps], [1080, 1920, 60]);
+  const p = await meta({ name: 'f-4k-tall', format: '4k', orientation: 'portrait', fps: 29.97 });
+  assert.deepEqual([p.width, p.height, p.fps], [2160, 3840, 29.97]);
+  const f = await meta({ name: 'f-feed', format: 'portrait' });
+  assert.deepEqual([f.width, f.height], [1080, 1350]);
+  // width and height given win over the format; with neither, 1920×1080
+  assert.deepEqual([(await meta({ name: 'f-own', format: '4k', width: 1000, height: 500 })).width], [1000]);
+  assert.deepEqual([(await meta({ name: 'f-plain' })).width], [1920]);
+  // a later change of format keeps the frame rate; turning keeps the resolution
+  await run('set_format', { composition: 'f-short', orientation: 'landscape' });
+  const t = await run('timeline', { composition: 'f-short' });
+  assert.deepEqual([t.width, t.height, t.fps], [1920, 1080, 60]);
+  await assert.rejects(run('new_composition', { name: 'f-bad', format: 'imax' }), /format/);
+});
+
+test('a composition nests in another as a layer, at its own size and time; never in itself', async () => {
+  await run('new_composition', { name: 'card', format: 'vertical', duration: 2 });
+  await run('patch_composition', {
+    name: 'card',
+    patch: [{ op: 'add', path: '/scenes/0/layers/-', value: { id: 'title', type: 'text', props: { text: '竖屏', x: 540, y: 960, fontSize: 96 } } }],
+  });
+  await run('new_composition', { name: 'film', format: '1080p', duration: 4 });
+  const r = await run('nest_composition', { composition: 'film', nested: 'card', h: 960, start: 1 });
+  assert.equal(r.layer, 'card');
+  assert.deepEqual(r.nested, { name: 'card', width: 1080, height: 1920, fps: 30 });
+  // a side not given is the nested composition's own
+  assert.deepEqual(r.box, { x: 960, y: 540, w: 1080, h: 960 });
+  const c = ctx.project.compiled({ composition: 'film' });
+  assert.ok(c.nested?.card, 'the nested composition is compiled with the outer one');
+  assert.equal(c.scenes[0].layers.find((l) => l.id === 'card')!.type, 'composition');
+  assert.deepEqual((await run('info', {})).compositions.find((x: any) => x.name === 'film').nests, ['card']);
+  // its time: held on its first frame before start, gone after its end unless it loops
+  const { nestedTime } = await import('../core/core.ts');
+  assert.equal(nestedTime({ start: 1 }, 0.5, c.nested!.card), 0);
+  assert.equal(nestedTime({ start: 1 }, 2.5, c.nested!.card), 1.5);
+  assert.equal(nestedTime({ start: 1 }, 3.5, c.nested!.card), null);
+  assert.equal(nestedTime({ start: 1, loop: true }, 3.5, c.nested!.card), 0.5);
+  assert.equal(nestedTime({ rate: 2 }, 0.5, c.nested!.card), 1);
+  // a cycle is refused, directly or through another composition
+  await assert.rejects(run('nest_composition', { composition: 'card', nested: 'film' }), /nests itself/);
+  await assert.rejects(run('nest_composition', { composition: 'film', nested: 'film', id: 'again' }), /nests itself/);
+  await assert.rejects(run('nest_composition', { composition: 'film', nested: 'nowhere' }), /does not exist/);
+  // a stretched one is a warning; a missing one an error
+  await run('set_props', { composition: 'film', scene: 'scene-1', layer: 'card', props: { fit: 'fill', w: 1920, h: 1080 } });
+  await run('patch_composition', {
+    name: 'film',
+    patch: [{ op: 'add', path: '/scenes/0/layers/-', value: { id: 'gone', type: 'composition', props: { composition: 'nowhere' } } }],
+  });
+  const lint = await run('lint', { composition: 'film', render: false });
+  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/stretched' && x.layer === 'card'));
+  assert.ok(lint.issues.some((x: any) => x.rule === 'composition/missing' && x.layer === 'gone'));
+});

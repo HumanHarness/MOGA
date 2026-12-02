@@ -1,0 +1,117 @@
+// Frame capture for renders (DP4): a stage page whose compositor draws only when asked. Each capture asks headless
+// Chromium for exactly one frame after the stage has painted frame n (HeadlessExperimental.beginFrame), and gets
+// that frame's pixels with it, so no capture waits on a display clock or races one. Measured on the example films:
+// the same pixels as a page screenshot; renders about 45 % faster (pnpm bench, three grabbers against three pages).
+//
+// The compositor of one headless browser serves every page, and begin-frame control holds it for one page at a
+// time, so each grabber is its own browser. Spoken to over the DevTools protocol directly: Playwright's pages cannot
+// be put under begin-frame control.
+import net from 'node:net';
+import type { Browser } from 'playwright';
+
+export type Grabber = {
+  /** Paints frame n and returns its picture (JPEG at quality). */
+  frame(n: number, quality: number): Promise<Buffer>;
+  errors: string[];
+  close(): Promise<void>;
+};
+
+const freePort = () =>
+  new Promise<number>((ok, fail) => {
+    const s = net.createServer();
+    s.on('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const port = (s.address() as net.AddressInfo).port;
+      s.close(() => ok(port));
+    });
+  });
+
+/** How long one DevTools call may take; a frame of a heavy page takes well under a second. */
+const ANSWER_MS = Number(process.env.MOGA_GRAB_ANSWER_MS) || 30000;
+
+/** A grabber on `url` (a stage page), width × height. Throws where begin-frame control is not offered. */
+export async function openGrabber(url: string, width: number, height: number): Promise<Grabber> {
+  const { chromium } = await import('playwright');
+  const port = await freePort();
+  // one process per grabber (browser, renderer and compositor together): three grabbers then take about the memory
+  // of the one browser with three pages they replace, instead of half as much again
+  // (not on Windows: there a single-process headless browser never answers its first beginFrame, and every render hangs)
+  const single = process.platform === 'win32' ? [] : ['--single-process'];
+  const browser: Browser = await chromium.launch({ args: [`--remote-debugging-port=${port}`, '--run-all-compositor-stages-before-draw', ...single] });
+  let ws: WebSocket | null = null;
+  try {
+    const { webSocketDebuggerUrl } = (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())) as { webSocketDebuggerUrl: string };
+    const sock = new WebSocket(webSocketDebuggerUrl);
+    ws = sock;
+    await new Promise<void>((ok, fail) => {
+      sock.onopen = () => ok();
+      sock.onerror = () => fail(new Error('cannot reach the render browser'));
+    });
+    let id = 0;
+    const waiting = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>();
+    const errors: string[] = [];
+    sock.onmessage = (m) => {
+      const d = JSON.parse(String(m.data));
+      if (d.method === 'Runtime.exceptionThrown') errors.push(String(d.params.exceptionDetails?.exception?.description ?? d.params.exceptionDetails?.text));
+      const w = d.id && waiting.get(d.id);
+      if (!w) return;
+      waiting.delete(d.id);
+      if (d.error) w.fail(new Error(`${d.error.message}`));
+      else w.ok(d.result);
+    };
+    sock.onclose = () => waiting.forEach((w) => w.fail(new Error('the render browser closed')));
+    // a browser that stops answering (a beginFrame that never comes back) fails the call instead of hanging the
+    // render: while opening, that makes the render fall back to screenshots; later, the frame is retried on a fresh page
+    const send = (method: string, params: object = {}, sessionId?: string) =>
+      new Promise<any>((ok, fail) => {
+        const i = ++id;
+        const timer = setTimeout(() => {
+          waiting.delete(i);
+          fail(new Error(`the render browser did not answer ${method} in ${ANSWER_MS / 1000} s`));
+        }, ANSWER_MS);
+        waiting.set(i, { ok: (v) => (clearTimeout(timer), ok(v)), fail: (e) => (clearTimeout(timer), fail(e)) });
+        sock.send(JSON.stringify({ id: i, method, params, sessionId }));
+      });
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', enableBeginFrameControl: true, width, height });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const call = (method: string, params: object = {}) => send(method, params, sessionId);
+    await call('Runtime.enable');
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await call('Page.navigate', { url });
+    const evaluate = async (expression: string) => {
+      const r = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(String(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text));
+      return r.result?.value;
+    };
+    // the page loads on frames it is given: keep giving them until the stage is up, then wait for its fonts and media
+    for (let i = 0; ; i++) {
+      await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60 });
+      if (await evaluate('!!(window.MOGA && window.ready)').catch(() => false)) break;
+      if (i > 2000) throw new Error('the stage page did not load');
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    await evaluate('window.ready');
+    let last: Buffer | null = null;
+    return {
+      errors,
+      async frame(n, quality) {
+        await evaluate(`window.renderFrameIndex(${Math.floor(n)})`);
+        // a frame that changed nothing on screen comes back without a picture: it is the picture before it
+        for (let k = 0; k < 5; k++) {
+          const r = await call('HeadlessExperimental.beginFrame', { interval: 1000 / 60, screenshot: { format: 'jpeg', quality } });
+          if (r.screenshotData) return (last = Buffer.from(r.screenshotData, 'base64'));
+          if (last) return last;
+        }
+        throw new Error(`no picture for frame ${n}`);
+      },
+      async close() {
+        sock.close();
+        await browser.close().catch(() => {});
+      },
+    };
+  } catch (e) {
+    ws?.close();
+    await browser.close().catch(() => {});
+    throw e;
+  }
+}

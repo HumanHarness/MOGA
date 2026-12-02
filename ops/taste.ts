@@ -48,7 +48,7 @@ export type Taste = {
   diagnostics: string[];
 };
 
-const BUILTIN = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'styles');
+const BUILTIN = path.resolve(import.meta.dirname, '..', 'styles');
 
 function split(text: string, where: string, diag: string[]): { front: Front; prose: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
@@ -150,7 +150,7 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';

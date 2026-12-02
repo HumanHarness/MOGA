@@ -30,5 +30,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:composer >> label:引用 botCard', { timeout: 5000 });
     await app.screenshot(out(`drag-chat-${colorScheme}`));
     // put the library away again
-    await app.press('id:handle-library');
+    await app.rightClick('id:handle-library');
+    await app.press('id:close-library');
   }, 90000);

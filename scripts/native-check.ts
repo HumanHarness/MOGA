@@ -8,7 +8,7 @@ import path from 'node:path';
 import { PNG } from 'pngjs';
 import { accept, baselineOf, compare, machine, print, type Metrics } from './baseline.ts';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
 const dir = path.resolve(args.find((a) => !a.startsWith('--')) || path.join(REPO, 'out/studio-native'));
 if (!fs.existsSync(dir)) {

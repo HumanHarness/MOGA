@@ -227,6 +227,15 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
     add('style/type', m.index, `${m[0]} is a raw type size`, 'Use an M3 type role: text-(length:--type-body-small) leading-(--type-body-small-line).');
   for (const m of code.matchAll(new RegExp(`${V}rounded(?:-[trblse]{1,2})?(?:-(?:none|xs|sm|md|lg|[2-4]?xl|full))?(?![\\w(-])`, 'g')))
     add('style/radius', m.index, `${m[0]} is a raw corner`, 'Use an M3 corner token: rounded-(--radius-sm) … rounded-(--radius-xl), rounded-(--radius-full).');
+  // a dialog fits any window: its box is a share of the window at most (studio/ui/dialog.ts), never a fixed height
+  for (const m of code.matchAll(/<Dialog\b/g))
+    if (!/\bstyle=\{(?:\{\s*\.\.\.)?dialogBox\(/.test(openingTag(code, m.index)))
+      add(
+        'style/dialog-fit',
+        m.index,
+        'this Dialog is sized without dialogBox',
+        'Use style={dialogBox(width)} (or style={{ ...dialogBox(width), … }}) from studio/ui/dialog.ts and put its body in <Scroll class="shrink">, so a short window (an iPad\'s browser) scrolls it instead of cutting it off.',
+      );
   // a number that changes (a time, a frame, a count, a score) keeps its width as it changes, so nothing beside it moves
   for (const m of code.matchAll(/<(Text|Input)\b[\s\S]*?(?:<\/Text>|\/>)/g))
     if (NUMERIC.test(m[0]) && !/tabular-nums/.test(m[0]))
@@ -237,6 +246,17 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
         'Add tabular-nums to its class, so its digits keep one width and the layout around it holds still as the number changes.',
       );
   return out;
+}
+/** A JSX element's opening tag from its `<`: up to the first `>` outside its `{ }` attribute values. */
+function openingTag(code: string, start: number): string {
+  let depth = 0;
+  for (let i = start; i < code.length; i++) {
+    const c = code[i];
+    if (c === '{') depth++;
+    else if (c === '}') depth--;
+    else if (c === '>' && depth === 0) return code.slice(start, i + 1);
+  }
+  return code.slice(start);
 }
 /** Expressions that put a changing number into text. */
 const NUMERIC = /\.toFixed\(|\bfmt\(|\bstamp\(|\bspanText\(|\bsecs\(|\.length\b|Math\.round\(|\bplayhead\(\)|\bcount\b|\bscored\b|\bmean\b|\bduration\b/;

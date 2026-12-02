@@ -6,7 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, effect, Scroll, signal, Text, View, type JSX, type PinchEvent, type WheelEvent } from 'nsh';
+import { computed, effect, Scroll, signal, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -24,20 +24,24 @@ import {
   quote,
   refresh,
   replyNote,
-  resolveNote,
+  settleNote,
   reviewNote,
   selection,
   send,
   timeline,
+  duration,
   versions,
   type Selection,
 } from '../store';
 import { openSide } from '../panels';
 import { showVersion } from './history';
+import { beforeShift, comparing, spans } from './compare';
+import { whole } from './review';
 import { Chip } from '../ui/chip';
 import { spot, type Point } from '../ui/spot';
 import {
   hiddenTracks,
+  noteFocused,
   pickComposition,
   pickFrame,
   pickLayer,
@@ -100,7 +104,8 @@ const TYPE_INK: Record<string, string> = {
 };
 
 // ---- the bar above the lanes: its title, a word about the current frame, and zoom
-export const focused = signal<string | null>(null);
+/** The note open on the timeline (kept with the feedback state, so what links to a note can open it). */
+export const focused = noteFocused;
 
 function Bar() {
   return (
@@ -151,7 +156,7 @@ function NoteCard() {
     // on an element's block: under that track's row; on the feedback lane: under its row there
     const home = n && tl() ? homeOf(tl()!, n.scene, n.layer, n.t) : null;
     const r = home ? rows[home.track] : undefined;
-    const y = r ? lanes + FEED + r.y + r.h : lanes + FEED + 4;
+    const y = r ? lanes + FEED + r.y + r.h - scrollY() : lanes + FEED + 4;
     return Math.max(4, Math.min(y, areaH() - cardH() - 8));
   });
   const x = computed(() => {
@@ -298,9 +303,29 @@ function NoteCard() {
             </View>
           </If>
         </If>
+        {/* a person's own feedback: they say when it is handled, and can take that back */}
         <If when={!judge() && note()!.status === 'open'}>
           <View class="flex-row justify-end">
-            <Button label={tr('timeline.resolve')} icon="check-check" variant="text" size="sm" onPress={() => resolveNote(note()!.id)} testID="resolve-note" />
+            <Button
+              label={tr('comments.resolve')}
+              icon="check-check"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'resolved')}
+              testID="resolve-note"
+            />
+          </View>
+        </If>
+        <If when={!judge() && note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+          <View class="flex-row justify-end">
+            <Button
+              label={tr('comments.reopen')}
+              icon="rotate-ccw-clock"
+              variant="text"
+              size="sm"
+              onPress={() => void settleNote(note()!.id, 'open')}
+              testID="reopen-note"
+            />
           </View>
         </If>
       </View>
@@ -364,11 +389,11 @@ async function answer(n: Note | null) {
 export const zoom = signal(1);
 const width = signal(0);
 const left = signal(0);
-const pps = computed(() => (Math.max(width() - 16, 100) / (timeline()?.duration || 1)) * zoom());
-const extent = computed(() => (timeline()?.duration || 1) * pps() + 16);
+const pps = computed(() => (Math.max(width() - 16, 100) / (duration() || 1)) * zoom());
+const extent = computed(() => (duration() || 1) * pps() + 16);
 /** Zooms, keeping the playhead where it is on screen when it can. */
 export function zoomTo(z: number) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   const next = Math.max(1, Math.min(24, z));
   zoom.set(next);
   left.set(Math.max(0, Math.min(d - d / next, playhead() - d / next / 2)));
@@ -376,7 +401,7 @@ export function zoomTo(z: number) {
 /** A wheel over the ruler and the lanes: up and down zoom about the playhead (a touchpad's two fingers too), sideways
  * (or with Shift) moves along the film. */
 function wheel(e: WheelEvent) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   const k = e.deltaMode === 'lines' ? 16 : 1;
   const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
   if (Math.abs(dx) > Math.abs(e.delta.y) || e.modifiers.shift) {
@@ -394,7 +419,7 @@ function sideways(e: WheelEvent) {
 const pinch = (e: PinchEvent) => zoomTo(zoom() * (1 + e.delta));
 /** Level of detail: the timeline frames one stretch (a component's, a scene's), or the whole video again. */
 export function frameStretch(from: number, to: number) {
-  const d = timeline()?.duration || 1;
+  const d = duration() || 1;
   if (to <= from) return;
   const w = Math.min(d, (to - from) * 1.2);
   zoom.set(Math.max(1, d / w));
@@ -407,13 +432,72 @@ export function frameAll() {
 
 // ---- comment mode: press and drag to brush a stretch (WeftCut's marquee, on time only); the preview follows the pointer
 const GAP = 4; // mb-(--space-1) under every lane
+const PART_TOP = 4; // top-(--space-2): an element's block sits this far into its track's row
 const rows: { y: number; h: number }[] = [];
 type Part = Timeline['tracks'][number]['parts'][number] & { track: string };
-let brush: { x0: number; y0: number; t0: number; track?: number; dy0: number; part?: Part; moved: boolean; adding: boolean } | null = null;
+type At = { pageX: number; pageY: number };
+let brush: {
+  x0: number;
+  y0: number;
+  t0: number;
+  track?: number;
+  dy0: number;
+  /** How far the tracks were scrolled when the press went down: rows that scroll under a still pointer count too. */
+  sy0: number;
+  at: At;
+  part?: Part;
+  moved: boolean;
+  adding: boolean;
+} | null = null;
+
+// ---- the tracks scroll under a brush: by the wheel while the pointer holds, or by themselves when it nears an edge
+let tracksRef: ScrollRef | undefined;
+/** How far the tracks are scrolled down (px). */
+const scrollY = signal(0);
+const tracksView = { h: 0, content: 0 };
+const EDGE = 32; // px from the top or bottom of the tracks where a brush starts scrolling them
+const EDGE_SPEED = 14; // px a frame at the very edge (and past it)
+let edgeRaf: ReturnType<typeof setTimeout> | number | undefined;
+const nextFrame = (f: () => void) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(f) : setTimeout(f, 16));
+const stopFrame = (h: ReturnType<typeof setTimeout> | number) =>
+  typeof cancelAnimationFrame === 'function' && typeof h === 'number' ? cancelAnimationFrame(h) : clearTimeout(h as ReturnType<typeof setTimeout>);
+function scrollTracks(y: number) {
+  const v = Math.max(0, Math.min(Math.max(0, tracksView.content - tracksView.h), y));
+  if (v === untracked(scrollY)) return false;
+  tracksRef?.scrollTo({ y: v, animated: false });
+  scrollY.set(v);
+  return true;
+}
+/** The tracks scrolled (the wheel, or an edge): the rows under the held pointer changed, so the brush follows them. */
+function onTracksScroll(y: number) {
+  if (y === untracked(scrollY)) return;
+  scrollY.set(y);
+  if (brush) brushMove(brush.at);
+}
+/** Pixels a frame the tracks scroll for a pointer at y (in the tracks' viewport): nearer the edge, faster. */
+export function edgeStep(y: number, h: number, edge = EDGE, max = EDGE_SPEED) {
+  if (h <= edge * 2) return 0;
+  if (y < edge) return -Math.ceil(max * Math.min(1, (edge - y) / edge));
+  if (y > h - edge) return Math.ceil(max * Math.min(1, (y - (h - edge)) / edge));
+  return 0;
+}
+function edgeScroll() {
+  edgeRaf = undefined;
+  const b = brush;
+  if (!b?.moved || b.track === undefined || !rows[b.track]) return;
+  const y = pointerRow(b, b.at) - untracked(scrollY);
+  const step = edgeStep(y, tracksView.h);
+  if (!step || !scrollTracks(untracked(scrollY) + step)) return;
+  brushMove(b.at, true);
+  edgeRaf = nextFrame(edgeScroll);
+}
+/** Where the pointer is in the tracks' content (px from the first track's top): the press, its travel, and the scroll since. */
+const pointerRow = (b: NonNullable<typeof brush>, e: At) => rows[b.track!].y + b.dy0 + (e.pageY - b.y0) + (untracked(scrollY) - b.sy0);
+
 const fps = () => timeline()?.fps ?? 30;
 /** Frame-exact: a mark names the frame a person saw. */
 const snap = (t: number) => {
-  const d = timeline()?.duration ?? 0;
+  const d = duration();
   return +(Math.round(Math.max(0, Math.min(d, t)) * fps()) / fps()).toFixed(4);
 };
 const rowAt = (y: number) => {
@@ -428,20 +512,23 @@ function brushStart(
   part?: Part,
 ) {
   const adding = !!e.modifiers && (e.modifiers.shift || e.modifiers.platform);
-  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0: e.locationY, part, moved: false, adding };
+  // a press on an element's block is measured from its row's top, as one on the row itself
+  const dy0 = e.locationY + (part ? PART_TOP : 0);
+  brush = { x0: e.pageX, y0: e.pageY, t0: snap(t), track, dy0, sy0: untracked(scrollY), at: { pageX: e.pageX, pageY: e.pageY }, part, moved: false, adding };
 }
-function brushMove(e: { pageX: number; pageY: number }) {
+function brushMove(e: At, fromEdge = false) {
   const b = brush;
   const tl = timeline();
   if (!b || !tl) return;
+  b.at = { pageX: e.pageX, pageY: e.pageY };
   const dx = e.pageX - b.x0,
-    dy = e.pageY - b.y0;
+    dy = e.pageY - b.y0 + (untracked(scrollY) - b.sy0);
   if (!b.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
   b.moved = true;
   const t = snap(b.t0 + dx / pps());
   const from = Math.min(b.t0, t),
     to = Math.max(b.t0, t);
-  const r1 = b.track !== undefined && rows[b.track] ? (rowAt(rows[b.track].y + b.dy0 + dy) ?? b.track) : undefined;
+  const r1 = b.track !== undefined && rows[b.track] ? (rowAt(pointerRow(b, e)) ?? b.track) : undefined;
   if (b.part && r1 === b.track) {
     // inside one element: part of its time
     const p = b.part;
@@ -463,10 +550,14 @@ function brushMove(e: { pageX: number; pageY: number }) {
     });
   }
   seek(t);
+  // near the top or bottom of the tracks, keep scrolling them while the pointer stays there
+  if (!fromEdge && edgeRaf === undefined && b.track !== undefined) edgeScroll();
 }
 function brushEnd() {
   const b = brush;
   brush = null;
+  if (edgeRaf !== undefined) stopFrame(edgeRaf);
+  edgeRaf = undefined;
   if (!b || b.moved) return;
   // a tap: on an element, pick it (with Shift or Command, add it to what is picked); anywhere else, let the selection
   // go; either way, see that frame
@@ -480,7 +571,7 @@ function brushEnd() {
 const brushed = (track?: number) => {
   const s = selection();
   const t = track === undefined ? undefined : timeline()?.tracks[track];
-  return !!t && s?.scope === 'range' && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+  return !!t && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
 };
 
 let scrubFrom = { x: 0, page: 0 };
@@ -533,6 +624,33 @@ function Lane(props: {
         {props.children}
       </View>
     </View>
+  );
+}
+
+/** A compare tab on a whole step: where its changes lie on one side, a bar on a lane of its own (before over after), so
+ * a stretch that moved, grew or shrank (3 to 10 s before, 2 to 20 s after) reads at a glance. The before side's bar is
+ * where it plays on the one playhead (shifted when the changes are lined up). Press and drag to scrub, as on the ruler. */
+function Span(props: { side: 'before' | 'after'; pps: number; d: number }) {
+  const at = (x: number) => seek(Math.max(0, Math.min(props.d - 1 / 30, x / props.pps)));
+  const s = computed(() => spans()[props.side]);
+  const shift = () => (props.side === 'before' ? beforeShift() : 0);
+  const text = () => `${s()!.from.toFixed(1)}–${s()!.to.toFixed(1)} s`;
+  return (
+    <Lane row={ROW.lane} scrub={at} label={tr(props.side === 'before' ? 'compare.span_before' : 'compare.span_after')} testID={`compare-span-${props.side}`}>
+      <If when={s()}>
+        <View
+          class={`absolute top-(--space-1) bottom-(--space-1) justify-center overflow-hidden rounded-(--radius-sm) px-(--space-2) ${props.side === 'before' ? 'bg-surface-container-highest' : 'bg-primary-container'}`}
+          style={{ left: (s()!.from - shift()) * props.pps, width: Math.max(2, (s()!.to - s()!.from) * props.pps), pointerEvents: 'none' }}
+          testID={`span-${props.side}`}
+        >
+          <Text
+            class={`truncate tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) ${props.side === 'before' ? 'text-muted-foreground' : 'text-on-primary-container'}`}
+          >
+            {text()}
+          </Text>
+        </View>
+      </If>
+    </Lane>
   );
 }
 
@@ -727,8 +845,13 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
   const good = e.verdict === 'good';
   return (
     <Press
-      onPress={() => seek(props.it.t)}
-      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${props.class}`}
+      onPress={() => {
+        // a mark is a note too (the same record): its card says when it is handled
+        if (timeline()?.notes.some((n) => n.id === e.id)) focused.set(e.id);
+        seek(props.it.t);
+      }}
+      selected={focused() === e.id}
+      class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${good ? 'bg-good' : 'bg-bad'} ${e.status === 'resolved' ? 'opacity-50' : ''} ${props.class}`}
       style={props.style}
       accessibilityLabel={tr('timeline.note_label', { who: good ? tr('common.good_example') : tr('common.bad_example'), text: e.note })}
       testID={`verdict-${e.id}`}
@@ -850,6 +973,12 @@ function exampleSpan(tl: Timeline, e: Example): { t: number; to?: number } | nul
 const picked = (p: { scene: string; layer: string; start?: number; end?: number }) => {
   const s = selection();
   if (s?.scope === 'layer' && s.layers) return s.scene === p.scene && s.layers.includes(p.layer);
+  // a circled region over a stretch: the elements in it on any frame of it, where their time meets the stretch
+  if (s?.scope === 'frame' && s.region && s.layers?.includes(p.layer)) {
+    const from = s.from ?? s.t ?? 0,
+      to = s.to ?? from;
+    return p.start === undefined || p.end === undefined || (p.start <= to + 1e-3 && p.end >= from - 1e-3);
+  }
   return !!s && s.scope === 'layer' && s.scene === p.scene && s.layer === p.layer && !partial(p);
 };
 const partial = (p: { scene: string; layer: string; start?: number; end?: number }) => {
@@ -909,6 +1038,52 @@ function ClipFeedback(props: { items: FeedItem[]; p: Block; pps: number }) {
   );
 }
 
+/** The block under the pointer, which shows its actions. */
+const hoverPart = signal<Block | null>(null);
+
+/** Quote and note on one block, at its right end over its content: icons, with their words where the block is wide. */
+function ClipActions(props: { p: Block; wide: boolean }) {
+  const take = () => {
+    pickLayer(props.p.scene, props.p.layer);
+    seek(props.p.start);
+  };
+  const act = (icon: IconName, label: string, run: () => void, testID: string) => (
+    <Press
+      onPress={run}
+      accessibilityLabel={label}
+      class="h-6 flex-row items-center gap-(--space-2) rounded-(--radius-full) bg-surface-container-lowest px-(--space-3) shadow-sm hover:bg-surface-container"
+      testID={testID}
+    >
+      <Icon name={icon} size={16} tone="primary" />
+      <If when={props.wide}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-primary">{label}</Text>
+      </If>
+    </Press>
+  );
+  return (
+    <View class="absolute inset-y-0 right-(--space-2) flex-row items-center gap-(--space-2)">
+      {act(
+        'quote',
+        tr('common.quote'),
+        () => {
+          take();
+          quoteSelection(selection());
+        },
+        `part-quote-${props.p.scene}-${props.p.layer}`,
+      )}
+      {act(
+        'message-square-plus',
+        tr('common.comment'),
+        () => {
+          take();
+          writing.set('note');
+        },
+        `part-comment-${props.p.scene}-${props.p.layer}`,
+      )}
+    </View>
+  );
+}
+
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
   // a track the preview does not show now (hidden, or others soloed) is drawn faint
@@ -933,7 +1108,13 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
             style={{ left: p.start * props.pps + 1, width: Math.max(6, (p.end - p.start) * props.pps - 2) }}
             accessibilityLabel={tr('timeline.clip', { name: p.layer })}
             testID={`part-${p.scene}-${p.layer}`}
+            onMouseEnter={() => hoverPart.set(p)}
+            onMouseLeave={() => hoverPart() === p && hoverPart.set(null)}
           >
+            {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
+            <If when={picked(p)}>
+              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+            </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
               <View
@@ -950,6 +1131,10 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
               </Text>
               <ClipFeedback items={shown(p)} p={p} pps={props.pps} />
             </View>
+            {/* hovered, the block offers what one does with it: quote it in the chat, or write a note on it */}
+            <If when={hoverPart() === p && !!composition()}>
+              <ClipActions p={p} wide={(p.end - p.start) * props.pps >= 150} />
+            </If>
           </View>
         );
       })}
@@ -1063,7 +1248,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
 
 export function TimelinePanel() {
   const tl = timeline;
-  const d = computed(() => tl()?.duration || 1);
+  const d = computed(() => duration() || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
   // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
@@ -1072,10 +1257,12 @@ export function TimelinePanel() {
   // a mark that is listed as a note (an agreed finding) is not listed again as an example
   const marks = computed(() => {
     const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
-    return (tl()?.examples ?? []).filter((e) => !said.has(e.id));
+    return (tl()?.examples ?? []).filter((e) => !said.has(e.id) && (showResolved() || e.status !== 'resolved'));
   });
   const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
-  const settled = computed(() => notes().filter((n) => !live(n)).length);
+  const settled = computed(
+    () => notes().filter((n) => !live(n)).length + (tl()?.examples ?? []).filter((e) => e.status === 'resolved' && !notes().some((n) => n.id === e.id)).length,
+  );
   const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
   const feed = computed<FeedItem[]>(() => {
     const t = tl();
@@ -1137,14 +1324,30 @@ export function TimelinePanel() {
                 selected={showResolved()}
                 testID="show-resolved"
               />
+              <If when={comparing() && whole()}>
+                <HeaderCell title={tr('compare.span_before')} icon="rotate-ccw-clock" row={ROW.lane} testID="compare-span-before-header" />
+                <HeaderCell title={tr('compare.span_after')} icon="git-compare" row={ROW.lane} testID="compare-span-after-header" />
+              </If>
             </View>
             <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
               <Ruler pps={pps()} d={d()} tl={tl()!} />
               <Feedback items={feed()} pps={pps()} />
+              <If when={comparing() && whole()}>
+                <Span side="before" pps={pps()} d={d()} />
+                <Span side="after" pps={pps()} d={d()} />
+              </If>
             </View>
           </View>
-          <Scroll class="flex-1" onWheel={sideways} testID="tracks">
-            <View class="flex-row">
+          <Scroll
+            class="flex-1"
+            onWheel={sideways}
+            ref={(r) => (tracksRef = r)}
+            scrollEventThrottle={16}
+            onScroll={(e) => onTracksScroll(e.offset.y)}
+            onLayout={(e) => (tracksView.h = e.bounds.size.height)}
+            testID="tracks"
+          >
+            <View class="flex-row" onLayout={(e) => (tracksView.content = e.bounds.size.height)}>
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
                 {tl()!.tracks.map((t) => (
                   <TrackHeader track={t.track} icon={TYPE_ICON[t.type] ?? 'box'} />

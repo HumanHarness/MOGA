@@ -12,7 +12,7 @@
 // longer way, as Fitts's law says (≈ 300 ms + 110 ms per doubling of distance, at most 1.1 s). A drag goes straight and
 // a little slower, since the hand is holding something. Positions are set every frame, so a drag hands every point to
 // the view's own move handler.
-import { Animated, batch, createAnimatedValue, Easing, Image, reduceMotion, signal, Storage, Text, token, View } from 'nsh';
+import { Animated, batch, createAnimatedValue, Easing, Image, Overlay, reduceMotion, signal, Storage, Text, token, untracked, View, type JSX } from 'nsh';
 import pointer from '../art/pointer.svg';
 import cookie from '../art/cookie-9.svg';
 import { open } from '../panels';
@@ -23,6 +23,7 @@ import { windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
 import { info, switchProject, tell, timeline } from '../store';
+import { formatDialog } from './format';
 import { ONBOARDING, remember, type Beat, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
 
@@ -398,6 +399,8 @@ const skip = () => {
 const PAD = 6;
 const CAPTION_W = 680;
 const CARD_W = 440;
+/** The most of a narrow window the card takes across (a dialog's share, ui/dialog.ts). */
+const CARD_SHARE = 0.92;
 /** Room for the tooltip beside the pointer (it hugs its words inside). */
 const TIP_W = 240;
 const label = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium';
@@ -539,7 +542,11 @@ function Card(props: { last: boolean }) {
   return (
     <View class="absolute inset-0 items-center justify-center bg-scrim/30">
       <Enter from="grow">
-        <View style={{ width: CARD_W }} class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-7) shadow-lg" testID="guide-intro">
+        <View
+          style={{ width: Math.min(CARD_W, windowSize().width * CARD_SHARE) }}
+          class="gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-7) shadow-lg"
+          testID="guide-intro"
+        >
           <View class="h-14 w-14 items-center justify-center">
             <Image src={cookie} style={{ position: 'absolute', width: 56, height: 56, tintColor: token('tertiary') }} />
             <Icon name={props.last ? 'check-check' : 'mouse-pointer-click'} size={24} tone="on-tertiary" />
@@ -618,27 +625,39 @@ const high = () => {
  * the person's to use in their turn. */
 export function Guide() {
   const g = () => guide();
+  // in a layer of its own over the window, made again whenever a dialog opens (新建合成): the newest layer is on top,
+  // so the pointer and the guide's controls stay over the dialog and its scrim
+  const top = (body: () => JSX.Element) => () => {
+    formatDialog();
+    return untracked(() => (
+      <Overlay class="absolute inset-0" style={{ pointerEvents: 'box-none' }}>
+        {body()}
+      </Overlay>
+    ));
+  };
   return (
     <If when={g()}>
-      <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="guide">
-        <If when={g()!.phase === 'intro' || g()!.phase === 'finished'} else={<Spot />}>
-          <Card last={g()!.phase === 'finished'} />
-        </If>
-        <If when={g()!.phase !== 'intro' && g()!.phase !== 'finished'}>
-          {/* the stepper and the caption ride together, at the bottom, or at the top while the lit place is low */}
-          <View
-            class={`absolute inset-x-0 items-center gap-(--space-3) ${high() ? 'top-(--space-5)' : 'bottom-(--space-7)'}`}
-            style={{ pointerEvents: 'box-none' }}
-            testID="guide-dock"
-          >
-            <Stepper />
-            <Caption />
-          </View>
-        </If>
-        <If when={shown()}>
-          <Pointer />
-        </If>
-      </View>
+      {top(() => (
+        <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID="guide">
+          <If when={g()!.phase === 'intro' || g()!.phase === 'finished'} else={<Spot />}>
+            <Card last={g()!.phase === 'finished'} />
+          </If>
+          <If when={g()!.phase !== 'intro' && g()!.phase !== 'finished'}>
+            {/* the stepper and the caption ride together, at the bottom, or at the top while the lit place is low */}
+            <View
+              class={`absolute inset-x-0 items-center gap-(--space-3) ${high() ? 'top-(--space-5)' : 'bottom-(--space-7)'}`}
+              style={{ pointerEvents: 'box-none' }}
+              testID="guide-dock"
+            >
+              <Stepper />
+              <Caption />
+            </View>
+          </If>
+          <If when={shown()}>
+            <Pointer />
+          </If>
+        </View>
+      ))}
     </If>
   );
 }

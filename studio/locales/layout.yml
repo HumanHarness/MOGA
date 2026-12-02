@@ -26,11 +26,11 @@ layout.handle_back:
   en: 'Press to switch here, drag to move or reorder'
   zh: '点一下切到这里，拖动换位置或换顺序'
 layout.handle_front:
-  en: 'Drag to move it, press to hide it'
-  zh: '拖动换位置，点一下收起'
+  en: 'Drag to move it, right-click to close it'
+  zh: '拖动换位置，右键可关闭'
 layout.hide:
-  en: 'Hide'
-  zh: '收起'
+  en: 'Close'
+  zh: '关闭'
 layout.menu_beside:
   en: 'Put it %{side} this panel'
   zh: '放在这个面板%{side}'

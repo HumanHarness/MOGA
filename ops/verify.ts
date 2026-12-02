@@ -174,7 +174,9 @@ export async function ci(ctx: VerifyContext, i: { update?: boolean; composition?
         const D = new PNG({ width: A.width, height: A.height });
         const n = A.width === B.width && A.height === B.height ? pixelmatch(A.data, B.data, D.data, A.width, A.height, { threshold: 0.1 }) : A.width * A.height;
         const ratio = n / (A.width * A.height);
-        if (ratio > 0.001) {
+        // 0.3%: Chromium on macOS anti-aliases small CJK text differently from Linux (up to 0.22% of a frame);
+        // a real change to layout or colour moves far more than that
+        if (ratio > 0.003) {
           const df = path.join(ciDir, 'diff', key, path.basename(f.file));
           fs.mkdirSync(path.dirname(df), { recursive: true });
           fs.writeFileSync(df, PNG.sync.write(D));

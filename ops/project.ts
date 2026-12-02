@@ -20,7 +20,7 @@ import { readTaste, type Taste } from './taste.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
-export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const REPO = path.resolve(import.meta.dirname, '..');
 
 export type Kind = 'assets' | 'compositions';
 export type Target = ({ composition: string; asset?: undefined } | { asset: string; composition?: undefined }) & { lang?: string };
@@ -32,6 +32,8 @@ type Config = {
   references?: string[];
   /** The product's source folders, linked where they are (codebases.ts). */
   codebases?: { name: string; path: string }[];
+  /** How tall the clips kept with feedback are (a mark's stretch, a fix): 480, 720 or 1080; default 720. */
+  clipHeight?: number;
 };
 
 const readJSON = <T = any>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -80,6 +82,33 @@ export class Project {
   }
   get name(): string {
     return this.config.name || path.basename(this.dir);
+  }
+  /** Compositions frozen as they were (`pin`): `<name>@<n>` serves that stage doc and those tokens, whatever is edited
+   * after, so an export renders what was there when it was asked for. Kept in memory until released. */
+  private pins = new Map<string, { doc: Doc; tokens: TokenTree }>();
+  private pinSeq = 0;
+  pin(composition: string, lang?: string): string {
+    const name = `${composition}@${++this.pinSeq}${lang ? '.' + lang : ''}`;
+    this.pins.set(name, { doc: structuredClone(this.stageDoc(composition, lang)), tokens: structuredClone(this.tokens()) });
+    return name;
+  }
+  unpin(name: string): boolean {
+    return this.pins.delete(name);
+  }
+  isPinned(name: string | undefined): boolean {
+    return !!name && this.pins.has(name);
+  }
+  /** The composition a pin was taken of (teaser@3 → teaser); any other name as it is. */
+  static unpinned(name: string): string {
+    return name.replace(/@\d+(\.[A-Za-z0-9-]+)?$/, '');
+  }
+  /** The language a pin was taken in (teaser@3.en → en), if it was taken in one. */
+  static pinLang(name: string): string | undefined {
+    return name.match(/@\d+\.([A-Za-z0-9-]+)$/)?.[1];
+  }
+  /** The tokens the stage paints a composition with: a pin's own, or the project's now. */
+  tokensFor(composition?: string): TokenTree {
+    return (composition && this.pins.get(composition)?.tokens) || this.tokens();
   }
   // read fresh every time: a person or an agent edits TASTE.md by hand
   taste(): Taste {
@@ -191,15 +220,40 @@ export class Project {
 
   // The stage runs a single self-contained doc: inline the assets a composition uses.
   stageDoc(composition: string, lang?: string): Doc {
-    return this.stageDocOf(this.get('compositions', composition), this.assets(), lang);
+    const pinned = this.pins.get(composition);
+    // a pin is already in its language
+    if (pinned) return structuredClone(pinned.doc);
+    return this.stageDocOf(this.get('compositions', composition), this.assets(), lang, composition);
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
-  stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string): Doc {
-    return this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang);
+  stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
+    return this.withPrecomps(this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang), assets, lang, self);
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.localize(this.assetDocSource(name, a), lang);
+    return this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang);
+  }
+  /**
+   * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
+   * language, in one map on the doc (doc.precomps). A composition that nests itself, directly or through others, is
+   * refused; one that does not exist is left out (lint names it).
+   */
+  withPrecomps(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
+    const precomps: Record<string, Doc> = {};
+    const have = new Set(this.list('compositions'));
+    const visit = (d: Doc, chain: string[]) => {
+      for (const name of MG.nestedNames(d)) {
+        if (chain.includes(name)) throw new Error(`composition "${name}" nests itself: ${[...chain, name].join(' → ')}`);
+        if (!have.has(name)) continue;
+        if (!precomps[name]) {
+          const own = this.get('compositions', name);
+          precomps[name] = this.localize(this.withTaste({ ...own, assets: { ...assets, ...own.assets } }), lang);
+        }
+        visit(precomps[name], [...chain, name]);
+      }
+    };
+    visit(doc, self ? [self] : []);
+    return Object.keys(precomps).length ? { ...doc, precomps } : doc;
   }
   assetDocSource(name: string, a: Asset = this.get('assets', name)): Doc {
     const tokens = MG.flattenTokens(this.tokens());
@@ -220,7 +274,7 @@ export class Project {
   }
   compiled(target: Target): Compiled {
     const doc = target.asset !== undefined ? this.assetDoc(target.asset, target.lang) : this.stageDoc(target.composition, target.lang);
-    return MG.compile(doc, this.tokens());
+    return MG.compile(doc, this.tokensFor(target.composition));
   }
 }
 

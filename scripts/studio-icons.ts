@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 export const ICONS = [
   'message-square',
   'hash',
@@ -78,10 +78,13 @@ export const ICONS = [
   'mouse-pointer-click',
   'palette',
   'keyboard',
+  'chart-column-stacked',
+  'refresh-cw',
   'star',
   'server',
   'sliders-horizontal',
   'panels-top-left',
+  'download',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

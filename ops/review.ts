@@ -7,10 +7,12 @@
 // as pictures, not only as values.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asset, Doc } from '../core/types.ts';
+import type { Asset, Attempt, Doc } from '../core/types.ts';
 import * as history from './history.ts';
 import type { FieldChange } from './history.ts';
-import { valueAt } from './trail.ts';
+import { keepOf, valueAt } from './trail.ts';
+import { statusOf } from './feedback.ts';
+import { Library, type Example } from './library.ts';
 import { MG, type Project } from './project.ts';
 
 /** A version: a commit id, or "now" (the files as they are). */
@@ -49,6 +51,18 @@ export type Unit = {
   note?: string;
   /** A layer that went from one scene to another (like a renamed file in a code diff): the scene it was in. */
   was?: { scene: string };
+  /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
+  feedback?: FeedbackLink[];
+};
+/** A piece of feedback a change answers, with enough to show it beside the change. */
+export type FeedbackLink = {
+  id: string;
+  text: string;
+  status: 'open' | 'resolved';
+  verdict?: 'good' | 'bad';
+  author: string;
+  /** The composition it was said on (where review_note marks it resolved). */
+  composition?: string;
 };
 
 const fileOf = (u: { kind: string; composition?: string; asset?: string; file: string }) => u.file;
@@ -75,7 +89,12 @@ function assetsAt(p: Project, version: Version): Record<string, Asset> {
 }
 
 /** What the stage paints for a composition or an asset as it was in a version. */
-export function stageDocAt(p: Project, version: Version, target: { composition?: string; asset?: string; lang?: string }): Doc {
+export function stageDocAt(
+  p: Project,
+  version: Version,
+  target: { composition?: string; asset?: string; lang?: string; only?: { unit: string; on: Version } },
+): Doc {
+  if (target.only) return stageDocOnly(p, version, target.only.on, target.only.unit, target);
   if (target.asset) {
     const a = assetsAt(p, version)[target.asset];
     if (!a) throw new Error(`asset "${target.asset}" is not in version ${version}`);
@@ -83,7 +102,35 @@ export function stageDocAt(p: Project, version: Version, target: { composition?:
   }
   const doc = fileAt(p, version, rel('compositions', target.composition || '')) as Doc | undefined;
   if (!doc) throw new Error(`composition "${target.composition}" is not in version ${version}`);
-  return p.stageDocOf(doc, assetsAt(p, version), target.lang);
+  return p.stageDocOf(doc, assetsAt(p, version), target.lang, target.composition);
+}
+
+/** One element before, everything else after: the version `on` with only that element of the change from..on as it
+ * was at `from`. Before and after then differ in that element alone, however much else the change did. An element that
+ * is a whole file (or a file that is new or gone) is the version `from` itself. */
+function stageDocOnly(p: Project, from: Version, on: Version, id: string, target: { composition?: string; asset?: string; lang?: string }): Doc {
+  const plain = { composition: target.composition, asset: target.asset, lang: target.lang };
+  const u = changes(p, from, on).units.find((x) => x.id === id);
+  if (!u || u.fields.some((x) => x.path === '/')) return stageDocAt(p, from, plain);
+  const assets = { ...assetsAt(p, on) };
+  const file = rel('compositions', target.composition || '');
+  let doc = fileAt(p, on, file) as Doc | undefined;
+  const before = fileAt(p, from, u.file);
+  if (u.kind === 'asset' && u.asset) {
+    const a = structuredClone(assets[u.asset]) as unknown;
+    for (const x of u.fields) setAt(a, x.path, valueAt(before, x.path), before);
+    assets[u.asset] = a as Asset;
+  } else if (u.file === file && doc) {
+    doc = structuredClone(doc);
+    for (const x of u.fields) setAt(doc, x.path, valueAt(before, x.path), before);
+  } else return stageDocAt(p, on, plain);
+  if (target.asset) {
+    const a = assets[target.asset];
+    if (!a) throw new Error(`asset "${target.asset}" is not in version ${on}`);
+    return p.assetDoc(target.asset, target.lang, a);
+  }
+  if (!doc) throw new Error(`composition "${target.composition}" is not in version ${on}`);
+  return p.stageDocOf(doc, assets, target.lang);
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -112,9 +159,14 @@ function decisions(p: Project, from: string, to: string): Map<string, Decision> 
   const f = reviewsFile(p);
   const out = new Map<string, Decision>();
   if (!fs.existsSync(f)) return out;
+  // a decision counts on any stretch that shares a commit with the one it was made on: kept in one step of the history,
+  // it is kept in the agent's whole batch too, and the other way round (the latest decision wins)
+  const at = new Map(history.commits(p).map((c, k) => [c.id, k] as const));
+  const ix = (v: string) => (v === 'now' ? Infinity : (at.get(v) ?? -1));
+  const [a, b] = [ix(from), ix(to)];
   for (const l of fs.readFileSync(f, 'utf8').split('\n').filter(Boolean)) {
     const d = JSON.parse(l) as Decision;
-    if (d.from === from && d.to === to) out.set(d.unit, d);
+    if ((d.from === from && d.to === to) || (ix(d.from) < b && ix(d.to) > a)) out.set(d.unit, d);
   }
   return out;
 }
@@ -220,6 +272,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
     }
   }
   pairMoves(units);
+  const links = linksOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
   const current = (file: string) => {
@@ -247,6 +300,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+          ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
       })
       .sort(
@@ -352,7 +406,9 @@ export function rollback(p: Project, from: string, to: Version, ids: string[]) {
 
 /** Records what a person decided about elements of a change. */
 export function record(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], notes: Record<string, string> = {}) {
-  for (const unit of ids) decide(p, { from, to, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
+  // "now" is the version at the time of deciding: a later change is not covered by it
+  const end = to === 'now' ? (history.head(p)?.id ?? to) : to;
+  for (const unit of ids) decide(p, { from, to: end, unit, decision, ...(notes[unit] ? { note: notes[unit] } : {}) });
 }
 
 /** Words for an element, for messages and the Studio. */
@@ -362,4 +418,205 @@ export function label(u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' |
   if (u.kind === 'composition') return `${u.composition} 整体`;
   if (u.kind === 'asset') return `素材 ${u.asset}`;
   return u.file;
+}
+
+// ---- batches: an agent's run of commits, reviewed as one change (a reply in MOGA's conversation, or what an agent
+// connected over MCP or the CLI did between two things anyone else did)
+export type Batch = {
+  from: string;
+  to: string;
+  at: string;
+  /** Who: in a MOGA conversation (chat and turn), or an agent outside it (its program and surface). */
+  by: { chat: string; message: string } | null;
+  client?: string;
+  surface?: string;
+  /** Its commits and what each said it did, oldest first. */
+  commits: string[];
+  messages: string[];
+  units: number;
+  /** Units no one has decided on yet and still as the agent left them. */
+  pending: Unit[];
+};
+const NOT_WORK = new Set(['undo', 'redo', 'restore', 'review_change', 'start', 'outside', 'snapshot']);
+const keyOf = (a: history.Author) => (a.by ? `turn:${a.by.chat}/${a.by.message}` : a.session ? `session:${a.session}` : `${a.surface ?? ''}:${a.client ?? ''}`);
+/** The agent's batches, newest first: each run of commits by one agent turn or connection, broken by anyone else's. */
+export function batches(p: Project, o: { limit?: number; pending?: boolean } = {}): Batch[] {
+  const all = history.commits(p);
+  const runs: history.Commit[][] = [];
+  for (const c of all) {
+    const work = c.author.kind === 'agent' && !NOT_WORK.has(c.op) && c.changes.length > 0;
+    const last = runs.at(-1);
+    if (!work) {
+      if (last && last.length) runs.push([]);
+      continue;
+    }
+    if (last && last.length && keyOf(last.at(-1)!.author) === keyOf(c.author)) last.push(c);
+    else runs.push([c]);
+  }
+  const out: Batch[] = [];
+  for (const run of runs.filter((r) => r.length && r[0]!.parent).reverse()) {
+    if (out.length >= (o.limit ?? 20)) break;
+    const first = run[0]!,
+      last = run.at(-1)!;
+    const c = changes(p, first.parent!, last.id);
+    const pending = c.units.filter((u) => !u.decision && u.now === 'after');
+    if (o.pending && !pending.length) continue;
+    out.push({
+      from: c.from,
+      to: c.to,
+      at: last.at,
+      by: last.author.by ?? null,
+      ...(last.author.client ? { client: last.author.client } : {}),
+      ...(last.author.surface ? { surface: last.author.surface } : {}),
+      commits: run.map((x) => x.id),
+      messages: run.map((x) => x.message),
+      units: c.units.length,
+      pending,
+    });
+  }
+  return out;
+}
+
+// ---- which feedback a change answers, and what keeping it means for that feedback
+/** The units a commit changed, by id. */
+function touched(p: Project, c: history.Commit): string[] {
+  if (!c.parent) return [];
+  const ids = new Set<string>();
+  for (const f of history.diff(p, c.parent, c.id).files) {
+    if (f.status !== 'changed' || !f.path.endsWith('.json')) {
+      const u = unitOf(f.path, '/');
+      if (u) ids.add(u.id);
+      continue;
+    }
+    for (const x of f.changes) {
+      const u = unitOf(f.path, x.path);
+      if (u) ids.add(u.id);
+    }
+  }
+  return [...ids];
+}
+/** Whether a piece of feedback is about this element: the same layer, scene, composition or asset. */
+function about(e: Example, u: Pick<Unit, 'kind' | 'composition' | 'asset' | 'scene' | 'layer'>): boolean {
+  if (e.asset && !e.composition) return u.asset === e.asset;
+  if (e.composition !== u.composition) return false;
+  if (e.layer) return u.layer === e.layer && (!e.scene || u.scene === e.scene);
+  if (e.scene) return u.scene === e.scene;
+  return true;
+}
+const linkOf = (e: Example | undefined): FeedbackLink[] =>
+  e
+    ? [
+        {
+          id: e.id,
+          text: e.note,
+          status: statusOf(e),
+          ...(e.verdict ? { verdict: e.verdict } : {}),
+          author: e.author,
+          ...(e.composition ? { composition: e.composition } : {}),
+        },
+      ]
+    : [];
+
+/**
+ * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit
+ * (`feedback` on the operation), or a fix a note's thread points at (resolve_note). A commit that changed several
+ * elements gives the feedback to the ones it is about (same layer, scene…), or to all of them when none is.
+ */
+function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>) {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  const range = all.slice(ix(from) + 1, ix(to) + 1);
+  const out = { units: new Map<string, Map<string, string[]>>(), feedback: new Map<string, Example>() };
+  if (!range.length) return out;
+  const lib = new Library(p);
+  const examples = new Map(lib.examples({ all: true }).map((e) => [e.id, e] as const));
+  const fromThreads = new Map<string, string[]>();
+  for (const e of examples.values()) for (const r of e.thread ?? []) if (r.commit) fromThreads.set(r.commit, [...(fromThreads.get(r.commit) ?? []), e.id]);
+  for (const c of range) {
+    const ids = [...new Set([...(c.feedback ?? []), ...(fromThreads.get(c.id) ?? [])])].filter((id) => examples.has(id));
+    if (!ids.length) continue;
+    // an element moved to another scene is one unit under its new id
+    const hit = touched(p, c)
+      .map((id) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene}/${u.layer}`))
+      .filter((u): u is Unit => !!u);
+    for (const id of ids) {
+      const e = examples.get(id)!;
+      out.feedback.set(id, e);
+      const mine = hit.filter((u) => about(e, u));
+      for (const u of mine.length ? mine : hit) {
+        const m = out.units.get(u.id) ?? new Map<string, string[]>();
+        m.set(id, [...new Set([...(m.get(id) ?? []), c.id])]);
+        out.units.set(u.id, m);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * After a person decided on elements of a change: the feedback those elements answer hears of it. Kept, and every
+ * element that answers it kept: the change is on the feedback's thread and what it set is kept, but the feedback stays
+ * open (review "waiting") until the person marks it resolved, as a change kept can be only part of a fix. Taken back:
+ * the feedback opens again, with the reason in its thread. Either way the change is an attempt in the feedback's
+ * record, with each element before and after; the attempt that was the last kept one when it was resolved is its fix.
+ */
+export function settle(p: Project, from: string, to: string, ids: string[], decision: Decision['decision'], why?: string) {
+  const all = changes(p, from, to);
+  const units = new Map(all.units.map((u) => [u.id, u] as const));
+  const links = linksOf(p, all.from, all.to === 'now' ? 'now' : all.to, units);
+  const out = { answered: [] as string[], reopened: [] as string[], waiting: [] as string[] };
+  const fbs = [...new Set(ids.flatMap((id) => [...(links.units.get(id)?.keys() ?? [])]))];
+  if (!fbs.length) return out;
+  const lib = new Library(p);
+  const at = new Date().toISOString();
+  for (const id of fbs) {
+    const mine = all.units.filter((u) => links.units.get(u.id)?.has(id));
+    const commits = [...new Set(mine.flatMap((u) => links.units.get(u.id)!.get(id)!))];
+    const order = new Map(history.commits(p).map((c, k) => [c.id, k] as const));
+    commits.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    const message = commits.map((c) => history.get(p, c).message).join('；');
+    const chosen = decision === 'accepted' ? mine : mine.filter((u) => ids.includes(u.id));
+    if (decision === 'accepted' && !mine.every((u) => u.decision === 'accepted')) {
+      out.waiting.push(id);
+      continue;
+    }
+    const e = lib.example(id);
+    const attempt: Attempt = {
+      at,
+      outcome: decision,
+      from: all.from,
+      to: all.to,
+      commits,
+      message,
+      units: chosen.map((u) => ({
+        id: u.id,
+        fields: u.fields.map((f) => ({ path: f.path, ...('before' in f ? { before: f.before } : {}), ...('after' in f ? { after: f.after } : {}) })),
+      })),
+      ...(why ? { why } : {}),
+    };
+    // the same verdict on the same change again (a second press) is one attempt
+    const last = e.attempts?.at(-1);
+    if (last && last.from === attempt.from && last.to === attempt.to && last.outcome === attempt.outcome) e.attempts!.pop();
+    e.attempts = [...(e.attempts ?? []), attempt];
+    if (decision === 'accepted') {
+      // keeping a change is not saying the feedback is done: it may be only part of the way there. The feedback stays
+      // open with the change on its thread, and waits for the person to mark it resolved (review_note)
+      e.thread = [...(e.thread ?? []), { author: 'agent', text: message || '改好了', at, commit: commits.at(-1)! }];
+      Object.assign(e, { review: 'waiting' });
+      if (e.composition) e.keep = keepOf(p, e.composition, e.thread);
+      out.answered.push(id);
+    } else {
+      e.thread = [...(e.thread ?? []), { author: 'person', text: why || '没改对，退回了', at }];
+      Object.assign(e, { status: 'open', review: 'rejected' });
+      out.reopened.push(id);
+    }
+    lib.save(e);
+  }
+  return out;
+}
+/** Where the elements a piece of feedback was fixed by sit on the timeline, in the version they were kept in. */
+export function spanOf(p: Project, from: string, to: string, unitIds: string[]): { composition: string; from: number; to: number } | undefined {
+  const us = changes(p, from, to).units.filter((u) => unitIds.includes(u.id) && u.composition && u.start !== undefined && u.end !== undefined);
+  if (!us.length) return undefined;
+  return { composition: us[0]!.composition!, from: Math.min(...us.map((u) => u.start!)), to: Math.max(...us.map((u) => u.end!)) };
 }

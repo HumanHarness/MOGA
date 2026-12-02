@@ -26,6 +26,10 @@ export function Picker(props: {
   split?: boolean;
   /** No room for words: the chosen item's mark or icon alone, its title in a tooltip. */
   compact?: boolean;
+  /** false: no chevron after the title (a button whose mark already says it opens a choice, as the composer's model). */
+  chevron?: boolean;
+  /** The split half's size, matching its Button's (md, 40 px, by default). */
+  size?: 'sm' | 'md';
   testID?: string;
 }) {
   // the guide opens nothing: it points at the button and picks the item, as the menu would
@@ -59,8 +63,11 @@ export function Picker(props: {
       itemClass="group rounded-(--radius-sm) px-(--space-4) py-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground hover:bg-accent focus:bg-accent selected:bg-secondary selected:text-secondary-foreground disabled:opacity-40"
       trigger={
         props.split ? (
-          <View ref={at} class="h-8 w-8 items-center justify-center rounded-l-(--radius-xs) rounded-r-(--radius-lg) bg-primary hover:bg-primary/90">
-            <Icon name="chevron-down" size={16} tone="primary-foreground" />
+          <View
+            ref={at}
+            class={`${props.size === 'sm' ? 'h-8 w-8 rounded-r-(--radius-lg)' : 'h-10 w-10 rounded-r-(--radius-lg-increased)'} items-center justify-center rounded-l-(--radius-xs) bg-primary hover:bg-primary/90`}
+          >
+            <Icon name="chevron-down" size={props.size === 'sm' ? 16 : 18} tone="primary-foreground" />
           </View>
         ) : props.compact && marked() ? (
           <View
@@ -77,7 +84,7 @@ export function Picker(props: {
         ) : (
           <View
             ref={at}
-            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
+            class={`h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) ${props.chevron === false ? 'pr-(--space-4)' : 'pr-(--space-3)'} pl-(--space-4) hover:bg-accent ${props.outlined ? 'bg-surface-container-high' : ''} ${props.grow ? 'flex-1' : ''}`}
           >
             {marked() && chosen() ? mark(chosen()) : null}
             <Text
@@ -85,7 +92,7 @@ export function Picker(props: {
             >
               {title()}
             </Text>
-            <Icon name="chevron-down" size={16} tone="muted-foreground" />
+            {props.chevron === false ? null : <Icon name="chevron-down" size={16} tone="muted-foreground" />}
           </View>
         )
       }

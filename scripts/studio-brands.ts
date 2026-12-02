@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const from = process.argv[2];
 if (!from) throw new Error('usage: node scripts/studio-brands.ts <Tobs model-brand-icons.ts>');
 const src = fs.readFileSync(from, 'utf8');

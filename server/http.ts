@@ -105,7 +105,8 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         if (f.startsWith(lib + path.sep) && /\.(png|mp4)$/.test(f) && sendFile(res, f, req.headers.range)) return;
       }
       if (u.pathname.startsWith('/files/') && ctx && ctx.outDir) {
-        const f = path.join(ctx.outDir, path.normalize(u.pathname.slice(7)));
+        // names with spaces or Chinese come percent-encoded
+        const f = path.join(ctx.outDir, path.normalize(decodeURIComponent(u.pathname.slice(7))));
         if (f.startsWith(ctx.outDir) && sendFile(res, f)) return;
       }
       const f = path.join(appDir, u.pathname === '/' ? 'index.html' : path.normalize(u.pathname));

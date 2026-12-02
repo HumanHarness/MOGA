@@ -118,6 +118,20 @@ test('the stage can paint a version as it was', async () => {
   assert.ok(then.assets && Object.keys(then.assets).length, 'with the assets of that version');
 });
 
+test('one element before, the rest after: a change compared element by element', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 210 } }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.3 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const was = stageDocAt(ctx.project, from, { composition: 'teaser' });
+  const only = stageDocAt(ctx.project, from, { composition: 'teaser', only: { unit: 'c:teaser/endcard/logo', on: to } });
+  const get = (d: typeof only, scene: string, id: string) => d.scenes!.find((s) => s.id === scene)!.layers!.find((l) => l.id === id)!.props;
+  assert.equal(get(only, 'endcard', 'logo')?.fontSize, get(was, 'endcard', 'logo')?.fontSize, 'the element looked at as it was');
+  assert.equal(get(only, first.id, a)?.opacity, 0.3, 'everything else as it is after');
+});
+
 test('each change says what kind it is: restyled, or retimed with where it comes in before and after', async () => {
   const from = (await run('history', { limit: 1 }))[0].id;
   const scenes = doc().scenes!;
@@ -171,4 +185,139 @@ test('a layer taken from one scene to another is one move, compared across scene
     order,
   );
   assert.ok(!doc().scenes![j]!.layers!.some((l) => l.id === 'logo'));
+});
+
+test("an agent outside MOGA's conversations: its run of commits is one batch to review, until anyone else changes something", async () => {
+  const outside = { ...createContext(ctx.project.dir), surface: 'mcp' as const, client: 'claude-code', session: 'sA' };
+  const other = { ...createContext(ctx.project.dir), surface: 'mcp' as const, client: 'cursor', session: 'sB' };
+  // everything before is decided, so only what follows waits
+  for (const b of await run('pending_changes', {})) await run('review_change', { from: b.from, to: b.to, decision: 'accept' });
+  assert.deepEqual(await run('pending_changes', {}), []);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 190 } }, outside);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'url', props: { fontSize: 28 } }, outside);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { y: 470 } }); // the person
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'url', props: { fontSize: 32 } }, other);
+  const b = await run('pending_changes', {});
+  assert.equal(b.length, 2);
+  assert.equal(b[0].client, 'cursor', 'newest first');
+  // two layers; url was changed again since by the other agent, so only the logo still waits on this batch
+  assert.equal(b[1].units, 2);
+  assert.deepEqual(
+    b[1].pending.map((u: { id: string }) => u.id),
+    ['c:teaser/endcard/logo'],
+  );
+  assert.equal(b[1].client, 'claude-code');
+  assert.equal(b[1].surface, 'mcp');
+  const later = await run('changes', { from: b[1].from, to: b[1].to });
+  assert.equal(later.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/url').now, 'moved');
+  await run('review_change', { from: b[0].from, to: b[0].to, decision: 'accept' });
+  assert.deepEqual(
+    (await run('pending_changes', {})).map((x: { client?: string }) => x.client),
+    ['claude-code'],
+  );
+  // kept from the history, one step at a time: it counts in the batch too
+  const [left] = await run('pending_changes', {});
+  await run('review_change', { commit: left.commits[0], decision: 'accept' });
+  assert.deepEqual(await run('pending_changes', {}), []);
+  outside.renderer.close();
+  other.renderer.close();
+});
+
+test('a change names the feedback it answers; keeping it records the change, and the person marking it resolved makes that the fix', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const note = await run('add_note', { composition: 'teaser', t: 0.5, scene: 'endcard', layer: 'logo', text: '标志太小了' });
+  const was = layer('endcard', 'logo').props?.fontSize;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  // the agent fixes the note, and changes something else that answers nothing
+  await run(
+    'set_props',
+    { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 220 }, feedback: [note.id], message: '标志放大到 220' },
+    agent,
+  );
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.8 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+
+  const c = await run('changes', { from, to });
+  const logo = c.units.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo');
+  assert.deepEqual(
+    logo.feedback.map((f: { id: string; text: string; status: string }) => [f.id, f.text, f.status]),
+    [[note.id, '标志太小了', 'open']],
+  );
+  assert.equal(c.units.find((u: { id: string }) => u.id !== 'c:teaser/endcard/logo').feedback, undefined, 'the other element answers nothing');
+  // the pending batch carries the link too, for the review panel
+  const batch = (await run('pending_changes', {}))[0];
+  assert.equal(batch.pending.find((u: { id: string }) => u.id === 'c:teaser/endcard/logo').feedback[0].id, note.id);
+
+  const r = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'accept', clip: false });
+  assert.deepEqual(r.answered, [note.id]);
+  // keeping a change is not saying the feedback is done: it stays open, waiting for the person
+  const kept = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
+  assert.equal(kept.status, 'open');
+  assert.equal(kept.review, 'waiting');
+  assert.equal(kept.attempts[0].fixed, undefined);
+  await run('review_note', { composition: 'teaser', id: note.id, verdict: 'accepted' });
+  const n = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
+  assert.equal(n.status, 'resolved');
+  assert.equal(n.review, 'accepted');
+  assert.equal(n.resolution, '标志放大到 220');
+  assert.equal(n.attempts[0].fixed, true, 'the kept change is archived as the fix');
+  assert.equal(n.thread.at(-1).commit, n.attempts[0].commits.at(-1), 'the thread points at the change that fixed it');
+  // the record: which change fixed it, the element before and after
+  assert.equal(n.attempts.length, 1);
+  assert.equal(n.attempts[0].outcome, 'accepted');
+  assert.deepEqual(n.attempts[0].units, [
+    { id: 'c:teaser/endcard/logo', fields: [{ path: '/scenes/endcard/layers/logo/props/fontSize', before: was, after: 220 }] },
+  ]);
+  // what the fix set is kept: an agent setting it back is reminded
+  assert.deepEqual(n.keep, [{ path: '/scenes/endcard/layers/logo/props/fontSize', rejected: was, accepted: 220 }]);
+});
+
+test('taking back a change made for feedback opens that feedback again with the reason, and no second note', async () => {
+  const note = await run('add_note', { composition: 'teaser', t: 0.5, scene: 'endcard', layer: 'logo', text: '标志颜色太淡' });
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { opacity: 1 }, feedback: [note.id] }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const before = (await run('list_notes', { composition: 'teaser' })).length;
+  const r = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'rollback', feedback: '不是透明度的问题，是颜色' });
+  assert.deepEqual(r.reopened, [note.id]);
+  assert.equal(r.notes['c:teaser/endcard/logo'], note.id, 'the reason went to the feedback the change was for');
+  const notes = await run('list_notes', { composition: 'teaser' });
+  assert.equal(notes.length, before, 'no new note');
+  const n = notes.find((x: { id: string }) => x.id === note.id);
+  assert.equal(n.status, 'open');
+  assert.equal(n.review, 'rejected');
+  assert.equal(n.thread.at(-1).text, '不是透明度的问题，是颜色');
+  assert.equal(n.attempts[0].outcome, 'rolled_back');
+  assert.equal(n.attempts[0].why, '不是透明度的问题，是颜色');
+});
+
+test('feedback answered by two elements hears of the change when both are kept', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const note = await run('add_note', { composition: 'teaser', t: 0.2, text: '整体节奏太慢' });
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 230 }, feedback: [note.id] }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.7 }, feedback: [note.id] }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const one = await run('review_change', { from, to, units: ['c:teaser/endcard/logo'], decision: 'accept', clip: false });
+  assert.deepEqual(one.waiting, [note.id]);
+  assert.equal((await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id).status, 'open');
+  const two = await run('review_change', { from, to, units: [`c:teaser/${first.id}/${a}`], decision: 'accept', clip: false });
+  assert.deepEqual(two.answered, [note.id]);
+  const n = (await run('list_notes', { composition: 'teaser' })).find((x: { id: string }) => x.id === note.id);
+  assert.equal(n.attempts[0].units.length, 2);
+  assert.equal(n.attempts[0].commits.length, 2);
+});
+
+test('a change cannot name feedback that is not there; clips are kept at 720p unless set lower', async () => {
+  await assert.rejects(
+    run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 240 }, feedback: ['nope'] }, agent),
+    /no feedback "nope"/,
+  );
+  assert.equal((await run('clip_height', {})).height, 720);
+  assert.equal((await run('clip_height', { height: 480 })).height, 480);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).clipHeight, 480);
+  await run('clip_height', { height: 720 });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).clipHeight, undefined);
 });

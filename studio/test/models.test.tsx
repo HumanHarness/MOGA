@@ -1,5 +1,5 @@
-// A model service's whole list in Settings, picked by typing and the keys; and the composer's model and approval
-// buttons, which say a model's short name and fold to their marks when the chat panel is narrow.
+// A model service's whole list in Settings, picked by typing and the keys; and the composer's buttons: the approval
+// choice is always its icon alone, the model says its short name and folds to its mark when the chat panel is narrow.
 // nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served on
 // 8790 whose MOGA home has OpenRouter set up with a key (any text: its catalogue answers without one, and the api engine
 // only needs one to be ready): node cli/moga.ts set_provider --provider openrouter --key <key>.
@@ -45,7 +45,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 60000);
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`the composer's model and approval buttons fold to marks when narrow (${colorScheme})`, async () => {
+  test(`the composer's approval icon, and the model folding to its mark when narrow (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -66,13 +66,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
     expect(app.shows('text:v4.1 flash')).toBe(true);
-    expect(app.shows('text:逐项同意')).toBe(true);
-    // narrower: the approval choice folds to its icon first, then the model to its mark
+    // the approval choice: its icon alone, never its words
+    expect(app.shows('text:逐项同意')).toBe(false);
+    expect(app.shows('id:approval-pick')).toBe(true);
+    // narrower: the model keeps its short name, then folds to its mark
     await app.drag('label:调整面板宽度', { x: -160 });
     await app.wait(500);
     await app.screenshot(out(`composer-narrow-${colorScheme}`));
     expect(app.shows('text:v4.1 flash')).toBe(true);
-    expect(app.shows('text:逐项同意')).toBe(false);
     await app.drag('label:调整面板宽度', { x: -100 });
     await app.wait(500);
     await app.screenshot(out(`composer-narrowest-${colorScheme}`));

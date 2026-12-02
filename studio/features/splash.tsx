@@ -24,7 +24,9 @@ type Phase = 'loading' | 'settling' | 'zoom' | 'done';
 
 export function Splash() {
   const phase = signal<Phase>(reduceMotion() ? 'done' : 'loading');
-  effect(() => phase() === 'done' && splashDone.set(true));
+  effect(() => {
+    if (phase() === 'done') splashDone.set(true);
+  });
   // only the step into the zoom swaps what is drawn: the tile and its mark are kept through loading and settling, so
   // the mark morphs back from wherever it is instead of starting over
   const zooming = computed(() => phase() === 'zoom');

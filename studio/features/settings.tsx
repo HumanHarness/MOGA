@@ -26,6 +26,7 @@ import {
   refresh,
   saveSettings,
   scheme,
+  sendKey,
   setAfterSaying,
   type AfterSaying,
   uiLang,
@@ -39,6 +40,7 @@ import { ChangelogRow } from './changelog';
 import { AFTER } from './feedback';
 import { AppearancePick, PresetPick } from './setup';
 import { ProviderSettings } from './providers';
+import { UsagePage } from './usage';
 import { t as tr } from 'nsh/i18n';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
@@ -193,17 +195,18 @@ function Folders() {
 
 /** Whether Settings is showing, over the panels. */
 export const settingsOpen = signal(false);
-type Section = 'appearance' | 'general' | 'agent' | 'keys' | 'rating' | 'projects' | 'panels';
+export type Section = 'appearance' | 'general' | 'agent' | 'usage' | 'keys' | 'rating' | 'projects' | 'panels';
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
   ['agent', 'bot'],
+  ['usage', 'chart-column-stacked'],
   ['keys', 'keyboard'],
   ['rating', 'star'],
   ['projects', 'server'],
   ['panels', 'panels-top-left'],
 ];
-const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
+export const SECTIONS: { id: Section; title: string; icon: IconName }[] = SECTION_ICONS.map(([id, icon]) => ({
   id,
   icon,
   get title() {
@@ -356,6 +359,16 @@ function Page(props: { id: Section }) {
               testID="settings-engine"
             />
           </Row>
+          <Row title={tr('settings.send_key')} body={tr('settings.send_key_body')}>
+            <Segmented
+              value={sendKey()}
+              items={[
+                { value: 'enter', label: keymap.label('enter') },
+                { value: 'mod-enter', label: keymap.label('mod+enter') },
+              ]}
+              onChange={(v) => saveSettings({ send: v })}
+            />
+          </Row>
           <Row title={tr('settings.connect')} body={tr('settings.connect_body')}>
             {engines().map((e) => {
               const how = HOW[e.id];
@@ -378,6 +391,8 @@ function Page(props: { id: Section }) {
           </Row>
         </>
       );
+    case 'usage':
+      return <UsagePage />;
     case 'keys':
       return (
         <Row title={tr('settings.section.keys')} body={tr('settings.keys_body')}>

@@ -1,0 +1,216 @@
+# The Studio's words for export, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+export.add:
+  en: 'Add to queue'
+  zh: '加入队列'
+export.button:
+  en: 'Export'
+  zh: '导出'
+export.cancel:
+  en: 'Stop'
+  zh: '停止'
+export.clear:
+  en: 'Clear finished'
+  zh: '清除已结束'
+export.codec_web:
+  en: 'Encoded in this browser (WebCodecs): MP4 · H.264 with sound, the same frames as the desktop app, only slower (WebM where the browser cannot encode H.264)'
+  zh: '在浏览器里编码（WebCodecs）：MP4 · H.264，带声音，画面和桌面版逐帧一致，只是慢一些（浏览器不支持 H.264 时为 WebM）'
+export.done:
+  en: 'Exported %{file}'
+  zh: '已导出 %{file}'
+export.downloaded:
+  en: 'Exported %{file}: it is in your downloads'
+  zh: '已导出 %{file}，在浏览器的下载里'
+export.draft:
+  en: 'Draft'
+  zh: '草稿'
+export.empty_body:
+  en: 'Press Export in the preview. Videos you export show here, with their progress.'
+  zh: '在预览右上角点「导出」。导出的视频会排在这里，显示进度。'
+export.empty_title:
+  en: 'Nothing exported yet'
+  zh: '还没有导出'
+export.file:
+  en: 'File name'
+  zh: '文件名'
+export.final:
+  en: 'Final'
+  zh: '成片'
+export.langs:
+  en: 'Languages'
+  zh: '语言'
+export.quality:
+  en: 'Quality'
+  zh: '画质'
+export.queue_busy:
+  en: 'Exporting'
+  zh: '正在导出'
+export.queue_busy_more:
+  en: 'Exporting, %{n} waiting'
+  zh: '正在导出，还有 %{n} 个在排队'
+export.queue_idle:
+  en: 'One video at a time; you can keep editing'
+  zh: '一次导出一个；导出时可以继续编辑'
+export.range:
+  en: 'Range'
+  zh: '范围'
+export.range_scene_of:
+  en: 'Scene %{id}'
+  zh: '场景 %{id}'
+export.range_selection:
+  en: 'Selected stretch'
+  zh: '选中的一段'
+export.range_whole:
+  en: 'Whole video'
+  zh: '整片'
+export.retry:
+  en: 'Export again'
+  zh: '重新导出'
+export.running:
+  en: 'Exporting %{pct}%'
+  zh: '导出中 %{pct}%'
+export.running_more:
+  en: 'Exporting %{pct}% · %{n} more'
+  zh: '导出中 %{pct}% · 还有 %{n} 个'
+export.saved_at:
+  en: 'Saved to %{path}'
+  zh: '已存到 %{path}'
+export.show:
+  en: 'Show in folder'
+  zh: '在文件夹中显示'
+export.size:
+  en: 'Size'
+  zh: '尺寸'
+export.snapshot_note:
+  en: 'Exports the composition as it is when you press Export; keep editing while it renders.'
+  zh: '按点下「导出」那一刻的版本出片，导出期间可以继续编辑。'
+export.source_lang:
+  en: 'source'
+  zh: '原文'
+export.start:
+  en: 'Export'
+  zh: '导出'
+export.status_cancelled:
+  en: 'Stopped'
+  zh: '已停止'
+export.status_done:
+  en: 'Done'
+  zh: '完成'
+export.status_failed:
+  en: 'Failed'
+  zh: '失败'
+export.summary:
+  en: '%{n} video(s) · %{secs} s · %{size} · %{fps} fps'
+  zh: '%{n} 个视频 · %{secs} 秒 · %{size} · %{fps} fps'
+export.title:
+  en: 'Export'
+  zh: '导出'
+export.title_of:
+  en: 'Export %{name}'
+  zh: '导出 %{name}'
+export.waiting:
+  en: 'Waiting'
+  zh: '排队中'
+export.asked_at:
+  en: 'Asked %{at}'
+  zh: '%{at} 加入'
+export.compositions:
+  en: 'Compositions'
+  zh: '合成'
+export.files_many:
+  en: 'Each video is named after its composition.'
+  zh: '每条视频用合成自己的名字命名。'
+export.frames:
+  en: '%{n} frames'
+  zh: '%{n} 帧'
+export.library:
+  en: 'Export…'
+  zh: '导出…'
+export.library_many:
+  en: 'Export %{n} compositions…'
+  zh: '导出 %{n} 个合成…'
+export.scope:
+  en: 'What to export'
+  zh: '导出哪些'
+export.scope_tabs:
+  en: 'All open tabs (%{n})'
+  zh: '所有打开的 Tab（%{n}）'
+export.scope_this:
+  en: 'This tab'
+  zh: '当前 Tab'
+export.size_full:
+  en: 'Full size'
+  zh: '原尺寸'
+export.size_half:
+  en: 'Half size'
+  zh: '一半'
+export.status_running:
+  en: 'Exporting %{pct}%'
+  zh: '导出中 %{pct}%'
+export.title_many:
+  en: 'Export %{n} compositions'
+  zh: '导出 %{n} 个合成'
+export.took:
+  en: 'Took %{secs} s'
+  zh: '用时 %{secs} 秒'
+export.advanced:
+  en: 'Advanced'
+  zh: '进阶'
+export.audio:
+  en: 'Sound bitrate'
+  zh: '音频码率'
+export.audio_kbps:
+  en: 'sound %{kbps} kbps'
+  zh: '音频 %{kbps} kbps'
+export.codec:
+  en: 'Codec'
+  zh: '编码'
+export.codec_desktop:
+  en: 'MP4, with sound, frame-exact, rendered on this computer'
+  zh: 'MP4，带声音，逐帧精确，在这台电脑上渲染'
+export.codec_h264_note:
+  en: 'H.264 plays everywhere: every phone, browser and site.'
+  zh: 'H.264 哪里都能播：手机、浏览器、各个网站。'
+export.codec_h265_note:
+  en: 'H.265 makes files about half the size at the same quality, but older Windows PCs and some sites do not play it.'
+  zh: 'H.265 同样画质下文件约小一半，但旧的 Windows 电脑和一些网站放不了。'
+export.crf:
+  en: 'CRF (0–51)'
+  zh: 'CRF（0–51）'
+export.crf_note:
+  en: 'Lower is sharper and larger. 18 looks lossless, 23 is the usual default, 28 and up shows blocks.'
+  zh: '越小越清晰、文件越大。18 看起来无损，23 是常用默认值，28 以上会看出马赛克。'
+export.keyframe:
+  en: 'Keyframe every (s)'
+  zh: '关键帧间隔（秒）'
+export.keyframe_every:
+  en: 'keyframe %{secs} s'
+  zh: '关键帧 %{secs} 秒'
+export.mbps:
+  en: 'Target bitrate (Mbps)'
+  zh: '目标码率（Mbps）'
+export.mbps_note:
+  en: 'A fixed size per second, for a site with a limit. 1080p: 8 Mbps is good, 4 is fine for sharing, 2 is small.'
+  zh: '每秒大小固定，适合有大小限制的平台。1080p：8 Mbps 很好，4 适合分享，2 比较小。'
+export.preset:
+  en: 'Encoder speed'
+  zh: '编码速度'
+export.preset_default:
+  en: 'default'
+  zh: '默认'
+export.preset_note:
+  en: 'Slower makes a smaller file at the same quality; it takes longer to encode, not to render.'
+  zh: '越慢，同样画质下文件越小；多花的是编码时间，不影响渲染。'
+export.rate:
+  en: 'Rate control'
+  zh: '码率控制'
+export.rate_bitrate:
+  en: 'Target bitrate'
+  zh: '目标码率'
+export.rate_crf:
+  en: 'Constant quality'
+  zh: '恒定质量'
+export.web_rate_note:
+  en: 'The browser encodes to a bitrate: a CRF becomes about the bitrate that gives that quality, and the encoder speed is the browser’s own.'
+  zh: '浏览器按码率编码：CRF 会换算成差不多画质的码率，编码速度由浏览器决定。'

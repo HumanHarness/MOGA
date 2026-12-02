@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
 
 export type ProjectEntry = {
   id: string;
@@ -98,7 +99,7 @@ export function openProject(dir: string): ProjectEntry {
 
 /** Makes an empty project: in `dir`, or a folder named after it under the MOGA home's projects/. */
 /** The sample project MOGA ships (examples/sample): a short film with its footage, pictures and music, to try things on. */
-export const SAMPLE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'examples', 'sample');
+export const SAMPLE = path.resolve(import.meta.dirname, '..', 'examples', 'sample');
 
 /** Makes a project: empty, or (sample) a copy of the sample project that is the person's own to change. A sample
  * already copied under that name is opened again rather than copied twice. */
@@ -138,4 +139,42 @@ export function projectById(id: string): ProjectEntry {
 /** Forgets a project; its folder stays. */
 export function forgetProject(id: string) {
   save(load().filter((e) => e.id !== id));
+}
+
+/** A project as one file: its folder zipped, all but out/ (renders and caches are made again where it is opened). The
+ * same file opens on the desktop and on trymoga.app (openPack), so a project moves between them either way. */
+export function packProject(dir: string): Uint8Array {
+  const files: Record<string, Uint8Array> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      const rel = path.relative(dir, f).split(path.sep).join('/');
+      if (rel === 'out') continue;
+      if (e.isDirectory()) walk(f);
+      else if (e.isFile()) files[rel] = new Uint8Array(fs.readFileSync(f));
+    }
+  };
+  walk(dir);
+  // pictures, video and sound are compressed already
+  return zipSync(files, { level: 6, mtime: new Date(1980, 0, 2) });
+}
+
+/** Opens a packed project (packProject) as a new project under the MOGA home's projects/, named as it was (or
+ * <name>-2 where that name is taken). */
+export function openPack(bytes: Uint8Array, name?: string): ProjectEntry {
+  const files = unzipSync(bytes);
+  if (!files['moga.json']) throw new Error('not a MOGA project file: it has no moga.json');
+  for (const rel of Object.keys(files))
+    if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`not a MOGA project file: it writes outside its folder (${rel})`);
+  const base = (name || JSON.parse(new TextDecoder().decode(files['moga.json'])).name || 'project').replace(/[\\/:*?"<>|]/g, '-');
+  const root = path.join(home(), 'projects');
+  let d = path.join(root, base);
+  for (let n = 2; fs.existsSync(d); n++) d = path.join(root, `${base}-${n}`);
+  for (const [rel, data] of Object.entries(files)) {
+    if (rel.endsWith('/')) continue;
+    const f = path.join(d, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  }
+  return openProject(d);
 }
