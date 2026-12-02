@@ -655,8 +655,19 @@ export function FeedbackCard() {
           </If>
         </View>
       </View>
-      {/* saying something about it: thumbs, words and 发表 in one line, the field always open; 发表 appears once there is something to post */}
+      {/* saying something about it: the field always open, thumbs and 发表 under it; 发表 appears once there is something to post */}
       <View class="gap-(--space-4)" testID="feedback-say">
+        {/* the words take a line of their own and may run to several lines; thumbs and 记下 go under them */}
+        <TextField
+          multiline
+          value={draft()}
+          onChange={draft.set}
+          label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
+          placeholder={
+            writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
+          }
+          testID="feedback-draft"
+        />
         <View class="flex-row items-center gap-(--space-3)">
           <VerdictSplit
             value={writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null}
@@ -664,18 +675,7 @@ export function FeedbackCard() {
             labels={{ good: tr('common.good'), bad: tr('common.bad') }}
             testIDs={{ good: 'card-good', bad: 'card-bad' }}
           />
-          <View class="min-w-0 flex-1">
-            <TextField
-              value={draft()}
-              onChange={draft.set}
-              onSubmit={() => void submit()}
-              label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
-              placeholder={
-                writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
-              }
-              testID="feedback-draft"
-            />
-          </View>
+          <View class="flex-1" />
           <If when={canSubmit()}>
             <SplitButton
               label={AFTER[afterSaying()].button}
