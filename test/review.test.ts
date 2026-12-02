@@ -230,7 +230,11 @@ test('a change names the feedback it answers; keeping it resolves that feedback 
   const was = layer('endcard', 'logo').props?.fontSize;
   const from = (await run('history', { limit: 1 }))[0].id;
   // the agent fixes the note, and changes something else that answers nothing
-  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 220 }, feedback: [note.id], message: '标志放大到 220' }, agent);
+  await run(
+    'set_props',
+    { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 220 }, feedback: [note.id], message: '标志放大到 220' },
+    agent,
+  );
   await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.8 } }, agent);
   const to = (await run('history', { limit: 1 }))[0].id;
 
@@ -255,7 +259,9 @@ test('a change names the feedback it answers; keeping it resolves that feedback 
   // the record: which change fixed it, the element before and after
   assert.equal(n.attempts.length, 1);
   assert.equal(n.attempts[0].outcome, 'accepted');
-  assert.deepEqual(n.attempts[0].units, [{ id: 'c:teaser/endcard/logo', fields: [{ path: '/scenes/endcard/layers/logo/props/fontSize', before: was, after: 220 }] }]);
+  assert.deepEqual(n.attempts[0].units, [
+    { id: 'c:teaser/endcard/logo', fields: [{ path: '/scenes/endcard/layers/logo/props/fontSize', before: was, after: 220 }] },
+  ]);
   // what the fix set is kept: an agent setting it back is reminded
   assert.deepEqual(n.keep, [{ path: '/scenes/endcard/layers/logo/props/fontSize', rejected: was, accepted: 220 }]);
 });

@@ -3372,7 +3372,14 @@ export const OPERATIONS: Operation[] = [
         const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
         for (const id of fb.resolved) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
-          const span = a && review.spanOf(ctx.project, all.from, all.to, a.units.map((u) => u.id));
+          const span =
+            a &&
+            review.spanOf(
+              ctx.project,
+              all.from,
+              all.to,
+              a.units.map((u) => u.id),
+            );
           if (span && i.clip !== false) keepFixClip(ctx, id, span);
         }
         if (fb.resolved.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.resolved } });

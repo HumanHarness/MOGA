@@ -512,8 +512,7 @@ function linksOf(p: Project, from: string, to: string, units: Map<string, Unit>)
   const lib = new Library(p);
   const examples = new Map(lib.examples({ all: true }).map((e) => [e.id, e] as const));
   const fromThreads = new Map<string, string[]>();
-  for (const e of examples.values())
-    for (const r of e.thread ?? []) if (r.commit) fromThreads.set(r.commit, [...(fromThreads.get(r.commit) ?? []), e.id]);
+  for (const e of examples.values()) for (const r of e.thread ?? []) if (r.commit) fromThreads.set(r.commit, [...(fromThreads.get(r.commit) ?? []), e.id]);
   for (const c of range) {
     const ids = [...new Set([...(c.feedback ?? []), ...(fromThreads.get(c.id) ?? [])])].filter((id) => examples.has(id));
     if (!ids.length) continue;
@@ -569,7 +568,10 @@ export function settle(p: Project, from: string, to: string, ids: string[], deci
       to: all.to,
       commits,
       message,
-      units: chosen.map((u) => ({ id: u.id, fields: u.fields.map((f) => ({ path: f.path, ...('before' in f ? { before: f.before } : {}), ...('after' in f ? { after: f.after } : {}) })) })),
+      units: chosen.map((u) => ({
+        id: u.id,
+        fields: u.fields.map((f) => ({ path: f.path, ...('before' in f ? { before: f.before } : {}), ...('after' in f ? { after: f.after } : {}) })),
+      })),
       ...(why ? { why } : {}),
     };
     // the same verdict on the same change again (a second press) is one attempt

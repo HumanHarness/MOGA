@@ -30,8 +30,7 @@ import {
   timeline,
   versions,
 } from '../store';
-import { seek } from './feedback';
-import { focused as noteFocused } from './timeline';
+import { noteFocused, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
 
 // ---- what a change did, loaded once per from..to and again after every decision
