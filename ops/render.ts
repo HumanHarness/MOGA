@@ -226,9 +226,18 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   browser(): Promise<Browser> {
     this.starting ??= (async () => {
       await this.stage();
-      this.launched = await launchChromium();
-      return this.launched;
+      const b = await launchChromium();
+      // a Chromium that crashed or was closed is launched again on the next ask, instead of failing every page after
+      b.on('disconnected', () => {
+        if (this.launched === b) {
+          this.launched = null;
+          this.starting = null;
+        }
+      });
+      this.launched = b;
+      return b;
     })();
+    this.starting.catch(() => (this.starting = null));
     return this.starting;
   }
   // the stage server the pages load from (a renderer given a base URL uses that one)
@@ -249,9 +258,15 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
   }
 
   async page(target: Target, theme?: Theme, { scale = 1 }: { scale?: number } = {}): Promise<StagePage> {
-    const b = await this.browser();
     const c = this.project.compiled(target);
-    const p = (await b.newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale })) as StagePage;
+    const open = async () => (await this.browser()).newPage({ viewport: { width: c.meta.width, height: c.meta.height }, deviceScaleFactor: scale });
+    const p = (await open().catch(async (e: Error) => {
+      if (!/has been closed|disconnected/i.test(e.message)) throw e;
+      // the browser went away between asks: start a new one, once
+      this.launched = null;
+      this.starting = null;
+      return open();
+    })) as StagePage;
     p.errors = [];
     p.on('pageerror', (e) => p.errors.push(e.message));
     const q = new URLSearchParams(target.asset !== undefined ? { asset: target.asset } : { composition: target.composition });

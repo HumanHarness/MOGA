@@ -1,0 +1,118 @@
+// What a model's tool calls meet: a busy service is asked again, and a list sent as JSON text is taken as the list.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { apiTurn, RETRY } from '../agent/api-chat.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { registry, unquoteJson } from '../ops/registry.ts';
+import { applyPatch, Project } from '../ops/project.ts';
+import { hexOf } from '../ops/code-rules.ts';
+
+test('a 429 or 5xx from the model service is retried before the turn fails', async (t) => {
+  const was = RETRY.ms;
+  RETRY.ms = 1;
+  t.after(() => (RETRY.ms = was));
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    if (calls === 1) return Response.json({ error: { message: 'Rate limit exceeded' } }, { status: 429 });
+    if (calls === 2) return new Response('bad gateway', { status: 502 });
+    return Response.json({ model: 'm', choices: [{ message: { role: 'assistant', content: 'done' } }] });
+  });
+  const tools = { list: async () => [], call: async () => ({ ok: true, text: 'ok' }), close() {} };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: '', prompt: 'hi', conversation: 'c1', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(r.text, 'done');
+  assert.equal(calls, 3);
+});
+
+test('a 4xx other than 429 fails at once, and retries stop after RETRY.tries', async (t) => {
+  const was = RETRY.ms;
+  RETRY.ms = 1;
+  t.after(() => (RETRY.ms = was));
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return Response.json({ error: { message: 'Rate limit exceeded' } }, { status: 429 });
+  });
+  const tools = { list: async () => [], call: async () => ({ ok: true, text: 'ok' }), close() {} };
+  const turn = { system: '', prompt: 'hi', conversation: 'c1', projectDir: '', repo: '' };
+  await assert.rejects(
+    apiTurn({ url: 'https://x', key: 'k', model: 'm', provider: 'p' }, tools, turn, () => {}),
+    /429/,
+  );
+  assert.equal(calls, RETRY.tries);
+  calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return Response.json({ error: { message: 'Invalid credential' } }, { status: 401 });
+  });
+  await assert.rejects(
+    apiTurn({ url: 'https://x', key: 'k', model: 'm', provider: 'p' }, tools, turn, () => {}),
+    /401/,
+  );
+  assert.equal(calls, 1);
+});
+
+test('a list or object sent as its JSON text is parsed; other strings stay', () => {
+  assert.deepEqual(unquoteJson({ q: 'x', kind: '["rule", "skill"]' }), { q: 'x', kind: ['rule', 'skill'] });
+  assert.deepEqual(unquoteJson({ patch: '{"a": 1}' }), { patch: { a: 1 } });
+  assert.equal(unquoteJson({ q: '[not json' }), null);
+  assert.equal(unquoteJson({ q: 'plain' }), null);
+});
+
+test('a patch path names list items by id, and a missing step says what is there', () => {
+  const doc = {
+    scenes: [
+      { id: 'intro', layers: [{ id: 'title', props: { x: 1 } }] },
+      { id: 'team', layers: [{ id: 'card1', props: { x: 2 } }] },
+    ],
+  };
+  const out = applyPatch(doc, [{ op: 'replace', path: '/scenes/team/layers/card1/props/x', value: 9 }]);
+  assert.equal(out.scenes[1].layers[0].props.x, 9);
+  assert.equal(applyPatch(doc, [{ op: 'remove', path: '/scenes/intro/layers/title' }]).scenes[0].layers.length, 0);
+  assert.throws(
+    () => applyPatch(doc, [{ op: 'replace', path: '/scenes/team/layers/card9/props/x', value: 1 }]),
+    /nothing at "card9" under \/scenes\/team\/layers \(there: card1\)/,
+  );
+});
+
+test('a composition that is not there names the scene it may be, and what there is', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-missing-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
+  fs.mkdirSync(path.join(dir, 'compositions'));
+  fs.writeFileSync(path.join(dir, 'compositions', 'teaser.json'), JSON.stringify({ meta: {}, scenes: [{ id: 'team', layers: [] }] }));
+  const p = new Project(dir);
+  assert.throws(() => p.get('compositions', 'team'), /scene of composition "teaser".*The compositions: teaser/);
+});
+
+test('one item where a list is wanted becomes a list of one', () => {
+  const schema = { properties: { kind: { type: 'array' }, q: { type: 'string' } } };
+  assert.deepEqual(unquoteJson({ q: 'x', kind: 'rule' }, schema), { q: 'x', kind: ['rule'] });
+  assert.equal(unquoteJson({ q: 'x' }, schema), null);
+});
+
+test('replace of a key that is not there says to add it', () => {
+  assert.throws(
+    () => applyPatch({ props: { x: 1 } }, [{ op: 'replace', path: '/props/fontSize', value: 2 }]),
+    /there: x\); "replace" needs a value already there; "add" sets one/,
+  );
+});
+
+test("a code rule's colour helpers take a pixel as frames give it", () => {
+  assert.equal(hexOf([26, 115, 232, 255]), '#1a73e8');
+  assert.equal(hexOf('#ffffff'), '#ffffff');
+  assert.throws(() => hexOf(42 as unknown as string), /hex string .* or a pixel/);
+});
+
+test('an invalid input says each field once, with the values an enum allows', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-in-'));
+  fs.writeFileSync(path.join(dir, 'moga.json'), '{ "name": "demo" }\n');
+  const ctx = { project: new Project(dir) } as never;
+  await assert.rejects(registry.runOp('search', { q: 'x', kind: 'feedbak' }, ctx), /kind must be one of .*"rule".*, or must be array$/);
+});

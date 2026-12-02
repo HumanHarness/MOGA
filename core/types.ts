@@ -39,6 +39,16 @@ export type StaggerFrom = 'first' | 'last' | 'center' | 'edges' | 'random' | num
 /** blur: the outgoing scene defocuses while the next one comes into focus over it. iris: the next scene opens in a circle from the centre. */
 export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
 export type Transition = { type: TransitionType; dur?: Time };
+/** What each transition does on the frame, as the stage paints it (runtime/runtime.ts): what the agent is told. */
+export const TRANSITIONS: Record<TransitionType, string> = {
+  cut: 'none: the next scene replaces the last at its start',
+  fade: 'the next scene, background and all, fades in (opacity 0 to 1) over the last one; a light ground fading over a dark one reads as a wash of that colour',
+  push: 'the next scene slides in from the right across the full width while the last one moves a third of the width left',
+  zoom: 'the next scene grows from 92 % and fades in over the last one, which scales up 12 %; its background shows as a slightly smaller block at first',
+  blur: 'the last scene defocuses and washes out over the first half; after a beat of empty ground the next arrives from a blur, drifting in from the right',
+  iris: 'the next scene opens in a circle from the centre over the last one',
+  ink: 'the last shot defocuses and burns out to white; after a white beat the next pulls back from 1.8x, already sharp (the one that flashes white on purpose)',
+};
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = scene seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
 /**

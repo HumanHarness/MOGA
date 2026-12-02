@@ -23,7 +23,7 @@ const SWITCHES = new Set(['open_project', 'new_project']);
 const USE_PROJECT = {
   name: 'use_project',
   description:
-    'Which project the other tools work on from now: an id from list_projects, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
+    'Which project the other tools work on from now: an id from list_projects, its name, or a project folder (one with moga.json; it is remembered as opened). open_project and new_project also switch to the project they open or make. Returns the project and its compositions.',
   inputSchema: { type: 'object', required: ['project'], properties: { project: { type: 'string', description: 'An id from list_projects, or a folder.' } } },
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 };
@@ -59,7 +59,27 @@ export function createMcpServer(start: Context | null, by?: Context['by']) {
     try {
       if (name === 'use_project') {
         const p = String((args as { project?: string })?.project ?? '');
-        const entry = fs.existsSync(path.join(path.resolve(p), 'moga.json')) ? projects.openProject(p) : projects.projectById(p);
+        // the project this connection works on, named by its name: nothing to switch
+        if (ctx && p.toLowerCase() === ctx.project.name.toLowerCase())
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  name: ctx.project.name,
+                  dir: ctx.project.dir,
+                  compositions: ctx.project.list('compositions'),
+                  note: 'already the project in use',
+                }),
+              },
+            ],
+          };
+        const named = projects.listProjects().filter((e) => e.name.toLowerCase() === p.toLowerCase());
+        const entry = fs.existsSync(path.join(path.resolve(p), 'moga.json'))
+          ? projects.openProject(p)
+          : named.length === 1
+            ? projects.projectById(named[0].id)
+            : projects.projectById(p);
         const c = await use(entry.dir);
         projects.openProject(entry.dir);
         return { content: [{ type: 'text', text: JSON.stringify({ ...entry, compositions: c.project.list('compositions') }) }] };

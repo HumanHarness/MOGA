@@ -36,6 +36,20 @@ function settled(m: Msg, all: Msg[]): Msg {
   return { ...m, content: `(${name ?? 'tool'} answered ${m.content.length} characters, read in an earlier turn: call it again for what is current)` };
 }
 
+// A busy service (429) or one that failed for a moment (5xx) is asked again, waiting as it says (Retry-After) or longer
+// each time, before the turn gives up: a long turn makes dozens of requests, and one refused should not end it.
+export const RETRY = { tries: 8, ms: 2000 };
+async function post(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
+  for (let n = 1; ; n++) {
+    const res = await send();
+    if ((res.status !== 429 && res.status < 500) || n >= RETRY.tries || signal?.aborted) return res;
+    const after = Number(res.headers.get('retry-after'));
+    const wait = Math.min(60_000, Number.isFinite(after) && after > 0 ? after * 1000 : RETRY.ms * 2 ** (n - 1));
+    await res.body?.cancel().catch(() => {});
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
+
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {
     // the operations editing needs, the rest one line each until the model loads them (toolset.ts); a conversation
@@ -53,17 +67,21 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     let text = '';
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
-      const res = await fetch(`${api.url}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          authorization: `Bearer ${api.key}`,
-          'x-opencode-session': `moga-chat-${i.conversation}`,
-          ...api.headers,
-        },
-        body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto' }),
-        signal: i.signal,
-      });
+      const res = await post(
+        () =>
+          fetch(`${api.url}/chat/completions`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${api.key}`,
+              'x-opencode-session': `moga-chat-${i.conversation}`,
+              ...api.headers,
+            },
+            body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto' }),
+            signal: i.signal,
+          }),
+        i.signal,
+      );
       const body = rec(await res.json().catch(() => ({})));
       if (!res.ok) throw new Error(`${api.model} answered ${res.status}: ${rec(body.error).message ?? JSON.stringify(body).slice(0, 300)}`);
       const used = fromCompletion(api.provider, String(body.model || api.model), body.usage);

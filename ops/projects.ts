@@ -141,7 +141,17 @@ export function newProject(name: string, dir?: string, sample = false, lang?: st
 /** The project with this id, from the list. */
 export function projectById(id: string): ProjectEntry {
   const e = listProjects().find((x) => x.id === id);
-  if (!e) throw new Error(`project ${id} not found (list_projects)`);
+  if (!e)
+    throw new Error(
+      `no project with id "${id}": projects are opened by their id (list_projects lists them${
+        listProjects().length
+          ? `: ${listProjects()
+              .slice(0, 8)
+              .map((x) => `${x.id} ${x.name}`)
+              .join(', ')}`
+          : ''
+      }); an agent in a conversation is already in its project`,
+    );
   if (e.missing) throw new Error(`project "${e.name}" is gone from ${e.dir}`);
   return e;
 }
