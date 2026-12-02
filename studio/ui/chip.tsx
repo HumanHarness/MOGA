@@ -1,4 +1,5 @@
-// M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter.
+// M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter. A chip never
+// grows past the line it is in: a long label takes a line of its own in a wrapping row and ends in … there.
 import { Text, View } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
@@ -43,11 +44,15 @@ export function Chip(props: {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
   const body = (
     <View
-      class={`flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'h-6 gap-(--space-1) px-(--space-3)' : 'h-7 gap-(--space-2) px-(--space-3)'} ${BOX[tone()]}`}
+      class={`min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'h-6 gap-(--space-1) px-(--space-3)' : 'h-7 gap-(--space-2) px-(--space-3)'} ${BOX[tone()]}`}
     >
-      {props.icon ? <Icon name={props.icon} size={16} tone={ICON[tone()]} /> : null}
+      {props.icon ? (
+        <View class="shrink-0">
+          <Icon name={props.icon} size={16} tone={ICON[tone()]} />
+        </View>
+      ) : null}
       <Text
-        class={`${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
+        class={`min-w-0 shrink truncate ${props.size === 'sm' ? 'text-(length:--type-label-medium) leading-(--type-label-medium-line)' : 'text-(length:--type-body-small) leading-(--type-body-small-line)'} font-medium ${TEXT[tone()]}`}
       >
         {props.label}
       </Text>
@@ -55,7 +60,7 @@ export function Chip(props: {
         <Button
           onPress={props.onRemove}
           accessibilityLabel={tr('common.remove', { name: props.label })}
-          class="h-5 w-5 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+          class="h-5 w-5 shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent"
         >
           <View>
             <Icon name="x" size={16} tone={ICON[tone()]} />
@@ -70,12 +75,12 @@ export function Chip(props: {
       onPress={props.onPress}
       selected={props.selected}
       testID={props.testID}
-      class="rounded-(--radius-sm) p-(--space-0) active:opacity-80"
+      class="max-w-full min-w-0 rounded-(--radius-sm) p-(--space-0) active:opacity-80"
     >
       {body}
     </Button>
   ) : (
-    <View ref={spot(props.testID)} testID={props.testID}>
+    <View ref={spot(props.testID)} testID={props.testID} class="max-w-full min-w-0">
       {body}
     </View>
   );

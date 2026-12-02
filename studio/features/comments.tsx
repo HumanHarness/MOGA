@@ -276,7 +276,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
               ) : null}
               {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
               {kept ? (
-                <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept')} testID={`kept-${it.key}`} />
+                <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept', { text: kept.message })} testID={`kept-${it.key}`} />
               ) : back ? (
                 <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
               ) : null}
