@@ -11,7 +11,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': JSON.stringify({ ui: 'de' }), 'moga.onboarded': '1', 'moga.seen-version': '9.9.9' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'de' }), 'moga.onboarded': '1', 'moga.seen-version': '9.9.9' },
     });
     await app.waitFor('id:launch-look', { timeout: 20000 });
     await app.wait(2500); // the launch's zoom

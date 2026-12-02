@@ -15,7 +15,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-projects');

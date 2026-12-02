@@ -1,8 +1,9 @@
 // Usage analytics, asked once (FR12): after the first launch's "what's new", a dialog says what would be sent and
 // what never is, and takes a yes or a no. Nothing is sent before the answer, nor after a no. Settings › Diagnostics
 // changes it later. The answer lives in the MOGA home (`analytics`, `set_analytics`), not in the Studio, so the command
-// line and agents follow it too. A build without an analytics key never asks.
-import { signal, Text, View } from 'nsh';
+// line and agents follow it too. A build without an analytics key never asks, and neither do the Studio tests:
+// they set `moga.ask-analytics` = `off` in storage (only consent.test.tsx leaves it, to see the question).
+import { signal, Storage, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
 import { Button } from '../ui/button';
@@ -37,6 +38,9 @@ export function track(event: string, props: Record<string, unknown> = {}) {
 export async function askAnalytics() {
   const a = await loadAnalytics();
   if (!a?.available) return;
+  // the Studio tests keep the question away (`moga.ask-analytics` = `off`), as `moga.launcher` keeps the start screen
+  // away: unanswered, it takes the first press after launch on a machine whose MOGA home has not answered yet
+  if (a.enabled === null && (await Storage.getItem('moga.ask-analytics').catch(() => null)) === 'off') return;
   if (a.enabled !== null) return track('app_opened', { platform: WEB ? 'web' : 'desktop', version: VERSION, web: WEB });
   // after the launch and after "what's new": one dialog at a time
   for (let k = 0; k < 600 && (!splashDone() || whatsNewOpen()); k++) await new Promise((r) => setTimeout(r, 100));

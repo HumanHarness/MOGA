@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.type('id:clock', '6.2');
@@ -48,7 +48,7 @@ test('the side panel holds what was said before about the picked element', async
     height: 900,
     network: 'live',
     locale: 'zh-CN',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   // a tap on the element's block on the timeline picks it
@@ -71,7 +71,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       locale: 'zh-CN',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.drag('id:part-action-cta', { x: 1 });

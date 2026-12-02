@@ -9,7 +9,7 @@ test('Enter during a composition', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': JSON.stringify({ ui: 'zh-CN', send: 'mod-enter' }), 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': JSON.stringify({ ui: 'zh-CN', send: 'mod-enter' }), 'moga.launcher': 'off' },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
   await app.type('id:composer', '好');

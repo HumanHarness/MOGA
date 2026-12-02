@@ -23,7 +23,7 @@ test('launch: one window, the preview draws the composition', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 20000 });
   // the stage page reports when it has loaded the composition: if it never does, the WebView or the server is at fault,
@@ -49,7 +49,7 @@ test('every side panel opens and draws', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 20000 });
   for (const [label, id, then] of [
@@ -74,7 +74,7 @@ test('dragging the playhead keeps the preview smooth', async () => {
     width: 1440,
     height: 900,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage-ready', { timeout: 20000 });
   await app.wait(1200);

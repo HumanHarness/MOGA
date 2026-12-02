@@ -5,7 +5,13 @@ const out = (name: string) => `../out/studio-nsh/${name}.png`;
 
 for (const colorScheme of ['light', 'dark'] as const)
   test(`guide pointer over the dialog (${colorScheme})`, async () => {
-    const app = await open('../App.tsx', { width: 1440, height: 900, colorScheme, network: 'live', storage: { 'moga.setup': 'done' } });
+    const app = await open('../App.tsx', {
+      width: 1440,
+      height: 900,
+      colorScheme,
+      network: 'live',
+      storage: { 'moga.ask-analytics': 'off', 'moga.setup': 'done' },
+    });
     await app.waitFor('id:launch-sample', { timeout: 20000 });
     await app.wait(2500);
     await app.press('id:launch-sample');

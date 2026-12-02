@@ -13,7 +13,7 @@ test('a panel pops out into its own window and docks back where it was', async (
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:panel-chat', { timeout: 20000 });
   await app.press('id:rail-library');

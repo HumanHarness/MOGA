@@ -10,7 +10,7 @@ test('a sound row plays its file', async () => {
     height: 900,
     network: 'live',
     locale: 'zh-CN',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
   });
   await app.waitFor('id:rail-library', { timeout: 20000 });
   await app.press('id:rail-library');

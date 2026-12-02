@@ -14,7 +14,7 @@ test('index a folder and export the project into it', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 20000 });
   await app.press('id:rail-settings');
