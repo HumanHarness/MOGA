@@ -2,12 +2,13 @@
 // changed from the chip in the preview's header. Sizes come by shape (16:9, 9:16 for short video, 1:1, 4:5, 4:3) and
 // resolution (720p to 4K), or any width × height; the frame rate is a common one or any from 1 to 120. The frame rate
 // is how the preview steps and what a render writes.
-import { computed, signal, Text, View } from 'nsh';
+import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Segmented } from '../ui/tabs';
 import { Chip } from '../ui/chip';
+import { dialogBox } from '../ui/dialog';
 import { op } from '../api';
 import { composition, loadProject, openTab, refresh, tell, timeline } from '../store';
 import { t as tr } from 'nsh/i18n';
@@ -154,7 +155,7 @@ export function FormatDialog() {
       open={!!formatDialog()}
       onOpenChange={({ open }) => !open && formatDialog.set(null)}
       accessibilityLabel={formatDialog() === 'new' ? tr('format.new') : tr('format.title')}
-      style={{ width: DIALOG_WIDTH }}
+      style={dialogBox(DIALOG_WIDTH)}
       class="m-auto gap-(--space-5) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="format-dialog"
@@ -162,68 +163,75 @@ export function FormatDialog() {
       <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
         {formatDialog() === 'new' ? tr('format.new') : tr('format.title_of', { name: composition() })}
       </Text>
-      {formatDialog() === 'new' ? (
-        <View class="gap-(--space-2)">
-          <Text class={label}>{tr('format.name')}</Text>
-          <TextField
-            value={name()}
-            onChange={name.set}
-            onSubmit={save}
-            autoFocus
-            label={tr('format.name_label')}
-            placeholder={tr('format.name_placeholder')}
-            testID="format-name"
-          />
-        </View>
-      ) : null}
-      <View class="gap-(--space-3)">
-        <Text class={label}>{tr('format.size')}</Text>
-        <Segmented value={shape()} onChange={pickShape} testID="shape" items={SHAPES.map((s) => ({ value: s.value, label: s.ratio ?? tr('format.custom') }))} />
-        {shape() === 'custom' ? (
-          <View class="flex-row items-center gap-(--space-3)">
-            <View class="flex-1">
-              <TextField value={w()} onChange={w.set} label={tr('format.width_label')} placeholder={tr('format.width')} testID="format-width" />
-            </View>
-            <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">×</Text>
-            <View class="flex-1">
-              <TextField value={h()} onChange={h.set} label={tr('format.height_label')} placeholder={tr('format.height')} testID="format-height" />
-            </View>
-            <Button label={tr('format.swap')} variant="text" size="sm" onPress={swap} testID="format-swap" />
-          </View>
-        ) : (
-          <View class="flex-row flex-wrap gap-(--space-2)">
-            {SHAPES.find((s) => s.value === shape())!.sizes.map((z) => (
-              <Chip
-                label={`${z.name} · ${z.w}×${z.h}`}
-                selected={size() === `${z.w}x${z.h}`}
-                onPress={() => size.set(`${z.w}x${z.h}`)}
-                testID={`size-${z.w}x${z.h}`}
-              />
-            ))}
-          </View>
-        )}
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="format-summary">
-          {tr(sides()[1] > sides()[0] ? 'format.summary_tall' : sides()[1] < sides()[0] ? 'format.summary_wide' : 'format.summary_square', {
-            size: `${sides()[0]}×${sides()[1]}`,
-            ratio: ratioOf(sides()[0], sides()[1]),
-          })}
-        </Text>
-      </View>
-      <View class="gap-(--space-2)">
-        <Text class={label}>{tr('format.fps')}</Text>
-        <Segmented
-          value={fps()}
-          onChange={fps.set}
-          items={[...RATE_VALUES.map((v) => ({ value: v, label: `${v} fps` })), { value: 'custom', label: tr('format.custom') }]}
-        />
-        {fps() === 'custom' ? (
-          <View class="w-40">
-            <TextField value={ownFps()} onChange={ownFps.set} label={tr('format.fps_label')} placeholder="29.97" testID="format-fps" />
+      <Scroll class="shrink" contentClass="gap-(--space-5)" testID="format-body">
+        {formatDialog() === 'new' ? (
+          <View class="gap-(--space-2)">
+            <Text class={label}>{tr('format.name')}</Text>
+            <TextField
+              value={name()}
+              onChange={name.set}
+              onSubmit={save}
+              autoFocus
+              label={tr('format.name_label')}
+              placeholder={tr('format.name_placeholder')}
+              testID="format-name"
+            />
           </View>
         ) : null}
-        <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
-      </View>
-      {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+        <View class="gap-(--space-3)">
+          <Text class={label}>{tr('format.size')}</Text>
+          <Segmented
+            value={shape()}
+            onChange={pickShape}
+            testID="shape"
+            items={SHAPES.map((s) => ({ value: s.value, label: s.ratio ?? tr('format.custom') }))}
+          />
+          {shape() === 'custom' ? (
+            <View class="flex-row items-center gap-(--space-3)">
+              <View class="flex-1">
+                <TextField value={w()} onChange={w.set} label={tr('format.width_label')} placeholder={tr('format.width')} testID="format-width" />
+              </View>
+              <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">×</Text>
+              <View class="flex-1">
+                <TextField value={h()} onChange={h.set} label={tr('format.height_label')} placeholder={tr('format.height')} testID="format-height" />
+              </View>
+              <Button label={tr('format.swap')} variant="text" size="sm" onPress={swap} testID="format-swap" />
+            </View>
+          ) : (
+            <View class="flex-row flex-wrap gap-(--space-2)">
+              {SHAPES.find((s) => s.value === shape())!.sizes.map((z) => (
+                <Chip
+                  label={`${z.name} · ${z.w}×${z.h}`}
+                  selected={size() === `${z.w}x${z.h}`}
+                  onPress={() => size.set(`${z.w}x${z.h}`)}
+                  testID={`size-${z.w}x${z.h}`}
+                />
+              ))}
+            </View>
+          )}
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="format-summary">
+            {tr(sides()[1] > sides()[0] ? 'format.summary_tall' : sides()[1] < sides()[0] ? 'format.summary_wide' : 'format.summary_square', {
+              size: `${sides()[0]}×${sides()[1]}`,
+              ratio: ratioOf(sides()[0], sides()[1]),
+            })}
+          </Text>
+        </View>
+        <View class="gap-(--space-2)">
+          <Text class={label}>{tr('format.fps')}</Text>
+          <Segmented
+            value={fps()}
+            onChange={fps.set}
+            items={[...RATE_VALUES.map((v) => ({ value: v, label: `${v} fps` })), { value: 'custom', label: tr('format.custom') }]}
+          />
+          {fps() === 'custom' ? (
+            <View class="w-40">
+              <TextField value={ownFps()} onChange={ownFps.set} label={tr('format.fps_label')} placeholder="29.97" testID="format-fps" />
+            </View>
+          ) : null}
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('format.fps_body')}</Text>
+        </View>
+        {problem() ? <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-destructive">{problem()}</Text> : null}
+      </Scroll>
       <View class="flex-row justify-end gap-(--space-2)">
         <Button label={tr('common.cancel')} variant="text" onPress={() => formatDialog.set(null)} testID="format-cancel" />
         <Button label={formatDialog() === 'new' ? tr('format.create') : tr('format.save')} onPress={save} disabled={!valid()} testID="format-save" />

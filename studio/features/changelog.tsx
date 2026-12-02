@@ -7,6 +7,7 @@ import { t as tr } from 'nsh/i18n';
 import { Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Icon } from '../ui/icon';
+import { dialogBox } from '../ui/dialog';
 import app from '../nsh.json';
 import log from '../changelog.json';
 import { splashDone } from './splash';
@@ -77,7 +78,7 @@ export function ChangelogDialog() {
       open={!!shown()}
       onOpenChange={({ open }) => !open && shown.set(null)}
       accessibilityLabel={tr('changelog.title')}
-      style={{ width: 560, maxHeight: 640 }}
+      style={dialogBox(560)}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="changelog-dialog"
