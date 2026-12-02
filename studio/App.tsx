@@ -21,6 +21,8 @@ import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryCounts } from './features/inbox';
+import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -98,6 +100,8 @@ onScope(() => {
     place: 'side',
     order: 25,
     render: () => <FeedbackHistoryPane />,
+    actions: () => <HistoryCounts />,
+    badge: () => queue().length,
   });
   registerPanel({
     id: EXPORTS,

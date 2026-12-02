@@ -815,11 +815,11 @@ function follow(id: string) {
 // agent go on with what it asks first (a command, a read outside the project): a question has no confidence. Kept on
 // this device; the old on/off setting reads as 'all' or 'none'.
 export type Threshold = 'none' | 'high' | 'medium' | 'all';
-export const autoAccept = signal<Threshold>('medium');
+export const autoAccept = signal<Threshold>('high');
 void Storage.getItem('moga.review').then((v) => {
   if (!v) return;
   const saved = JSON.parse(v) as { auto?: boolean | Threshold };
-  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'medium'));
+  autoAccept.set(saved.auto === true ? 'all' : saved.auto === false ? 'none' : (saved.auto ?? 'high'));
 });
 export function setAutoAccept(t: Threshold) {
   autoAccept.set(t);

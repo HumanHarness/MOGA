@@ -5312,6 +5312,8 @@ for (const o of OPERATIONS)
       description:
         "How sure you are this change is what the person wants. high: they asked for exactly this, or you measured it against a reference. medium: you inferred it from the taste, a rule or earlier feedback. low: you are guessing, or it changes something they did not ask about. The person's threshold decides which changes stand by themselves and which wait for them to keep; say it honestly on every change.",
     };
+    // asked of every agent; the input check leaves it out (below), so a change without it counts as medium
+    o.input.required = [...(o.input.required ?? []), 'confidence'];
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {
       type: 'array',
@@ -5388,7 +5390,9 @@ export function unquoteJson(i: In, schema?: { properties?: Record<string, { type
   }
   return changed ? out : null;
 }
-for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
+// confidence is required of agents (their schemas say so) but not checked here: a person's own edit, or an agent that
+// leaves it out, counts as medium
+for (const o of OPERATIONS) o.validate = ajv.compile({ ...o.input, required: o.input.required?.filter((r) => r !== 'confidence') });
 
 // the operations that edit an asset or a composition, after which the target is linted (data rules only)
 const LINT_AFTER = new Set([
