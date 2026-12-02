@@ -6,3 +6,6 @@ const px = (token: string) => parseFloat((theme.cssVars.theme as Record<string, 
 
 /** The corner radius (px) of a surface inset `pad` (a --space-* token) inside one with corner `outer` (a --radius-* token). */
 export const concentric = (outer: `radius${string}`, pad: `space-${string}`) => Math.max(px('radius-xs'), px(outer) - px(pad));
+
+/** A --space-* token in px, for a length computed in style={{ }}. */
+export const space = (token: `space-${string}`) => px(token);
