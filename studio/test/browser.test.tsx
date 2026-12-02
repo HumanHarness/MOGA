@@ -21,9 +21,12 @@ test('file a composition in a folder, browse into it, search every folder (light
   await app.wait(1000);
   await app.press('label:素材');
   await app.waitFor('id:browser', { timeout: 10000 });
+  // 新建文件夹 makes it at once and opens its name to be typed over
   await app.press('id:new-folder');
+  await app.waitFor('id:folder-name', { timeout: 5000 });
+  await app.clear('id:folder-name');
   await app.type('id:folder-name', '片头');
-  await app.press('id:folder-create');
+  await app.keyboard.press('enter');
   await app.waitFor('id:folder-片头', { timeout: 5000 });
   // a click selects, and the selected row offers 移动到
   await app.press('id:item-composition-teaser');
