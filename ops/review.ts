@@ -53,6 +53,8 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** How sure the agent said it was, the least sure of the commits that changed it; none when no commit said. */
+  confidence?: history.Confidence;
 };
 /** A piece of feedback a change answers, with enough to show it beside the change. */
 export type FeedbackLink = {
@@ -309,6 +311,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
   }
   pairMoves(units);
   const links = linksOf(p, fromId, toId, units);
+  const sure = confidenceOf(p, fromId, toId, units);
   const basis = basisOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
@@ -339,6 +342,7 @@ export function changes(p: Project, from: string, to: Version = 'now', compiled:
           ...(after ? { after } : {}),
           ...(shown ? { start: shown.start, end: shown.end, at: shown.at } : {}),
           ...(dec ? { decision: dec.decision, ...(dec.note ? { note: dec.note } : {}) } : {}),
+          ...(sure.has(u.id) ? { confidence: sure.get(u.id) } : {}),
           ...(links.units.get(u.id)?.size ? { feedback: [...links.units.get(u.id)!.keys()].flatMap((id) => linkOf(links.feedback.get(id))) } : {}),
         } as Unit;
       })
@@ -578,6 +582,23 @@ const linkOf = (e: Example | undefined): FeedbackLink[] =>
         },
       ]
     : [];
+
+/** How sure the agent was of each element of from..to: the least sure of the commits that touched it and said. */
+function confidenceOf(p: Project, from: string, to: string, units: Map<string, Unit>) {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  const out = new Map<string, history.Confidence>();
+  for (const c of all.slice(ix(from) + 1, ix(to) + 1)) {
+    if (!c.confidence) continue;
+    for (const id of touched(p, c)) {
+      const u = units.get(id) ?? [...units.values()].find((x) => x.was && id === `c:${x.composition}/${x.was.scene}/${x.layer}`);
+      if (!u) continue;
+      const was = out.get(u.id);
+      if (!was || history.CONFIDENCE.indexOf(c.confidence) > history.CONFIDENCE.indexOf(was)) out.set(u.id, c.confidence);
+    }
+  }
+  return out;
+}
 
 /**
  * Which feedback each element of from..to answers, and through which commits: what an agent named on a commit

@@ -1,14 +1,12 @@
-// Feedback, all of it in one list (as Figma's comments panel): people's comments, the model's findings and good / bad
-// marks on the open composition, newest first. A search and a few chips narrow it when there is a lot; a row takes the
-// timeline to where it was said and opens it there; a person's open comment can be settled from its row.
-import { computed, Scroll, Text, untracked, View } from 'nsh';
-import { Enter } from '../ui/motion';
+// Feedback on the open composition, the parts the 反馈与历史 panel (feedback-history.tsx) is made of: people's comments,
+// the model's findings and good / bad marks, each a row that takes the timeline to where it was said and opens it
+// there; a person's open comment can be settled from its row. The card at the panel's head says something new about
+// what is picked.
+import { Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { FloatingToolbar, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
-import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
-import { cornersOf, ListCard } from '../ui/list';
+import { cornersOf } from '../ui/list';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, quote, selection, send, settleNote, tell, timeline } from '../store';
@@ -23,7 +21,7 @@ import { here, scoped, scopeEffect } from '../scope';
 import { spot } from '../ui/spot';
 
 type Kind = 'judge' | 'comment' | 'good' | 'bad';
-type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
+export type Item = { key: string; kind: Kind; t: number; to?: number; text: string; where: string; open: boolean; at: string; note?: Note; example?: Example };
 const KINDS: { kind: Kind; label: string; icon: IconName; tone: Tone }[] = (
   [
     ['comment', 'message-square', 'on-primary-container'],
@@ -48,16 +46,6 @@ const BADGE: Record<Kind, { box: string; ink: Tone }> = {
 };
 const ICON = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<Kind, (typeof KINDS)[number]>;
 
-const query = scoped('');
-const state = scoped<'open' | 'done' | 'all'>('open');
-const kinds = scoped<Kind[]>([]);
-/** The panel's guide is done: its search and chips go back to showing what is open. */
-export function resetComments() {
-  query.set('');
-  state.set('open');
-  kinds.set([]);
-}
-
 const whereOf = (x: { scene?: string; layer?: string; track?: string; scope?: string }) =>
   x.layer
     ? tr('comments.at_layer', { name: x.layer })
@@ -67,7 +55,7 @@ const whereOf = (x: { scene?: string; layer?: string; track?: string; scope?: st
         ? tr('comments.at_scene', { name: x.scene })
         : '';
 
-function items(): Item[] {
+export function items(): Item[] {
   const tl = timeline();
   if (!tl) return [];
   const notes: Item[] = tl.notes
@@ -103,22 +91,11 @@ function items(): Item[] {
 
 // something picked is something to say about: the panel comes up (shown again if hidden, in front of its tabs)
 scopeEffect(() => {
-  if (selection()) untracked(() => openSide('comments'));
+  if (selection()) untracked(() => openSide('history'));
 });
 
-/** Is a piece of feedback about what is picked: the same elements, or with none picked, the same scene. */
-function about(it: Item): boolean {
-  const s = selection();
-  if (!s) return false;
-  const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
-  const x = it.note ?? it.example;
-  if (!x) return false;
-  const layers = [x.layer, ...(it.example?.layers ?? [])].filter((l): l is string => !!l);
-  return names.size ? layers.some((l) => names.has(l)) : !!s.scene && x.scene === s.scene;
-}
-
 /** The head of the panel: the card to say something about what is picked, or a line saying how to pick something. */
-function Compose() {
+export function Compose() {
   return (
     <View>
       <If when={selection() || writing()}>
@@ -142,83 +119,6 @@ function Compose() {
   );
 }
 
-export function CommentsPane() {
-  const all = computed(items);
-  const shown = computed(() => {
-    const q = query().trim().toLowerCase();
-    return all()
-      .filter((it) => (state() === 'all' ? true : state() === 'open' ? it.open : !it.open))
-      .filter((it) => !kinds().length || kinds().includes(it.kind))
-      .filter((it) => !q || `${it.text} ${it.where}`.toLowerCase().includes(q))
-      .sort((a, b) => a.t - b.t);
-  });
-  /** The first group with rows in it, whose first row the guide points at. */
-  const firstGroup = () =>
-    (['here', 'open', 'done'] as const).find((g) => shown().some((it) => (g === 'here' ? about(it) : !about(it) && (g === 'open' ? it.open : !it.open))));
-  const count = (s: 'open' | 'done') => all().filter((it) => (s === 'open' ? it.open : !it.open)).length;
-  const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
-  return (
-    <View class="flex-1">
-      {/* one scroll: the card at the head, then search and filters, then the list, so a tall card never hides the list */}
-      <Scroll class="flex-1" contentClass="gap-(--space-4) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="comments">
-        <Compose />
-        <View class="gap-(--space-2)">
-          <View>
-            <TextField
-              value={query()}
-              onChange={query.set}
-              icon="search"
-              label={tr('comments.search')}
-              placeholder={tr('comments.search_hint')}
-              testID="comments-search"
-            />
-          </View>
-          <View class="flex-row flex-wrap items-center gap-(--space-2)">
-            <Chip label={tr('comments.open', { n: count('open') })} selected={state() === 'open'} onPress={() => state.set('open')} testID="comments-open" />
-            <Chip label={tr('comments.done', { n: count('done') })} selected={state() === 'done'} onPress={() => state.set('done')} testID="comments-done" />
-            <Chip label={tr('comments.all')} selected={state() === 'all'} onPress={() => state.set('all')} testID="comments-all" />
-          </View>
-          <View class="flex-row flex-wrap items-center gap-(--space-2)">
-            {KINDS.map((k) => (
-              <Chip label={k.label} icon={k.icon} selected={kinds().includes(k.kind)} onPress={() => toggle(k.kind)} testID={`comments-kind-${k.kind}`} />
-            ))}
-          </View>
-        </View>
-        {/* the list comes in once there is something in it, not in a cut: open feedback, then resolved, each a list card */}
-        <If when={shown().length > 0}>
-          <Enter class="gap-(--space-4)">
-            {/* what was said about the picked elements first, then the rest: open, then resolved */}
-            {(['here', 'open', 'done'] as const).map((g) => {
-              const rows = shown().filter((it) => (g === 'here' ? about(it) : !about(it) && (g === 'open' ? it.open : !it.open)));
-              return rows.length ? (
-                <View class="gap-(--space-2)" testID={`comments-${g}-card`}>
-                  <If when={g === 'here' || state() === 'all' || shown().some(about)}>
-                    <Text class="px-(--space-1) tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
-                      {g === 'here' ? tr('comments.here', { n: rows.length }) : tr(`comments.${g}`, { n: rows.length })}
-                    </Text>
-                  </If>
-                  <ListCard>
-                    {rows.map((it, i) => (
-                      <Row it={it} fps={timeline()?.fps ?? 30} index={i} count={rows.length} first={i === 0 && g === firstGroup()} />
-                    ))}
-                  </ListCard>
-                </View>
-              ) : null;
-            })}
-          </Enter>
-        </If>
-        <If when={!shown().length}>
-          <Empty
-            icon="sticky-note"
-            title={all().length ? tr('comments.no_match') : tr('comments.none')}
-            body={all().length ? tr('comments.no_match_body') : tr('comments.none_body')}
-          />
-        </If>
-      </Scroll>
-    </View>
-  );
-}
-
 /** The row the pointer is over: its toolbar floats over it. */
 const hovered = scoped<string | null>(null);
 
@@ -230,7 +130,7 @@ const hovered = scoped<string | null>(null);
  * while it is the one picked, for touch). Resolved, it is one line, with the change that fixed it. Pressed, the
  * timeline goes there.
  */
-function Row(props: { it: Item; fps: number; index: number; count: number; first?: boolean }) {
+export function FeedbackRow(props: { it: Item; fps: number; index: number; count: number; first?: boolean }) {
   const it = props.it;
   const k = ICON[it.kind];
   const e = it.example;

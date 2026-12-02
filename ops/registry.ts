@@ -1440,6 +1440,7 @@ export const OPERATIONS: Operation[] = [
         layer: { type: 'string' },
         author: { type: 'string', default: 'human' },
         refines: { type: 'string', description: 'The id of a vaguer note or example this one makes precise (an agent naming the asset a person meant)' },
+        about: { type: 'string', description: 'The id of the change (commit) this feedback is about: a person writing on a step of the history' },
         verdict: { enum: ['good', 'bad'], description: 'good: keep doing this; bad: never again' },
         tags: { type: 'array', items: { type: 'string' } },
         scores: {
@@ -1474,6 +1475,7 @@ export const OPERATIONS: Operation[] = [
         ...(i.scores && Object.keys(i.scores).length ? { scores: i.scores } : {}),
         ...(i.phrases?.length ? { phrases: i.phrases } : {}),
         ...(i.refines ? { refines: i.refines } : {}),
+        ...(i.about ? { about: history.get(ctx.project, i.about).id } : {}),
         createdAt: new Date().toISOString(),
         snapshot: undefined,
         anchor: { offset: +(i.t - sc.start).toFixed(3), version: history.checkpoint(ctx.project) },
@@ -4853,6 +4855,12 @@ for (const o of OPERATIONS)
       description:
         'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
+    // and how sure the agent is of it: the person's threshold decides which changes stand by themselves
+    o.input.properties.confidence = {
+      enum: [...history.CONFIDENCE],
+      description:
+        "How sure you are this change is what the person wants. high: they asked for exactly this, or you measured it against a reference. medium: you inferred it from the taste, a rule or earlier feedback. low: you are guessing, or it changes something they did not ask about. The person's threshold decides which changes stand by themselves and which wait for them to keep; say it honestly on every change.",
+    };
     // and what it is based on: the person sees the rules, feedback and earlier changes that made it this way
     o.input.properties.basis = {
       type: 'array',
@@ -4883,6 +4891,7 @@ function commitOf(ctx: Context, op: string, i: In) {
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
     ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
     ...(Array.isArray(i.basis) && i.basis.length ? { basis: [...new Set(i.basis as string[])] } : {}),
+    ...(history.CONFIDENCE.includes(i.confidence) ? { confidence: i.confidence as history.Confidence } : {}),
   };
 }
 
