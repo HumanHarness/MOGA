@@ -54,13 +54,11 @@ const STUDIO = path.join(web, '.studio');
  * What the page shows before the Studio starts (the browser fetching its wasm): the launch's first frame, the MOGA mark
  * on its tile in the middle, so the launch animation (studio/features/splash.tsx) takes over from it without a blank.
  */
-/** One turn of the loading mark (studio/ui/logo.tsx SPIN, 140° a second), on the wall clock as the splash's mark is. */
-const SPIN_MS = (360 / 140) * 1000;
-
-function bootTile(): string {
+function bootTile(script: string): string {
   const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
   const pts = (JSON.parse(fs.readFileSync(path.join(repo, 'studio/art/m3e-shapes.json'), 'utf8')) as Record<string, number[]>)['soft-burst']!;
-  // the splash's tile (112 px, corners a quarter of it) and its mark (63.9 % of the tile)
+  // the splash's tile (112 px, corners a quarter of it) and its mark (63.9 % of the tile); the still soft-burst until
+  // the script (src/boot-tile.ts) plays the indicator on it
   const T = 112,
     M = T * 0.639,
     o = (T - M) / 2;
@@ -68,13 +66,16 @@ function bootTile(): string {
   for (let i = 0; i < pts.length; i += 2) d += `${i ? 'L' : 'M'}${(o + pts[i]! * M).toFixed(1)} ${(o + pts[i + 1]! * M).toFixed(1)}`;
   const vars = (t: 'light' | 'dark') =>
     `--boot-bg:${theme.cssVars[t].background};--boot-tile:${theme.cssVars[t]['primary-container']};--boot-mark:${theme.cssVars[t].primary}`;
-  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot path{transform-origin:${T / 2}px ${T / 2}px;animation:moga-spin ${SPIN_MS}ms linear infinite}@keyframes moga-spin{to{transform:rotate(360deg)}}#status .spinner{display:none}@media (prefers-reduced-motion:reduce){#moga-boot path{animation:none}}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path d="${d}Z" fill="var(--boot-mark)"/></svg></div><script>document.querySelector('#moga-boot path').style.animationDelay=-(Date.now()%${SPIN_MS})+'ms'</script>`;
+  return `<style>#moga-boot{${vars('light')};position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:var(--boot-bg)}@media (prefers-color-scheme:dark){#moga-boot{${vars('dark')}}}#moga-boot svg{overflow:visible}#status .spinner{display:none}</style><div id="moga-boot" aria-hidden="true"><svg width="${T}" height="${T}" viewBox="0 0 ${T} ${T}"><rect width="${T}" height="${T}" rx="${T / 4}" fill="var(--boot-tile)"/><path data-size="${M}" d="${d}Z" fill="var(--boot-mark)"/></svg></div><script type="module">${script.trim()}</script>`;
 }
 
 /** The window's ground in light and dark (studio/theme.json), for the browser's bar and the installed app's splash. */
 function themeGround(): Record<'light' | 'dark', string> {
   const theme = JSON.parse(fs.readFileSync(path.join(repo, 'studio/theme.json'), 'utf8')) as { cssVars: Record<'light' | 'dark', Record<string, string>> };
-  return { light: theme.cssVars.light.background!, dark: theme.cssVars.dark.background! };
+  return {
+    light: theme.cssVars.light.background!,
+    dark: theme.cssVars.dark.background!,
+  };
 }
 
 /**
@@ -96,9 +97,24 @@ function manifest(ground: Record<'light' | 'dark', string>) {
     background_color: ground.light,
     theme_color: ground.light,
     icons: [
-      { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      {
+        src: '/icon-192.png',
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/icon-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: '/icon-maskable-512.png',
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
     ],
   };
 }
@@ -111,8 +127,35 @@ const HOME_SCREEN = [
   '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
 ].join('\n');
 
+/**
+ * The packaged Studio's files carry their content's hash in their names (nsh.<hash>.wasm, app.<hash>.js,
+ * facades/*.<hash>.js, browser.<hash>/): the browser keeps them a year and asks again for none of them, so a visit
+ * after a deploy downloads only what changed and a repeat visit only the page. Cloudflare's `_headers` (public/_headers
+ * has the rest) takes them one rule each, at most 100 rules in all.
+ */
+function immutable(dir: string): string {
+  const rules = new Set<string>();
+  for (const f of fs.readdirSync(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!f.isFile() || /\.(br|gz)$/.test(f.name) || f.name === 'index.html') continue;
+    const rel = path.relative(dir, path.join(f.parentPath, f.name)).split(path.sep).join('/');
+    const top = rel.split('/')[0]!;
+    // public/_headers keeps /assets/* a year already
+    if (top === 'assets') continue;
+    if (/^[^/]+\.[0-9a-f]{8,}$/.test(top) && rel.includes('/')) rules.add(`/${top}/*`);
+    else if (/\.[0-9a-f]{8,}\.[a-z0-9]+$/.test(rel)) rules.add(`/${rel}`);
+  }
+  return [...rules]
+    .sort()
+    .map((r) => `\n${r}\n  Cache-Control: public, max-age=31536000, immutable\n`)
+    .join('');
+}
+
 function studioPage(): Plugin {
   let boot = '';
+  let tile = '';
   let out = '';
   return {
     name: 'moga-studio-page',
@@ -122,16 +165,25 @@ function studioPage(): Plugin {
     },
     generateBundle(_o, bundle) {
       boot = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot')!.fileName;
+      // the loading tile's script goes inline in the page (bootTile), not as a file of its own
+      const t = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry && f.name === 'boot-tile');
+      if (t?.type !== 'chunk' || t.imports.length) throw new Error('boot-tile must build to one chunk with no imports');
+      tile = t.code;
+      delete bundle[t.fileName];
     },
     writeBundle() {
       const app = fs.existsSync(STUDIO) && fs.readdirSync(STUDIO).find((d) => fs.existsSync(path.join(STUDIO, d, 'index.html')));
       if (!app) throw new Error('no packaged Studio in web/.studio: run `pnpm web:studio` (needs nsh and its web component)');
       // Cloudflare compresses on its own: the packager's .br and .gz copies are left out
-      fs.cpSync(path.join(STUDIO, app), out, { recursive: true, filter: (f) => !/\.(br|gz)$/.test(f) });
+      fs.cpSync(path.join(STUDIO, app), out, {
+        recursive: true,
+        filter: (f) => !/\.(br|gz)$/.test(f),
+      });
       const page = path.join(out, 'index.html');
       const html = fs.readFileSync(page, 'utf8');
       const start = /<script type="module" src="(nsh-start\.[0-9a-f]+\.js)"><\/script>/.exec(html);
       if (!start) throw new Error("the packaged Studio's page has no nsh-start script");
+      fs.appendFileSync(path.join(out, '_headers'), immutable(path.join(STUDIO, app)));
       const ground = themeGround();
       fs.writeFileSync(path.join(out, 'manifest.webmanifest'), JSON.stringify(manifest(ground), null, 2));
       fs.writeFileSync(
@@ -150,7 +202,7 @@ function studioPage(): Plugin {
             (_m, t: 'light' | 'dark') => `<meta name="theme-color" content="${ground[t]}" media="(prefers-color-scheme: ${t})">`,
           )
           .replace('<link rel="manifest"', `${HOME_SCREEN}\n<link rel="manifest"`)
-          .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile()}`)
+          .replace(/<body([^>]*)>/, (b) => `${b}\n${bootTile(tile)}`)
           .replace(start[0], `<script type="application/json" data-nsh-start="${start[1]}"></script>\n<script type="module" src="/${boot}"></script>`),
       );
     },
@@ -161,7 +213,9 @@ function studioPage(): Plugin {
 async function captureDev(req: Connect.IncomingMessage, res: import('node:http').ServerResponse) {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
-  const { url } = JSON.parse(Buffer.concat(chunks).toString() || '{}') as { url?: string };
+  const { url } = JSON.parse(Buffer.concat(chunks).toString() || '{}') as {
+    url?: string;
+  };
   const { chromium } = await import('playwright');
   // behind a proxy (a cloud machine), the page goes through it as every other request here does
   const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
@@ -171,7 +225,11 @@ async function captureDev(req: Connect.IncomingMessage, res: import('node:http')
     let title = '';
     let style: unknown = null;
     for (const theme of ['light', 'dark'] as const) {
-      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme, ignoreHTTPSErrors: !!proxy });
+      const ctx = await b.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: theme,
+        ignoreHTTPSErrors: !!proxy,
+      });
       const p = await ctx.newPage();
       await p.goto(String(url), { waitUntil: 'networkidle', timeout: 45_000 });
       await p.waitForTimeout(800);
@@ -186,7 +244,11 @@ async function captureDev(req: Connect.IncomingMessage, res: import('node:http')
     }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ url, title, style, shots }));
   } catch (e) {
-    res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: `could not open ${url}: ${(e as Error).message}` }));
+    res.writeHead(502, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        error: `could not open ${url}: ${(e as Error).message}`,
+      }),
+    );
   } finally {
     await b.close();
   }
@@ -204,7 +266,13 @@ function relayDev(): Plugin {
       for await (const c of req) chunks.push(c as Buffer);
       const url = `http://${req.headers.host}${req.url}`;
       const headers = new Headers(Object.entries(req.headers).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v] as [string, string]] : [])));
-      const r = await relay(new Request(url, { method: req.method, headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
+      const r = await relay(
+        new Request(url, {
+          method: req.method,
+          headers,
+          body: chunks.length ? Buffer.concat(chunks) : undefined,
+        }),
+      );
       res.writeHead(r.status, Object.fromEntries(r.headers));
       if (r.body) for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) res.write(c);
       res.end();
@@ -228,7 +296,10 @@ export default defineConfig({
     alias: [
       { find: /^(node:)?fs$/, replacement: node('fs.ts') },
       { find: /^(node:)?crypto$/, replacement: node('crypto.ts') },
-      { find: /^(node:)?(child_process|http|os|module|readline)$/, replacement: node('unavailable.ts') },
+      {
+        find: /^(node:)?(child_process|http|os|module|readline)$/,
+        replacement: node('unavailable.ts'),
+      },
       { find: /^node:path$/, replacement: 'path-browserify' },
       { find: /^node:events$/, replacement: 'events' },
       { find: /^node:url$/, replacement: 'url' },
@@ -238,20 +309,36 @@ export default defineConfig({
     stagePage(),
     relayDev(),
     tabModules(),
-    nodePolyfills({ include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'], globals: { Buffer: true, process: true, global: true } }),
+    nodePolyfills({
+      include: ['buffer', 'process', 'events', 'util', 'stream', 'path', 'url'],
+      globals: { Buffer: true, process: true, global: true },
+    }),
     studioPage(),
   ],
+  // Node's import.meta.dirname (ops/project.ts, ops/taste.ts, ops/projects.ts) is undefined in a browser; here it is the
+  // module's folder in the site, as Node gives it on the desktop
+  define: { 'import.meta.dirname': 'new URL(".", import.meta.url).pathname' },
   server: { fs: { allow: [repo] } },
   // the Studio's preview frame has an opaque origin (NSH sandboxes web views): it loads the stage's files with CORS
-  preview: { cors: { origin: '*' }, headers: { 'access-control-allow-origin': '*' } },
+  preview: {
+    cors: { origin: '*' },
+    headers: { 'access-control-allow-origin': '*' },
+  },
   worker: { format: 'es' },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     target: 'es2022',
     rollupOptions: {
-      input: { boot: path.join(web, 'src/boot.ts'), stage: path.join(web, 'stage.html'), sw: path.join(web, 'src/sw.ts') },
-      output: { entryFileNames: (c) => (c.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
+      input: {
+        boot: path.join(web, 'src/boot.ts'),
+        'boot-tile': path.join(web, 'src/boot-tile.ts'),
+        stage: path.join(web, 'stage.html'),
+        sw: path.join(web, 'src/sw.ts'),
+      },
+      output: {
+        entryFileNames: (c) => (c.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js'),
+      },
     },
   },
 });
