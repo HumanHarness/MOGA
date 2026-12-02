@@ -12,54 +12,33 @@
 // (modified: it is the project's own from then on, and importing over it needs replace).
 // A package must build alone: it may import its own files, nothing from the project it came from, so it draws the same
 // in every project it goes to.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { unzipSync, zipSync } from 'fflate';
-import { checkSchema, checkTag, componentFiles, componentsDir, moduleCode, SOURCES } from './components.ts';
+import { zipSync } from 'fflate';
+import { checkSchema, componentFiles, componentsDir, moduleCode, SOURCES } from './components.ts';
+import {
+  checkTag,
+  contentHash,
+  MANIFEST,
+  MAX_BYTES,
+  MAX_FILES,
+  NAME,
+  PREFIX,
+  PREVIEW,
+  PREVIEWS,
+  readPackage,
+  sha,
+  VERSION,
+  type Manifest,
+} from './package-format.ts';
+
 import type { Project } from './project.ts';
 
-export const EXT = '.mogapkg';
-const MANIFEST = 'moga-package.json';
-const PREFIX = 'component/';
-/** Big enough for a component with its own modules and a few pictures, small enough to read in one go. */
-const MAX_BYTES = 8 * 1024 * 1024;
-const MAX_FILES = 200;
-const NAME = /^(@[a-z0-9][a-z0-9-]{0,38}\/)?[a-z0-9][a-z0-9-]{0,63}$/;
-const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
+export { contentHash, EXT, fileName, readPackage, type Manifest } from './package-format.ts';
 
-export type Manifest = {
-  format: 1;
-  kind: 'component';
-  /** lowercase, with an optional @scope/: @m3e/shape-morph */
-  name: string;
-  /** semver: 1.2.0 */
-  version: string;
-  /** The tag it was packed as, and is imported as unless asked otherwise. */
-  tag: string;
-  title: string;
-  description: string;
-  license: string;
-  /** Each file in the component's folder, by its path there, with the sha256 of its bytes. */
-  files: Record<string, string>;
-  /** sha256 of every path and file hash together (contentHash): the one value that names this content. */
-  hash: string;
-};
 /** What moga.json "packages" keeps for each imported component, by the tag it lives under. */
 export type PackageRecord = { name: string; version: string; hash: string; url?: string };
-
-const sha = (b: Uint8Array | string) => crypto.createHash('sha256').update(b).digest('hex');
-
-/** The hash of a set of files: their paths and the hashes of their bytes, in path order. Packing and checking a
- * folder here use the same function, so an unchanged folder hashes to its package's hash. */
-export function contentHash(files: Record<string, string>): string {
-  const lines = Object.keys(files)
-    .sort()
-    .map((p) => `${p}\0${files[p]}\n`)
-    .join('');
-  return 'sha256-' + sha(lines);
-}
 
 /** A component folder's files (no dot files, no node_modules), by their path inside it. */
 function folderFiles(dir: string): Record<string, Uint8Array> {
@@ -100,7 +79,15 @@ function buildsAlone(tag: string, files: Record<string, Uint8Array>): void {
   }
 }
 
-export type PackOptions = { name?: string; version: string; title?: string; description?: string; license?: string };
+export type PackOptions = {
+  name?: string;
+  version: string;
+  title?: string;
+  description?: string;
+  license?: string;
+  /** Contact sheets of it, light.png and dark.png (preview_component): shown on its card, outside the hash. */
+  previews?: Record<string, Uint8Array>;
+};
 
 /** Packs components/<tag>/ into one package (its bytes and manifest), checked first: it has a source and a schema, and
  * it builds without the project around it. */
@@ -134,51 +121,12 @@ export function packComponent(projectDir: string, tag: string, o: PackOptions): 
   };
   const entries: Record<string, Uint8Array> = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n') };
   for (const rel of Object.keys(files).sort()) entries[PREFIX + rel] = files[rel];
+  for (const [name, b] of Object.entries(o.previews ?? {})) {
+    if (!PREVIEWS.includes(name)) throw new Error(`unknown preview ${name}: give ${PREVIEWS.join(' and ')}`);
+    entries[PREVIEW + name] = b;
+  }
   // the same folder always packs to the same bytes
   return { bytes: zipSync(entries, { level: 6, mtime: new Date(1980, 0, 2) }), manifest };
-}
-
-/** The file name a package is written as: @acme/price-ticker 1.0.0 → acme-price-ticker-1.0.0.mogapkg */
-export const fileName = (m: Pick<Manifest, 'name' | 'version'>) => `${m.name.replace(/^@/, '').replace('/', '-')}-${m.version}${EXT}`;
-
-/** Reads a package and checks it is whole and what it says: every file listed, none added, each hash and the
- * content hash as written. Anything else is refused before a byte reaches a project. */
-export function readPackage(bytes: Uint8Array): { manifest: Manifest; files: Record<string, Uint8Array> } {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(bytes);
-  } catch {
-    throw new Error('not a MOGA package: it is not a zip file');
-  }
-  const raw = entries[MANIFEST];
-  if (!raw) throw new Error(`not a MOGA package: it has no ${MANIFEST}`);
-  let m: Manifest;
-  try {
-    m = JSON.parse(new TextDecoder().decode(raw));
-  } catch {
-    throw new Error(`not a MOGA package: ${MANIFEST} is not JSON`);
-  }
-  if (m.format !== 1) throw new Error(`this package is format ${JSON.stringify(m.format)}; this MOGA reads format 1 (update MOGA)`);
-  if (m.kind !== 'component') throw new Error(`this package holds a ${JSON.stringify(m.kind)}; this MOGA imports components`);
-  if (!NAME.test(m.name || '') || !VERSION.test(m.version || '')) throw new Error('the package has no valid name and version');
-  checkTag(m.tag);
-  if (!m.files || typeof m.files !== 'object') throw new Error('the package lists no files');
-  const files: Record<string, Uint8Array> = {};
-  for (const [key, b] of Object.entries(entries)) {
-    if (key === MANIFEST || key.endsWith('/')) continue;
-    if (!key.startsWith(PREFIX)) throw new Error(`the package holds a file outside its component: ${key}`);
-    const rel = key.slice(PREFIX.length);
-    if (!rel || rel.startsWith('/') || rel.split('/').some((s) => s === '..' || s === '' || s.startsWith('.')) || rel.includes('\\'))
-      throw new Error(`the package holds a file with an unsafe path: ${key}`);
-    if (!(rel in m.files)) throw new Error(`the package holds ${rel}, which its manifest does not list`);
-    if (sha(b) !== m.files[rel]) throw new Error(`${rel} is not the file the package was made with (its hash differs)`);
-    files[rel] = b;
-  }
-  for (const rel of Object.keys(m.files)) if (!files[rel]) throw new Error(`the package lists ${rel} but does not hold it`);
-  if (contentHash(m.files) !== m.hash) throw new Error('the package hash does not match its files');
-  if (!SOURCES.some((s) => files[s])) throw new Error(`the package has no ${SOURCES.join(', ')}`);
-  if (!files['schema.json']) throw new Error('the package has no schema.json');
-  return { manifest: m, files };
 }
 
 /** The packages recorded in moga.json, by tag. */

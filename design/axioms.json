@@ -52,6 +52,8 @@
         "ops/projects.ts",
         "ops/exchange.ts",
         "ops/packages.ts",
+        "ops/package-format.ts",
+        "ops/hub.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts"
@@ -244,6 +246,14 @@
       "level": 7,
       "modules": ["app/src/", "studio/", "runtime/camera.html"],
       "dependsOn": ["DP1", "DP2", "DP6"]
+    },
+    {
+      "id": "FR14",
+      "fr": "Let people find, take and share pieces others made, beyond one computer.",
+      "dp": "DP14 Shared library: an edge service that lists packages, serves each by its content hash, and accepts new versions from writers it trusts; it reads a package exactly as a project does.",
+      "level": 2,
+      "modules": ["hub/"],
+      "dependsOn": ["DP1"]
     },
     {
       "id": "FR9",
