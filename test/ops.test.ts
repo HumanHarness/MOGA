@@ -768,3 +768,17 @@ test('pin freezes a composition: edits after it do not reach the pin, and releas
   assert.deepEqual(await run('pin', { composition: pin, release: true }), { released: true });
   assert.equal(ctx.project.isPinned(pin), false);
 });
+
+test('patch_composition replace sets a prop the layer takes from its asset', async () => {
+  const r = await run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/0/layers/1/props/fontSize', value: 150 }] });
+  assert.equal(r.scenes[0].layers[1].props.fontSize, 150);
+  await assert.rejects(run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/0/layers/99', value: {} }] }), /does not exist/);
+});
+
+test('get_composition reads one scene or one layer with its patch path', async () => {
+  const l = await run('get_composition', { name: 'teaser', layer: 'cta' });
+  assert.equal(l.path, '/scenes/2/layers/1');
+  assert.equal(l.layer.id, 'cta');
+  assert.equal((await run('get_composition', { name: 'teaser', scene: 'team' })).path, '/scenes/1');
+  await assert.rejects(run('get_composition', { name: 'teaser', layer: 'nope' }), /no layer "nope" in teaser \(scenes: intro/);
+});

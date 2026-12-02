@@ -543,10 +543,27 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'get_composition',
     fr: 'FR1',
-    description: 'Read one composition document (scenes, layers, keyframe segments). Its review notes are in list_notes.',
-    input: { type: 'object', required: ['name'], properties: { name: S.name } },
+    description:
+      'Read one composition document (scenes, layers, keyframe segments), or only one scene or one layer of it (with its JSON Patch path). Its review notes are in list_notes.',
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: { name: S.name, scene: { type: 'string', description: 'Only this scene' }, layer: { type: 'string', description: 'Only this layer' } },
+    },
     positional: ['name'],
-    run: (ctx, i) => ctx.project.get('compositions', i.name),
+    run: (ctx, i) => {
+      const doc = ctx.project.get('compositions', i.name);
+      if (!i.scene && !i.layer) return doc;
+      const scenes = doc.scenes ?? [];
+      for (const [si, sc] of scenes.entries()) {
+        if (i.layer) {
+          if (i.scene && sc.id !== i.scene) continue;
+          const li = (sc.layers ?? []).findIndex((l) => l.id === i.layer);
+          if (li >= 0) return { scene: sc.id, path: `/scenes/${si}/layers/${li}`, layer: sc.layers![li] };
+        } else if (sc.id === i.scene) return { path: `/scenes/${si}`, scene: sc };
+      }
+      throw new Error(`no ${i.layer ? `layer "${i.layer}"` : `scene "${i.scene}"`} in ${i.name} (scenes: ${scenes.map((x) => x.id).join(', ')})`);
+    },
   },
   {
     name: 'list_tokens',
