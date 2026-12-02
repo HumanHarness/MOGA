@@ -130,6 +130,8 @@ const st = perScope(() => ({
   /** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
   helloAt: 0,
   slowTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  /** How many times the stage page was started again for not saying hello. */
+  restarts: 0,
 }));
 
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -206,13 +208,35 @@ function copyDiagnosis() {
 /** Loads the stage again; a stage page that never started is fetched again first. */
 function retry() {
   if (!st().helloAt) {
+    const w = here();
     const html = untracked(stageHtml);
     stageHtml.set('');
-    queueMicrotask(() => stageHtml.set(html));
+    queueMicrotask(() => w.run(() => stageHtml.set(html)));
   }
   ready.set(false);
   load();
 }
+
+// A stage page that never says hello is started again, at most twice: WebView2 sometimes takes the page and then sits
+// idle before fetching its scripts (seen on a busy Windows PC, for seconds or for good), and a page that is not running
+// never answers a load. A page that starts normally says hello within about 2.5 s.
+const HELLO_MS = 8000;
+scopeEffect(() => {
+  if (!stageHtml()) return;
+  const w = here();
+  const own = st();
+  const t = setTimeout(
+    () =>
+      w.run(() => {
+        if (own.helloAt || own.restarts >= 2) return;
+        own.restarts++;
+        note('warn', 'stage.restart', { data: { restarts: own.restarts, after: HELLO_MS } });
+        retry();
+      }),
+    HELLO_MS,
+  );
+  return () => clearTimeout(t);
+});
 const hovered = scoped<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
