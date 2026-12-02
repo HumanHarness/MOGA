@@ -152,6 +152,31 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
   assert.deepEqual([accent.value, accent.dark], ['#3b5bdb', '#8c9eff']);
   assert.ok(!tok.some((t: { ref: string }) => t.ref === '{site.tobs-dev.px}'));
   assert.match(words, /Fusion Pixel 80%/);
+  // with the page's own elements kept, the film is built from them: the pictures are only to look at
+  saveSite(ctx.project.dir, 'tobs-dev', {
+    url: 'https://tobs.dev/',
+    title: 'Tobs',
+    shots: { light: path.join(dir, 'light.png') },
+    parts: [
+      {
+        heading: 'Tobs',
+        text: '一支 Bot 团队',
+        x: 24,
+        y: 97,
+        w: 1392,
+        h: 493,
+        html: '/sites/tobs-dev/html/part-1.html',
+        elements: [{ kind: 'button', text: '复制提示词安装桌面端', x: 536, y: 268, w: 320, h: 75, html: '/sites/tobs-dev/html/part-1-1.html' }],
+      },
+    ],
+    fonts: '/sites/tobs-dev/fonts.css',
+    style: { description: '', colors: [], vars: {}, fonts: [{ family: 'Fusion Pixel', share: 1 }], radii: [], headings: [], buttons: [] },
+  });
+  const live = ctx.chats.compose(ctx.chats.create('deepseek'), { id: 'm4', role: 'user', text: '宣传片', at: '', refs: [{ kind: 'site', id: 'tobs-dev' }] });
+  assert.match(live, /<picture theme="light" path="[^"]+light.png" w="1440" h="900"\/>/);
+  assert.match(live, /<part html="\/sites\/tobs-dev\/html\/part-1.html" w="1392" h="493" heading="Tobs">一支 Bot 团队/);
+  assert.match(live, /<element kind="button" html="\/sites\/tobs-dev\/html\/part-1-1.html" x="536" y="268" w="320" h="75">复制提示词安装桌面端<\/element>/);
+  assert.match(live, /<fonts loaded="true">Fusion Pixel 100%/);
   await run('delete_site', { name: 'tobs-dev' });
   assert.ok(!fs.existsSync(dir));
 });

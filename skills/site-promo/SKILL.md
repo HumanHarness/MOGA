@@ -1,42 +1,70 @@
 ---
 name: site-promo
-description: Make a promo film of a website the person @-mentioned - what the site sells and says, shown with its own pictures, words and colours, in one continuous camera move rather than a deck of title cards.
+description: Make a promo film of a website the person @-mentioned - what the site sells and says, told as hook, problem, answer, features and call to action, rebuilt from the page's own elements, words, fonts and colours rather than screenshots.
 ---
 
-The person @-mentioned a website (`<mention kind="site">`) and wants its promo: a short film that sells what the site sells. The site is the subject. Its own words, headings, product, numbers and pictures are the content; do not swap in another product unless the message names one, and then the site only lends its look.
+The person @-mentioned a website (`<mention kind="site">`) and wants its promo: a short film that sells what the site sells. The site is the subject. Its own words, product, numbers and elements are the content; do not swap in another product unless the message names one, and then the site only lends its look.
 
-1. Read the site. Open its pictures (`<picture>`: the first screen in light and dark, the whole page) and its parts (`<section>`: each band of the page as its own picture, with its heading and first words). Write down, in your reply, the one thing the site promises (its hero headline) and the three to five parts that prove it, each with the words it uses. Keep their wording; shorten, never rewrite.
-2. Plan one film, not slides. A promo that reads like a deck is the failure to avoid: a new background, a centred heading fading in, a cut, again. Instead:
-   - One world. Lay the site's pictures out as one tall page in world space (image layers, `src` the `/sites/<name>/...` path given, `w` and `h` their real size, stacked at their page `y`), and let the scene camera travel it: a slow push into the hero, a glide down to the next part, a zoom onto the detail that matters (a price, a button, a chart), then pull back out. Camera keys: `camera.anim` with `x`, `y`, `zoom`, on the soft springs (`{video.motion.spring.soft}`, `glide`) or the `shift` bezier; never linear.
-   - Carry things across. When the film does cut, something stays: the same headline layer moves and rescales into the next shot, a button flies to where it sits on the next part, the camera keeps its direction. Use `push` or `zoom` transitions that continue the camera's motion; `fade` only to end.
-   - Overlap moves. The next move starts before the last one settles (about a third of the way into its settle); text arrives while the camera is still easing in, not after it stops. Nothing holds still for more than about a second and a half: keep a slow drift (`idle`, or a camera creep) under every hold.
-   - Words over pictures, not instead of them. Big type (the site's own heading, split by character or word with `chars-in` / `chars-rise`) appears over or beside the real screenshot it belongs to, in the site's colours (`{site.<name>.*}` tokens); at most one line of words on screen at a time.
-   - End on the site's call to action (its main button's words, drawn with its colours and corner radius) and its address.
-     The shape of it, so there is nothing to probe (one scene; the camera's x, y are the world point at the frame's centre):
+A promo is not a tour of screenshots and not a deck. It tells a short story in moving type and shapes, and shows the product's real pieces (its logo, its main button, its cards, its input) as live elements that assemble, move and get used.
+
+1. Read the site. The mention lists its `<part>`s (each band of the page as real markup: `html` is what an html layer takes, with its heading and words) and inside each its `<element>`s (a heading, a button, an input, a card, a logo, each its own `html`, with its size). Look at a `<picture>` (`path`) to see how it looks, but never put a picture in the film. Write down, in your reply:
+   - the promise: the hero heading and its line under it, in the site's words;
+   - the problem it answers (say it from the site's own words; if the site never names one, the plain opposite of its promise);
+   - three or four features, each with the words its part uses and the element that shows it;
+   - the call to action (its main button) and the address.
+     Keep their wording; shorten, never rewrite.
+2. Plan five beats, 20 to 30 s in all, one composition, 1920x1080 at 30 fps unless asked:
+   - **Hook** (2 to 4 s): one short line, word by word (`split: "word"`, `chars-rise` or `chars-in`), big, on the site's ground colour. One word may swap in place for the next (fade-out one, rise the other at the same x, y).
+   - **Problem** (3 to 5 s): the problem in two or three short lines, one at a time, with a simple line drawing that moves under them (thin rect rules that `draw` out, small circles or rings that orbit or pulse, `idle` drift). The words sit in the site's ink; at most one line on screen at a time.
+   - **Answer** (4 to 6 s): the logo element arrives (`grow` or `pop`), then the hero part builds itself (`build`), and the promise types or rises in the site's own font.
+   - **Features** (8 to 14 s): for each feature, its element or part comes in (`build` for a part, `pop` for a card or button, `typing` text into an input element's place), its heading rises beside it, and a line or shape links it to the next. Carry one thing across each change: the camera keeps its direction, or an element moves and rescales into the next beat.
+   - **CTA** (3 to 4 s): the main button element (its real markup) settles in the centre, is pressed once (`squish`, with a `tap` pointer if there is one), then the address under it; end on a `fade`.
+3. Build it, layout first, then motion:
+   - **Elements, not pictures.** A piece of the page is an html layer: `{ "type": "html", "props": { "src": "<part or element html>", "x": .., "y": .., "w": .. } }`. x, y is its centre; w scales it (keep it near its own w, or at most 1.6 times for a button or logo); `build: <s>` makes a part's blocks enter one after another. Animate the whole layer with presets (`pop`, `grow`, `rise`, `glide`, `squish`) and `anim` on x, y, scale, opacity.
+   - **Fill the frame.** The frame is 1920x1080 and a beat is about one thing, centred near y 540 of its place in the world: that thing fills half to four fifths of the frame's width. Scale elements up to get there (a button or input at w 640 to 900, a card at w 900 to 1300, a part at w 1500 to 1800, or push the camera's zoom to 1.6 to 2.4 onto it); a page element at its own small size in a big empty frame is a failure. A line sits next to its element, never alone in the top third over an empty frame.
+   - **Type in the site's font.** Text layers take the site's font family by name in `font` when its `<fonts loaded="true">`, and its colours as `{site.<name>.*}` tokens (a colour is one string). Big kinetic lines (`fontSize` 96 to 160 for the hook, 64 to 88 for lines after it), split by word or character.
+   - **Shapes for motion.** Lines (`rect` with `h` 2 to 4 and `draw`), dots and rings (`rect` with `radius` half its size; a ring has `stroke` and `strokeWidth` and no fill), drawn in the site's accent. They move all the time: `idle: true`, or an `anim` on x, y, rotate, scale.
+   - **One camera.** Lay the beats out in one world (one scene, or a few scenes joined by `push` / `zoom`) and move the scene camera between them (`camera.anim` on x, y, zoom with `{video.motion.spring.soft}` or `glide`; never linear), so beats flow into each other instead of cutting.
+   - **Overlap.** The next move starts about a third of the way into the last one's settle; words arrive while the camera still eases. Nothing holds still for more than about 1.5 s.
+     The shape of it, so there is nothing to probe (the camera's x, y is the world point at the frame's centre):
+
    ```json
    {
-     "id": "world",
+     "id": "film",
      "start": 0,
-     "end": 20,
+     "end": 24,
+     "background": "{site.<name>.bg}",
      "camera": {
-       "props": { "x": 960, "y": 450, "zoom": 1.1 },
+       "props": { "x": 960, "y": 540, "zoom": 1 },
        "anim": [
-         { "prop": "y", "to": 1400, "at": 2.2, "ease": "{video.motion.spring.glide}" },
-         { "prop": "zoom", "to": 1.4, "at": 2.6, "ease": "{video.motion.spring.soft}" }
+         { "prop": "x", "to": 2880, "at": 4.2, "ease": "{video.motion.spring.glide}" },
+         { "prop": "x", "to": 4800, "at": 9.5, "ease": "{video.motion.spring.glide}" }
        ]
      },
      "layers": [
-       { "id": "hero", "type": "image", "bleed": true, "props": { "src": "/sites/<name>/light.png", "x": 960, "y": 450, "w": 1440, "h": 900 } },
-       { "id": "part2", "type": "image", "bleed": true, "props": { "src": "/sites/<name>/section-2.png", "x": 960, "y": 1400, "w": 1440, "h": 700 } },
        {
-         "id": "line2",
+         "id": "hook",
          "type": "text",
-         "props": { "text": "<its heading>", "x": 960, "y": 1180, "fontSize": 72, "split": "char", "color": "{site.<name>.ink}" },
-         "motion": [{ "use": "chars-in", "at": 2.4 }]
-       }
+         "props": { "text": "<hook line>", "x": 960, "y": 540, "fontSize": 140, "split": "word", "font": "<site font>", "color": "{site.<name>.ink}" },
+         "motion": [{ "use": "chars-rise", "at": 0.3 }]
+       },
+       {
+         "id": "rule",
+         "type": "rect",
+         "idle": true,
+         "props": { "x": 2880, "y": 660, "w": 720, "h": 3, "fill": "{site.<name>.accent}" },
+         "motion": [{ "use": "draw", "at": 4.4 }]
+       },
+       {
+         "id": "logo",
+         "type": "html",
+         "props": { "src": "/sites/<name>/html/part-1-1.html", "x": 4800, "y": 300, "w": 320 },
+         "motion": [{ "use": "grow", "at": 9.6 }]
+       },
+       { "id": "hero", "type": "html", "props": { "src": "/sites/<name>/html/part-1.html", "x": 4800, "y": 640, "w": 1200, "build": 10.2 } }
      ]
    }
    ```
-   A layer's x, y is its centre; put a part at y = its page y + h / 2 (plus where the hero ends if you stack them yourself). Words that must stay put while the camera moves take `"fixed": true`.
-3. Build it: one composition, 15 to 30 s, 1920x1080 at 30 fps unless asked. Lay out first, then motion; every move a preset (`list_motion`) or a camera key with a token ease. Run `lint` until it has no errors, then `sheet` and `preview` and look at them: if two neighbouring frames look like separate slides, join them with a camera move or a carried layer.
-4. Reply with the plan from step 1 (promise, parts, words), the composition name and what the camera does in each part.
+
+4. Run `lint` until it has no errors, then `sheet` and `preview` and look at them: a frame that is only a screenshot-like page band with nothing moving is a failure (build it, or move into one element of it); two neighbouring frames that look like separate slides need a camera move or a carried layer between them.
+5. Reply with the plan from step 1 (promise, problem, features, call to action, in the site's words), the composition name, and one line per beat on what moves.

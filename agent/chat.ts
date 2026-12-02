@@ -293,16 +293,28 @@ export class Chats {
         const st = w.style;
         const tokens = siteTokens(w) as Record<string, { $value: string; $extensions?: { dark: string } }>;
         const size = (k: string) => (k === 'full' && w.full ? ` w="${w.full.w}" h="${w.full.h}"` : k === 'full' ? '' : ' w="1440" h="900"');
+        // with the page's own elements kept, the pictures are only to look at: the film is built from the elements
+        const live = (w.parts ?? []).length > 0;
         const shots = Object.entries(w.shots).map(
-          ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}" src="/${esc(v)}"${size(k)}/>`,
+          ([k, v]) => `\n  <picture theme="${k}" path="${esc(path.join(this.project.dir, v))}"${live ? '' : ` src="/${esc(v)}"`}${size(k)}/>`,
         );
-        const sections = (w.sections ?? []).map(
-          (x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`,
-        );
+        const sections = live
+          ? (w.parts ?? []).map(
+              (x) =>
+                `\n  <part html="${esc(x.html)}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text.slice(0, 300))}${x.elements
+                  .map(
+                    (e) =>
+                      `\n    <element kind="${e.kind}" html="${esc(e.html)}" x="${e.x}" y="${e.y}" w="${e.w}" h="${e.h}">${esc(e.text.slice(0, 120))}</element>`,
+                  )
+                  .join('')}\n  </part>`,
+            )
+          : (w.sections ?? []).map(
+              (x) => `\n  <section src="/${esc(x.shot)}" y="${x.y}" w="${x.w}" h="${x.h}" heading="${esc(x.heading)}">${esc(x.text)}</section>`,
+            );
         return `<${tag} kind="site" name="${w.name}" url="${esc(w.url)}" title="${esc(w.title)}">
   <description>${esc(st.description)}</description>${shots.join('')}${sections.join('')}
   <colors>${st.colors.map((c) => `${c.as} ${c.color} ${Math.round(c.share * 100)}%`).join('; ')}</colors>
-  <fonts>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
+  <fonts${w.fonts ? ' loaded="true"' : ''}>${st.fonts.map((f) => `${f.family} ${Math.round(f.share * 100)}%`).join('; ')}</fonts>
   <radii>${st.radii.map((x) => `${x.radius} ×${x.count}`).join('; ')}</radii>${
     Object.keys(tokens).length
       ? `\n  <tokens>${Object.entries(tokens)
@@ -350,7 +362,7 @@ export class Chats {
 
   system(c: Chat): string {
     return `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Change the project through MOGA's tools (the same operations as the moga CLI), not by editing its files: they keep its history, its checks and the app in step. Your other tools are yours as usual (with the person's own permissions). MOGA's tools: read with get_composition, timeline, list_examples; edit with set_props, set_motion, patch_composition; check with lint, check_examples, still, layers_at (what is on screen at a time, and where) and preview. list_assets says which assets were judged good (reuse them first) and bad. Reference videos (list_references) carry marks: which seconds and which part of the frame are worth copying (good) or to avoid (bad); look at one with reference_frame, and when asked to recreate one, recreate exactly the marked stretch and region.
-A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to make a promo of (the site-promo skill): what it sells and says, shown with its own pictures (an image layer takes a <picture> or <section> src) and words; only when the message names another product does the site just lend its look. Its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object). A <mention kind="rule"> is one of the project's lint rules (taste/<id>): the feature it measures and its bound, why, and the good and bad cases it must keep telling apart; to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is a rule written as code: read and change it with your file tools at its path, then check_lint_rule.
+A <looking-at> tag is the tab the person had open when they wrote; <mention> tags are what they @-mentioned. A <mention kind="site"> is a website to make a promo of (the site-promo skill): what it sells and says, rebuilt from its own elements (an html layer takes a <part> or <element> html: the real markup, styles and fonts of that piece of the page) and words, its fonts usable by name in a text layer's font when <fonts loaded="true">; only when the message names another product does the site just lend its look. Its colours are already tokens of the project (the {site.<name>.*} in its <tokens>, light and dark), so colour every background, fill and text with those refs (a colour is one string: a {token} ref or a CSS colour; there is no {light, dark} object). A <mention kind="rule"> is one of the project's lint rules (taste/<id>): the feature it measures and its bound, why, and the good and bad cases it must keep telling apart; to change it, accept_rule with the same id (it must still agree with its cases). One from lint/<id>.ts is a rule written as code: read and change it with your file tools at its path, then check_lint_rule.
 ${this.codeNote()}
 ${c.composition ? `The person is looking at composition "${c.composition}".` : ''}
 Vague feedback on a look ("颜色有点土", "感觉廉价", "太挤了") is not the end of it: most of it can be measured. Run list_features with their words (and the composition) to see which colour or layout features the words point at and their values now; ask the person which one they mean in plain words (too grey? too dark? the hue?), offering the two or three likeliest; then make two or three variants that change only that feature (copies of the composition, as list_features says how), let them compare, and record the choice with pick_variant. After a few picks run distill and offer its top proposal as a rule in their words, with its number ("彩度不低于 0.11"); write it with accept_rule only when they agree. When a standard needs more than one bound on one feature (a share of the frame in a colour, a relation between layers or scenes, something measured on the painted pixels), write it as code: put the module at lint/<id>.ts with your own file tools, then check_lint_rule { id } (it says why it does not load or run, and what it finds now); it then runs on every lint like the built-in rules, and every edit of an asset or composition answers with what lint finds (lint in the result). Taste that nothing measurable captures stays a note.
