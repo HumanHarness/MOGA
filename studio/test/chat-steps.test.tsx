@@ -1,10 +1,21 @@
 // A reply as it happened: its thought, each tool on its own row by its name in the Studio's language, the text between
-// them, and what the reply took; then the send key from Settings (Enter sends; Ctrl/⌘+Enter, and Enter starts a line).
+// them, and what the reply took; then the send key from Settings (Enter sends; Ctrl/⌘+Enter, and Enter starts a line),
+// with Shift+Enter starting a line under either.
 // Against `moga serve` with the seeded project (node scripts/studio-seed.ts): nsh test --target web test/chat-steps.test.tsx
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
+/** The composer's placeholder: it shows while nothing is typed, as after a send. */
+const EMPTY = '说说哪里好、哪里不好';
+const empty = (app: { texts(): string[] }) => app.texts().some((t) => t.includes(EMPTY));
+/** A message sent goes to a new conversation, so the seeded one stays as the other tests expect it. */
+const fresh = async (settings = ZH) => {
+  const app = await opened('light', settings);
+  await app.press('id:new-chat');
+  await app.waitFor('id:composer');
+  return app;
+};
 
 const opened = async (colorScheme: 'light' | 'dark', settings = ZH, height = 900) => {
   const app = await open('../App.tsx', {
@@ -63,14 +74,40 @@ test('send key: Enter starts a line under Ctrl/⌘+Enter', async () => {
   await app.screenshot(out('send-key-newline'));
 }, 90000);
 
-test('send key: Shift+Enter starts a line under Enter', async () => {
+test('send key: Enter sends by default', async () => {
+  const app = await fresh();
+  await app.type('id:composer', '回车发出去');
+  await app.keyboard.press('enter');
+  // the words leave the composer (its placeholder is back) and stand in the conversation
+  await app.waitUntil(() => empty(app) && app.texts().includes('回车发出去'), { timeout: 5000 });
+}, 90000);
+
+test('send key: Ctrl/⌘+Enter starts a line under Enter', async () => {
   const app = await opened('light');
   await app.type('id:composer', '第一行');
-  await app.keyboard.press('shift+enter');
+  await app.keyboard.press('mod+enter');
   await app.type('id:composer', '第二行');
   await app.wait(300);
   expect(app.shows('id:reply-streaming')).toBe(false);
-  // two paragraphs, not one
   expect(app.texts().includes('第一行')).toBe(true);
   expect(app.texts().includes('第二行')).toBe(true);
+}, 90000);
+
+for (const send of ['enter', 'mod-enter'] as const)
+  test(`send key: Shift+Enter starts a line under ${send}`, async () => {
+    const app = await opened('light', JSON.stringify({ ui: 'zh-CN', send }));
+    await app.type('id:composer', '第一行');
+    await app.keyboard.press('shift+enter');
+    await app.type('id:composer', '第二行');
+    await app.wait(300);
+    expect(app.shows('id:reply-streaming')).toBe(false);
+    expect(app.texts().includes('第一行')).toBe(true);
+    expect(app.texts().includes('第二行')).toBe(true);
+  }, 90000);
+
+test('send key: Ctrl/⌘+Enter sends under Ctrl/⌘+Enter', async () => {
+  const app = await fresh(JSON.stringify({ ui: 'zh-CN', send: 'mod-enter' }));
+  await app.type('id:composer', '组合键发出去');
+  await app.keyboard.press('mod+enter');
+  await app.waitUntil(() => empty(app) && app.texts().includes('组合键发出去'), { timeout: 5000 });
 }, 90000);
