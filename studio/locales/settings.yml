@@ -139,6 +139,9 @@ settings.section.agent:
 settings.section.appearance:
   en: 'Appearance'
   zh: '外观'
+settings.section.diagnostics:
+  en: 'Diagnostics'
+  zh: '诊断'
 settings.section.general:
   en: 'General'
   zh: '通用'

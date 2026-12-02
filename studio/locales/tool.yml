@@ -410,3 +410,9 @@ tool.update_original:
 tool.use_template:
   en: 'Insert template'
   zh: '插入模板'
+tool.export_logs:
+  en: 'Export log'
+  zh: '导出日志'
+tool.logs:
+  en: 'Read log'
+  zh: '查看日志'

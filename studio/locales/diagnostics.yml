@@ -1,0 +1,33 @@
+# The Studio's words for Settings › Diagnostics, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+diagnostics.errors:
+  en: 'Recent errors'
+  zh: '最近的错误'
+diagnostics.errors_body:
+  en: 'Errors of the last 7 days. The reference beside each one is the same one shown with the error message.'
+  zh: '最近 7 天的错误。每条的参考号和报错信息旁显示的是同一个。'
+diagnostics.export:
+  en: 'Export log'
+  zh: '导出日志'
+diagnostics.export_body:
+  en: 'Packs the last 24 hours of steps (your actions, operations, agent turns and tool calls) into one file to attach to a report. API keys are left out and your home folder shows as ~.'
+  zh: '把最近 24 小时的每一步（你的操作、MOGA 的操作、Agent 的每轮对话和工具调用）打包成一个文件，附在问题反馈里。不包含 API key，用户目录显示为 ~。'
+diagnostics.export_button:
+  en: 'Export'
+  zh: '导出'
+diagnostics.export_one:
+  en: 'Export the steps around %{ref}'
+  zh: '导出 %{ref} 相关的步骤'
+diagnostics.exporting:
+  en: 'Exporting…'
+  zh: '导出中…'
+diagnostics.no_errors:
+  en: 'No errors in the last 7 days'
+  zh: '最近 7 天没有错误'
+diagnostics.refresh:
+  en: 'Refresh'
+  zh: '刷新'
+diagnostics.saved:
+  en: 'Saved %{name} (%{n} steps)'
+  zh: '已保存 %{name}（%{n} 步）'

@@ -101,6 +101,7 @@ import { ExportButton } from './export';
 import { CompareStage, comparing } from './compare';
 import { ReviewChip, reviewOpen, ReviewSide } from './inbox';
 import { t as tr } from 'nsh/i18n';
+import { note, noteError } from '../log';
 
 let web: WebViewRef | null = null;
 // a compare tab has stages of its own (features/compare.tsx); this one is not on screen then
@@ -110,6 +111,10 @@ const post = (m: object) => {
 const ready = signal(false);
 /** The stage answered the last load with an error: the preview says it cannot open instead of loading forever. */
 const failed = signal(false);
+/** The failed load's reference in the log, shown beside the message so a person can quote it. */
+const failedRef = signal('');
+/** When the last load was sent, for how long the stage took to answer it (the log's stage.loaded). */
+let loadAt = 0;
 /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
 let loadSeq = 0;
 const stageHtml = signal('');
@@ -129,7 +134,7 @@ effect(() => {
 });
 
 function onMessage(data: string) {
-  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number };
+  let m: { type: string; duration?: number; scene?: string; layers?: unknown[]; seq?: number; message?: string };
   try {
     m = JSON.parse(data);
   } catch {
@@ -139,12 +144,17 @@ function onMessage(data: string) {
   else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
     if (m.seq !== undefined && m.seq !== loadSeq) return;
+    note('info', 'stage.loaded', { ok: true, ms: Date.now() - loadAt, data: { seq: m.seq ?? null } });
     failed.set(false);
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === loadSeq) failed.set(true);
+    if (m.seq === loadSeq) {
+      // why the stage could not load, kept for the person's report (Settings › Diagnostics)
+      failedRef.set(noteError('stage.load', new Error(m.message || 'the stage could not load'), { seq: m.seq, ms: Date.now() - loadAt }));
+      failed.set(true);
+    }
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
@@ -157,6 +167,8 @@ function onMessage(data: string) {
 }
 function load() {
   const seq = ++loadSeq;
+  loadAt = Date.now();
+  note('debug', 'stage.load', { data: { seq, composition: composition() ?? null, asset: asset() ?? null, reference: reference() ? 'yes' : null } });
   const l = lang() ? { lang: lang() } : {};
   if (reference()) {
     const ref = reference();
@@ -1380,7 +1392,13 @@ export function PreviewPane() {
                             testID={failed() ? 'stage-failed' : 'stage-loading'}
                           >
                             <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                              {!stageHtml() ? tr('preview.no_server') : failed() ? tr('preview.failed') : tr('preview.loading')}
+                              {!stageHtml()
+                                ? tr('preview.no_server')
+                                : failed()
+                                  ? failedRef()
+                                    ? tr('preview.failed_ref', { ref: failedRef() })
+                                    : tr('preview.failed')
+                                  : tr('preview.loading')}
                             </Text>
                           </View>
                         }
