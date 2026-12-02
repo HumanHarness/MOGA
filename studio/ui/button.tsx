@@ -116,30 +116,14 @@ export function IconButton(props: {
 }
 
 /**
- * An M3 Expressive connected button group: icon buttons side by side, 2 px apart, read as one shape. The outer corners
- * are half the height (the group's ends are round), where two buttons meet the corners are extra-small. Each names
- * itself on hover, as an icon button does.
+ * An M3 Expressive floating toolbar: a pill of standard icon buttons on a raised surface, floating over what it acts on
+ * (mounted on a list row while it is hovered or picked). Each button names itself on hover.
  */
-export function ButtonGroup(props: { items: { icon: IconName; label: string; onPress: () => void; testID?: string }[]; testID?: string }) {
-  const n = () => props.items.length;
-  // not radius-full at the ends: a 9999 px corner beside a 4 px one makes the renderer scale both down (see split)
-  const corners = (i: number) =>
-    `${i === 0 ? 'rounded-l-(--radius-lg)' : 'rounded-l-(--radius-xs)'} ${i === n() - 1 ? 'rounded-r-(--radius-lg)' : 'rounded-r-(--radius-xs)'}`;
+export function FloatingToolbar(props: { items: { icon: IconName; label: string; onPress: () => void; testID?: string }[]; testID?: string }) {
   return (
-    <View class="flex-row items-center gap-(--space-1)" testID={props.testID}>
-      {props.items.map((it, i) => (
-        <BaseButton
-          ref={spot(it.testID, () => it.onPress)}
-          onPress={it.onPress}
-          accessibilityLabel={it.label}
-          testID={it.testID}
-          class={`h-8 w-10 items-center justify-center ${corners(i)} bg-secondary-container hover:bg-secondary-container/80 active:bg-secondary-container/70`}
-          tooltip={<Hint>{it.label}</Hint>}
-        >
-          <View>
-            <Icon name={it.icon} size={16} tone="on-secondary-container" />
-          </View>
-        </BaseButton>
+    <View class="flex-row items-center gap-(--space-1) rounded-(--radius-full) bg-secondary-container p-(--space-1) shadow-lg" testID={props.testID}>
+      {props.items.map((it) => (
+        <IconButton icon={it.icon} label={it.label} size="sm" onPress={it.onPress} testID={it.testID} />
       ))}
     </View>
   );

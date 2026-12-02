@@ -4,7 +4,7 @@
 import { computed, Scroll, signal, Text, View } from 'nsh';
 import { Enter } from '../ui/motion';
 import { Button as Press } from 'nsh/base';
-import { ButtonGroup, IconButton } from '../ui/button';
+import { FloatingToolbar, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty } from '../ui/surface';
@@ -160,21 +160,16 @@ export function CommentsPane() {
   );
 }
 
-/** When it was said, as a clock time today or a date before. */
-function saidAt(at?: string) {
-  const d = at ? new Date(at) : undefined;
-  if (!d || Number.isNaN(d.getTime())) return '';
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
-}
+/** The row the pointer is over: its toolbar floats over it. */
+const hovered = signal<string | null>(null);
 
 /**
  * One piece of feedback, whatever made it (a comment, a finding, a good or bad mark), a row of a list card. The first
- * column is its round badge alone, so every row's words start at the same edge. The second column has three lines:
- * what was said and when it was said; where and when in the video, beside the mark's frame or clip (16:9, at the end);
- * its tags (the verdict, the scores, a change kept for it), with the row's buttons as one connected group at the end,
- * there whether it has tags or not. Resolved, it is one line, with the change that fixed it. Pressed, the timeline goes
- * there.
+ * column is always its round badge, so every row's words start at the same edge; a mark's frame or clip sits in a
+ * fixed column at the end. What was said leads, where and when under it, then its tags. What one does with it (make
+ * it a rule, quote it, mark it resolved) is a floating toolbar over the row's top right while the pointer is on it (or
+ * while it is the one picked, for touch). Resolved, it is one line, with the change that fixed it. Pressed, the
+ * timeline goes there.
  */
 function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const it = props.it;
@@ -199,9 +194,11 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
   const back = tries.filter((a) => a.outcome === 'rolled_back').length;
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   const picked = () => !!it.note && focused() === it.note.id;
+  const tools = () => hovered() === it.key || picked();
   const mine = it.kind !== 'judge' && !e?.gone && !!id;
   const media = !!e && !!(e.still || e.clip);
   const rule = e?.verdict === 'bad' && !e.guard;
+  const tagged = () => !!(verdict || scores().length || e?.guard || kept || back);
   const shape = cornersOf(props.index, props.count);
   if (!it.open)
     return (
@@ -237,7 +234,6 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
         ) : null}
       </View>
     );
-  const said = saidAt(e?.createdAt ?? it.note?.thread?.[0]?.at);
   const actions = [
     ...(rule
       ? [
@@ -265,65 +261,68 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
       : []),
     ...(mine ? [{ icon: 'check' as const, label: tr('comments.resolve'), onPress: () => void settleNote(id!, 'resolved'), testID: `resolve-${id}` }] : []),
   ];
-  const label = tr('comments.row', { kind: k.label, text: it.text });
   return (
     <View
-      class={`flex-row items-start gap-(--space-4) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pl-(--space-4) pr-(--space-3)`}
+      class={`relative flex-row items-start gap-(--space-1) ${shape} ${picked() ? 'bg-secondary-container' : 'bg-surface-container-highest'} py-(--space-3) pr-(--space-3)`}
+      onMouseEnter={() => hovered.set(it.key)}
+      onMouseLeave={() => hovered() === it.key && hovered.set(null)}
       testID={`comment-row-${it.key}`}
     >
-      <View class={`mt-(--space-1) h-8 w-8 items-center justify-center rounded-(--radius-full) ${BADGE[it.kind].box}`}>
-        <Icon name={k.icon} size={16} tone={BADGE[it.kind].ink} />
-      </View>
-      <View class="min-w-0 flex-1 gap-(--space-2)">
-        {/* what was said, and when it was said */}
-        <Press onPress={go} selected={picked()} class="flex-row items-start gap-(--space-3) pt-(--space-1)" accessibilityLabel={label}>
-          <Text class="min-w-0 flex-1 line-clamp-3 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
-            {it.text || when.join(' · ')}
-          </Text>
-          {said ? (
-            <Text class="shrink-0 tabular-nums text-(length:--type-body-small) leading-(--type-body-medium-line) text-muted-foreground">{said}</Text>
-          ) : null}
-        </Press>
-        {/* where and when in the video, beside the picture it was judged on */}
-        <View class="flex-row items-start gap-(--space-3)">
-          <Press onPress={go} class="min-w-0 flex-1" accessibilityLabel={label}>
-            <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
-          </Press>
-          {media ? <ExampleMedia e={e!} class="w-24" /> : null}
+      <Press
+        onPress={go}
+        selected={picked()}
+        class="min-w-0 flex-1 flex-row items-start gap-(--space-4) py-(--space-1) pl-(--space-4) pr-(--space-2)"
+        accessibilityLabel={tr('comments.row', { kind: k.label, text: it.text })}
+      >
+        <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${BADGE[it.kind].box}`}>
+          <Icon name={k.icon} size={16} tone={BADGE[it.kind].ink} />
         </View>
-        {/* its tags, and the row's buttons at the end of the line, whether there are tags or not */}
-        <If when={actions.length || verdict || scores().length || e?.guard || kept || back}>
-          <View class="flex-row items-center gap-(--space-3)">
-            <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-(--space-1)">
-              {verdict ? (
-                <Chip
-                  size="sm"
-                  label={verdict === 'good' ? tr('comments.kind.good') : tr('comments.kind.bad')}
-                  icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'}
-                  tone={verdict}
-                />
-              ) : null}
-              {scores().length ? (
-                <Chip
-                  size="sm"
-                  icon="star"
-                  label={scores()
-                    .map((x) => `${x.name} ${x.n}`)
-                    .join(' · ')}
-                  testID={`scores-${it.key}`}
-                />
-              ) : null}
-              {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
-              {kept ? (
-                <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept', { text: kept.message })} testID={`kept-${it.key}`} />
-              ) : back ? (
-                <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
-              ) : null}
-            </View>
-            {actions.length ? <ButtonGroup items={actions} testID={`comment-actions-${it.key}`} /> : null}
+        <View class="min-w-0 flex-1 gap-(--space-1)">
+          {/* what was said takes the whole width; under it, where and when and the tags */}
+          {it.text ? <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{it.text}</Text> : null}
+          <View class="min-w-0 gap-(--space-1)">
+            <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
+            <If when={tagged()}>
+              <View class="flex-row flex-wrap items-center gap-(--space-1)">
+                {verdict ? (
+                  <Chip
+                    size="sm"
+                    label={verdict === 'good' ? tr('comments.kind.good') : tr('comments.kind.bad')}
+                    icon={verdict === 'good' ? 'thumbs-up' : 'thumbs-down'}
+                    tone={verdict}
+                  />
+                ) : null}
+                {scores().length ? (
+                  <Chip
+                    size="sm"
+                    icon="star"
+                    label={scores()
+                      .map((x) => `${x.name} ${x.n}`)
+                      .join(' · ')}
+                    testID={`scores-${it.key}`}
+                  />
+                ) : null}
+                {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
+                {kept ? (
+                  <Chip size="sm" tone="raised" icon="clock" label={tr('comments.kept', { text: kept.message })} testID={`kept-${it.key}`} />
+                ) : back ? (
+                  <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
+                ) : null}
+              </View>
+            </If>
           </View>
-        </If>
-      </View>
+        </View>
+      </Press>
+      {/* a mark keeps the frame it was judged on, and a stretch its clip: one fixed column at the end, so the words of
+          every row start and end at the same edges */}
+      {media ? <ExampleMedia e={e!} class="mt-(--space-1) w-16" /> : null}
+      {/* what one does with it floats on the row's top edge, at the right, while the pointer is on it (or it is picked,
+          for touch): a toolbar mounted on the row, over the row above and the row's own top padding (36 px tall, 28 up), so it hides neither the words nor the picture */}
+      <If when={tools() && actions.length}>
+        <View class="absolute right-(--space-4)" style={{ top: -28 }}>
+          <FloatingToolbar items={actions} testID={`comment-actions-${it.key}`} />
+        </View>
+      </If>
     </View>
   );
 }
