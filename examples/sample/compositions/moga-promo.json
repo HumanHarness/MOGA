@@ -5,7 +5,15 @@
     "width": 1920,
     "height": 1080,
     "fps": 30,
-    "theme": "light"
+    "theme": "light",
+    "sounds": [
+      {
+        "src": "media/launch-sequence.mp3",
+        "at": 0,
+        "dur": 94.333,
+        "fadeOut": 2
+      }
+    ]
   },
   "scenes": [
     {
