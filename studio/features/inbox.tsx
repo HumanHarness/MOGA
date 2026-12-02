@@ -13,6 +13,7 @@ import type { Batch, Unit } from '../api';
 import {
   batches,
   focused,
+  ForFeedback,
   pendingLoaded,
   KIND_ICON,
   loadPending,
@@ -92,6 +93,7 @@ function Row(props: { from: string; to: string; title: string; u: Unit }) {
         {/* in the compare tab, a verdict on the element looked at goes on to the next one waiting */}
         <Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />
       </View>
+      <ForFeedback u={u} inset />
       <If when={on() && rejecting()}>
         <RejectCard from={props.from} to={props.to} u={u} />
       </If>

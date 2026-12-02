@@ -133,3 +133,12 @@ review.why_hint:
 review.why_hint_outside:
   en: 'What is wrong (optional). It is kept as a note the agent reads and redoes from'
   zh: '说说哪里不对（可不写）。写了会记成批注，Agent 读到后照着重改'
+review.for_feedback:
+  en: 'For “%{text}”'
+  zh: '针对「%{text}」'
+review.for_feedback_done:
+  en: 'Resolved “%{text}”'
+  zh: '已解决「%{text}」'
+review.toast_resolved:
+  en: 'Kept it. Resolved the feedback “%{text}”'
+  zh: '已同意，反馈「%{text}」标记为已解决'

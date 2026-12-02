@@ -225,6 +225,56 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
+/** What a verdict did to the feedback the change answered, for the result. */
+const feedbackOf = (fb: { resolved: string[]; reopened: string[]; waiting: string[] }) => ({
+  ...(fb.resolved.length ? { resolved: fb.resolved } : {}),
+  ...(fb.reopened.length ? { reopened: fb.reopened } : {}),
+  ...(fb.waiting.length ? { waiting: fb.waiting } : {}),
+});
+
+/** The heights a kept clip can have, and the default: short clips at 720p are light enough to keep with every case. */
+export const CLIP_HEIGHTS = [480, 720, 1080] as const;
+const clipHeight = (ctx: Context) => ctx.project.config.clipHeight ?? 720;
+/** The render scale that makes a target's clip the project's clip height (its shorter side, so a vertical video too). */
+function clipScale(ctx: Context, tg: Target) {
+  const m = ctx.project.compiled(tg).meta;
+  return Math.min(1, clipHeight(ctx) / Math.min(m.width, m.height));
+}
+/** Renders a stretch of a composition (or asset) as a short MP4 at the clip height, with a strip of frames if asked. */
+async function renderClip(ctx: Context, tg: Target, at: { from: number; to: number }, name: string, strip = 0) {
+  const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
+  return ctx.renderer.run(
+    ctx.renderer.previewE(tg, { range: rg, scale: clipScale(ctx, tg), strip, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name }),
+  );
+}
+
+/** Keeps how a fix looked: the stretch its elements are in, as the files hold them now (the change just kept). */
+function keepFixClip(ctx: Context, id: string, span: { composition: string; from: number; to: number }) {
+  const job = (async () => {
+    const lib = new Library(ctx.project);
+    const n = lib.example(id).attempts?.length ?? 0;
+    if (!n) return;
+    const r = await renderClip(ctx, { composition: span.composition }, span, `${id}-fix${n}`);
+    if (!r.video) return;
+    const clip = lib.fixClipPath(id, n);
+    fs.mkdirSync(path.dirname(clip), { recursive: true });
+    fs.copyFileSync(r.video, clip);
+    let now: Example;
+    try {
+      now = lib.example(id);
+    } catch {
+      return fs.rmSync(clip, { force: true });
+    }
+    const a = now.attempts?.[n - 1];
+    if (!a || a.outcome !== 'accepted') return fs.rmSync(clip, { force: true });
+    a.clip = rel(ctx, clip);
+    lib.save(now);
+    ctx.onChange?.({ op: 'review_change', input: { id, clip: true } });
+  })().catch((err) => console.error(`keeping the fix clip of ${id} failed: ${err instanceof Error ? err.message : err}`));
+  clipping.add(job);
+  void job.finally(() => clipping.delete(job));
+}
+
 /** Renders (or cuts, for a reference) the mark's stretch and keeps it next to the example; no-op for a single frame. */
 function keepClip(ctx: Context, e: Example) {
   const job = (async () => {
@@ -246,7 +296,7 @@ function keepClip(ctx: Context, e: Example) {
         '-i',
         referenceFile(ctx.project.dir, e.reference!),
         '-vf',
-        'scale=-2:540',
+        `scale=-2:${clipHeight(ctx)}`,
         '-c:v',
         'libx264',
         '-preset',
@@ -259,10 +309,7 @@ function keepClip(ctx: Context, e: Example) {
       if (p.status || !fs.existsSync(clip)) throw new Error('ffmpeg: ' + p.stderr.toString().trim());
     } else {
       const tg: Target = e.composition ? { composition: e.composition } : { asset: e.asset! };
-      const rg = MG.frameRange(ctx.project.compiled(tg), { from: at.from, to: at.to });
-      const r = await ctx.renderer.run(
-        ctx.renderer.previewE(tg, { range: rg, scale: 0.5, strip: 6, video: true, outDir: path.join(ctx.outDir, 'tmp', 'clips'), name: e.id }),
-      );
+      const r = await renderClip(ctx, tg, at, e.id, 6);
       if (!r.video) return;
       fs.copyFileSync(r.video, clip);
       if (r.strip) fs.copyFileSync(r.strip, (strip = lib.stripPath(e.id)));
@@ -1627,6 +1674,25 @@ export const OPERATIONS: Operation[] = [
       fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
       ctx.project.config.references = cfg.references;
       return r;
+    },
+  },
+  {
+    name: 'clip_height',
+    fr: 'FR1',
+    description:
+      'How tall the short clips kept with feedback are: a mark\'s stretch, and how a kept fix looked. height sets it (480, 720 or 1080; kept in moga.json "clipHeight"); without it, says what it is. Default 720.',
+    mutates: true,
+    input: { type: 'object', properties: { height: { enum: [...CLIP_HEIGHTS] } } },
+    positional: ['height'],
+    run: (ctx, i) => {
+      if (i.height === undefined) return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
+      const f = path.join(ctx.project.dir, 'moga.json');
+      const cfg = JSON.parse(fs.readFileSync(f, 'utf8'));
+      if (i.height === 720) delete cfg.clipHeight;
+      else cfg.clipHeight = i.height;
+      fs.writeFileSync(f, JSON.stringify(cfg, null, 2) + '\n');
+      ctx.project.config.clipHeight = cfg.clipHeight;
+      return { height: clipHeight(ctx), heights: CLIP_HEIGHTS };
     },
   },
   {
@@ -3275,7 +3341,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back. feedback (with rollback): why, as a bad note on each element, made before it is taken back so the note is about what the agent did; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) is resolved once every element answering it is kept, with this change recorded as its fix (attempts: the elements before and after, and a short clip). rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -3288,6 +3354,7 @@ export const OPERATIONS: Operation[] = [
         units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
+        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept fix with the feedback it resolves' },
       },
     },
     run: async (ctx, i) => {
@@ -3301,17 +3368,30 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
-        return { decision: 'accepted', units: ids };
+        // the feedback these elements answer is resolved once every element that answers it is kept
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
+        for (const id of fb.resolved) {
+          const a = new Library(ctx.project).example(id).attempts?.at(-1);
+          const span = a && review.spanOf(ctx.project, all.from, all.to, a.units.map((u) => u.id));
+          if (span && i.clip !== false) keepFixClip(ctx, id, span);
+        }
+        if (fb.resolved.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.resolved } });
+        return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
       const who = commitOf(ctx, 'review_change', i);
       const names = units.map(review.label).join('、');
       const message = i.message || (i.feedback ? `回滚 ${names}：${i.feedback}` : `回滚 ${names}`);
       return history.around(ctx.project, { ...who, message }, async () => {
-        // the note first, while the element is still what the agent made: it is a case of what the person did not want
+        // the note first, while the element is still what the agent made: it is a case of what the person did not want.
+        // An element made for a piece of feedback takes the reason back to that feedback (it opens again) instead
         const notes: Record<string, string> = {};
         if (i.feedback)
           for (const u of units) {
+            if (u.feedback?.length) {
+              notes[u.id] = u.feedback[0]!.id;
+              continue;
+            }
             if (!u.composition) continue;
             const note = (await OPS.add_note!.run(ctx, {
               composition: u.composition,
@@ -3328,7 +3408,8 @@ export const OPERATIONS: Operation[] = [
           }
         const done = review.rollback(ctx.project, all.from, all.to, ids);
         review.record(ctx.project, all.from, all.to, ids, 'rolled_back', notes);
-        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes };
+        const fb = review.settle(ctx.project, all.from, all.to, ids, 'rolled_back', i.feedback);
+        return { decision: 'rolled_back', units: ids, files: done.files, skipped: done.skipped, notes, ...feedbackOf(fb) };
       });
     },
   },
@@ -3408,7 +3489,16 @@ export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map(
 
 // every change can say why in one line, kept in the history
 for (const o of OPERATIONS)
-  if (o.mutates && !o.keepsHistory) o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+  if (o.mutates && !o.keepsHistory) {
+    o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
+    // and which feedback it answers: the person keeps the change, and that feedback is resolved with it as the fix
+    o.input.properties.feedback = {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change, that feedback is marked resolved with this change as its fix; when they take it back, it opens again.',
+    };
+  }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */
 function commitOf(ctx: Context, op: string, i: In) {
   const what = i.name ?? i.composition ?? i.asset ?? i.template ?? '';
@@ -3428,6 +3518,7 @@ function commitOf(ctx: Context, op: string, i: In) {
     },
     op,
     message: i.message || (op === 'restore' ? back() : [op, what].filter(Boolean).join(' ')),
+    ...(Array.isArray(i.feedback) && i.feedback.length ? { feedback: [...new Set(i.feedback as string[])] } : {}),
   };
 }
 
@@ -3443,6 +3534,19 @@ export const registry = {
     const i = structuredClone((input || {}) as In);
     if (!op.validate!(i)) throw new Error(`invalid input for ${name}: ${ajv.errorsText(op.validate!.errors)}`);
     const who = commitOf(ctx, name, i);
+    // the feedback a change says it answers must be there: an id made up would link the change to nothing
+    if (who.feedback) {
+      const lib = new Library(ctx.project);
+      const missing = who.feedback.filter((id) => {
+        try {
+          lib.example(id);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
+    }
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;

@@ -11,7 +11,7 @@ import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
-import { op, type Batch, type Changes, type Message, type Unit } from '../api';
+import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
   closeTab,
@@ -27,8 +27,11 @@ import {
   send,
   tabs,
   tell,
+  timeline,
   versions,
 } from '../store';
+import { seek } from './feedback';
+import { focused as noteFocused } from './timeline';
 import { t as tr } from 'nsh/i18n';
 
 // ---- what a change did, loaded once per from..to and again after every decision
@@ -205,8 +208,40 @@ async function after(from: string, to: string) {
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
-  await op('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await Promise.all([loadChanges(from, to), loadPending()]);
+  const r = await op<{ resolved?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
+  await Promise.all([loadChanges(from, to), loadPending(), ...(r.resolved?.length ? [refresh()] : [])]);
+  // keeping the change settled the feedback it was made for: say which
+  const done = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.resolved?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
+  if (done.length) tell(tr('review.toast_resolved', { text: done.map((f) => clip(f.text)).join(tr('common.list_sep')) }));
+}
+
+// ---- which feedback a change answers: the agent names it on the change, and keeping the change resolves it
+/** Feedback in a few words, for a chip. */
+export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
+/** Takes the timeline to a piece of feedback and lights its row. */
+export function showFeedback(f: FeedbackLink) {
+  const n = timeline()?.notes.find((x) => x.id === f.id);
+  if (n) seek(n.t);
+  noteFocused.set(f.id);
+}
+/** Under an element: the feedback its change was made for, 针对「…」, and 已解决「…」 once keeping it resolved that. */
+export function ForFeedback(props: { u: Unit; inset?: boolean }) {
+  return (
+    <If when={props.u.feedback?.length}>
+      <View class={`flex-row flex-wrap items-center gap-(--space-1) ${props.inset ? 'pl-(--space-8)' : ''}`} testID={`for-feedback-${props.u.id}`}>
+        {(props.u.feedback ?? []).map((f) => (
+          <Chip
+            size="sm"
+            icon={f.status === 'resolved' ? 'check' : 'message-square'}
+            tone={f.status === 'resolved' ? 'good' : 'neutral'}
+            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
+            onPress={() => showFeedback(f)}
+            testID={`for-${props.u.id}-${f.id}`}
+          />
+        ))}
+      </View>
+    </If>
+  );
 }
 export async function rollback(from: string, to: string, units: Unit[], feedback?: string) {
   const r = await op<{ notes: Record<string, string> }>('review_change', {
@@ -370,6 +405,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string }) {
         </Press>
         <Verdict from={props.from} to={props.to} u={u} title={props.title} />
       </View>
+      <ForFeedback u={u} inset />
     </View>
   );
 }

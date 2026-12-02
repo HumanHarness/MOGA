@@ -13,6 +13,7 @@ import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, quote, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
+import { clip } from './review';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
@@ -160,6 +161,10 @@ function Row(props: { it: Item; fps: number }) {
   const v = e?.verdict ?? it.note?.verdict;
   const verdict = v === it.kind ? undefined : v;
   const when = e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
+  // the changes agents made for it: the one kept is its fix, the ones taken back are tries
+  const tries = it.note?.attempts ?? [];
+  const fix = [...tries].reverse().find((a) => a.outcome === 'accepted');
+  const back = tries.filter((a) => a.outcome === 'rolled_back').length;
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
     <Press
@@ -183,7 +188,7 @@ function Row(props: { it: Item; fps: number }) {
             {it.text}
           </Text>
         ) : null}
-        <If when={verdict || scores().length || !it.open || e?.gone || e?.guard}>
+        <If when={verdict || scores().length || !it.open || e?.gone || e?.guard || tries.length}>
           <View class="flex-row flex-wrap items-center gap-(--space-1) pt-(--space-1)">
             {verdict ? (
               <Chip
@@ -198,7 +203,18 @@ function Row(props: { it: Item; fps: number }) {
             ))}
             {e?.guard ? <Chip size="sm" label={tr('comments.guarded', { rule: e.guard.rule })} icon="shield-check" /> : null}
             {e?.gone ? <Chip size="sm" label={tr('comments.gone')} icon="circle-exclamation-point" /> : null}
-            {!it.open && !e?.gone ? <Chip size="sm" label={tr('comments.resolved')} icon="check" /> : null}
+            {!it.open && !e?.gone && !fix ? <Chip size="sm" label={tr('comments.resolved')} icon="check" /> : null}
+            {fix ? (
+              <Chip
+                size="sm"
+                tone="good"
+                icon="check"
+                label={tr(back ? 'comments.fixed_after' : 'comments.fixed_by', { text: clip(fix.message, 24), n: back + 1 })}
+                testID={`fixed-${it.key}`}
+              />
+            ) : back ? (
+              <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
+            ) : null}
           </View>
         </If>
       </View>
