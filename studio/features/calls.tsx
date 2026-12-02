@@ -220,7 +220,16 @@ export function aboutOf(c: ToolCall): string {
       return join(str(i.query), str(i.kind) ? word(`call.kind.${str(i.kind)}`, str(i.kind)) : '', str(i.dir) || tr('call.computer'));
     case 'search':
     case 'browse':
-      return join(str(i.q), str(i.folder));
+      return join(
+        str(i.q),
+        [i.kind ?? []]
+          .flat()
+          .map((k) => word(`call.kind.${str(k)}`, str(k)))
+          .join(sep()),
+        str(i.composition),
+        str(i.folder),
+        str(i.tag) ? `#${str(i.tag)}` : '',
+      );
     case 'load_tools':
       return ids(i.names, 'name').join(sep());
     case 'lookup':
