@@ -34,6 +34,8 @@ import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, listModels, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { PERIODS, usageReport } from './usage.ts';
 import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
+import { logBundle, queryLog } from './log-store.ts';
+import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
 import type { Doc, Layer, Note } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -2585,6 +2587,49 @@ export const OPERATIONS: Operation[] = [
     run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
   },
   {
+    name: 'logs',
+    fr: 'FR11',
+    description:
+      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
+      },
+    },
+    positional: ['ref'],
+    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
+  },
+  {
+    name: 'export_logs',
+    fr: 'FR11',
+    description:
+      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
+    input: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
+        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
+        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
+        version: { type: 'string', description: "The app's version, as the app knows it" },
+        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
+      },
+    },
+    positional: ['ref'],
+    run: (ctx, i) => {
+      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
+      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
+      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
+      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
+    },
+  },
+  {
     name: 'list_prices',
     fr: 'FR10',
     description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
@@ -3631,7 +3676,7 @@ export const OPERATIONS: Operation[] = [
 ];
 
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
-export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder']);
+export const ANY_PROJECT = new Set(['list_projects', 'open_project', 'new_project', 'indexed_folders', 'index_folder', 'logs', 'export_logs']);
 
 export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map((o) => [o.name, o]));
 
@@ -3676,7 +3721,32 @@ for (const o of OPERATIONS) o.validate = ajv.compile(o.input);
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
-  async run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+  /** Runs an operation as one step of the log (FR11): which surface it came through, the turn it works for, how long
+   * it took, and on failure the error with a reference the person sees (error.ref). */
+  run(name: string, input: unknown, ctx: Context): Promise<unknown> {
+    const parent = currentScope().call;
+    const scope = {
+      call: newCallId(),
+      ...(parent ? { parent } : {}),
+      ...(ctx.surface ? { surface: ctx.surface } : {}),
+      ...(ctx.by ? { chat: ctx.by.chat, turn: ctx.by.message } : {}),
+      ...(ctx.client ? { client: ctx.client } : {}),
+    };
+    return withScope(scope, async () => {
+      const t0 = performance.now();
+      const mutates = !!OPS[name]?.mutates;
+      try {
+        const r = await registry.runOp(name, input, ctx);
+        // a change is a step a person would look for; a read is kept only in memory, for an export
+        log(mutates ? 'info' : 'debug', `op.${name}`, { ok: true, ms: Math.round(performance.now() - t0), ...(mutates ? { data: { input } } : {}) });
+        return r;
+      } catch (e) {
+        logError(`op.${name}`, e, { ms: Math.round(performance.now() - t0), data: { input } });
+        throw e;
+      }
+    });
+  },
+  async runOp(name: string, input: unknown, ctx: Context): Promise<unknown> {
     const op = OPS[name];
     if (!op) throw new Error(`unknown operation "${name}". Run "moga help" to list them.`);
     const i = structuredClone((input || {}) as In);
