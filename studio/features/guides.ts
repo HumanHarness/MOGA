@@ -50,7 +50,7 @@ const firstFree = (base: string) => {
   const names = new Set((info()?.compositions ?? []).map((c) => c.name));
   for (let i = 1; ; i++) if (!names.has(`${base}-${i}`)) return `${base}-${i}`;
 };
-const kept = perScope(() => ({ made: '', film: '' }));
+const kept = perScope(() => ({ made: '', film: '', said: 0 }));
 /** The film that was open when the guide began: the tasks that need one with something in it go back to it. */
 export const remember = () => {
   const ours = (n: string) => n.startsWith('my-first-');
@@ -186,8 +186,15 @@ export const ONBOARDING: { title: string; tasks: Task[] } = {
         { do: 'drag', on: 'stage-frame', via: 'inspector', from: [0.3, 0.3], to: [0.7, 0.72], say: () => tr('guide.feedback.say2') },
         { do: 'wait', target: 'feedback-card', until: () => selection()?.scope === 'frame', say: () => tr('guide.feedback.say3') },
         { do: 'press', target: 'card-bad', say: () => tr('guide.feedback.say4') },
-        { do: 'type', target: 'feedback-draft', text: () => tr('guide.feedback.text5'), say: () => tr('guide.feedback.say6') },
+        {
+          do: 'type',
+          target: 'feedback-draft',
+          text: () => ((kept().said = said()), tr('guide.feedback.text5')),
+          say: () => tr('guide.feedback.say6'),
+        },
         { do: 'press', target: 'feedback-submit', say: () => tr('guide.feedback.say7') },
+        // the save lands a moment later: the person's turn counts from after it, or the demo's own would end that turn
+        { do: 'wait', target: 'stage-frame', until: () => said() > kept().said, say: () => tr('guide.feedback.say7') },
       ],
       yours: { say: () => tr('guide.feedback.say8'), target: 'stage-frame', done: said },
     },
