@@ -420,15 +420,16 @@ type Theme = 'light' | 'dark';
 
     // a scene with a code layer is hidden without taking it out of layout: a browser stops drawing a page in a frame
     // that is taken out (display: none) and shows it blank for a while when it comes back
-    function hideScene(se: HTMLDivElement) {
-      if (se.querySelector('.layer.code')) se.style.visibility = 'hidden';
+    const coded = new Set(C.scenes.filter((s) => s.layers.some((l) => l.type === 'code')).map((s) => s.id));
+    function hideScene(id: string, se: HTMLDivElement) {
+      if (coded.has(id)) se.style.visibility = 'hidden';
       else se.style.display = 'none';
     }
 
     function paint(t: number) {
       const live = scenesAt(C, t);
       const ids = new Set(live.map((x) => x.scene.id));
-      for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(se);
+      for (const [id, se] of sceneEls) if (!ids.has(id)) hideScene(id, se);
       live.forEach(({ scene, lt, pin, inType, pout, outType }) => {
         const se = sceneEls.get(scene.id)!;
         se.style.display = '';
