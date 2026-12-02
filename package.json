@@ -37,7 +37,7 @@
     "diag": "node scripts/diag.ts",
     "test:render": "node --test test/render.test.ts test/code.test.ts test/references.test.ts test/playback.test.ts test/stage-load.test.ts test/web-ime.test.ts test/component-render.test.ts",
     "test:ui": "pnpm build && node --test --test-concurrency=1 test/studio.test.ts",
-    "scene-ci": "node cli/moga.ts ci --project examples/tobs",
+    "scene-ci": "node cli/moga.ts ci --project examples/tobs && node cli/moga.ts ci --project examples/components",
     "check:fast": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test",
     "check": "pnpm check:fast && pnpm test:render && pnpm scene-ci && pnpm test:ui"
   },

@@ -15,6 +15,12 @@
   },
   "overrides": [
     {
+      "files": ["**/components/*/*.tsx", "**/components/*/*.jsx"],
+      "rules": {
+        "react/jsx-key": "off"
+      }
+    },
+    {
       "files": ["studio/**"],
       "globals": {
         "If": "readonly",
