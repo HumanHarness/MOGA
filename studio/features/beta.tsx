@@ -18,6 +18,7 @@ import { LogoMark } from '../ui/logo';
 import { op, server, WEB } from '../api';
 import { uiLocale } from '../store';
 import { VERSION } from './changelog';
+import { engineProblem, engineState, ensureEngine } from './engine';
 
 export type BetaStatus = {
   unlocked: boolean;
@@ -45,7 +46,9 @@ export const loadBeta = () =>
     () => (reachable.set(false), null),
   );
 // checked once on launch: unlocking is once, so there is nothing to check again
+// the released app carries MOGA and starts it when nothing answers (./engine.ts); the lock asks again as it comes up
 const first = Promise.all([forced, loadBeta()]);
+void ensureEngine().then((up) => void (up && !beta() && loadBeta()));
 
 /** The lock shows in a build that asks until MOGA says this computer holds a valid pass: no answer locks too. */
 export const locked = () => betaBuild() && !beta()?.unlocked;
@@ -487,9 +490,26 @@ async function copyCommand() {
 }
 const openLink = (url: string) => void openUrl(url).catch(() => {});
 
+/** The app's own MOGA is being unpacked or started: a moment, the first time a little longer. */
+const engineBusy = () => engineState() === 'unpacking' || engineState() === 'starting';
+
+function StartingMoga() {
+  return (
+    <View class="flex-row items-center gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)" testID="beta-engine-starting">
+      <Icon name="refresh-cw" size={16} tone="muted-foreground" />
+      <Text class={`${BODY} flex-1 text-foreground`}>{engineState() === 'unpacking' ? tr('beta.engine_unpacking') : tr('beta.engine_starting')}</Text>
+    </View>
+  );
+}
+
 function StartMoga() {
   return (
     <View class="gap-(--space-5)" testID="beta-start-moga">
+      <If when={engineState() === 'failed'}>
+        <View class="rounded-(--radius) bg-bad px-(--space-4) py-(--space-3)" testID="beta-engine-failed">
+          <Text class={`${BODY} text-bad-foreground`}>{tr('beta.engine_failed', { why: engineProblem() })}</Text>
+        </View>
+      </If>
       <View class="gap-(--space-3) rounded-(--radius-xl) bg-surface-container p-(--space-5)">
         <Text class={`${BODY} text-foreground`}>{tr('beta.start_step')}</Text>
         <View class="flex-row items-center gap-(--space-3) rounded-(--radius) bg-surface-container-highest px-(--space-4) py-(--space-3)">
@@ -535,14 +555,38 @@ export function BetaLock() {
               </View>
               <View class="flex-1 gap-(--space-1)">
                 <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold text-foreground">
-                  {starting() ? tr('beta.start_title') : mode() === 'code' ? tr('beta.title') : tr('beta.apply_title')}
+                  {engineBusy() && starting()
+                    ? tr('beta.engine_title')
+                    : starting()
+                      ? tr('beta.start_title')
+                      : mode() === 'code'
+                        ? tr('beta.title')
+                        : tr('beta.apply_title')}
                 </Text>
                 <Text class={`${BODY} text-muted-foreground`}>
-                  {starting() ? tr('beta.start_body') : mode() === 'code' ? tr('beta.body') : tr('beta.apply_body')}
+                  {engineBusy() && starting()
+                    ? tr('beta.engine_body')
+                    : starting()
+                      ? tr('beta.start_body')
+                      : mode() === 'code'
+                        ? tr('beta.body')
+                        : tr('beta.apply_body')}
                 </Text>
               </View>
             </View>
-            {starting() ? <StartMoga /> : !beta() ? null : mode() === 'code' ? <CodeForm /> : mode() === 'apply' ? <ApplyForm /> : <Sent />}
+            {starting() ? (
+              engineBusy() ? (
+                <StartingMoga />
+              ) : (
+                <StartMoga />
+              )
+            ) : !beta() ? null : mode() === 'code' ? (
+              <CodeForm />
+            ) : mode() === 'apply' ? (
+              <ApplyForm />
+            ) : (
+              <Sent />
+            )}
           </View>
         </Scroll>
       </View>
