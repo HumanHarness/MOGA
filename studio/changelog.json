@@ -26,14 +26,19 @@
           "ja": "起動ごとのスタート画面：作りたいものを伝えて Agent を選べば、プロジェクトを始めます。サンプルプロジェクトとはじめてガイドを開くこともでき、ライト・ダーク・システムと 3 つのレイアウトから選べます。"
         },
         {
-          "zh": "界面支持中文、英文和日文：默认跟随系统，也可以在 设置 › 通用 › 语言 里切换。",
-          "en": "The Studio speaks English, Chinese and Japanese: it follows your system, or pick one in Settings › General › Language.",
-          "ja": "Studio は英語・中国語・日本語に対応：システムの言語に従い、「設定 › 一般 › 表示言語」で選ぶこともできます。"
+          "zh": "界面支持九种语言：简体中文、繁体中文、英文、日文、韩文、西班牙文、德文、法文和葡萄牙文；默认跟随系统，也可以在 设置 › 通用 › 语言 里切换。",
+          "en": "The Studio speaks nine languages: English, Simplified and Traditional Chinese, Japanese, Korean, Spanish, German, French and Portuguese. It follows your system, or pick one in Settings › General › Language.",
+          "ja": "画面は 9 言語に対応：英語、簡体字・繁体字中国語、日本語、韓国語、スペイン語、ドイツ語、フランス語、ポルトガル語。システムに合わせるか、設定 › 一般 › 言語 で選べます。"
         },
         {
           "zh": "桌面 Studio：预览、时间线、素材库和对话都是面板，可以拖成标签或上下左右分屏；在时间线上拖动就能逐帧看。",
           "en": "The desktop Studio: preview, timeline, library and conversation are panels you drag into tabs or splits. Drag on the ruler to scrub frame by frame.",
           "ja": "デスクトップ版 Studio：プレビュー、タイムライン、ライブラリ、チャットはパネルとして、タブや分割にドラッグできます。ルーラー上をドラッグするとフレーム単位でスクラブできます。"
+        },
+        {
+          "zh": "每个工程是一个单独的窗口；任何面板都能弹出成自己的窗口，用完再停靠回来。",
+          "en": "Every project is a window of its own, and any panel pops out into its own window and docks back.",
+          "ja": "プロジェクトごとに 1 つのウィンドウ。どのパネルも別ウィンドウに切り出して、また戻せます。"
         },
         {
           "zh": "反馈是一份记录：在预览上圈出区域、在时间线上选一段，标记好或不好，按维度打分，常用的评语一点就用；不好的例子会变成回归检查。",
@@ -56,9 +61,14 @@
           "ja": "参考動画とフレーム単位で比較：区間を選ぶと、自分の動画との差を MOGA が数値で示します（どれだけ遅いか、どこでぼかすべきか）。"
         },
         {
-          "zh": "镜头和景深：镜头平移、推近，按距离虚化；模糊、光圈和墨水转场；逐字出现的标题和打字效果。",
-          "en": "Camera and depth: pan and push in, blur by distance; blur, iris and ink transitions; headlines that enter letter by letter, and typed text.",
-          "ja": "カメラと奥行き：パンとプッシュイン、距離によるぼかし。ブラー、アイリス、インクのトランジション。1 文字ずつ現れる見出しとタイプ入力のテキスト。"
+          "zh": "镜头和景深：镜头平移、推近，按距离虚化，运动模糊；模糊、光圈和墨水转场；逐字出现的标题和打字效果。",
+          "en": "Camera and depth: pan and push in, blur by distance, motion blur; blur, iris and ink transitions; headlines that enter letter by letter, and typed text.",
+          "ja": "カメラと奥行き：パンとプッシュイン、距離によるぼかし、モーションブラー。ブラー、アイリス、インクのトランジション。1 文字ずつ現れる見出しとタイプ入力のテキスト。"
+        },
+        {
+          "zh": "代码图层：关键帧做不到的（three.js 3D、着色器、粒子、GSAP、Lottie、CSS 动画），让 Agent 写成网页放进视频，导出仍然逐帧精确。",
+          "en": "Code layers: what keyframes can't say (three.js 3D, shaders, particles, GSAP, Lottie, CSS animations), the agent writes as a page inside the video, still frame-exact when it exports.",
+          "ja": "コードレイヤー：キーフレームでは表せないもの（three.js の 3D、シェーダー、パーティクル、GSAP、Lottie、CSS アニメーション）を Agent がページとして動画に入れ、書き出しもフレーム単位で正確です。"
         },
         {
           "zh": "真实素材和声音：视频图层、配乐和音效，在电脑上找素材导入，让 Agent 给视频配上音乐。",
@@ -71,14 +81,19 @@
           "ja": "ライブラリにコードベースと Web サイト：フォルダをリンクし、リポジトリをクローンし、サイトをキャプチャして、チャットで @ できます。サイトの色はライト・ダーク両方のプロジェクトトークンになります。"
         },
         {
+          "zh": "网站宣传片：@ 一个网站，让 Agent 用它自己的版块、文字和字体，一个连续运镜拍成一支宣传片。",
+          "en": "Site promos: @ a website and the agent films it from its own sections, words and fonts, in one travelling camera move.",
+          "ja": "サイトのプロモーション：Web サイトを @ すると、Agent がそのサイト自身のセクション、文字、フォントから、ひと続きのカメラワークで動画にします。"
+        },
+        {
           "zh": "逐个元素审阅 Agent 的改动，看改动前后，一部分留下一部分撤回。",
           "en": "Review an agent's change element by element, see it before and after, and keep or take back each part.",
           "ja": "Agent の変更を要素ごとにレビューし、前後を見比べ、部分ごとに残すか取り消すかを選べます。"
         },
         {
-          "zh": "样例工程（MOGA 自己的宣传片）和新手引导：指针先在真的界面上做一遍，再你自己来。",
-          "en": "A sample project (MOGA's own promo) and an onboarding where a pointer does each task on the real Studio before you do.",
-          "ja": "サンプルプロジェクト（MOGA 自身の紹介動画）と、ポインターが本物の Studio で各タスクを先に操作してみせるはじめてガイド。"
+          "zh": "样例工程（MOGA 自己的宣传片，60 fps，中文和英文各一份）和新手引导：指针先在真的界面上做一遍，再你自己来。",
+          "en": "A sample project (MOGA's own promo, at 60 fps, in English and in Chinese) and an onboarding where a pointer does each task on the real Studio before you do.",
+          "ja": "サンプルプロジェクト（MOGA 自身の 60 fps のプロモーション動画、英語版と中国語版）と、ポインターが実際の Studio で先にやって見せるはじめてガイド。"
         },
         {
           "zh": "多语言视频：只翻译文字就能出另一种语言，一次导出所有语言，并检查每种语言放不放得下。",
@@ -104,6 +119,26 @@
           "zh": "素材库里的图片和声音可以直接打开、播放；弹簧动效可以按手感写（回弹多少、多长时间）。",
           "en": "Pictures and sounds open and play in the library, and springs can be set by feel: how much bounce, how long.",
           "ja": "画像や音はライブラリで開いて再生でき、スプリングは感覚で設定できます：どれだけ弾むか、どれくらいの長さか。"
+        },
+        {
+          "zh": "导出完成、或者 Agent 需要你的时候，发系统通知；设置 › 通知 里每一种都能单独开关。",
+          "en": "System notifications when an export ends or the agent needs you, with a switch for each kind in Settings › Notifications.",
+          "ja": "書き出しが終わったときや Agent があなたを必要とするときにシステム通知。設定 › 通知 で種類ごとにオン・オフできます。"
+        },
+        {
+          "zh": "每一步都记在日志里：出错时给一个错误编号，设置 › 诊断 里可以打包日志一起反馈。",
+          "en": "Every step is logged: an error comes with a reference, and Settings › Diagnostics packs the log for a bug report.",
+          "ja": "すべての操作をログに記録：エラーには参照番号が付き、設定 › 診断 からログをまとめて報告できます。"
+        },
+        {
+          "zh": "公测期间用邀请码解锁桌面版和网页版；没有邀请码，可以在锁屏上加入候补名单。",
+          "en": "During the beta, the desktop and web versions unlock with an invite code; without one, join the waitlist from the lock screen.",
+          "ja": "ベータ期間中、デスクトップ版と Web 版は招待コードで解除します。コードがなければロック画面からウェイトリストに登録できます。"
+        },
+        {
+          "zh": "第一次打开时问一次要不要发送匿名使用统计，只发一份固定的事件清单。设置里有 MOGA 的社区：X、Discord、B 站和 QQ 群。",
+          "en": "On first launch MOGA asks once whether to send anonymous usage analytics, a fixed list of events. Settings links MOGA's community: X, Discord, Bilibili and a QQ group.",
+          "ja": "初回起動時に匿名の利用統計を送るかを一度だけ尋ねます（決まったイベントのみ）。設定から MOGA のコミュニティ（X、Discord、Bilibili、QQ グループ）へ。"
         }
       ]
     }
