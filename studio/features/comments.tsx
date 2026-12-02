@@ -249,16 +249,17 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
           },
         ]
       : []),
-    ...(e
+    // every row can be quoted into the message being written: a mark as itself, a comment or a finding as its note
+    ...(e || (it.note && timeline()?.composition)
       ? [
           {
             icon: 'quote' as const,
             label: tr('chat.quote'),
             onPress: () => {
-              quote({ kind: 'example', id: e.id });
+              quote(e ? { kind: 'example', id: e.id } : { kind: 'note', composition: timeline()!.composition!, id: it.note!.id });
               tell(tr('comments.quoted'));
             },
-            testID: `cite-${e.id}`,
+            testID: `cite-${id}`,
           },
         ]
       : []),
@@ -284,7 +285,7 @@ function Row(props: { it: Item; fps: number; index: number; count: number }) {
           ) : null}
         </Press>
         {/* where and when in the video, beside the picture it was judged on */}
-        <View class="flex-row items-center gap-(--space-3)">
+        <View class="flex-row items-start gap-(--space-3)">
           <Press onPress={go} class="min-w-0 flex-1" accessibilityLabel={label}>
             <Text class="truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{when.join(' · ')}</Text>
           </Press>
