@@ -114,6 +114,7 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     url: 'https://tobs.dev/',
     title: 'Tobs',
     shots: { light: path.join(dir, 'light.png'), dark: path.join(dir, 'dark.png') },
+    sections: [{ shot: path.join(dir, 'section-1.png'), heading: '持久身份', text: '每个 Bot 有自己的名字', y: 900, w: 1440, h: 600 }],
     style: {
       description: '',
       colors: [{ color: 'rgb(246, 231, 193)', share: 1, as: 'background' }],
@@ -139,7 +140,10 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
     refs: [{ kind: 'site', id: 'tobs-dev' }],
   });
   assert.match(words, /<mention kind="site" name="tobs-dev" url="https:\/\/tobs.dev\/" title="Tobs">/);
-  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png"\/>/);
+  assert.match(words, /<picture theme="light" path="[^"]+sites\/tobs-dev\/light.png" src="\/sites\/tobs-dev\/light.png" w="1440" h="900"\/>/);
+  assert.match(words, /<section src="\/sites\/tobs-dev\/section-1.png" y="900" w="1440" h="600" heading="持久身份">每个 Bot 有自己的名字<\/section>/);
+  // a site @-mentioned with no skill asks for its promo
+  assert.match(words, /^<skill name="site-promo">/);
   assert.match(words, /background rgb\(246, 231, 193\) 100%/);
   assert.match(words, /\{site\.tobs-dev\.accent\} #3b5bdb \/ dark #8c9eff/);
   // its colours are tokens of the project, light and dark; a { light, dark } object is caught, not dropped silently
@@ -148,6 +152,31 @@ test('a website kept for its look: named by its host, listed, @-mentioned with i
   assert.deepEqual([accent.value, accent.dark], ['#3b5bdb', '#8c9eff']);
   assert.ok(!tok.some((t: { ref: string }) => t.ref === '{site.tobs-dev.px}'));
   assert.match(words, /Fusion Pixel 80%/);
+  // with the page's own elements kept, the film is built from them: the pictures are only to look at
+  saveSite(ctx.project.dir, 'tobs-dev', {
+    url: 'https://tobs.dev/',
+    title: 'Tobs',
+    shots: { light: path.join(dir, 'light.png') },
+    parts: [
+      {
+        heading: 'Tobs',
+        text: '一支 Bot 团队',
+        x: 24,
+        y: 97,
+        w: 1392,
+        h: 493,
+        html: '/sites/tobs-dev/html/part-1.html',
+        elements: [{ kind: 'button', text: '复制提示词安装桌面端', x: 536, y: 268, w: 320, h: 75, html: '/sites/tobs-dev/html/part-1-1.html' }],
+      },
+    ],
+    fonts: '/sites/tobs-dev/fonts.css',
+    style: { description: '', colors: [], vars: {}, fonts: [{ family: 'Fusion Pixel', share: 1 }], radii: [], headings: [], buttons: [] },
+  });
+  const live = ctx.chats.compose(ctx.chats.create('deepseek'), { id: 'm4', role: 'user', text: '宣传片', at: '', refs: [{ kind: 'site', id: 'tobs-dev' }] });
+  assert.match(live, /<picture theme="light" path="[^"]+light.png" w="1440" h="900"\/>/);
+  assert.match(live, /<part html="\/sites\/tobs-dev\/html\/part-1.html" w="1392" h="493" heading="Tobs">一支 Bot 团队/);
+  assert.match(live, /<element kind="button" html="\/sites\/tobs-dev\/html\/part-1-1.html" x="536" y="268" w="320" h="75">复制提示词安装桌面端<\/element>/);
+  assert.match(live, /<fonts loaded="true">Fusion Pixel 100%/);
   await run('delete_site', { name: 'tobs-dev' });
   assert.ok(!fs.existsSync(dir));
 });

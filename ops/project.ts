@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
-import { sitesTokens } from './sites.ts';
+import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, type Taste } from './taste.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
@@ -227,7 +227,17 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withPrecomps(this.localize(this.withTaste({ ...doc, assets: { ...assets, ...doc.assets } }), lang), assets, lang, self);
+    return this.withPrecomps(
+      this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
+      assets,
+      lang,
+      self,
+    );
+  }
+  // the kept sites' own fonts, so a text layer can name one and an html layer draws in it
+  private withFonts(meta: Doc['meta']): Doc['meta'] {
+    const fonts = listSites(this.dir).flatMap((s) => (s.fonts ? [s.fonts] : []));
+    return fonts.length ? { ...meta, fonts } : meta;
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
