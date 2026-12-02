@@ -6,8 +6,10 @@
 // - At start and every few hours: a quiet check. Nothing shows when it is up to date, offline or the version was
 //   skipped; once the person chose automatic updates, it installs as the app quits.
 // - 检查更新… in the app menu (macOS) and in Settings: a check the person asked for, which reports every outcome.
+// The menu bar is macOS's only: on Windows a set menu becomes a bar under each window's title bar, so the Studio sets
+// none there, and New Window (Ctrl+Shift+N, the palette), the edit keys and Settings' check do what its items did.
 // A development run (`nsh run`) and the web target never update; shellInfo() then has no version.
-import { effect, locale, signal, Text, View } from 'nsh';
+import { effect, locale, platform, signal, Text, View } from 'nsh';
 import { Menu } from 'nsh/desktop';
 import { promptForUpdate, shellInfo } from 'nsh/updater';
 import { Button } from '../ui/button';
@@ -74,8 +76,8 @@ function setMenu() {
 /** Called once from the app: the menu item, then a quiet check now and every few hours. */
 export function watchForUpdates() {
   if (!installed()) return;
-  // the menu is native: set it again when the language changes
-  effect(() => setMenu());
+  // the menu is native: set it again when the language changes (macOS only, see above)
+  if (platform.os === 'macos') effect(() => setMenu());
   const quiet = () => void promptForUpdate({ quiet: true, locale: locale() });
   quiet();
   setInterval(quiet, EVERY);
