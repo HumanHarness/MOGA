@@ -180,7 +180,7 @@ test('a clip is ready to play and show before any still is made, and the async i
   try {
     const index = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&index`).then((r) => r.json());
     // the index comes from the clip's packets: not one still is made for it
-    const stills = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage')).filter((d) => d.startsWith('long.mp4-'));
+    const stills = () => fs.readdirSync(path.join(ctx.project.dir, 'out/footage')).filter((d) => d.startsWith('long.mp4-') && !d.endsWith('.json'));
     assert.deepEqual(stills(), []);
     // a frame in the middle is made with the stretch around it, not the whole clip
     const still = await fetch(`${at}/footage?src=media%2Flong.mp4&fps=30&n=200`);

@@ -42,6 +42,8 @@ export class Footage {
   private config: VideoDecoderConfig;
   private ahead: number;
   closed = false;
+  /** Hears each frame the decoder puts out (a paused stage paints again when the frame it waits for is there). */
+  onFrame?: () => void;
 
   /**
    * The clip, or null where the page cannot decode it in hardware (another codec, no WebCodecs, or only a software
@@ -147,6 +149,7 @@ export class Footage {
         this.frames.get(p)?.close();
         this.frames.set(p, f);
         this.pump();
+        this.onFrame?.();
       },
       error: () => {
         if (gen === this.gen) this.dec = null;
