@@ -3,6 +3,8 @@
 // tool source: the MCP server on the desktop, the registry itself in the web version.
 import type { ToolCall, TurnEvent, TurnInput, TurnResult } from './turn.ts';
 import { fromCompletion } from '../ops/usage.ts';
+import { LOAD, toolset } from './toolset.ts';
+import { compactResult } from './results.ts';
 
 export type Tool = { name: string; description?: string; inputSchema: unknown };
 export type Tools = { list(): Promise<Tool[]>; call(name: string, input: unknown): Promise<{ ok: boolean; text: string }>; close(): void };
@@ -35,8 +37,8 @@ async function post(send: () => Promise<Response>, signal?: AbortSignal): Promis
 
 export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: TurnEvent) => void): Promise<TurnResult> {
   try {
-    const list = await tools.list();
-    const fns = list.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
+    // the operations editing needs, the rest one line each until the model loads them (toolset.ts)
+    const set = toolset(await tools.list(), i.prompt);
     const messages: Msg[] = [
       { role: 'system', content: i.system },
       { role: 'user', content: i.prompt },
@@ -55,7 +57,7 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
               'x-opencode-session': `moga-chat-${i.conversation}`,
               ...api.headers,
             },
-            body: JSON.stringify({ model: api.model, messages, tools: fns, tool_choice: 'auto' }),
+            body: JSON.stringify({ model: api.model, messages, tools: set.functions(), tool_choice: 'auto' }),
             signal: i.signal,
           }),
         i.signal,
@@ -85,11 +87,24 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         } catch {
           // the model sent broken arguments: the tool reports it
         }
-        const r = await tools.call(tc.function.name, input).catch((e: Error) => ({ ok: false, text: e.message }));
-        const call = { name: tc.function.name, input, ok: r.ok };
+        const name = String(tc.function.name);
+        if (name === LOAD) {
+          const names = Array.isArray(rec(input).names) ? (rec(input).names as unknown[]).map(String) : [];
+          const r = set.load(names);
+          messages.push({
+            role: 'tool',
+            tool_call_id: tc.id,
+            content: `loaded: ${r.loaded.join(', ') || '(already loaded)'}${r.unknown.length ? `; no such operation: ${r.unknown.join(', ')}` : ''}`,
+          });
+          continue;
+        }
+        // an operation called before it was loaded runs, and is sent from the next step on
+        if (set.has(name)) set.load([name]);
+        const r = await tools.call(name, input).catch((e: Error) => ({ ok: false, text: e.message }));
+        const call = { name, input, ok: r.ok };
         calls.push(call);
         on({ kind: 'tool', call });
-        messages.push({ role: 'tool', tool_call_id: tc.id, content: r.text.slice(0, 20000) || '(no output)' });
+        messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
       }
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model };

@@ -1,12 +1,13 @@
 // MOGA stage runtime: builds DOM from a compiled doc and paints any time t on demand.
 // Protocol (shared with the promo render.cjs and the m3e-kit): window.ready, window.TOTAL, window.renderFrame(t).
 // Frame-exact: window.FRAMES and window.renderFrameIndex(n).
-// Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit.
+// Component layers are m3e-kit custom elements (<m3e-button>…), loaded by stage.html from vendor/m3e-kit, or the
+// project's own (doc.components: a module whose default export is the element class, defined here before the build).
 // Extras: window.MOGA.load(doc, tokens), .setTheme(). Render-level lint lives in inspect.ts, injected only by checks.
 // Loaded as a module; the stage server strips the types (see protocol.ts for the window contract).
 import { compile, layerProps, scenesAt, duration, clamp, resolve, unitDelays, MOTION_DEFAULTS, typeTimes, TYPE_FADE_FRAMES, nestedTime } from '../core/core.ts';
 import type { CompiledScene } from '../core/types.ts';
-import type { Compiled, CompiledLayer, Doc, TokenTree } from '../core/types.ts';
+import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
@@ -20,7 +21,8 @@ const SVG = 'http://www.w3.org/2000/svg';
  */
 const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
 const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
-type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still; _code?: CodeFrame };
+type Element_ = HTMLElement & { renderAt?: (t: number, props?: Record<string, unknown>, ctx?: Record<string, unknown>) => void };
+type LayerEl = HTMLDivElement & { _c?: Element_; _v?: View; _still?: Still; _code?: CodeFrame };
 /** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
 type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
@@ -93,6 +95,70 @@ type Theme = 'light' | 'dark';
     flex: "'Google Sans Flex Variable', 'Noto Sans SC', sans-serif",
   };
 
+  // The project's own components (doc.components): each version of a module is imported once and defined under its
+  // tag (a later version of it, edited while the page is open, under <tag>-v<version>: a name cannot be defined twice).
+  // `own` holds what the loaded document uses: the element name to create and each prop's type and default.
+  type Own = { name: string; props: StageComponent['props']; defaults: Record<string, unknown> };
+  const defined = new Map<string, Promise<string | null>>();
+  const own = new Map<string, Own>();
+  const failed = new Set<string>();
+  // a component's script error fails it loudly (a page error, which lint reports as runtime/error) without stopping the frame
+  function componentError(tag: string, e: unknown) {
+    const msg = `<${tag}>: ${(e as Error)?.message ?? e}`;
+    if (failed.has(msg)) return;
+    failed.add(msg);
+    setTimeout(() => {
+      throw new Error(msg);
+    });
+  }
+  function define(tag: string, c: StageComponent): Promise<string | null> {
+    const key = tag + '@' + c.v;
+    if (!defined.has(key))
+      defined.set(
+        key,
+        (async () => {
+          const url = URL.createObjectURL(new Blob([c.code], { type: 'text/javascript' }));
+          try {
+            const m = await import(/* @vite-ignore */ url);
+            if (typeof m.default !== 'function') throw new Error('component.js must export default its element class');
+            const name = customElements.get(tag) ? `${tag}-v${c.v}` : tag;
+            customElements.define(name, m.default);
+            return name;
+          } catch (e) {
+            componentError(tag, e);
+            return null;
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        })(),
+      );
+    return defined.get(key)!;
+  }
+  async function loadComponents(C: Compiled) {
+    own.clear();
+    const used = new Set(
+      [C, ...Object.values(C.nested || {})].flatMap((c) =>
+        c.scenes.flatMap((s) => s.layers.filter((l) => l.type === 'component').map((l) => String(l.props.tag))),
+      ),
+    );
+    await Promise.all(
+      Object.entries(C.doc.components || {})
+        .filter(([tag]) => used.has(tag))
+        .map(async ([tag, c]) => {
+          const name = await define(tag, c);
+          const defaults = Object.fromEntries(Object.entries(c.props).map(([k, p]) => [k, p.default]));
+          if (name) own.set(tag, { name, props: c.props, defaults });
+        }),
+    );
+  }
+  // a prop as its schema types it ("0.5" from attrs is a number), a token reference as its value in the theme shown
+  function propValue(v: unknown, type: string | undefined, C: Compiled): unknown {
+    if (typeof v === 'string' && v.startsWith('{')) v = resolve(v, C.tokens, theme) ?? v;
+    if (type === 'number') return typeof v === 'number' ? v : Number(v);
+    if (type === 'boolean') return v === true || v === 'true';
+    return v;
+  }
+
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
@@ -142,7 +208,10 @@ type Theme = 'light' | 'dark';
         for (const l of s.layers) {
           const e: LayerEl = document.createElement('div');
           if (l.type === 'component') {
-            e._c = document.createElement(String(l.props.tag || 'div'));
+            const mine = own.get(String(l.props.tag));
+            e._c = document.createElement(mine?.name ?? String(l.props.tag || 'div'));
+            // the project's own element fills the layer's box (w × h) when it has one
+            if (mine) e._c.style.cssText = 'display:block;width:100%;height:100%';
             e.appendChild(e._c);
           }
           e.classList.add('layer', l.type);
@@ -420,6 +489,21 @@ type Theme = 'light' | 'dark';
             ms,
           ),
         );
+      } else if (l.type === 'component' && own.has(String(p.tag))) {
+        // the project's own: renderAt gets every prop typed, defaults filled in and tokens resolved, no attributes
+        const mine = own.get(String(p.tag))!;
+        const ce = e._c!;
+        if (w) e.style.width = w + 'px';
+        if (h) e.style.height = h + 'px';
+        const props: Record<string, unknown> = { ...mine.defaults, ...p.attrs };
+        for (const k in p) if (k.startsWith('attr:')) props[k.slice(5)] = p[k];
+        for (const k in props) props[k] = propValue(props[k], mine.props[k]?.type, C);
+        const fps = C.meta.fps;
+        try {
+          ce.renderAt?.(lt, props, { fps, frame: Math.round(lt * fps), width: w, height: h, theme, seed: Number(p.seed) || 1, colors: colorTokens() });
+        } catch (err) {
+          componentError(String(p.tag), err);
+        }
       } else if (l.type === 'component') {
         const ce = e._c!;
         for (const [k, v] of Object.entries(p.attrs || {})) ce.setAttribute(k, String(v));
@@ -936,7 +1020,12 @@ type Theme = 'light' | 'dark';
     // a clip may have changed on disk since it was opened; another composition's sounds are not this one's
     release();
     sounds.clear();
-    C = compile(doc, tokens);
+    const next = compile(doc, tokens);
+    // the project's own components are defined before the build creates them (no wait when there are none, so the
+    // page never paints the new document with the old view)
+    if (next.doc.components) await loadComponents(next);
+    else own.clear();
+    C = next;
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
     window.TOTAL = duration(C);

@@ -111,6 +111,56 @@ beta.email_hint:
   de: 'you@example.com'
   fr: 'you@example.com'
   pt: 'you@example.com'
+beta.engine_body:
+  en: 'MOGA runs on this computer, inside the app. This takes a moment.'
+  zh: 'MOGA 在这台电脑上、在 App 里运行，稍等一下。'
+  zh-Hant: 'MOGA 在這台電腦上、在 App 裡執行，稍等一下。'
+  ja: 'MOGA はこのコンピュータのアプリの中で動きます。少しお待ちください。'
+  ko: 'MOGA는 이 컴퓨터의 앱 안에서 실행됩니다. 잠시만 기다려 주세요.'
+  es: 'MOGA se ejecuta en este ordenador, dentro de la app. Tarda un momento.'
+  de: 'MOGA läuft auf diesem Computer, in der App. Einen Moment.'
+  fr: "MOGA tourne sur cet ordinateur, dans l'app. Un instant."
+  pt: 'O MOGA roda neste computador, dentro do app. Só um momento.'
+beta.engine_failed:
+  en: "MOGA inside the app didn't start: %{why}"
+  zh: 'App 内置的 MOGA 没能启动：%{why}'
+  zh-Hant: 'App 內建的 MOGA 沒能啟動：%{why}'
+  ja: 'アプリ内の MOGA を起動できませんでした：%{why}'
+  ko: '앱 안의 MOGA를 시작하지 못했습니다: %{why}'
+  es: 'MOGA dentro de la app no se inició: %{why}'
+  de: 'MOGA in der App ist nicht gestartet: %{why}'
+  fr: "MOGA dans l'app n'a pas démarré : %{why}"
+  pt: 'O MOGA dentro do app não iniciou: %{why}'
+beta.engine_starting:
+  en: 'Starting MOGA…'
+  zh: '正在启动 MOGA…'
+  zh-Hant: '正在啟動 MOGA…'
+  ja: 'MOGA を起動しています…'
+  ko: 'MOGA 시작 중…'
+  es: 'Iniciando MOGA…'
+  de: 'MOGA wird gestartet…'
+  fr: 'Démarrage de MOGA…'
+  pt: 'Iniciando o MOGA…'
+beta.engine_title:
+  en: 'Starting MOGA'
+  zh: '正在启动 MOGA'
+  zh-Hant: '正在啟動 MOGA'
+  ja: 'MOGA を起動しています'
+  ko: 'MOGA 시작 중'
+  es: 'Iniciando MOGA'
+  de: 'MOGA wird gestartet'
+  fr: 'Démarrage de MOGA'
+  pt: 'Iniciando o MOGA'
+beta.engine_unpacking:
+  en: 'Setting up MOGA for this version. The first launch takes up to a minute.'
+  zh: '正在为这个版本准备 MOGA，第一次打开最多需要一分钟。'
+  zh-Hant: '正在為這個版本準備 MOGA，第一次開啟最多需要一分鐘。'
+  ja: 'このバージョンの MOGA を準備しています。初回起動は最大 1 分ほどかかります。'
+  ko: '이 버전의 MOGA를 준비하고 있습니다. 처음 실행은 최대 1분 걸립니다.'
+  es: 'Preparando MOGA para esta versión. El primer inicio tarda hasta un minuto.'
+  de: 'MOGA wird für diese Version eingerichtet. Der erste Start dauert bis zu einer Minute.'
+  fr: "Préparation de MOGA pour cette version. Le premier lancement prend jusqu'à une minute."
+  pt: 'Preparando o MOGA para esta versão. A primeira abertura leva até um minuto.'
 beta.error.captcha:
   en: "The robot check didn't pass. Try again."
   zh: '人机验证没有通过，请再试一次。'

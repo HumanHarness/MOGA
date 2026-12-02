@@ -63,6 +63,7 @@ import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
+import { ensureEngine } from './features/engine';
 import { t as tr } from 'nsh/i18n';
 
 // every window has MOGA's own panels; a project's plugins add theirs to its window (features/plugins.tsx)
@@ -326,6 +327,13 @@ async function start(first: Win) {
   void loadCamera();
   effect(() => mode.set(colorScheme() === 'dark' ? 'dark' : 'light'));
   const id = await Storage.getItem('moga.project').catch(() => null);
+  // the released app starts its own MOGA when nothing answers (features/engine.ts): the first time it unpacks, so the
+  // splash gives way to the lock's "Starting MOGA" while it does, and the project loads once MOGA answers
+  const engine = ensureEngine();
+  if ((await Promise.race([engine, new Promise((r) => setTimeout(() => r(null), 1500))])) === null) {
+    splashReady();
+    await engine;
+  }
   try {
     await first.run(() => {
       if (id) projectId.set(id);

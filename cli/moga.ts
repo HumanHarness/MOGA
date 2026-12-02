@@ -8,6 +8,7 @@ import { createContext } from '../ops/context.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
 import { listProjects, newProject, openProject, projectById, sampleName } from '../ops/projects.ts';
 import type { RequestListener } from 'node:http';
+import path from 'node:path';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
 import { keepLogOnDisk } from '../ops/log-store.ts';
@@ -81,6 +82,24 @@ function serveStart(): string {
   setSource(cmd === 'serve' ? 'server' : cmd === 'mcp' ? 'mcp' : 'cli');
   keepLogOnDisk();
   startAnalytics();
+  // the desktop app's own MOGA (studio/features/engine.ts): its ffmpeg and ffprobe sit beside it in bin/, and what is
+  // missing (Playwright's Chromium) downloads on first use
+  if (flags.desktop) {
+    process.env.MOGA_DESKTOP = '1';
+    // the engine is <engine>/moga/dist/moga.js beside <engine>/bin and <engine>/node
+    process.env.PATH = [path.resolve(import.meta.dirname, '..', '..', 'bin'), process.env.PATH].join(path.delimiter);
+    // it ends with the app, even one that quit without ending it (killed, crashed): an old MOGA left answering would
+    // serve the next version of the app
+    const parent = process.ppid;
+    setInterval(() => {
+      try {
+        process.kill(parent, 0);
+        if (process.ppid !== parent) process.exit(0);
+      } catch {
+        process.exit(0);
+      }
+    }, 2000).unref();
+  }
   const project = typeof flags.project === 'string' ? flags.project : undefined;
   if (cmd === 'mcp') {
     const [chat, message] = typeof flags.by === 'string' ? flags.by.split(':') : [];

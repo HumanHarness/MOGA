@@ -5,15 +5,15 @@
       "version": "0.1.1",
       "date": "2026-12-03",
       "summary": {
-        "zh": "桌面版第一次打开就有引导：先告诉你怎么启动 MOGA，再输入邀请码；样例工程跟随界面语言。",
-        "en": "The desktop app now guides its first launch: it shows how to start MOGA, then asks for the invite code; the sample project follows the Studio's language.",
-        "ja": "デスクトップ版の初回起動を案内します：まず MOGA の起動方法を示し、次に招待コードを尋ねます。サンプルプロジェクトは Studio の言語に従います。"
+        "zh": "桌面版自带 MOGA：下载打开就能用，先输入邀请码，然后打开跟随界面语言的样例工程。",
+        "en": "The desktop app now carries MOGA itself: download, open, enter your invite code and start on the sample project in your language.",
+        "ja": "デスクトップ版に MOGA 本体が入りました：ダウンロードして開き、招待コードを入れれば、表示言語のサンプルプロジェクトから始められます。"
       },
       "changes": [
         {
-          "zh": "MOGA 还没在这台电脑上运行时，App 会显示一页启动说明（运行 npx -y moga serve，可一键复制），连上后自动进入邀请码页面，不再打开一个什么都做不了的空窗口。",
-          "en": "When MOGA is not running on the computer yet, the app shows how to start it (npx -y moga serve, one click to copy) and moves on to the invite code by itself once it answers, instead of opening an empty window.",
-          "ja": "MOGA がまだこのコンピュータで動いていないとき、アプリは起動方法（npx -y moga serve、ワンクリックでコピー）を示し、応答があれば自動で招待コードの画面へ進みます。空のウィンドウは開きません。"
+          "zh": "App 内置 MOGA 本体（Node、ffmpeg 一起），打开时自动启动，第一次打开会花不到一分钟准备；不再需要另外在终端运行 moga serve。第一次导出视频时会自动下载渲染用的 Chromium。",
+          "en": "The app carries MOGA itself (with Node and ffmpeg) and starts it when it opens; the first launch takes under a minute to set up, and nothing needs to run in a terminal. The Chromium that renders videos downloads on the first export.",
+          "ja": "アプリに MOGA 本体（Node と ffmpeg 込み）が入り、開くと自動で起動します。初回は準備に 1 分ほどかかり、ターミナルで何かを動かす必要はありません。動画を描く Chromium は初めての書き出し時にダウンロードされます。"
         },
         {
           "zh": "内测锁在连不上 MOGA 时也会锁住，不会因为没有回答就放行。",

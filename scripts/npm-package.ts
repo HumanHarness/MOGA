@@ -23,7 +23,7 @@ const MCP_NAME = 'io.github.humanharness/moga';
 const FILES = ['runtime', 'core', 'vendor/m3e-kit', 'tokens', 'judge', 'styles', 'skills', 'examples/sample', 'examples/sample-en', 'app/dist', 'LICENSE'];
 
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
-const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit' });
+const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 function packageJson(imports: Set<string>) {
   const root = read('package.json') as { description: string; license: string; engines: Record<string, string>; dependencies: Record<string, string> };
