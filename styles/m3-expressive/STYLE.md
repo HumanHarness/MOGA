@@ -1,7 +1,7 @@
 ---
 name: m3-expressive
 version: 1
-description: Material 3 Expressive on video — the m3e-kit's colour schemes and springs for touch, entrances that glide in on Anime.js curves one after another, nothing static for long.
+description: Material 3 Expressive on video — M3 Expressive's colour schemes and springs for touch, entrances that glide in on Anime.js curves one after another, nothing static for long.
 seed: classic-blue
 variant: tonal-spot
 maxHold: 3
@@ -138,7 +138,7 @@ motion:
 
 # M3 Expressive
 
-The style a project is in until its TASTE.md says otherwise. Colour, shape and type come from the m3e-kit, so a
+The style a project is in until its TASTE.md says otherwise. Colour, shape and type come from M3 Expressive's tokens, so a
 video matches the product it shows, in light and in dark.
 
 - **One idea per beat.** One headline at a time; the eye knows where to go within half a second of a cut.

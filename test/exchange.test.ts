@@ -29,6 +29,10 @@ test('a composition copied from another project brings its assets, says where it
   assert.equal(r.name, 'teaser');
   assert.equal(r.from.project, a.id);
   assert.ok(r.assets.copied.includes('botCard'));
+  // the components its layers draw come with it, with the package they came from
+  assert.ok(r.components.includes('m3e-button'));
+  assert.ok(fs.existsSync(path.join(b.dir, 'components/m3e-button/component.ts')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'moga.json'), 'utf8')).packages['m3e-button'].name, '@m3e/button');
   assert.deepEqual(
     r.assets.renamed.find((x: string[]) => x[0] === 'title'),
     ['title', 'title-2'],

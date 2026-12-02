@@ -1,15 +1,15 @@
 import { defineTheme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral';
-import kit from '../../vendor/m3e-kit/tokens.json';
+import m3e from '../../tokens/m3e.json';
 
-// The Studio chrome is themed by the same m3e-kit tokens that drive the motion graphics (classic-blue scheme).
+// The Studio chrome is themed by the same M3 Expressive tokens that drive the motion graphics (classic-blue scheme).
 type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string> } };
-const c = kit.md.sys.color as unknown as Record<string, Tok>;
+const c = m3e.md.sys.color as unknown as Record<string, Tok>;
 const pair = (k: string): [string, string] => {
   const m = c[k].$extensions?.['m3e.modes'] ?? {};
   return [m['classic-blue/tonal-spot/light'] ?? c[k].$value, m['classic-blue/tonal-spot/dark'] ?? c[k].$value];
 };
-const corner = kit.md.sys.shape.corner;
+const corner = m3e.md.sys.shape.corner;
 
 export const mogaTheme = defineTheme({
   name: 'moga',

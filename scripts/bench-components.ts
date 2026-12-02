@@ -1,6 +1,5 @@
-// What a project's own component costs next to a kit component and a code layer drawing the same thing: six progress
-// rings filling up in one scene each, on a fresh copy of examples/tobs.
-//   kit       <m3e-progress kind=circular>, value keyframed (the m3e-kit element)
+// What a project's own component costs next to a code layer drawing the same thing: six progress rings filling up in
+// one scene each, on a fresh copy of examples/tobs.
 //   project   <progress-ring>, value keyframed (components/progress-ring/, an SVG in a shadow root)
 //   code      a code layer per ring whose window.seek draws the same SVG (a sandboxed frame each)
 //   node scripts/bench-components.ts      prints a table and writes out/bench/components.json
@@ -62,19 +61,17 @@ await run('put_component', {
     properties: { value: { type: 'number', default: 0, 'x-m3e-animatable': true }, color: { type: 'string', default: '{md.sys.color.primary}' } },
   },
 });
-const SCENES = ['kit', 'project', 'code'] as const;
+const SCENES = ['project', 'code'] as const;
 const at = (i: number) => ({ x: 480 + (i % 3) * 480, y: 330 + Math.floor(i / 3) * 420 });
 const ease = { curve: 'outCubic', dur: 2 };
 const layer = (kind: (typeof SCENES)[number], i: number) => {
   const box = { ...at(i), w: 320, h: 320 };
   const delay = +(0.2 + i * 0.15).toFixed(2);
   if (kind === 'code') return { id: `ring${i}`, type: 'code', props: { ...box, html: page(delay), drive: 'seek' } };
-  const tag = kind === 'kit' ? 'm3e-progress' : 'progress-ring';
-  const attrs = kind === 'kit' ? { kind: 'circular', length: 320, thickness: 32, wavy: false, value: 0 } : { value: 0 };
   return {
     id: `ring${i}`,
     type: 'component',
-    props: { ...box, tag, attrs },
+    props: { ...box, tag: 'progress-ring', attrs: { value: 0 } },
     anim: [{ prop: 'attr:value', at: delay, from: 0, to: 0.9, ease }],
   };
 };

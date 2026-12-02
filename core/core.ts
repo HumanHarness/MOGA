@@ -176,7 +176,7 @@ export function unitDelays(props: Record<string, unknown>, n: number, tokens: To
 
 // ---------------------------------------------------------------- tokens
 // DTCG tree -> flat map "color.primary" -> { type, value, dark }
-// m3e-kit tokens carry every scheme under $extensions["m3e.modes"] keyed "<seed>/<variant>/<light|dark>";
+// M3 Expressive tokens (tokens/m3e.json) carry every scheme under $extensions["m3e.modes"] keyed "<seed>/<variant>/<light|dark>";
 // a document picks its scheme with meta.seed / meta.variant. Values are normalised for the stage:
 // springs to { stiffness, damping }, "12px" dimensions to numbers.
 export const DEFAULT_EASE = '{md.sys.motion.spring.standard.spatial.default}';
@@ -214,7 +214,7 @@ export function flattenTokens(tree: TokenTree, scheme: { seed?: string; variant?
   walk(tree, '');
   return out;
 }
-/** Merge token trees, later ones winning (the kit, then MOGA's video additions, then a project's own). */
+/** Merge token trees, later ones winning (M3 Expressive's, then MOGA's video additions, then a project's own). */
 export function mergeTokens(...trees: TokenTree[]): TokenTree {
   const merge = (a: any, b: any): any => {
     if (!a || typeof a !== 'object' || !b || typeof b !== 'object' || '$value' in b || '$value' in a) return b;

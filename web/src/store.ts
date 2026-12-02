@@ -5,6 +5,7 @@ import { Buffer } from 'buffer';
 import fs, { touched, vol } from './node/fs.ts';
 import { REPO } from '../../ops/project.ts';
 import { language } from './words.ts';
+import { addPrebuilt } from '../../ops/components.ts';
 
 /** What the tab keeps: the project and the MOGA home (MOGA_HOME: projects, provider settings, the library index). */
 export const ROOT = '/moga';
@@ -12,32 +13,24 @@ export const PROJECT = `${ROOT}/project`;
 export const HOME = `${ROOT}/home`;
 const OPFS_DIR = 'moga';
 
-// What the operations read from the MOGA repo: the kit's tokens and schemas, MOGA's video tokens, the style packages,
+// What the operations read from the MOGA repo: the M3 Expressive and video tokens, the style packages,
 // the agent's skills, put where ops/project.ts looks for them (REPO, from the module's own URL).
-const repoText = import.meta.glob(
-  [
-    '../../vendor/m3e-kit/tokens.json',
-    '../../vendor/m3e-kit/schemas.json',
-    '../../tokens/**/*.json',
-    '../../styles/**/*',
-    '../../skills/**/*.md',
-    '../../judge/*.md',
-  ],
-  {
-    query: '?raw',
-    import: 'default',
-    eager: true,
-  },
-) as Record<string, string>;
+const repoText = import.meta.glob(['../../tokens/**/*.json', '../../styles/**/*', '../../skills/**/*.md', '../../judge/*.md'], {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 // The sample project: the one on the onboarding tour when it is in the repo, else the Tobs teaser. It comes in two
 // languages: examples/sample for a Studio shown in Chinese, examples/sample-en for any other. Its text is loaded only
-// when a first visit copies it in, so the page does not carry both copies.
+// when a first visit copies it in, so the page does not carry both copies. Its components come with their sources and
+// with their builds (virtual:moga-prebuilt, made by web/vite.config.ts), since the tab cannot bundle.
 const sampleText = import.meta.glob(
   [
     '../../examples/sample/**/*.{json,md,yaml}',
     '../../examples/sample-en/**/*.{json,md,yaml}',
     '../../examples/tobs/**/*.{json,md}',
+    '../../examples/{sample,sample-en,tobs}/components/**/*.{ts,tsx,js,jsx}',
     '!**/golden/**',
     '!**/plugins/**',
     '!**/out/**',
@@ -91,6 +84,8 @@ function put(abs: string, data: string | Uint8Array) {
 
 /** Loads the repo files and the project into memory: from OPFS when this browser has one, else the sample. */
 export async function boot(): Promise<{ fresh: boolean }> {
+  // a chunk of its own (about 200 KB, cached with the page's other hashed files)
+  addPrebuilt((await import('virtual:moga-prebuilt')).default);
   for (const [k, text] of Object.entries(repoText)) put(`${REPO.replace(/\/$/, '')}/${k.replace(/^(\.\.\/)+/, '')}`, text);
   const root = await opfs();
   let any = false;

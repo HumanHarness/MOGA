@@ -636,7 +636,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_tokens',
     fr: 'FR1',
     description:
-      'List design tokens (DTCG: the m3e-kit set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+      'List design tokens (DTCG: the M3 Expressive set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
     input: {
       type: 'object',
       properties: {
@@ -663,18 +663,16 @@ export const OPERATIONS: Operation[] = [
     name: 'list_components',
     fr: 'FR1',
     description:
-      'List the components a "component" layer can use (props.tag): the M3 Expressive kit and the project\'s own (components/<tag>/, source "project"), with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
+      'List the components a "component" layer can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
     input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
       const all = ctx.project.components();
-      const { components: mine, problems } = readProjectComponents(ctx.project.dir);
+      const { problems } = readProjectComponents(ctx.project.dir);
       if (i.tag) {
         const broken = problems.find((p) => p.tag === i.tag);
         if (broken) throw new Error(broken.error);
         if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
-        const own = mine.find((c) => c.tag === i.tag);
-        if (!own) return { tag: i.tag, ...all[i.tag], source: 'kit' };
         const f = componentFiles(ctx.project.dir, i.tag);
         const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
         return {
@@ -690,7 +688,7 @@ export const OPERATIONS: Operation[] = [
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
-          source: s['x-moga-source'] ?? 'kit',
+          source: 'project',
           ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
@@ -761,7 +759,7 @@ export const OPERATIONS: Operation[] = [
     name: 'preview_component',
     fr: 'FR4',
     description:
-      'Look at a component (a project one, or a kit one) on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
     input: {
       type: 'object',
       required: ['tag'],
@@ -2074,7 +2072,7 @@ export const OPERATIONS: Operation[] = [
         };
       }
       // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
-      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
         '',
