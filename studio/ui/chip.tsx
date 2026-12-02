@@ -70,7 +70,7 @@ export function Chip(props: {
       onPress={props.onPress}
       selected={props.selected}
       testID={props.testID}
-      class="rounded-(--radius-sm) active:opacity-80"
+      class="rounded-(--radius-sm) p-(--space-0) active:opacity-80"
     >
       {body}
     </Button>

@@ -130,3 +130,45 @@ export.title_of:
 export.waiting:
   en: 'Waiting'
   zh: '排队中'
+export.asked_at:
+  en: 'Asked %{at}'
+  zh: '%{at} 加入'
+export.compositions:
+  en: 'Compositions'
+  zh: '合成'
+export.files_many:
+  en: 'Each video is named after its composition.'
+  zh: '每条视频用合成自己的名字命名。'
+export.frames:
+  en: '%{n} frames'
+  zh: '%{n} 帧'
+export.library:
+  en: 'Export…'
+  zh: '导出…'
+export.library_many:
+  en: 'Export %{n} compositions…'
+  zh: '导出 %{n} 个合成…'
+export.scope:
+  en: 'What to export'
+  zh: '导出哪些'
+export.scope_tabs:
+  en: 'All open tabs (%{n})'
+  zh: '所有打开的 Tab（%{n}）'
+export.scope_this:
+  en: 'This tab'
+  zh: '当前 Tab'
+export.size_full:
+  en: 'Full size'
+  zh: '原尺寸'
+export.size_half:
+  en: 'Half size'
+  zh: '一半'
+export.status_running:
+  en: 'Exporting %{pct}%'
+  zh: '导出中 %{pct}%'
+export.title_many:
+  en: 'Export %{n} compositions'
+  zh: '导出 %{n} 个合成'
+export.took:
+  en: 'Took %{secs} s'
+  zh: '用时 %{secs} 秒'
