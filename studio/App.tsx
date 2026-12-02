@@ -44,6 +44,7 @@ import { bindShortcuts } from './shortcuts';
 import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
+import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { followProject } from './features/live';
 import { Guide } from './features/guide';
 import { Palette } from './features/palette';
@@ -315,7 +316,9 @@ function App() {
     .then(() => Promise.all([loadChats(), loadPlugins()]))
     .finally(splashReady)
     // what is new since the version last seen, over the start screen
-    .then(showWhatsNew);
+    .then(showWhatsNew)
+    // then, once on this computer, whether anonymous usage analytics may be sent
+    .then(askAnalytics);
   return (
     <View
       class="flex-1 flex-row gap-(--panel-gap) bg-surface-container-highest p-(--panel-gap)"
@@ -345,6 +348,7 @@ function App() {
       {/* the start screen, on every launch: a project to open, the sample (and its onboarding), how the window looks */}
       <Launcher />
       <ChangelogDialog />
+      <AnalyticsDialog />
       <Guide />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />

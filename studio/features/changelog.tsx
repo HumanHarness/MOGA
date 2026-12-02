@@ -27,6 +27,9 @@ const ONBOARDED_KEY = 'moga.onboarded';
 /** The versions the dialog lists, newest first; null while it is closed. `fresh` is true when it opened by itself. */
 const shown = signal<{ releases: Release[]; fresh: boolean } | null>(null);
 
+/** Whether the dialog is showing (other first-launch dialogs wait for it). */
+export const whatsNewOpen = () => !!shown();
+
 /** Every version up to this one (Settings' 更新日志). */
 export function openChangelog() {
   shown.set({ releases: releasesSince(RELEASES, null, VERSION), fresh: false });

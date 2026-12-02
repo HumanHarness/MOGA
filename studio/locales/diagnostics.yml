@@ -31,3 +31,15 @@ diagnostics.refresh:
 diagnostics.saved:
   en: 'Saved %{name} (%{n} steps)'
   zh: '已保存 %{name}（%{n} 步）'
+diagnostics.analytics:
+  en: 'Anonymous usage analytics'
+  zh: '匿名使用统计'
+diagnostics.analytics_body:
+  en: 'Which features are used and where errors happen, as names and numbers only. Never your words, files, project names or messages.'
+  zh: '只发送用了哪些功能、在哪里出错这类名称和数字，不含你写的文字、文件、工程名或报错内容。'
+diagnostics.analytics_off:
+  en: 'Off'
+  zh: '关闭'
+diagnostics.analytics_on:
+  en: 'On'
+  zh: '开启'

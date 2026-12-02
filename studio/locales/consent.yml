@@ -1,0 +1,24 @@
+# The Studio's words for the analytics question on first launch, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+consent.body:
+  en: 'MOGA can send anonymous usage statistics so we can see which features help and where people get stuck. Nothing is sent unless you allow it.'
+  zh: 'MOGA 可以发送匿名使用统计，帮我们了解哪些功能有用、大家在哪里卡住。你不同意就什么都不发送。'
+consent.later:
+  en: 'You can change this any time in Settings › Diagnostics.'
+  zh: '之后可以随时在设置 › 诊断里修改。'
+consent.never:
+  en: 'Never sent: what you type, your files, project or video names, error messages, or anything that identifies you.'
+  zh: '绝不发送：你输入的内容、文件、工程或视频名称、报错内容，以及任何能识别你的信息。'
+consent.no:
+  en: 'No thanks'
+  zh: '不用了'
+consent.sends:
+  en: 'Sent: which features and tools are used, how long they take, and where errors happen.'
+  zh: '会发送：用了哪些功能和工具、各花了多久、在哪里出错。'
+consent.title:
+  en: 'Help improve MOGA?'
+  zh: '帮助改进 MOGA？'
+consent.yes:
+  en: 'Allow'
+  zh: '允许'
