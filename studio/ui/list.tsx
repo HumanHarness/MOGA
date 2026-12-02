@@ -29,7 +29,9 @@ const FILL: Record<Fill, string> = { high: 'bg-surface-container-high', highest:
 export function ListRow(props: {
   index: number;
   count: number;
-  icon: IconName;
+  icon?: IconName;
+  /** A mark drawn in the badge in place of the icon (a brand's). */
+  mark?: JSX.Element;
   /** The badge's fill and ink: the kind of thing, or its state. */
   badge?: { box: string; ink: Tone };
   headline: string;
@@ -62,7 +64,7 @@ export function ListRow(props: {
           testID={props.pressID}
         >
           <View class={`h-8 w-8 items-center justify-center rounded-(--radius-full) ${badge().box}`}>
-            <Icon name={props.icon} size={16} tone={badge().ink} />
+            {props.mark ?? (props.icon ? <Icon name={props.icon} size={16} tone={badge().ink} /> : null)}
           </View>
           <View class="min-w-0 flex-1 gap-(--space-2)">
             <View class="gap-0">

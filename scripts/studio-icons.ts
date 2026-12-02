@@ -20,6 +20,7 @@ export const ICONS = [
   'arrow-up',
   'bot',
   'user',
+  'users',
   'bookmark',
   'undo-2',
   'git-compare',
