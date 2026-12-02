@@ -768,3 +768,33 @@ test('pin freezes a composition: edits after it do not reach the pin, and releas
   assert.deepEqual(await run('pin', { composition: pin, release: true }), { released: true });
   assert.equal(ctx.project.isPinned(pin), false);
 });
+
+test('set_props sets several layers in one change, finding a layer by its id alone', async () => {
+  const r = await run('set_props', {
+    composition: 'teaser',
+    layers: [
+      { layer: 'card1', props: { fill: '{md.sys.color.primary-container}' } },
+      { scene: 'team', layer: 'card2', props: { fill: '{md.sys.color.tertiary-container}' } },
+    ],
+  });
+  const team = r.scenes.find((s: any) => s.id === 'team');
+  assert.deepEqual(
+    ['card1', 'card2'].map((id) => team.layers.find((l: any) => l.id === id).props.fill),
+    ['{md.sys.color.primary-container}', '{md.sys.color.tertiary-container}'],
+  );
+  await assert.rejects(run('set_props', { composition: 'teaser', layers: [{ layer: 'nope', props: {} }] }), /layer "nope" not found/);
+  await assert.rejects(run('set_props', { composition: 'teaser' }), /takes layer and props, or layers/);
+  // a JSON Patch replace stays RFC 6902: the value must be there
+  await assert.rejects(
+    run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/scenes/0/layers/1/props/fontSize', value: 150 }] }),
+    /"replace" needs a value already there; "add" sets one/,
+  );
+});
+
+test('get_composition reads one scene or one layer with its patch path', async () => {
+  const l = await run('get_composition', { name: 'teaser', layer: 'cta' });
+  assert.equal(l.path, '/scenes/2/layers/1');
+  assert.equal(l.layer.id, 'cta');
+  assert.equal((await run('get_composition', { name: 'teaser', scene: 'team' })).path, '/scenes/1');
+  await assert.rejects(run('get_composition', { name: 'teaser', layer: 'nope' }), /no layer "nope" in teaser \(scenes: intro/);
+});

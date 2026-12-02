@@ -1,0 +1,166 @@
+// A project's own component drawn on the stage (ops/components.ts, runtime/runtime.ts): its keyframed props reach
+// renderAt, any frame draws the same in any order, a new version replaces the old on an open page, and a script error
+// is a page error. Needs Chromium, so it runs with the render tests in local `pnpm check`.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { tmpProject } from './helpers.ts';
+
+const ctx = createContext(tmpProject());
+const { PNG } = await import('pngjs');
+const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+after(() => ctx.renderer.close());
+
+// A ring that fills to `value`, its number in the middle: SVG in a shadow root, drawn only from t and props.
+export const RING = `export default class ProgressRing extends HTMLElement {
+  connectedCallback() {
+    if (this.shadowRoot) return;
+    this.attachShadow({ mode: 'open' }).innerHTML = \`<style>
+      :host { display: block; position: relative; }
+      svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+      b { position: absolute; inset: 0; display: grid; place-items: center; font: 700 64px/1 var(--md-sys-typeface-brand, sans-serif); }
+    </style><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke-width="10" opacity=".2"/>
+    <circle class="arc" cx="50" cy="50" r="42" fill="none" stroke-width="10" pathLength="1" stroke-linecap="round"/></svg><b></b>\`;
+  }
+  renderAt(t, props) {
+    if (!this.shadowRoot) this.connectedCallback();
+    const root = this.shadowRoot;
+    for (const c of root.querySelectorAll('circle')) c.setAttribute('stroke', props.color);
+    root.querySelector('.arc').setAttribute('stroke-dasharray', props.value + ' 2');
+    root.querySelector('b').textContent = Math.round(props.value * 100) + '%';
+    root.querySelector('b').style.color = props.color;
+  }
+}
+`;
+export const RING_SCHEMA = {
+  title: 'Progress ring',
+  description: 'A ring that fills to a value, its percentage in the middle',
+  properties: {
+    value: { type: 'number', default: 0, minimum: 0, maximum: 1, 'x-m3e-animatable': true },
+    color: { type: 'string', default: '{md.sys.color.primary}' },
+  },
+};
+
+await run('put_component', { tag: 'progress-ring', code: RING, schema: RING_SCHEMA });
+await run('put_asset', {
+  name: 'ring',
+  asset: {
+    description: 'A progress ring filling up',
+    type: 'component',
+    props: { tag: 'progress-ring', w: 360, h: 360 },
+    anim: [{ prop: 'attr:value', at: 0.2, dur: 1, from: 0, to: 0.75, ease: '{video.motion.ease.shift}' }],
+  },
+});
+
+const png = (f: string) => PNG.sync.read(fs.readFileSync(path.join(ctx.project.dir, f)));
+const stills = async (t: number[], theme?: string) =>
+  Object.fromEntries(
+    (await run('still', { asset: 'ring', t, ...(theme ? { theme } : {}) })).map((x: any) => [x.t, fs.readFileSync(path.join(ctx.project.dir, x.file))]),
+  );
+// the share of pixels in the ring's box that differ between two frames
+function differ(a: Buffer, b: Buffer) {
+  const A = PNG.sync.read(a),
+    B = PNG.sync.read(b);
+  let n = 0;
+  for (let i = 0; i < A.data.length; i += 4)
+    if (Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) > 48) n++;
+  return n / (A.width * A.height);
+}
+
+test('the keyframed prop reaches renderAt, typed, with tokens resolved', async () => {
+  const p = await ctx.renderer.page({ asset: 'ring' });
+  try {
+    const read = async (t: number) => {
+      await p.evaluate((x) => window.renderFrame(x), t);
+      return p.evaluate(() => {
+        const el = document.querySelector('[data-layer="ring"] progress-ring') as HTMLElement;
+        return { text: el.shadowRoot!.querySelector('b')!.textContent, stroke: el.shadowRoot!.querySelector('.arc')!.getAttribute('stroke') };
+      });
+    };
+    assert.equal((await read(0)).text, '0%');
+    const end = await read(1.9);
+    assert.equal(end.text, '75%');
+    assert.match(end.stroke!, /^#[0-9a-f]{6}$/i, 'the colour token is resolved');
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await p.close();
+  }
+});
+
+test('any frame draws the same in any order, and light and dark differ', async () => {
+  const a = await stills([0.2, 0.6, 1.9]);
+  const b = await stills([1.9, 0.6, 0.2]);
+  for (const t of [0.2, 0.6, 1.9]) assert.ok(differ(a[t], b[t]) < 0.0005, `frame at ${t} s differs by order`);
+  assert.ok(differ(a[0.2], a[1.9]) > 0.002, 'the ring did not move');
+  const dark = await stills([1.9], 'dark');
+  assert.ok(differ(a[1.9], dark[1.9]) > 0.01, 'the theme did not reach it');
+  assert.equal(png((await run('still', { asset: 'ring', t: [1] }))[0].file).width, 1920);
+});
+
+test('a new version of the code replaces the old one on an open page', async () => {
+  const p = await ctx.renderer.page({ asset: 'ring' });
+  try {
+    await run('put_component', { tag: 'progress-ring', code: RING.replace("+ '%'", "+ ' pct'") });
+    const doc = ctx.project.assetDoc('ring');
+    await p.evaluate(([d, tk]) => window.MOGA.load(d as never, tk as never), [doc, ctx.project.tokens()] as const);
+    await p.evaluate(() => window.renderFrame(1.9));
+    const text = await p.evaluate(() => document.querySelector('[data-layer="ring"] > *')!.shadowRoot!.querySelector('b')!.textContent);
+    assert.equal(text, '75 pct');
+    assert.deepEqual(p.errors, []);
+  } finally {
+    await run('put_component', { tag: 'progress-ring', code: RING });
+    await p.close();
+  }
+});
+
+test('a component that throws is a page error, and the frame still renders', async () => {
+  await run('put_component', {
+    tag: 'bad-thing',
+    code: 'export default class extends HTMLElement { renderAt(t) { throw new Error("boom at " + t) } }',
+    schema: { properties: {} },
+  });
+  await run('put_asset', { name: 'bad', asset: { description: 'throws', type: 'component', props: { tag: 'bad-thing', w: 100, h: 100 } } });
+  const p = await ctx.renderer.page({ asset: 'bad' });
+  try {
+    await p.evaluate(() => window.renderFrame(0.5));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(p.errors.some((m) => m.includes('<bad-thing>: boom')));
+  } finally {
+    await p.close();
+  }
+});
+
+test('preview_component shows a component on its own in light and dark, with the errors it threw', async () => {
+  const r = await run('preview_component', { tag: 'progress-ring', frames: 4 });
+  assert.deepEqual(Object.keys(r.sheets), ['light', 'dark']);
+  assert.equal(r.frames.length, 8);
+  assert.deepEqual(r.errors, []);
+  const first = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
+  const last = fs.readFileSync(path.join(ctx.project.dir, r.frames[3].file));
+  assert.ok(differ(first, last) > 0.002, 'the default keyframes did not move it');
+  assert.ok(fs.existsSync(path.join(ctx.project.dir, r.sheets.dark)));
+  const bad = await run('preview_component', { tag: 'bad-thing', frames: 1, theme: 'light' });
+  assert.ok(bad.errors.some((m: string) => m.includes('<bad-thing>: boom')));
+  await assert.rejects(run('preview_component', { tag: 'progress-ring', attrs: { nope: 1 } }), /no prop "nope"/);
+});
+
+test('a TSX component draws on the stage like a plain one', async () => {
+  const tsx = `export default class Bar extends HTMLElement {
+  renderAt(t: number, props: { value: number; color: string }) {
+    if (!this.firstChild) this.append(<div class="bar" style={{ height: '100%', transformOrigin: 'left' }} />);
+    const bar = this.firstChild as HTMLElement;
+    bar.style.background = props.color;
+    bar.style.transform = \`scaleX(\${props.value})\`;
+  }
+}
+`;
+  await run('put_component', { tag: 'tsx-bar', file: 'component.tsx', code: tsx, schema: RING_SCHEMA });
+  const r = await run('preview_component', { tag: 'tsx-bar', w: 600, h: 80, frames: 3, theme: 'light' });
+  assert.deepEqual(r.errors, []);
+  const a = fs.readFileSync(path.join(ctx.project.dir, r.frames[0].file));
+  const b = fs.readFileSync(path.join(ctx.project.dir, r.frames[2].file));
+  assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
+});

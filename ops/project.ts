@@ -10,13 +10,15 @@
 //   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
 //   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
 //                             notes[] (where comments used to live) move there when it is read or written
-// Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit.
+//   components/<tag>/         the project's own components: component.js + schema.json (components.ts)
+// Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit, or the project's own.
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
 import { translate, type Messages } from '../core/i18n.ts';
 import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, type Taste } from './taste.ts';
+import { projectSchemas, stageComponents } from './components.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -136,9 +138,15 @@ export class Project {
     const scheme = { ...(t.seed ? { seed: t.seed } : {}), ...(t.variant ? { variant: t.variant } : {}) };
     return { ...doc, meta: { ...scheme, ...doc.meta }, motion: { ...t.motion, ...doc.motion } };
   }
-  // the component kit: m3e-kit custom elements and their prop schemas (scripts/sync-m3e.ts)
+  // the components a layer can use: m3e-kit's custom elements and their prop schemas (scripts/sync-m3e.ts), then the
+  // project's own (components/<tag>/)
   components(): Components {
-    return readJSON(path.join(REPO, 'vendor/m3e-kit/schemas.json'));
+    return { ...readJSON(path.join(REPO, 'vendor/m3e-kit/schemas.json')), ...projectSchemas(this.dir) };
+  }
+  /** The project's own components a stage doc uses, carried in it so the stage can load them wherever it runs. */
+  withStageComponents(doc: Doc): Doc {
+    const components = stageComponents(this.dir, doc);
+    return components ? { ...doc, components } : doc;
   }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');
@@ -230,11 +238,13 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withPrecomps(
-      this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
-      assets,
-      lang,
-      self,
+    return this.withStageComponents(
+      this.withPrecomps(
+        this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
+        assets,
+        lang,
+        self,
+      ),
     );
   }
   // the kept sites' own fonts, so a text layer can name one and an html layer draws in it
@@ -244,7 +254,7 @@ export class Project {
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang);
+    return this.withStageComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
@@ -304,7 +314,8 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
     // JSON documents are untyped trees here; the result is validated by compiling it
     let parent: any = out;
     for (const k of keys) {
-      if (parent[k] === undefined) throw new Error(`patch path ${op.path} does not exist`);
+      if (parent[k] === undefined)
+        throw new Error(`patch path ${op.path} does not exist (its parent ${k} is missing: add it first, or set a layer's props with set_props)`);
       parent = parent[k];
     }
     const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : Number(last)) : last;
@@ -312,7 +323,10 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
       if (Array.isArray(parent)) parent.splice(idx, 0, op.value);
       else parent[idx] = op.value;
     } else if (op.op === 'replace') {
-      if (!(idx in parent)) throw new Error(`patch path ${op.path} does not exist`);
+      if (!(idx in parent))
+        throw new Error(
+          `patch path ${op.path} does not exist ("replace" needs a value already there; "add" sets one, e.g. a prop the layer takes from its asset, or use set_props)`,
+        );
       parent[idx] = op.value;
     } else if (op.op === 'remove') {
       if (Array.isArray(parent)) parent.splice(idx, 1);

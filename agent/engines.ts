@@ -53,6 +53,18 @@ const onPath = (bin: string) => {
     return false;
   }
 };
+/** Where Claude Code is for the Agent SDK: its own bundled copy, or (the desktop app's MOGA, which leaves that copy
+ * out: MOGA_DESKTOP) the `claude` on the PATH. */
+const claudeExecutable = (): { pathToClaudeCodeExecutable?: string } => {
+  if (!process.env.MOGA_DESKTOP) return {};
+  try {
+    const out = execFileSync(process.platform === 'win32' ? 'where' : 'which', ['claude'], { encoding: 'utf8' });
+    const first = out.split(/\r?\n/).find(Boolean);
+    return first ? { pathToClaudeCodeExecutable: first.trim() } : {};
+  } catch {
+    return {};
+  }
+};
 /** A line on what a tool call would do, for the person to say yes or no to. */
 export function describe(tool: string, input: unknown): string {
   const x = rec(input);
@@ -122,7 +134,7 @@ async function claudeAsk(): Promise<EngineCatalog> {
   const nothing: AsyncIterable<never> = {
     [Symbol.asyncIterator]: () => ({ next: () => idle.then(() => ({ done: true as const, value: undefined as never })) }),
   };
-  const q = sdk.query({ prompt: nothing, options: { settingSources: ['user'] } });
+  const q = sdk.query({ prompt: nothing, options: { settingSources: ['user'], ...claudeExecutable() } });
   try {
     const [list, account] = (await Promise.race([
       Promise.all([q.supportedModels(), q.accountInfo().catch(() => ({}))]),
@@ -211,6 +223,7 @@ const claude: Engine = {
     const q = sdk.query({
       prompt: i.prompt,
       options: {
+        ...claudeExecutable(),
         cwd: i.projectDir,
         abortController: abort,
         ...(i.session ? { resume: i.session } : {}),

@@ -16,7 +16,12 @@ function changed(file: string) {
   const w = here();
   const f = file.replace(/\\/g, '/');
   // what is on the stage changed: draw it again
-  if ((composition() && f === `compositions/${composition()}.json`) || (asset() && f.startsWith('assets/')) || f.startsWith('tokens'))
+  if (
+    (composition() && f === `compositions/${composition()}.json`) ||
+    (asset() && f.startsWith('assets/')) ||
+    f.startsWith('tokens') ||
+    f.startsWith('components/')
+  )
     revision.update((n) => n + 1);
   // the first film made in a project with nothing open (an agent started from the start screen) comes up on its own
   const made = /^compositions\/([^/]+)\.json$/.exec(f);

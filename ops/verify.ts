@@ -14,6 +14,7 @@ import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
 import { runCodeRules } from './code-rules.ts';
 import { relPath } from './rel.ts';
+import { buildError } from './components.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
 export type VerifyContext = { project: Project; renderer: Renderer; outDir: string };
@@ -85,12 +86,29 @@ export function keyFrames(c: Compiled, per = 2): number[] {
 export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean }): Promise<CheckResult> {
   const c = ctx.project.compiled(target(i));
   const taste = ctx.project.taste();
+  const components = ctx.project.components();
   let issues = lintDoc(c, {
-    components: ctx.project.components(),
+    components,
     maxHold: taste.maxHold,
     limits: taste.limits,
     product: { name: ctx.project.name, forbiddenNames: ctx.project.config.forbiddenNames },
   });
+  // a project component the stage could not be given: its source does not build
+  for (const s of c.scenes)
+    for (const l of s.layers) {
+      const tag = String(l.props.tag ?? '');
+      if (l.type !== 'component' || c.doc.components?.[tag] || components[tag]?.['x-moga-source'] !== 'project') continue;
+      const why = buildError(ctx.project.dir, tag);
+      if (why)
+        issues.push({
+          rule: 'component/build',
+          severity: RULES['component/build'].sev,
+          message: why,
+          fix: `Fix components/${tag}/ (put_component), then preview_component ${tag}.`,
+          scene: s.id,
+          layer: l.id,
+        });
+    }
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering

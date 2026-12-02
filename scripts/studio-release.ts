@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildEngine, clearEngine } from './engine-build.ts';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STUDIO = path.join(REPO, 'studio');
@@ -175,7 +176,9 @@ if (command === 'keys') {
           { arch: 'x86_64', file: 'x86_64' },
         ]
       : [{ arch: undefined, file: '' }];
-  for (const { arch, file } of builds) {
+  for (const [k, { arch, file }] of builds.entries()) {
+    // the MOGA the app carries, for this OS and architecture (scripts/engine-build.ts); emptied again below
+    await buildEngine(target, arch ?? process.arch, { sign, npm: k === 0 });
     run('nsh', ['package', '--target', target, '-o', OUT, ...(arch ? ['--arch', arch] : []), ...(sign ? ['--sign', sign] : [])], STUDIO);
     const archive = archives(a.version).find((f) => f.includes(`-${target}-${file}`));
     if (!archive) fail(`nsh package wrote no update archive for ${target}${arch ? ` ${arch}` : ''} in ${OUT}`);
@@ -198,6 +201,7 @@ if (command === 'keys') {
     }
     console.log(`ready: ${archive}`);
   }
+  clearEngine();
 } else if (command === 'upload') {
   const a = app();
   const repo = repoOf(a);
