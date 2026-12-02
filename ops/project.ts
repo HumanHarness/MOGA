@@ -143,8 +143,8 @@ export class Project {
   components(): Components {
     return { ...readJSON(path.join(REPO, 'vendor/m3e-kit/schemas.json')), ...projectSchemas(this.dir) };
   }
-  // the project's own components a stage doc uses, carried in it so the stage can load them wherever it runs
-  private withComponents(doc: Doc): Doc {
+  /** The project's own components a stage doc uses, carried in it so the stage can load them wherever it runs. */
+  withStageComponents(doc: Doc): Doc {
     const components = stageComponents(this.dir, doc);
     return components ? { ...doc, components } : doc;
   }
@@ -254,7 +254,7 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withComponents(
+    return this.withStageComponents(
       this.withPrecomps(
         this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
         assets,
@@ -270,7 +270,7 @@ export class Project {
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
+    return this.withStageComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
