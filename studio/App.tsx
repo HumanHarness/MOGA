@@ -21,6 +21,8 @@ import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
 import { AssetsPane } from './features/assets';
 import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryCounts } from './features/inbox';
+import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -96,6 +98,8 @@ onScope(() => {
     place: 'side',
     order: 25,
     render: () => <FeedbackHistoryPane />,
+    actions: () => <HistoryCounts />,
+    badge: () => queue().length,
   });
   registerPanel({
     id: EXPORTS,
@@ -155,7 +159,14 @@ function Shown(props: { s: Stack; id: string }) {
   return (
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
-        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
+          {p.actions ? (
+            <>
+              <View class="flex-1" />
+              {p.actions()}
+            </>
+          ) : null}
+        </PanelHeader>
         <PanelBody>{p.render()}</PanelBody>
       </Panel>
     </InPanel.Provider>

@@ -443,7 +443,7 @@ export function ExportButton() {
           testID="export-progress"
         />
       </If>
-      <Button label={tr('export.button')} icon="download" variant="tonal" size="sm" onPress={() => openExport()} testID="export-video" />
+      <IconButton icon="download" label={tr('export.button')} size="sm" onPress={() => openExport()} testID="export-video" />
     </>
   );
 }

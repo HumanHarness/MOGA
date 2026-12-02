@@ -34,6 +34,18 @@ const tabIcon = (t: Tab): IconName =>
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
 const tabMenu = (i: number): TabMenuItem[] => [
+  // a composition's size and frame rate are changed from its tab (the preview's header keeps its room for the tabs)
+  ...(tabs()[i]?.kind === 'composition'
+    ? [
+        {
+          label: tr('format.title'),
+          onSelect: () => {
+            switchTab(i);
+            openFormat('edit');
+          },
+        },
+      ]
+    : []),
   { label: tr('preview.tab_close'), onSelect: () => closeTab(i) },
   { label: tr('preview.tab_close_others'), disabled: tabs().length < 2, onSelect: () => closeOtherTabs(i) },
   { label: tr('preview.tab_close_right'), disabled: i >= tabs().length - 1, onSelect: () => closeTabsRight(i) },

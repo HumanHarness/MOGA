@@ -33,6 +33,10 @@ export type PanelDef = {
   source?: 'moga' | 'plugin';
   /** Rail only: pinned to the bottom (settings). */
   bottom?: boolean;
+  /** What sits at the right end of its header (counts, a button): drawn with the header, whichever tab is in front. */
+  actions?: () => JSX.Element;
+  /** A figure on its rail switch (what waits in it), so it is seen while the panel is closed; 0 shows none. */
+  badge?: () => number;
   /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
   chrome?: boolean;
 };

@@ -122,6 +122,8 @@ if (!process.argv.includes('--plain')) {
       name: 'teaser',
       composition: doc,
       message: L('换成实拍素材、纹理和光效，镜头慢推', 'Live footage, textures and glows instead of flat colour, with a slow push in'),
+      // what was asked for, so it stands under the default threshold (only high-confidence changes keep themselves)
+      confidence: 'high',
     },
     agent,
   );
