@@ -80,7 +80,7 @@ export type Example = {
   promoted?: { asset?: string; template?: string };
   createdAt: string;
 };
-/** A review comment on a moment or a stretch (`add_note`); judges write them too. */
+/** A review comment on a moment or a stretch (`add_note`). */
 export type Note = {
   id: string;
   t: number;
@@ -91,11 +91,8 @@ export type Note = {
   resolution?: string;
   scene?: string;
   layer?: string;
-  /** What a note says of the moment: bad or good (a model's finding always says one). */
+  /** What a note says of the moment: bad or good. */
   verdict?: 'good' | 'bad';
-  /** A person's answer to a model's finding: agreed (it became an example) or disagreed (the model's view was wrong). */
-  answer?: 'agreed' | 'disagreed';
-  why?: string;
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */
   mark?: boolean;
   /** The conversation on the note: fixes (with the change each made) and follow-ups. */

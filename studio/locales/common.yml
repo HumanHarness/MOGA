@@ -1,16 +1,6 @@
 # The Studio's words for common, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
-common.ai_review:
-  en: 'AI review'
-  zh: 'AI 评审'
-  zh-Hant: 'AI 評審'
-  ja: 'AI レビュー'
-  ko: 'AI 리뷰'
-  es: 'Revisión de IA'
-  de: 'KI-Prüfung'
-  fr: 'Revue IA'
-  pt: 'Revisão de IA'
 common.and_more:
   en: '%{a}, %{b}'
   zh: '%{a}，%{b}'
