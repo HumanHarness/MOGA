@@ -53,7 +53,7 @@ Each one as a motion sketch; open "In the real Studio" for the same thing as it 
 
 ### Direct an agent in chat
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-en.webp" alt="Direct an agent in chat" width="100%">
+![Direct an agent in chat](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/chat-en.webp)
 
 Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
 
@@ -68,7 +68,7 @@ Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSe
 
 ### Circle what is off
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-en.webp" alt="Circle what is off" width="100%">
+![Circle what is off](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/circle-en.webp)
 
 Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
 
@@ -83,7 +83,7 @@ Circle a region on the frame or pick a layer. The note knows the layer, the scen
 
 ### Good or bad, with one line of why
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp" alt="Good or bad, with one line of why" width="100%">
+![Good or bad, with one line of why](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/feedback-en.webp)
 
 Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
 
@@ -98,7 +98,7 @@ Thumbs up or down, a line of why, scores on your own dimensions and tags. Each o
 
 ### Compare before and after
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-en.webp" alt="Compare before and after" width="100%">
+![Compare before and after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/compare-en.webp)
 
 See what a change did, side by side, before you keep it.
 
@@ -113,31 +113,31 @@ See what a change did, side by side, before you keep it.
 
 ### Turn a feeling into a rule
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-en.webp" alt="Turn a feeling into a rule" width="100%">
+![Turn a feeling into a rule](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/rule-en.webp)
 
 One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
 
 <details><summary>In the real Studio</summary>
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
 </details>
 
 ### Checked on every video after
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp" alt="Checked on every video after" width="100%">
+![Checked on every video after](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/lint-en.webp)
 
 The rule lints every composition in the project and points at the one that breaks it.
 
 <details><summary>In the real Studio</summary>
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif" alt="" width="100%">
+![](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
 
 </details>
 
 ### The agent reviews its own work
 
-<img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-en.webp" alt="The agent reviews its own work" width="100%">
+![The agent reviews its own work](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/features/review-en.webp)
 
 An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
 
@@ -152,19 +152,19 @@ An AI review finds what is off ("the logo sits 52 px below the title") and fixes
 
 ## An agent makes the video
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif" alt="Claude Code drives MOGA: find footage, import it, write the composition, lint, render" width="100%"></p>
+![Claude Code drives MOGA: find footage, import it, write the composition, lint, render](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/agents-en.gif)
 
 Claude Code, Codex or DeepSeek drive MOGA through its CLI or MCP server. They find your footage, write the composition, lint it and render an MP4, all headless, with no timeline to drag.
 
 ## You say what's off, once
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif" alt="A bad note becomes the rule calm-cards, and lint catches the same problem in another video" width="100%"></p>
+![A bad note becomes the rule calm-cards, and lint catches the same problem in another video](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/taste-en.gif)
 
 A note with a verdict ("cards bounce too much, like a toy") is a case of your taste. `distill` measures the cases and proposes a rule (`enter.overshoot ≤ 0.055`), you accept it into `TASTE.md`, and from then on `moga lint` catches it in every video, and `moga ci` fails if a change breaks it. [How taste works →](https://github.com/HumanHarness/MOGA/blob/main/docs/taste.md)
 
 ## What it makes
 
-<p align="center"><img src="https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-en.webp" alt="A promo opener rendered by MOGA from real footage and music" width="100%"></p>
+![A promo opener rendered by MOGA from real footage and music](https://raw.githubusercontent.com/HumanHarness/MOGA/main/docs/readme/opener-en.webp)
 
 This promo opener was made end to end by an agent with MOGA: real footage, music cut to the beat, M3 Expressive type and motion. Nobody touched a keyframe. Swap the footage and the same shots and timing carry over.
 
