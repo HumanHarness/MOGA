@@ -12,6 +12,7 @@ import { contactSheet, type Renderer, type Theme } from './render.ts';
 import '../runtime/protocol.ts';
 import { notesOf } from './feedback.ts';
 import { Library, regressionDoc, repeats, fingerprint, type Example } from './library.ts';
+import { runCodeRules } from './code-rules.ts';
 import { relPath } from './rel.ts';
 
 // What verification needs from the caller (a subset of the operation context, which lives a level up).
@@ -92,6 +93,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
   });
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
+  // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
+  issues.push(...(await runCodeRules(ctx, target(i), c, i.render !== false)));
   // an asset preview's length is made up, so timing rules do not apply to it
   if (i.asset) issues = issues.filter((x) => !x.rule.startsWith('timeline/') && x.rule !== 'motion/dead-hold' && x.rule !== 'text/reading-time');
   if (i.lang && i.lang !== ctx.project.sourceLang) {
