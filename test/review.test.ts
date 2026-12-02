@@ -321,3 +321,24 @@ test('a change cannot name feedback that is not there; clips are kept at 720p un
   await run('clip_height', { height: 720 });
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'moga.json'), 'utf8')).clipHeight, undefined);
 });
+
+test('a transition taken out is placed on the cut it changed, not on the whole scene', async () => {
+  const scenes = doc().scenes!;
+  const i = scenes.findIndex((s, k) => k > 0 && s.transition && s.transition.type !== 'cut');
+  assert.ok(i > 0, 'the example has a scene that comes in with a transition');
+  const s = scenes[i]!;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('patch_composition', { name: 'teaser', patch: [{ op: 'remove', path: `/scenes/${i}/transition` }] }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const c = await run('changes', { from, to });
+  const u = c.units.find((x: { id: string }) => x.id === `c:teaser/${s.id}`);
+  assert.equal(u.kind, 'scene');
+  const sceneLength = Number(s.end) - Number(s.start);
+  for (const side of [u.before, u.after]) {
+    // both sides on the same short stretch around the cut, stopping inside the transition the before side had
+    assert.deepEqual(side, u.before);
+    assert.ok(side.start < Number(s.start) && side.end > Number(s.start));
+    assert.ok(side.end - side.start < sceneLength, 'not the whole scene');
+    assert.ok(side.at > Number(s.start) && side.at < Number(s.start) + Number(s.transition!.dur ?? 0) + 0.001);
+  }
+});
