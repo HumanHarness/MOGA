@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 type Tok = { $value: string; $extensions?: { 'm3e.modes'?: Record<string, string> } };
 const kit = JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8'));
 const color = kit.md.sys.color as Record<string, Tok>;

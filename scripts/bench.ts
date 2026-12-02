@@ -26,7 +26,7 @@ import { createContext } from '../ops/context.ts';
 import { createStageHandler, listen } from '../ops/stage-server.ts';
 import { accept, baselineOf, commit, compare, machine, print, type Metrics } from './baseline.ts';
 
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(import.meta.dirname, '..');
 const COMPOSITIONS = ['teaser', 'teaser-slash'];
 const update = process.argv.includes('--update');
 const outDir = path.join(REPO, 'out/bench');
