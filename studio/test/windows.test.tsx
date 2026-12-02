@@ -6,7 +6,7 @@
 import { expect, open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
-const settings = { 'moga.settings': ZH, 'moga.launcher': 'off' };
+const settings = { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' };
 const projectWindows = (ids: string[]) => ids.filter((x) => x.startsWith('project-'));
 
 test('a project opens in a window of its own, and comes back at the next launch', async () => {

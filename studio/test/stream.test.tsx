@@ -12,7 +12,7 @@ test('a reply streams in: the operations the agent runs show before its answer',
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.press('id:new-chat');

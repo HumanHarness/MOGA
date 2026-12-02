@@ -17,7 +17,7 @@ test('a file dropped on the composer is imported and referenced', async () => {
     height: 900,
     network: 'live',
     platform: 'macos',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:composer', { timeout: 20000 });
   await app.dropFiles('id:composer-area', [MARK]);

@@ -19,7 +19,7 @@ const open_ = async (colorScheme: 'light' | 'dark') => {
     height: 480,
     colorScheme,
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:part-action-cta', { timeout: 15000 });
   return app;

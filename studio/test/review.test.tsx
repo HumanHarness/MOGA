@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       height: 900,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     // the conversation is open at launch; pressing its switch would close it

@@ -28,7 +28,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     // a first launch: the start screen, where the sample project is the way in
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
-      storage: { 'moga.settings': ZH, 'moga.setup': 'done' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.setup': 'done' },
       width: 1440,
       height: 900,
       colorScheme,

@@ -583,7 +583,9 @@ test('a code rule reads the painted frames: the brand colour must cover a share 
   },
 };
 `;
-  const put = await run('put_lint_rule', { id: 'brand-share', code, render: true });
+  fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'lint', 'brand-share.ts'), code);
+  const put = await run('check_lint_rule', { id: 'brand-share', render: true });
   const hit = (put.found.teaser as any[]).map((x) => x.scene);
   // the end card is painted in the primary colour, the opening on a plain surface
   assert.ok(hit.includes('intro') && !hit.includes('endcard'));

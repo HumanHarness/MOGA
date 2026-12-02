@@ -18,7 +18,7 @@ for (const [typed, arrows] of [
       width: 1440,
       height: 900,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:composer', { timeout: 20000 });
     await app.type('id:composer', typed);

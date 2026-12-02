@@ -17,7 +17,7 @@ test('answer a model finding (light)', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
   await app.press(`label:AI 评审：${real}`);
@@ -42,7 +42,7 @@ test('answered findings say what was decided (dark)', async () => {
     height: 900,
     colorScheme: 'dark',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor(`label:AI 评审：${real}`, { timeout: 15000 });
   await app.press(`label:AI 评审：${real}`);

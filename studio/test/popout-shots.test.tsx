@@ -13,7 +13,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       height: 800,
       colorScheme,
       network: 'live',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:panel-chat', { timeout: 30000 });
     await app.press('id:rail-library');

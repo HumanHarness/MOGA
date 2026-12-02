@@ -7,6 +7,13 @@ import { tmpProject } from './helpers.ts';
 import { contrastRatio, deltaE, hueFamily, oklch } from '../core/design-features.ts';
 
 const ctx = createContext(tmpProject());
+// a code rule is a file the agent writes with its own tools
+const writeRule = async (id: string, code: string) => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  fs.mkdirSync(path.join(ctx.project.dir, 'lint'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.project.dir, 'lint', id + '.ts'), code);
+};
 const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
 
 test('colour is measured in OKLCH, with families a person would name', () => {
@@ -112,7 +119,7 @@ test('picks between colour variants distill into a chroma rule that lint applies
   }
 });
 
-test('a rule written as code runs on every lint, refuses to be saved broken, and edits answer with what lint finds', async () => {
+test('a rule written as code runs on every lint, is checked before it is trusted, and edits answer with what lint finds', async () => {
   // at most two hue families in a scene: a relation over layers, more than a bound on one feature says
   const code = `export default {
   description: '一个画面最多两种色相',
@@ -124,7 +131,9 @@ test('a rule written as code runs on every lint, refuses to be saved broken, and
   },
 };
 `;
-  const put = await run('put_lint_rule', { id: 'two-hues', code });
+  await assert.rejects(run('check_lint_rule', { id: 'two-hues' }), /write lint\/two-hues.ts first/);
+  await writeRule('two-hues', code);
+  const put = await run('check_lint_rule', { id: 'two-hues' });
   assert.equal(put.description, '一个画面最多两种色相');
   assert.deepEqual(put.found.teaser, []);
   // a third hue in the team scene: the edit itself answers with the new issue
@@ -133,13 +142,18 @@ test('a rule written as code runs on every lint, refuses to be saved broken, and
   const full = await run('lint', { composition: 'teaser', render: false });
   assert.ok(full.issues.some((x: any) => x.rule === 'project/two-hues'));
 
-  // a rule that does not load, or throws, is refused and the old one stays
-  await assert.rejects(run('put_lint_rule', { id: 'two-hues', code: 'export default { check() { return []; } };' }), /description/);
-  await assert.rejects(
-    run('put_lint_rule', { id: 'two-hues', code: "export default { description: 'x', check() { throw new Error('boom'); } };" }),
-    /not written: .*boom/,
+  // a rule that does not load, or throws, is named with why; lint reports it as an error until it is fixed
+  await writeRule('two-hues', 'export default { check() { return []; } };');
+  await assert.rejects(run('check_lint_rule', { id: 'two-hues' }), /does not work yet: .*description/);
+  assert.ok(
+    (await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/two-hues' && /does not load/.test(x.message)),
   );
-  assert.equal((await run('get_lint_rule', { id: 'two-hues' })).code, code);
+  await new Promise((r) => setTimeout(r, 5));
+  await writeRule('two-hues', "export default { description: 'x', check() { throw new Error('boom'); } };");
+  await assert.rejects(run('check_lint_rule', { id: 'two-hues' }), /does not work yet: .*boom/);
+  await new Promise((r) => setTimeout(r, 5));
+  await writeRule('two-hues', code);
+  assert.deepEqual(await run('check_lint_rule', {}), [{ id: 'two-hues', description: '一个画面最多两种色相', severity: 'warn', frames: false }]);
 
   // listed in the library, and handed to the agent as a file it can read
   const row = (await run('browse', { kind: ['rule'] })).items.find((x: any) => x.name === 'two-hues');
@@ -178,7 +192,7 @@ test('rules, skills and code files read as text for a document tab', async () =>
     const skill = await run('read_item', { kind: 'skill', name: 'rule' });
     assert.equal(skill.format, 'markdown');
     assert.match(skill.text, /list_features/);
-    await run('put_lint_rule', { id: 'nothing', code: "export default { description: '什么都不查', check() { return []; } };\n" });
+    await writeRule('nothing', "export default { description: '什么都不查', check() { return []; } };\n");
     const code = await run('read_item', { kind: 'rule', name: 'nothing' });
     assert.deepEqual([code.format, code.language, code.path], ['code', 'typescript', 'lint/nothing.ts']);
     await run('delete_lint_rule', { id: 'nothing' });

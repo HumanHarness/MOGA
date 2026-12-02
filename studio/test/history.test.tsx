@@ -14,7 +14,7 @@ test('see what the agent changed and go back (light)', async () => {
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
@@ -45,7 +45,7 @@ test('the whole project and a named version (dark)', async () => {
     height: 900,
     colorScheme: 'dark',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
@@ -67,7 +67,7 @@ test('a comment is a thread: what the agent changed, and the person says fixed o
     height: 900,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
@@ -95,7 +95,7 @@ test('an accepted fix says what it keeps (dark)', async () => {
     height: 900,
     colorScheme: 'dark',
     network: 'live',
-    storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
   });
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);

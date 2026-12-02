@@ -16,7 +16,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       platform: 'macos',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage', { timeout: 20000 });
     await app.press('id:rail-projects');
@@ -42,7 +42,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       colorScheme,
       network: 'live',
       platform: 'macos',
-      storage: { 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list', 'moga.project': id },
+      storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list', 'moga.project': id },
     });
     await fresh.press('id:rail-projects');
     await fresh.waitFor(`label:当前工程 ${name}`, { timeout: 10000 });
