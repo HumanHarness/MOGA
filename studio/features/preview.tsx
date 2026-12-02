@@ -54,6 +54,7 @@ import {
   switchTab,
   tabs,
   timeline,
+  duration,
   type Tab,
   afterSaying,
   setAfterSaying,
@@ -188,18 +189,19 @@ effect(() => {
 });
 
 // play in real time from the playhead: a composition plays on the stage's own clock, every frame at the composition's
-// rate and frame-exact (the stage reports each one); a reference video is stepped from here
+// rate and frame-exact (the stage reports each one); a reference video, and a compare tab, are stepped from here
 let timer: ReturnType<typeof setInterval> | undefined;
 effect(() => {
   clearInterval(timer);
   if (!playing()) return;
-  if (!reference()) {
+  // a compare tab's two stages follow the playhead: it is stepped from here too, up to the longer version's end
+  if (!reference() && !comparing()) {
     if (untracked(ready)) post({ type: 'play', t: untracked(playhead) });
     return;
   }
   const start = Date.now() - untracked(playhead) * 1000;
   timer = setInterval(() => {
-    const d = timeline()?.duration ?? 0;
+    const d = duration();
     const t = (Date.now() - start) / 1000;
     if (t >= d) {
       playhead.set(Math.max(0, d - 1 / 30));
@@ -365,7 +367,7 @@ function Canvas(props: { width: number; height: number }) {
       onWheel={(e) => {
         const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
         if (Math.abs(dx) <= Math.abs(e.delta.y) && !e.modifiers.shift) return;
-        const d = timeline()?.duration ?? 0;
+        const d = duration();
         playing.set(false);
         playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
       }}
@@ -449,7 +451,7 @@ const GAP = 8;
 function RangeBar() {
   const width = signal(0);
   const fps = () => timeline()?.fps || 30;
-  const d = () => timeline()?.duration || 1;
+  const d = () => duration() || 1;
   const x = (t: number) => (t / d()) * width();
   const tOf = (px: number) => (px / Math.max(1, width())) * d();
   const dragging = signal<'from' | 'to' | null>(null);
@@ -1156,7 +1158,7 @@ export function parseTime(text: string): number | null {
  */
 function Clock(props: { jump: string; onJump: (v: string) => void }) {
   const fps = () => timeline()?.fps ?? 30;
-  const d = () => timeline()?.duration ?? 0;
+  const d = () => duration();
   const frames = () => timeUnit() === 'frame';
   const editing = signal(false);
   let field: InputRef | undefined;
@@ -1327,7 +1329,7 @@ export function PreviewPane() {
     const k = Math.max(0, Math.min(room().width / w, room().height / h));
     return { width: Math.floor(w * k), height: Math.floor(h * k) };
   });
-  const d = computed(() => timeline()?.duration ?? 1);
+  const d = computed(() => duration() || 1);
   return (
     <Panel testID="panel-preview">
       <Toolbar />
