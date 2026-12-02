@@ -60,7 +60,9 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 - **FR10** Show a person what the agents' model calls used and what they cost, by service and model, over time.
   DP10 Usage ledger: one line per model call (engine, service, model, and how much input, cached input and output it took) kept in the MOGA home, and a price per model (built in, overridden by the person) that turns those amounts into money when they are read. (`ops/usage.ts`, `ops/pricing.ts`)
 - **FR6** Let any actor perform every action through one contract.
-  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `cli/`, `mcp/`, `server/`)
+  DP6 Operation registry, and the command line, agent tool server and web interface generated from it. (`ops/registry.ts`, `ops/context.ts`, `ops/refs.ts`, `cli/`, `mcp/`, `server/`)
+  - **FR6.1** Let an agent find what bears on a change, read only what matters, and show a person what each change was based on.
+    DP6.1 References: one address for each thing an agent can read (a rule, the taste, a piece of feedback, an earlier change, an asset…), found in brief (a title and one line) by search and opened in full by lookup; the ones a change followed are named on it, kept with its commit and shown beside its review.
 - **FR7** Let a person watch, scrub, judge and talk about a video.
   DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations. (`app/src/`, `studio/`)
 - **FR9** Let someone try the whole loop (ask for a video, watch it change, take it home) with nothing to install.

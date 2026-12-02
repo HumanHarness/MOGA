@@ -12,6 +12,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
+import { BasisRow } from './basis';
 import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
@@ -480,6 +481,13 @@ export function TurnChanges(props: { m: Message }) {
             ))}
           </ListCard>
         </If>
+        <BasisRow
+          basis={c()?.basis ?? []}
+          units={units()}
+          nameOf={unitName}
+          compare={(from, upto, t) => openCompare({ from, to: upto, title: t })}
+          testID={`turn-basis-${m.id}`}
+        />
       </View>
     </If>
   );

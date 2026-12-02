@@ -1,0 +1,54 @@
+# The Studio's words for what a change was based on, in English and Chinese. Keys name what a text is for; edit both languages together.
+_version: 2
+
+basis.title:
+  en: 'Based on %{n}'
+  zh: '依据 %{n} 项'
+basis.taste:
+  en: 'Project taste'
+  zh: '项目品味'
+basis.gone:
+  en: 'No longer in the project.'
+  zh: '已不在项目里。'
+basis.shaped:
+  en: 'Shaped %{names}'
+  zh: '影响了 %{names}'
+basis.show_feedback:
+  en: 'Show on timeline'
+  zh: '在时间线上看'
+basis.compare_commit:
+  en: 'Compare that change'
+  zh: '对比那次改动'
+basis.kind_rule:
+  en: 'Rule'
+  zh: '规则'
+basis.kind_taste:
+  en: 'Taste'
+  zh: '品味'
+basis.kind_feedback:
+  en: 'Feedback'
+  zh: '反馈'
+basis.kind_commit:
+  en: 'Earlier change'
+  zh: '之前的改动'
+basis.kind_composition:
+  en: 'Composition'
+  zh: '合成'
+basis.kind_asset:
+  en: 'Asset'
+  zh: '素材'
+basis.kind_template:
+  en: 'Template'
+  zh: '模板'
+basis.kind_phrase:
+  en: 'Phrase'
+  zh: '常用反馈'
+basis.kind_reference:
+  en: 'Reference'
+  zh: '参考视频'
+basis.kind_media:
+  en: 'Media'
+  zh: '媒体'
+basis.kind_skill:
+  en: 'Skill'
+  zh: '技能'

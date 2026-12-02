@@ -4,7 +4,7 @@ description: Fix the open review notes on a composition, one by one, each change
 ---
 
 1. `list_notes` with status open for the composition.
-2. For each note, in time order: look at the frame (`still`), change the document with the smallest edit (`set_props`, `set_motion`, `patch_composition`) with `feedback: [<note id>]` and a `message` saying what you changed, run `lint`, look again. The person keeps or takes back each change; keeping it resolves the note.
+2. For each note, in time order: look at the frame (`still`), and look for what applies to it: `search` with the note's words for earlier feedback and changes on the same thing (`kind: ["example", "commit"]`) and for the rules it touches (`kind: "rule"`); `lookup` the few that matter. Change the document with the smallest edit (`set_props`, `set_motion`, `patch_composition`) with `feedback: [<note id>]`, `basis: [<the rules, feedback and commits you followed>]` and a `message` saying what you changed, run `lint`, look again. The person keeps or takes back each change; keeping it resolves the note.
 3. If a note asks for something a bad example warns against, say so instead of doing it.
 
 Reply with one line per note: the moment, what you changed.

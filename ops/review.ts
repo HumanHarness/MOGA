@@ -265,6 +265,7 @@ export function changes(p: Project, from: string, to: Version = 'now') {
   }
   pairMoves(units);
   const links = linksOf(p, fromId, toId, units);
+  const basis = basisOf(p, fromId, toId, units);
   const said = decisions(p, fromId, toId);
   const nowFiles = new Map<string, unknown>();
   const current = (file: string) => {
@@ -301,7 +302,29 @@ export function changes(p: Project, from: string, to: Version = 'now') {
           order[a.kind] - order[b.kind] ||
           (a.start ?? 0) - (b.start ?? 0),
       ),
+    ...(basis.length ? { basis } : {}),
   };
+}
+
+/** What a change was based on: each ref its commits named (ops/refs.ts), with the elements it shaped and the commits. */
+export type Basis = { ref: string; units: string[]; commits: string[] };
+function basisOf(p: Project, from: string, to: string, units: Map<string, Unit>): Basis[] {
+  const all = history.commits(p);
+  const ix = (v: string) => (v === 'now' ? all.length - 1 : all.findIndex((c) => c.id === v));
+  // an element moved to another scene is one unit under its new id
+  const unitFor = (id: string) => units.get(id) ?? [...units.values()].find((u) => u.was && id === `c:${u.composition}/${u.was.scene}/${u.layer}`);
+  const out = new Map<string, Basis>();
+  for (const c of all.slice(ix(from) + 1, ix(to) + 1)) {
+    if (!c.basis?.length) continue;
+    const hit = touched(p, c).flatMap((id) => unitFor(id)?.id ?? []);
+    for (const ref of c.basis) {
+      const b = out.get(ref) ?? { ref, units: [], commits: [] };
+      b.units = [...new Set([...b.units, ...hit])];
+      b.commits.push(c.id);
+      out.set(ref, b);
+    }
+  }
+  return [...out.values()];
 }
 
 // ---- writing a value at a history path: items with ids by id; a missing item comes back where it was

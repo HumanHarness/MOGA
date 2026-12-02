@@ -1,0 +1,256 @@
+// What a change was based on (FR1.10): an agent reads rules, the taste, earlier feedback and earlier changes before it
+// changes something, and names the ones it followed on the change (`basis` on the operation, kept on the commit), so a
+// person sees why the change is the way it is. One address for each thing that can be read, `<kind>:<id>`:
+//   rule:layout/collision   a lint rule, or a taste rule (rule:taste/<id>)
+//   taste                   the project's TASTE.md (its style, overrides and prose)
+//   feedback:<id>           a comment, finding or good / bad mark
+//   commit:<id>             an earlier change in the history
+//   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
+// Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
+// line of summary; lookup returns one in full.
+import path from 'node:path';
+import type { Context } from './context.ts';
+import * as history from './history.ts';
+import { Library, type Example } from './library.ts';
+import { statusOf } from './feedback.ts';
+import { readTaste } from './taste.ts';
+import { phrases } from './ratings.ts';
+import { listMedia, listReferences } from './references.ts';
+import { RULES } from '../core/lint.ts';
+
+export const REF_KINDS = ['rule', 'taste', 'feedback', 'commit', 'composition', 'asset', 'template', 'phrase', 'reference', 'media', 'skill'] as const;
+export type RefKind = (typeof REF_KINDS)[number];
+/** A ref in a few words: enough to show it as a chip, or to choose whether to open it. */
+export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; summary?: string; tags?: string[] };
+
+/** A summary is one line: long text is cut at about this many characters. */
+export const SUMMARY = 140;
+export const brief = (s: string | undefined, n = SUMMARY) => {
+  const one = (s ?? '').replace(/\s+/g, ' ').trim();
+  return one.length > n ? `${one.slice(0, n - 1).trimEnd()}…` : one;
+};
+
+export function parseRef(ref: string): { kind: RefKind; id: string } {
+  const k = ref.indexOf(':');
+  const kind = (k < 0 ? ref : ref.slice(0, k)) as RefKind;
+  const id = k < 0 ? '' : ref.slice(k + 1);
+  if (!REF_KINDS.includes(kind)) throw new Error(`"${ref}" is not a ref: <kind>:<id>, kind one of ${REF_KINDS.join(', ')}`);
+  if (!id && kind !== 'taste') throw new Error(`"${ref}" names no ${kind}`);
+  return { kind, id };
+}
+
+const exampleBrief = (e: Example): RefBrief => ({
+  ref: `feedback:${e.id}`,
+  kind: 'feedback',
+  id: e.id,
+  title: brief(e.note, 80),
+  summary: [e.verdict, statusOf(e), e.author, e.address].filter(Boolean).join(' · '),
+  ...(e.tags.length ? { tags: e.tags } : {}),
+});
+const commitBrief = (c: history.Commit): RefBrief => ({
+  ref: `commit:${c.id}`,
+  kind: 'commit',
+  id: c.id,
+  title: brief(c.message, 80),
+  summary: [c.at.slice(0, 16).replace('T', ' '), c.author.kind, c.op, [...new Set(c.changes.map((x) => x.path))].slice(0, 3).join(', ')]
+    .filter(Boolean)
+    .join(' · '),
+});
+
+/** Every lint rule and taste rule, in brief. */
+export function rules(ctx: Context): RefBrief[] {
+  const taste = readTaste(ctx.project.dir);
+  return [
+    ...Object.entries(RULES).map(([id, r]) => ({
+      ref: `rule:${id}`,
+      kind: 'rule' as const,
+      id,
+      title: id,
+      summary: `${r.sev} · ${brief(r.doc)}`,
+      tags: [r.sev],
+    })),
+    ...taste.rules.map((r) => {
+      const bound = [
+        r.min !== undefined ? `≥ ${r.min}` : '',
+        r.max !== undefined ? `≤ ${r.max}` : '',
+        r.not ? `not ${r.not.join('/')}` : '',
+        r.only ? `only ${r.only.join('/')}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return {
+        ref: `rule:taste/${r.id}`,
+        kind: 'rule' as const,
+        id: `taste/${r.id}`,
+        title: `taste/${r.id}`,
+        summary: brief(`${r.severity} · ${r.feature} ${bound}${r.because ? ` · ${r.because}` : ''}`),
+        tags: ['taste', r.severity],
+      };
+    }),
+  ];
+}
+
+/** The history, newest first, in brief. */
+export const commits = (ctx: Context): RefBrief[] => history.commits(ctx.project).reverse().map(commitBrief);
+
+/** One ref in brief; throws when it names nothing. */
+export function describe(ctx: Context, ref: string): RefBrief {
+  const { kind, id } = parseRef(ref);
+  const p = ctx.project;
+  const one = (b: Omit<RefBrief, 'ref' | 'kind' | 'id'>): RefBrief => ({ ref: id ? `${kind}:${id}` : kind, kind, id, ...b });
+  switch (kind) {
+    case 'rule': {
+      const r = rules(ctx).find((x) => x.id === id);
+      if (!r) throw new Error(`no rule "${id}"`);
+      return r;
+    }
+    case 'taste': {
+      const t = readTaste(p.dir);
+      return one({ title: 'TASTE.md', summary: brief(`extends ${t.style.name} · ${t.prose.project || t.prose.style}`) });
+    }
+    case 'feedback':
+      return exampleBrief(new Library(p).example(id));
+    case 'commit':
+      return commitBrief(history.get(p, id));
+    case 'composition': {
+      const d = p.get('compositions', id) as { meta?: { title?: string; width?: number; height?: number }; scenes?: unknown[] };
+      return one({ title: d.meta?.title ?? id, summary: `${d.meta?.width}×${d.meta?.height} · ${d.scenes?.length ?? 0} scenes` });
+    }
+    case 'asset': {
+      const a = p.assets()[id];
+      if (!a) throw new Error(`no asset "${id}"`);
+      return one({ title: id, summary: brief(`${a.type} · ${a.description ?? ''}`) });
+    }
+    case 'template': {
+      const t = new Library(p).template(id);
+      return one({ title: id, summary: brief(`${t.kind} · ${t.description}`) });
+    }
+    case 'phrase': {
+      const f = phrases(p).find((x) => x.id === id);
+      if (!f) throw new Error(`no phrase "${id}"`);
+      return one({ title: f.text, summary: [f.verdict, f.dimension].filter(Boolean).join(' · '), ...(f.tags.length ? { tags: f.tags } : {}) });
+    }
+    case 'reference': {
+      const r = listReferences(p.dir, p.config.references).find((x) => x.path === id);
+      if (!r) throw new Error(`no reference "${id}"`);
+      return one({ title: r.name, summary: `${r.duration} s · ${r.width}×${r.height}` });
+    }
+    case 'media': {
+      const m = listMedia(p.dir).find((x) => x.path === id);
+      if (!m) throw new Error(`no media "${id}"`);
+      return one({ title: m.name, summary: m.kind });
+    }
+    case 'skill': {
+      const s = ctx.chats.skills().find((x) => x.name === id);
+      if (!s) throw new Error(`no skill "${id}"`);
+      return one({ title: `/${s.name}`, summary: brief(s.description) });
+    }
+  }
+}
+
+/** The refs that name nothing (an id made up would link the change to nothing). */
+export function missing(ctx: Context, refs: string[]): string[] {
+  return refs.filter((r) => {
+    try {
+      describe(ctx, r);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
+/** The same refs, in brief; a ref whose thing is gone since (a deleted asset) stays, saying so. */
+export const describeAll = (ctx: Context, refs: string[]): (RefBrief & { gone?: true })[] =>
+  refs.map((r) => {
+    try {
+      return describe(ctx, r);
+    } catch {
+      const k = r.indexOf(':');
+      return { ref: r, kind: (k < 0 ? r : r.slice(0, k)) as RefKind, id: k < 0 ? '' : r.slice(k + 1), title: r, gone: true as const };
+    }
+  });
+
+/** One ref in full: what lookup returns. Text is capped at max characters, saying how much was left out. */
+export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail: unknown } {
+  const b = describe(ctx, ref);
+  const p = ctx.project;
+  const cap = (s: string) => (s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s);
+  const detail = ((): unknown => {
+    switch (b.kind) {
+      case 'rule': {
+        if (!b.id.startsWith('taste/')) {
+          const r = RULES[b.id]!;
+          return { severity: r.sev, doc: r.doc };
+        }
+        return readTaste(p.dir).rules.find((r) => `taste/${r.id}` === b.id);
+      }
+      case 'taste': {
+        const t = readTaste(p.dir);
+        return {
+          style: { name: t.style.name, description: t.style.description },
+          seed: t.seed,
+          variant: t.variant,
+          maxHold: t.maxHold,
+          rules: t.rules.map((r) => `rule:taste/${r.id}`),
+          prose: cap([t.prose.project, t.prose.style].filter(Boolean).join('\n\n')),
+        };
+      }
+      case 'feedback': {
+        const { snapshot: _s, ...e } = new Library(p).example(b.id);
+        return { ...e, ...(e.thread ? { thread: e.thread.slice(-6) } : {}) };
+      }
+      case 'commit': {
+        const c = history.get(p, b.id);
+        const fields = c.parent ? history.diff(p, c.parent, c.id).files.flatMap((f) => (f.changes ?? []).map((x) => ({ file: f.path, ...x }))) : [];
+        return {
+          at: c.at,
+          parent: c.parent,
+          author: c.author,
+          op: c.op,
+          message: c.message,
+          ...(c.feedback ? { feedback: c.feedback.map((f) => `feedback:${f}`) } : {}),
+          ...(c.basis ? { basis: c.basis } : {}),
+          files: [...new Set(c.changes.map((x) => x.path))],
+          fields: fields.slice(0, 40).map((f) => ({ ...f, before: clipValue(f.before), after: clipValue(f.after) })),
+          ...(fields.length > 40 ? { more: fields.length - 40 } : {}),
+        };
+      }
+      case 'composition':
+        return {
+          scenes: ((p.get('compositions', b.id) as { scenes?: { id: string; dur?: unknown; layers?: { id: string }[] }[] }).scenes ?? []).map((s) => ({
+            id: s.id,
+            dur: s.dur,
+            layers: (s.layers ?? []).map((l) => l.id),
+          })),
+          read: `get_composition ${b.id}`,
+        };
+      case 'asset':
+        return p.assets()[b.id];
+      case 'template': {
+        const t = new Library(p).template(b.id);
+        return { kind: t.kind, description: t.description, duration: t.duration, scenes: t.scenes.map((s) => s.id), assets: Object.keys(t.assets) };
+      }
+      case 'phrase':
+        return phrases(p).find((x) => x.id === b.id);
+      case 'reference':
+        return listReferences(p.dir, p.config.references).find((x) => x.path === b.id);
+      case 'media': {
+        const m = listMedia(p.dir).find((x) => x.path === b.id)!;
+        return { ...m, file: path.join(p.dir, m.path) };
+      }
+      case 'skill': {
+        const s = ctx.chats.skills().find((x) => x.name === b.id)!;
+        return { source: s.source, body: cap(s.body) };
+      }
+    }
+  })();
+  return { ...b, detail };
+}
+
+/** A value in a field diff, short enough to read: long JSON is cut. */
+function clipValue(v: unknown): unknown {
+  if (v === undefined) return undefined;
+  const s = JSON.stringify(v);
+  return s.length > 200 ? `${s.slice(0, 200)}…` : v;
+}
