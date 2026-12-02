@@ -1,22 +1,6 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import {
-  batch,
-  cleanup,
-  computed,
-  effect,
-  Image,
-  keymap,
-  Scroll,
-  signal,
-  Text,
-  untracked,
-  Video,
-  View,
-  type ScrollRef,
-  type Signal,
-  type ViewRef,
-} from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
