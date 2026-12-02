@@ -11,10 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://trymoga.app"><b>Try it in your browser</b></a> ·
+  <a href="#download"><b>Download 0.1.0</b></a> ·
+  <a href="https://app.trymoga.app">Try it in your browser</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#use-it-from-claude-code-or-codex">MCP</a> ·
   <a href="docs/taste.md">How taste works</a> ·
+  <a href="#community">Community</a> ·
   <a href="README.zh-CN.md">中文</a>
 </p>
 
@@ -30,6 +32,123 @@
 Every marketing video starts from scratch. You explain the same things again ("the cards bounce too much", "that lands too early"), the agent fixes this one, and the next video makes the same mistake.
 
 MOGA treats a video like code. A video is a JSON document, rendering is a pure function, and every capability is an operation an agent can call. When you say what's off, MOGA keeps it as a test case, turns it into a lint rule, and checks every later video against it. **Code has lint. Now taste does too.**
+
+## Download
+
+**MOGA 0.1.0** is the first release ([what it brings](https://trymoga.app/en/changelog#v0.1.0)).
+
+| Platform             | Download                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| macOS, Apple silicon | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz) (signed and notarized) |
+| macOS, Intel         | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz) (signed and notarized)   |
+| Windows x64          | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                            |
+| Linux x64            | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                          |
+| Browser              | [app.trymoga.app](https://app.trymoga.app), nothing to install                                                                |
+
+Every version is on [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) and [trymoga.app](https://trymoga.app/en). The desktop app updates itself. During the beta the app opens with an invite code; without one, join the waitlist from its lock screen or at [trymoga.app](https://trymoga.app/en).
+
+## Features, one by one
+
+Each one as a motion sketch; open "In the real Studio" for the same thing as it looks in the app.
+
+### Direct an agent in chat
+
+<img src="docs/readme/features/chat-en.webp" alt="Direct an agent in chat" width="100%">
+
+Say what you want ("add a logo, pop the title in"). Claude Code, Codex or DeepSeek adds the layers and motion, and every step shows in the reply.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-en-dark.webp">
+  <img src="docs/readme/studio/workspace-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Circle what is off
+
+<img src="docs/readme/features/circle-en.webp" alt="Circle what is off" width="100%">
+
+Circle a region on the frame or pick a layer. The note knows the layer, the scene and the exact frame, so the agent gets the whole context.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-en-dark.webp">
+  <img src="docs/readme/studio/circle-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Good or bad, with one line of why
+
+<img src="docs/readme/features/feedback-en.webp" alt="Good or bad, with one line of why" width="100%">
+
+Thumbs up or down, a line of why, scores on your own dimensions and tags. Each one is a case of your taste.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-en-dark.webp">
+  <img src="docs/readme/studio/feedback-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Compare before and after
+
+<img src="docs/readme/features/compare-en.webp" alt="Compare before and after" width="100%">
+
+See what a change did, side by side, before you keep it.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-en-dark.webp">
+  <img src="docs/readme/studio/compare-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### Turn a feeling into a rule
+
+<img src="docs/readme/features/rule-en.webp" alt="Turn a feeling into a rule" width="100%">
+
+One "not good" becomes a measured bound (`enter.overshoot ≤ 0.055`) in `TASTE.md`.
+
+<details><summary>In the real Studio</summary>
+
+<img src="docs/readme/taste-en.gif" alt="" width="100%">
+
+</details>
+
+### Checked on every video after
+
+<img src="docs/readme/features/lint-en.webp" alt="Checked on every video after" width="100%">
+
+The rule lints every composition in the project and points at the one that breaks it.
+
+<details><summary>In the real Studio</summary>
+
+<img src="docs/readme/agents-en.gif" alt="" width="100%">
+
+</details>
+
+### The agent reviews its own work
+
+<img src="docs/readme/features/review-en.webp" alt="The agent reviews its own work" width="100%">
+
+An AI review finds what is off ("the logo sits 52 px below the title") and fixes it before you look.
+
+<details><summary>In the real Studio</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-en-dark.webp">
+  <img src="docs/readme/studio/review-en-light.webp" alt="" width="100%">
+</picture>
+
+</details>
 
 ## An agent makes the video
 
@@ -383,6 +502,13 @@ MOGA is built with [axiomatic design](docs/design.md): every feature starts as a
 pnpm check:fast   # what CI runs: format, lint (including design lint), types, fast tests
 pnpm check        # before pushing: also render tests, scene CI and the headless Studio tests
 ```
+
+## Community
+
+- Discord: [discord.gg/RVgbsjwgs9](https://discord.gg/RVgbsjwgs9)
+- X: [@DoodleBear_Kuma](https://x.com/DoodleBear_Kuma)
+- Bilibili: [space.bilibili.com/12236936](https://space.bilibili.com/12236936)
+- QQ group: 768722529
 
 ## License
 

@@ -11,10 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://trymoga.app"><b>在浏览器里试用</b></a> ·
+  <a href="#下载"><b>下载 0.1.0</b></a> ·
+  <a href="https://app.trymoga.app">在浏览器里试用</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#在-claude-code-或-codex-里用">MCP</a> ·
   <a href="docs/taste.md">品味如何变成规则</a> ·
+  <a href="#社区">社区</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -30,6 +32,123 @@
 每条宣传视频都从零开始。同样的话要说一遍又一遍（「卡片弹得太厉害」「这里落得太早」），AI 这条改好了，下一条又犯同样的错。
 
 MOGA 把视频当代码：一条视频是一份 JSON 文档，渲染是纯函数，每个能力都是 Agent 能调用的操作。你说一句哪里不好，MOGA 就把它存成测试用例、提炼成 lint 规则，之后的每条视频都要过这条规则。**代码有 lint，现在品味也有了。**
+
+## 下载
+
+**MOGA 0.1.0** 是第一个版本（[更新了什么](https://trymoga.app/changelog#v0.1.0)）。
+
+| 平台              | 下载                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| macOS，Apple 芯片 | [MOGA-0.1.0-macos-aarch64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-aarch64.tar.gz)（已签名、已公证） |
+| macOS，Intel      | [MOGA-0.1.0-macos-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-macos-x86_64.tar.gz)（已签名、已公证）   |
+| Windows x64       | [MOGA-0.1.0-windows-x86_64.zip](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-windows-x86_64.zip)                       |
+| Linux x64         | [MOGA-0.1.0-linux-x86_64.tar.gz](https://download.trymoga.app/v0.1.0/MOGA-0.1.0-linux-x86_64.tar.gz)                     |
+| 浏览器            | [app.trymoga.app](https://app.trymoga.app)，不用安装                                                                     |
+
+所有版本都在 [GitHub Releases](https://github.com/HumanHarness/MOGA/releases) 和 [trymoga.app](https://trymoga.app)。桌面版会自己更新。公测期间打开 app 要输入邀请码；没有邀请码，可以在锁屏上或 [trymoga.app](https://trymoga.app) 加入候补名单。
+
+## 功能，一个一个看
+
+每个功能先用一段动画示意；展开「真实界面」看它在 app 里的样子。
+
+### 在对话里指挥 Agent
+
+<img src="docs/readme/features/chat-zh.webp" alt="在对话里指挥 Agent" width="100%">
+
+说一句想要什么（「加个 logo，标题弹进来」），Claude Code、Codex 或 DeepSeek 就加上图层和动效，每一步都列在回复里。
+
+<details><summary>真实界面</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/workspace-zh-dark.webp">
+  <img src="docs/readme/studio/workspace-zh-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### 圈出哪里不对
+
+<img src="docs/readme/features/circle-zh.webp" alt="圈出哪里不对" width="100%">
+
+在画面上圈一块，或者点选一个图层。批注会带上图层、场景和具体的帧，Agent 拿到的是完整的上下文。
+
+<details><summary>真实界面</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/circle-zh-dark.webp">
+  <img src="docs/readme/studio/circle-zh-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### 好还是不好，一句话说原因
+
+<img src="docs/readme/features/feedback-zh.webp" alt="好还是不好，一句话说原因" width="100%">
+
+点赞或点踩，写一句原因，按你自己的维度打分、打标签。每一条都是你品味的一个例子。
+
+<details><summary>真实界面</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/feedback-zh-dark.webp">
+  <img src="docs/readme/studio/feedback-zh-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### 改动前后对比
+
+<img src="docs/readme/features/compare-zh.webp" alt="改动前后对比" width="100%">
+
+留下一个改动之前，先并排看它前后差在哪。
+
+<details><summary>真实界面</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/compare-zh-dark.webp">
+  <img src="docs/readme/studio/compare-zh-light.webp" alt="" width="100%">
+</picture>
+
+</details>
+
+### 把感觉变成规则
+
+<img src="docs/readme/features/rule-zh.webp" alt="把感觉变成规则" width="100%">
+
+一句「不好」变成一条量出来的界限（`enter.overshoot ≤ 0.055`），写进 `TASTE.md`。
+
+<details><summary>真实界面</summary>
+
+<img src="docs/readme/taste-zh.gif" alt="" width="100%">
+
+</details>
+
+### 之后每条视频都检查
+
+<img src="docs/readme/features/lint-zh.webp" alt="之后每条视频都检查" width="100%">
+
+这条规则会检查工程里的每个合成，指出哪一条违反了它。
+
+<details><summary>真实界面</summary>
+
+<img src="docs/readme/agents-zh.gif" alt="" width="100%">
+
+</details>
+
+### Agent 先自己审一遍
+
+<img src="docs/readme/features/review-zh.webp" alt="Agent 先自己审一遍" width="100%">
+
+AI 审阅先找出问题（「logo 比标题低了 52 px」），在你看之前就改好。
+
+<details><summary>真实界面</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/studio/review-zh-dark.webp">
+  <img src="docs/readme/studio/review-zh-light.webp" alt="" width="100%">
+</picture>
+
+</details>
 
 ## Agent 做视频
 
@@ -385,6 +504,13 @@ golden/                   CI 的基准帧
 pnpm check:fast   # GitHub CI 跑的：格式、lint（含设计 lint）、类型、快测
 pnpm check        # push 前：再加渲染测试、场景 CI、无头 Studio 测试
 ```
+
+## 社区
+
+- Discord：[discord.gg/RVgbsjwgs9](https://discord.gg/RVgbsjwgs9)
+- X：[@DoodleBear_Kuma](https://x.com/DoodleBear_Kuma)
+- B 站：[space.bilibili.com/12236936](https://space.bilibili.com/12236936)
+- QQ 群：768722529
 
 ## 许可
 
