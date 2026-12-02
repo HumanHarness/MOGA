@@ -278,7 +278,9 @@ async function locate(id: string, panel?: string | null): Promise<{ r: Rect; see
   r = await settled(id, r);
   const { width, height } = windowSize.of(G())();
   const dialog = layers.of(G())().length > 1;
-  const own = dialog ? null : await placeRect(panel);
+  // the panel the control is drawn in, else the one the step names
+  const mine = spots(G()).get(id)?.panel;
+  const own = dialog ? null : await placeRect(mine ?? panel);
   const whole = { x: 0, y: 0, w: width, h: height };
   if (!inside(r, own ?? whole)) {
     const s = spots(G()).get(id);
@@ -286,9 +288,9 @@ async function locate(id: string, panel?: string | null): Promise<{ r: Rect; see
     // the scroll eases there
     r = await settled(id, r, 2);
   }
-  // cut at the panel's edges, if it is in that panel at all: a guide's step may point at a control of another panel
-  // (revealing that one moves nothing, as it shows already)
-  const seen = overlap(r, own && overlap(r, own) ? own : whole);
+  // cut at the panel's edges: the one it is drawn in, or the step's if it is in that one at all (a guide's step may
+  // point at a control of another panel; revealing that one moves nothing, as it shows already)
+  const seen = overlap(r, own && (mine || overlap(r, own)) ? own : whole);
   return seen && seen.w >= Math.min(SLIVER, r.w) && seen.h >= Math.min(SLIVER, r.h) ? { r, seen } : null;
 }
 const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

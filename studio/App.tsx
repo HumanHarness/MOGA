@@ -9,6 +9,7 @@
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
 import { Window } from 'nsh/desktop';
+import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
 import { closed, reopenWindows } from './windows';
 import { Head } from 'nsh/web';
@@ -160,12 +161,15 @@ function Shown(props: { s: Stack; id: string }) {
   const p = untracked(() => panels().find((x) => x.id === props.id));
   if (!p) return null;
   if (p.id === PREVIEW) return <PreviewRoom />;
-  if (p.chrome === false) return p.render();
+  // the controls inside know which panel they are in (the guide keeps its pointer inside it, ui/spot.ts)
+  if (p.chrome === false) return <InPanel.Provider value={p.id}>{p.render()}</InPanel.Provider>;
   return (
-    <Panel testID={`panel-${p.id}`}>
-      <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
-      <PanelBody>{p.render()}</PanelBody>
-    </Panel>
+    <InPanel.Provider value={p.id}>
+      <Panel testID={`panel-${p.id}`}>
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+        <PanelBody>{p.render()}</PanelBody>
+      </Panel>
+    </InPanel.Provider>
   );
 }
 

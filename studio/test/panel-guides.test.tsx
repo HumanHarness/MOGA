@@ -153,7 +153,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1280,
-      height: 520,
+      height: 600,
       colorScheme,
       network: 'live',
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
@@ -167,7 +167,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.drag('id:handle-library', { x: 0, y: 100 - (h.y + h.height / 2) });
     await app.wait(800);
     const lib = app.layout('id:panel-library');
-    expect(lib.height < 260).toBe(true);
+    expect(lib.height < 300).toBe(true);
     await play(app, 'library');
     // the lit place, each time it shows, is inside the library (its ring reaches PAD past the place)
     const PAD = 6;
