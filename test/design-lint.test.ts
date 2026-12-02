@@ -159,3 +159,59 @@ test('a rule written as code runs on every lint, refuses to be saved broken, and
   await run('delete_lint_rule', { id: 'two-hues' });
   assert.ok(!(await run('lint', { composition: 'teaser', render: false })).issues.some((x: any) => x.rule === 'project/two-hues'));
 });
+
+test('rules, skills and code files read as text for a document tab', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const tasteFile = path.join(ctx.project.dir, 'TASTE.md');
+  const keep = fs.readFileSync(tasteFile, 'utf8');
+  try {
+    await run('accept_rule', {
+      rule: { id: 'calm-cards', feature: 'color.chroma', max: 0.05, where: { type: 'rect' }, severity: 'warn', because: '卡片别太艳' },
+    });
+    const page = await run('read_item', { kind: 'rule', name: 'calm-cards' });
+    assert.equal(page.format, 'markdown');
+    assert.match(page.text, /^# calm-cards\n\n卡片别太艳/);
+    assert.match(page.text, /- \*\*量什么\*\*：`color\.chroma`/);
+    // where it fires now: the coloured cards of the teaser
+    assert.match(page.text, /\| teaser \| team \/ card1 \| color\.chroma is [\d.]+, above 0\.05 \|/);
+    const skill = await run('read_item', { kind: 'skill', name: 'rule' });
+    assert.equal(skill.format, 'markdown');
+    assert.match(skill.text, /list_features/);
+    await run('put_lint_rule', { id: 'nothing', code: "export default { description: '什么都不查', check() { return []; } };\n" });
+    const code = await run('read_item', { kind: 'rule', name: 'nothing' });
+    assert.deepEqual([code.format, code.language, code.path], ['code', 'typescript', 'lint/nothing.ts']);
+    await run('delete_lint_rule', { id: 'nothing' });
+    await assert.rejects(run('read_item', { kind: 'rule', name: 'nothing' }), /no rule/);
+  } finally {
+    fs.writeFileSync(tasteFile, keep);
+  }
+});
+
+test("files an agent changes with its own tools are its turn's change: kept in history, undone like an operation", async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const history = await import('../ops/history.ts');
+  const by = { chat: 'c1', message: 'm1' };
+  history.checkpoint(ctx.project);
+  // the agent writes a code rule with its own Write tool, then runs a MOGA operation in the same turn
+  const file = path.join(ctx.project.dir, 'lint', 'hand.ts');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "export default { description: '手写的', check() { return []; } };\n");
+  await history.around(ctx.project, { author: { kind: 'agent', surface: 'mcp', by }, op: 'set_props', message: 'set_props teaser' }, () => {});
+  // the operation changed nothing itself, so the newest commit is the turn's own file change
+  const files = history.head(ctx.project)!;
+  assert.equal(files.op, 'files');
+  assert.deepEqual(files.author.by, by);
+  assert.deepEqual(
+    files.changes.map((c) => c.path),
+    ['lint/hand.ts'],
+  );
+  // and after its last operation, the turn's end records what is left
+  fs.writeFileSync(file, "export default { description: '改过的', check() { return []; } };\n");
+  const end = history.settle(ctx.project, { kind: 'agent', surface: 'mcp', by })!;
+  assert.equal(end.op, 'files');
+  await run('undo', {});
+  assert.match(fs.readFileSync(file, 'utf8'), /手写的/);
+  fs.rmSync(file);
+});

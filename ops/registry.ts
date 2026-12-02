@@ -12,7 +12,20 @@ import { contactSheet, PRESETS, type Progress } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
-import { codebases, checkCodebaseName, cloneDir, cloneRepo, findCode, isGitUrl, nameFor, repoName, summarize, type Codebase } from './codebases.ts';
+import {
+  codebases,
+  checkCodebaseName,
+  cloneDir,
+  cloneRepo,
+  findCode,
+  inside,
+  isGitUrl,
+  nameFor,
+  repoName,
+  splitCodeId,
+  summarize,
+  type Codebase,
+} from './codebases.ts';
 import { asNote, notesOf, onFeedback } from './feedback.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame } from './references.ts';
@@ -21,7 +34,7 @@ import { filed, folderPath, folders, forget, KINDS, makeFolder, moveTo, removeFo
 import { checkScores, dimensions, findPhrases, phrases, removeDimension, setDimension, setPhrase, usePhrases } from './ratings.ts';
 import { layerMoves, RULES } from '../core/lint.ts';
 import { boundOf, listStyles, checkRule, writeRule } from './taste.ts';
-import { casesOf, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
+import { casesOf, checkRules, DESIGN_FEATURES, distill, features, regressions, suggestFeatures, type Case } from '../core/taste-rules.ts';
 import { judge } from './judge.ts';
 import { compareSeries, imageFrames, measure, videoFrames, type Region } from './compare.ts';
 import type { Context } from './context.ts';
@@ -1273,6 +1286,105 @@ export const OPERATIONS: Operation[] = [
       fs.rmSync(file);
       forget(ctx.project, { kind: 'rule', name: i.id });
       return { removed: i.id };
+    },
+  },
+  {
+    name: 'read_item',
+    fr: 'FR1',
+    description:
+      'A library item that is text, as the Studio shows it in a document tab (an agent with file tools reads the files themselves): a rule (a taste rule as a page: what it measures, its bound, why, its cases and where it fires now; a code rule as its source), a skill (its SKILL.md), or a file in a linked codebase (code by id "<codebase>/<path>", up to 256 KB). Returns { kind, name, title, format: markdown | code, language?, text, path? }.',
+    input: {
+      type: 'object',
+      required: ['kind', 'name'],
+      properties: { kind: { enum: ['rule', 'skill', 'code'] }, name: { type: 'string', minLength: 1 } },
+    },
+    positional: ['kind', 'name'],
+    run: async (ctx, i) => {
+      const LANG: Record<string, string> = {
+        ts: 'typescript',
+        tsx: 'tsx',
+        js: 'javascript',
+        jsx: 'jsx',
+        mjs: 'javascript',
+        json: 'json',
+        css: 'css',
+        html: 'html',
+        yml: 'yaml',
+        yaml: 'yaml',
+        py: 'python',
+        rs: 'rust',
+        swift: 'swift',
+        kt: 'kotlin',
+        go: 'go',
+        sh: 'bash',
+        toml: 'toml',
+      };
+      const langOf = (f: string) => LANG[path.extname(f).slice(1).toLowerCase()] ?? '';
+      if (i.kind === 'skill') {
+        const k = ctx.chats.skills().find((x) => x.name === i.name);
+        if (!k) throw new Error(`no skill "${i.name}"`);
+        return { kind: 'skill', name: k.name, title: '/' + k.name, format: 'markdown', text: `${k.description ? `> ${k.description}\n\n` : ''}${k.body}\n` };
+      }
+      if (i.kind === 'code') {
+        const { codebase, path: rel } = splitCodeId(codebases(ctx.project.config), i.name);
+        const f = inside(codebase, rel);
+        if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) throw new Error(`"${i.name}" is not a file`);
+        if (fs.statSync(f).size > 256 * 1024) throw new Error(`"${i.name}" is over 256 KB: open it in an editor`);
+        const text = fs.readFileSync(f, 'utf8');
+        const md = /\.(md|markdown|mdx)$/i.test(f);
+        return { kind: 'code', name: i.name, title: path.basename(f), format: md ? 'markdown' : 'code', ...(md ? {} : { language: langOf(f) }), text, path: f };
+      }
+      const taste = ctx.project.taste();
+      const r = taste.rules.find((x) => x.id === i.name);
+      if (!r) {
+        const file = ruleFile(ctx.project, i.name);
+        if (!fs.existsSync(file)) throw new Error(`no rule "${i.name}"`);
+        return {
+          kind: 'rule',
+          name: i.name,
+          title: i.name,
+          format: 'code',
+          language: 'typescript',
+          text: fs.readFileSync(file, 'utf8'),
+          path: path.relative(ctx.project.dir, file),
+        };
+      }
+      // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
+      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const lines = [
+        `# ${r.id}`,
+        '',
+        r.because ? `${r.because}\n` : '',
+        `- **量什么**：\`${r.feature}\``,
+        `- **边界**：${boundOf(r).slice(r.feature.length).trim()}`,
+        `- **严重程度**：${r.severity}`,
+        `- **写在**：${taste.ruleFrom[r.id] === 'style' ? `风格 ${taste.style.name}` : 'TASTE.md'}`,
+        `- **lint**：\`taste/${r.id}\``,
+        '',
+      ];
+      const cs = r.cases ?? [];
+      if (cs.length)
+        lines.push(
+          '## 来自这些例子',
+          '',
+          '| 例子 | 判断 | 当时的值 |',
+          '| --- | --- | --- |',
+          ...cs.map((k) => `| ${cell(k.id)} | ${k.verdict === 'good' ? '好' : '不好'} | ${cell(k.value)} |`),
+          '',
+        );
+      const hits: string[] = [];
+      for (const n of ctx.project.list('compositions')) {
+        if (n.startsWith('zz-example-')) continue;
+        for (const x of checkRules(ctx.project.compiled({ composition: n }), [r]))
+          hits.push(`| ${cell(n)} | ${cell(x.scene ?? '')}${x.layer ? ' / ' + cell(x.layer) : ''} | ${cell(x.message)} |`);
+      }
+      lines.push(
+        '## 现在在哪里报问题',
+        '',
+        ...(hits.length ? ['| 合成 | 场景 / 图层 | 问题 |', '| --- | --- | --- |', ...hits] : ['没有：每个合成都符合这条规则。']),
+        '',
+      );
+      return { kind: 'rule', name: r.id, title: r.id, format: 'markdown', text: lines.filter((l, k) => l !== '' || lines[k - 1] !== '').join('\n') };
     },
   },
   {

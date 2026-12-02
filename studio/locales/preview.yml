@@ -61,6 +61,9 @@ preview.kind.compare:
 preview.kind.composition:
   en: 'Composition'
   zh: '合成'
+preview.kind.doc:
+  en: 'Document'
+  zh: '文档'
 preview.kind.media:
   en: 'Asset'
   zh: '素材'

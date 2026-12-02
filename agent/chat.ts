@@ -447,6 +447,12 @@ When the person says something is good or bad, record it with mark_example (scop
           });
         })
         .finally(() => {
+          // files the agent changed with its own tools after its last MOGA operation are this turn's change too
+          try {
+            versions.settle(this.project, { kind: 'agent', surface: 'mcp', by: { chat: c.id, message: reply.id } });
+          } catch {
+            // history that cannot be written does not end the turn badly; the next change records it
+          }
           this.running.delete(c.id);
           flush(true);
           live.end = reply;

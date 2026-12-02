@@ -1,4 +1,5 @@
-// Pictures of the project's lint rules as library items: the 规则 chip in the library, and @ in the composer.
+// Pictures of the project's lint rules as library items: the 规则 chip in the library, @ in the composer, and rules
+// and skills opened to be read in a document tab.
 // nsh test --target web test/rule-shots.test.tsx, against `moga serve` with a project whose TASTE.md has rules.
 import { open, test } from 'nsh/test';
 
@@ -33,4 +34,18 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:kind-rule');
     await app.wait(1200);
     await app.screenshot(out(`library-rules-${colorScheme}`));
+    // each opens to be read: a taste rule as a page, a code rule as its source, a skill as its Markdown
+    await app.press('id:open-rule-not-muddy');
+    await app.waitFor('id:doc-stage', { timeout: 10000 });
+    await app.wait(1200);
+    await app.screenshot(out(`doc-rule-${colorScheme}`));
+    await app.press('id:open-rule-brand-share');
+    await app.wait(1200);
+    await app.screenshot(out(`doc-code-${colorScheme}`));
+    await app.press('id:kind-rule');
+    await app.press('id:kind-skill');
+    await app.wait(800);
+    await app.press('id:open-skill-rule');
+    await app.wait(1200);
+    await app.screenshot(out(`doc-skill-${colorScheme}`));
   }, 90000);

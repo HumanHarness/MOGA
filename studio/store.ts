@@ -49,7 +49,8 @@ export const setTimeUnit = (u: 'time' | 'frame') => {
 // ---- the project, and what is open in tabs: compositions and assets, several at once like a browser's tabs
 export const info = signal<Info | null>(null);
 export type Tab = {
-  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media';
+  kind: 'composition' | 'asset' | 'reference' | 'compare' | 'media' | 'doc';
+  /** A doc tab: "<kind>:<name>" of the library item it shows as text (a rule, a skill, a code file). */
   name: string;
   /** A compare tab: the change it shows (from..to, to "now" or a commit) and what it shows it on. */
   compare?: { from: string; to: string; title: string; composition?: string; asset?: string };
@@ -64,6 +65,8 @@ export const asset = signal('');
 export const reference = signal('');
 /** A picture or a sound on screen, by its path under media/ ('' otherwise): looked at or listened to, nothing to edit. */
 export const mediaFile = signal('');
+/** A library item shown as text (a rule, a skill, a code file), as "<kind>:<name>" ('' otherwise): read, nothing to play. */
+export const docItem = signal('');
 export const timeline = signal<Timeline | null>(null);
 /** How far a compare tab's two versions run on the one playhead: the longer of the two (0 outside a compare tab). */
 export const compareLength = signal(0);
@@ -287,6 +290,7 @@ function show(i: number) {
     asset.set(t.kind === 'asset' ? t.name : t.kind === 'compare' && !t.compare?.composition ? (t.compare?.asset ?? '') : '');
     reference.set(t.kind === 'reference' ? t.name : '');
     mediaFile.set(t.kind === 'media' ? t.name : '');
+    docItem.set(t.kind === 'doc' ? t.name : '');
     playhead.set(v?.playhead ?? 0);
     selection.set(v?.selection ?? null);
   });
@@ -319,6 +323,7 @@ export function closeTab(i: number) {
       asset.set('');
       reference.set('');
       mediaFile.set('');
+      docItem.set('');
       timeline.set(null);
       selection.set(null);
     });
@@ -510,6 +515,11 @@ export const focusRef = (): Ref | null => {
   if (t.kind === 'compare') {
     const c = t.compare;
     return c?.composition ? { kind: 'composition', id: c.composition, focus: true } : c?.asset ? { kind: 'asset', id: c.asset, focus: true } : null;
+  }
+  // a doc tab is about the rule or code file it shows (a skill is asked for with /name, not pointed at)
+  if (t.kind === 'doc') {
+    const [kind, ...rest] = t.name.split(':');
+    return kind === 'rule' || kind === 'code' ? { kind, id: rest.join(':'), focus: true } : null;
   }
   return { kind: t.kind, id: t.name, focus: true };
 };

@@ -447,16 +447,13 @@ function said(text: string, refs: Ref[], skill = false) {
 }
 /** What a row's own button does: open it in a tab, or for what has no tab (a template, a skill) cite it. */
 const opens = (r: Row) =>
-  r.kind !== 'template' &&
-  r.kind !== 'skill' &&
-  r.kind !== 'rule' &&
-  r.kind !== 'codebase' &&
-  r.kind !== 'site' &&
-  (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
+  r.kind !== 'template' && r.kind !== 'codebase' && r.kind !== 'site' && (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 function open(r: Row) {
   if (r.project) return void importRow(r);
   if (!opens(r)) return cite(r);
   if (r.kind === 'composition' || r.kind === 'asset' || r.kind === 'reference' || r.kind === 'media') openTab({ kind: r.kind, name: r.name });
+  // a rule, a skill or a code file is text: it opens to be read
+  else if (r.kind === 'rule' || r.kind === 'skill' || r.kind === 'code') openTab({ kind: 'doc', name: `${r.kind}:${r.name}` });
   else if (r.kind === 'example') {
     const e = examples().find((x) => x.id === r.name);
     if (e?.reference) openTab({ kind: 'reference', name: e.reference });
