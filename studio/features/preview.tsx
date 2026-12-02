@@ -3,7 +3,9 @@
 // second click at the same place picks the one beneath), and a card by it takes a comment or a judgement on it over
 // a stretch of time. Circling a region stays for what is not one component.
 import {
+  Clipboard,
   computed,
+  createMotion,
   effect,
   Image,
   platform,
@@ -62,6 +64,7 @@ import {
   listedAsNote,
   revision,
   refresh,
+  tell,
 } from '../store';
 import { regionText } from './describe';
 import { Icon, type IconName } from '../ui/icon';
@@ -108,11 +111,81 @@ const post = (m: object) => {
   if (!comparing()) web?.postMessage(JSON.stringify(m));
 };
 const ready = signal(false);
-/** The stage answered the last load with an error: the preview says it cannot open instead of loading forever. */
-const failed = signal(false);
 /** The number of the last load sent; the stage echoes it, so an answer to an older load is told apart. */
 let loadSeq = 0;
 const stageHtml = signal('');
+/** When the stage page last said hello (it is running and listening), ms since the app started; 0: not yet. */
+let helloAt = 0;
+
+/** How the last load went, step by step: the preview's own state (loading, slow, failed) and the diagnosis a person
+ * copies to report it. `document` is the web version reading the document to hand over; `sent` is the load reaching
+ * the stage's frame; `drawn` is the stage's answer. */
+type LoadStep = 'document' | 'sent' | 'drawn';
+type LoadTrace = {
+  seq: number;
+  what: string;
+  started: number;
+  steps: { step: LoadStep; ms: number }[];
+  error?: { step: 'document' | 'stage'; message: string };
+};
+const trace = signal<LoadTrace | null>(null);
+const failed = computed(() => !!trace()?.error);
+/** No answer after SLOW_MS: the load may still land, but the person sees where it waits and can retry or report it. */
+const slow = signal(false);
+const SLOW_MS = 15000;
+let slowTimer: ReturnType<typeof setTimeout> | undefined;
+const now = () => Math.round(performance.now());
+function mark(seq: number, step: LoadStep) {
+  const t = untracked(trace);
+  if (!t || t.seq !== seq) return;
+  trace.set({ ...t, steps: [...t.steps, { step, ms: now() - t.started }] });
+}
+function fail(seq: number, step: 'document' | 'stage', message: string) {
+  const t = untracked(trace);
+  if (!t || t.seq !== seq) return;
+  clearTimeout(slowTimer);
+  slow.set(false);
+  trace.set({ ...t, error: { step, message } });
+  tell(tr('preview.failed_toast', { why: tr(`preview.step.${step}`) }), { label: tr('preview.copy_details'), run: copyDiagnosis });
+}
+/** Everything a person can paste into a report: what was shown, the build, the stage, each step with its time. */
+export function diagnosis(): string {
+  const t = untracked(trace);
+  const tl = untracked(timeline);
+  const lines = [
+    'MOGA preview diagnosis',
+    `when: ${new Date().toISOString()}`,
+    `app: ${WEB ? 'web' : 'desktop'} · ${platform} · server ${base()}`,
+    `showing: ${t?.what ?? '(nothing)'} · theme ${untracked(mode)}${untracked(lang) ? ' · lang ' + untracked(lang) : ''} · t ${untracked(playhead).toFixed(2)} s`,
+    tl ? `format: ${tl.width}×${tl.height} · ${tl.fps} fps · ${tl.duration} s` : 'format: unknown',
+    `stage page: ${!untracked(stageHtml) ? 'not fetched' : helloAt ? `running (hello at ${helloAt} ms)` : 'fetched, never said hello'}`,
+  ];
+  if (t) {
+    lines.push(`load #${t.seq}, started at ${t.started} ms:`);
+    for (const s of t.steps) lines.push(`  +${s.ms} ms  ${s.step}`);
+    if (t.error) lines.push(`  failed at ${t.error.step}: ${t.error.message}`);
+    else if (!t.steps.some((s) => s.step === 'drawn')) lines.push(`  no answer after ${now() - t.started} ms`);
+  }
+  const ua = (globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent;
+  if (ua) lines.push(`browser: ${ua}`);
+  return lines.join('\n');
+}
+function copyDiagnosis() {
+  void Clipboard.writeText(diagnosis()).then(
+    (r) => tell(tr(r === 'failed' ? 'preview.copy_failed' : 'preview.copied')),
+    () => tell(tr('preview.copy_failed')),
+  );
+}
+/** Loads the stage again; a stage page that never started is fetched again first. */
+function retry() {
+  if (!helloAt) {
+    const html = untracked(stageHtml);
+    stageHtml.set('');
+    queueMicrotask(() => stageHtml.set(html));
+  }
+  ready.set(false);
+  load();
+}
 type Hit = { scene: string; layers: string[]; boxes: Record<string, Region> };
 let hitWaiter: ((r: Hit) => void) | null = null;
 type Picked = { scene: string; layers: { layer: string; box: Region }[] };
@@ -135,16 +208,21 @@ function onMessage(data: string) {
   } catch {
     return;
   }
-  if (m.type === 'hello') load();
-  else if (m.type === 'loaded') {
+  if (m.type === 'hello') {
+    helloAt = now();
+    load();
+  } else if (m.type === 'loaded') {
     // a late answer to a load that a newer one replaced: the newer one answers for itself
     if (m.seq !== undefined && m.seq !== loadSeq) return;
-    failed.set(false);
+    mark(loadSeq, 'drawn');
+    clearTimeout(slowTimer);
+    slow.set(false);
+    if (untracked(trace)?.error) trace.set({ ...untracked(trace)!, error: undefined });
     ready.set(true);
     if (playing()) post({ type: 'play', t: playhead() });
     else post({ type: 'frame', t: playhead() });
   } else if (m.type === 'error' && m.seq !== undefined) {
-    if (m.seq === loadSeq) failed.set(true);
+    if (m.seq === loadSeq) fail(m.seq, 'stage', (m as { message?: string }).message ?? '');
   } else if (m.type === 'time' && playing()) playhead.set((m as unknown as { t: number }).t);
   else if (m.type === 'ended') playing.set(false);
   else if (m.type === 'hit')
@@ -158,27 +236,47 @@ function onMessage(data: string) {
 function load() {
   const seq = ++loadSeq;
   const l = lang() ? { lang: lang() } : {};
+  const named = reference() ? `reference ${reference()}` : composition() ? `composition ${composition()}` : asset() ? `asset ${asset()}` : '';
+  trace.set(named ? { seq, what: named, started: now(), steps: [] } : null);
+  clearTimeout(slowTimer);
+  slow.set(false);
+  if (named) slowTimer = setTimeout(() => seq === loadSeq && !untracked(ready) && !untracked(trace)?.error && slow.set(true), SLOW_MS);
+  /** Hands the load to the stage's frame, once it is still the newest. */
+  const send = (m: object) => {
+    if (seq !== loadSeq) return;
+    post(m);
+    mark(seq, 'sent');
+  };
   if (reference()) {
     const ref = reference();
-    if (!WEB) return post({ type: 'load', reference: ref, seq });
+    if (!WEB) return send({ type: 'load', reference: ref, seq });
     // the stage's frame cannot fetch on the web: the app reads the video and hands it over
     return void fetch(`${base()}/reference?${new URLSearchParams({ path: ref, inline: '1' })}`)
-      .then((r) => r.json())
-      .then((r: { src?: string }) => seq === loadSeq && post({ type: 'load', reference: ref, src: r.src, seq }))
-      .catch(() => seq === loadSeq && post({ type: 'load', reference: ref, seq }));
+      .then(async (r) => ({ status: r.status, body: (await r.json()) as { src?: string; error?: string } }))
+      .then(({ status, body }) => {
+        if (!body.src) return fail(seq, 'document', body.error || `HTTP ${status}`);
+        mark(seq, 'document');
+        send({ type: 'load', reference: ref, src: body.src, seq });
+      })
+      .catch((e: Error) => fail(seq, 'document', String(e?.message ?? e)));
   }
   const what: Record<string, string> | null = composition() ? { composition: composition()! } : asset() ? { asset: asset()! } : null;
   if (!what) return;
   const msg = { type: 'load', ...what, theme: mode(), ...l, seq };
-  if (!WEB) return post(msg);
+  if (!WEB) return send(msg);
   // on the web the stage's frame has no origin of its own and cannot reach MOGA: the app hands it the document, with
   // its media inlined
   const q = new URLSearchParams({ ...what, ...(lang() ? { lang: lang()! } : {}), inline: '1' });
   fetch(`${base()}/api/stage?${q}`)
-    .then((r) => r.json())
+    .then(async (r) => ({ status: r.status, body: (await r.json()) as { doc?: unknown; tokens?: unknown; error?: string } }))
     // only the newest load is sent: an older answer that arrives late would put the stage back on what it replaced
-    .then((s: { doc: unknown; tokens: unknown }) => seq === loadSeq && post({ ...msg, ...s }))
-    .catch(() => seq === loadSeq && post(msg));
+    .then(({ status, body }) => {
+      // the frame cannot fetch a document itself: without one there is nothing to send, only a reason to show
+      if (!body.doc) return fail(seq, 'document', body.error || `HTTP ${status}`);
+      mark(seq, 'document');
+      send({ ...msg, doc: body.doc, tokens: body.tokens });
+    })
+    .catch((e: Error) => fail(seq, 'document', String(e?.message ?? e)));
 }
 // keep the stage on the composition or asset, theme and time the app shows
 effect(() => {
@@ -188,7 +286,6 @@ effect(() => {
   lang();
   revision();
   ready.set(false);
-  failed.set(false);
   load();
 });
 effect(() => post({ type: 'theme', theme: mode() }));
@@ -1331,6 +1428,68 @@ function PlayBar(props: { d: number }) {
   );
 }
 
+/** The frame while the stage loads: a pulsing block at the composition's size with its name and format, then why it
+ * waits or failed (the step and the stage's own words), with Retry and Copy details to report it. */
+function StageSkeleton() {
+  const pulse = createMotion({ initial: { opacity: 1 } });
+  void pulse.play({ keyframes: { opacity: [1, 0.55, 1] }, duration: 1600, iterations: 'infinite' });
+  const t = () => trace();
+  const tl = () => {
+    const x = timeline();
+    return x && (x.composition === (composition() || null) || x.asset === (asset() || null)) ? x : null;
+  };
+  const name = () => (reference() ? reference().split('/').pop() : composition() || asset()) ?? '';
+  const meta = () => (tl() ? `${tl()!.width}×${tl()!.height} · ${tl()!.fps} fps · ${tl()!.duration.toFixed(1)} s` : '');
+  /** The step a slow load waits on: the document (web), the frame taking it, or the stage drawing it. */
+  const waiting = () => {
+    const last = t()?.steps.at(-1)?.step;
+    return last === 'sent' ? 'stage' : last === 'document' || !WEB ? 'sent' : 'document';
+  };
+  const status = () =>
+    !stageHtml()
+      ? tr('preview.no_server')
+      : failed()
+        ? tr('preview.failed', { step: tr(`preview.step.${t()!.error!.step}`) })
+        : slow()
+          ? tr('preview.slow', { s: String(SLOW_MS / 1000), step: tr(`preview.wait.${waiting()}`) })
+          : tr('preview.loading');
+  const stuck = () => failed() || slow() || !stageHtml();
+  return (
+    <View class="absolute inset-0" style={{ pointerEvents: 'box-none' }} testID={failed() ? 'stage-failed' : slow() ? 'stage-slow' : 'stage-loading'}>
+      <View class={`absolute inset-0 ${stuck() ? 'bg-surface-container' : 'bg-surface-container-high'}`} style={{ ...pulse.style, pointerEvents: 'none' }} />
+      <View class="absolute inset-0 items-center justify-center gap-(--space-2) p-(--space-6)" style={{ pointerEvents: 'box-none' }}>
+        <If when={stuck()}>
+          <Icon name="circle-exclamation-point" size={24} tone={failed() ? 'destructive' : 'muted-foreground'} />
+        </If>
+        <If when={name()}>
+          <Text class="text-center text-(length:--type-title-small) leading-(--type-title-small-line) font-medium text-foreground" testID="stage-skeleton-name">
+            {name()}
+          </Text>
+        </If>
+        <If when={meta()}>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="stage-skeleton-meta">
+            {meta()}
+          </Text>
+        </If>
+        <Text class="text-center text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground" testID="stage-status">
+          {status()}
+        </Text>
+        <If when={failed() && t()?.error?.message}>
+          <Text class="text-center text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="stage-error">
+            {t()!.error!.message}
+          </Text>
+        </If>
+        <If when={stuck() && stageHtml()}>
+          <View class="flex-row gap-(--space-2) pt-(--space-2)">
+            <Button label={tr('preview.retry')} icon="refresh-cw" variant="tonal" size="sm" onPress={retry} testID="stage-retry" />
+            <Button label={tr('preview.copy_details')} icon="copy" variant="text" size="sm" onPress={copyDiagnosis} testID="stage-copy" />
+          </View>
+        </If>
+      </View>
+    </View>
+  );
+}
+
 export function PreviewPane() {
   const jump = signal('');
   // the frame fits the room it has, by width and by height, at the composition's aspect
@@ -1369,28 +1528,20 @@ export function PreviewPane() {
                           testID="stage"
                         />
                       </If>
-                      {/* the stage says when it has drawn the composition: until then a person sees that it is loading, and the
-                native check (test/native.test.tsx) can tell a stage that never loaded from a picture that misses the WebView */}
-                      <If
-                        when={ready()}
-                        else={
-                          <View
-                            class="absolute inset-0 items-center justify-center"
-                            style={{ pointerEvents: 'none' }}
-                            testID={failed() ? 'stage-failed' : 'stage-loading'}
-                          >
-                            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                              {!stageHtml() ? tr('preview.no_server') : failed() ? tr('preview.failed') : tr('preview.loading')}
-                            </Text>
-                          </View>
-                        }
-                      >
+                      {/* the stage says when it has drawn the composition (stage-ready): the native check (test/native.test.tsx)
+                tells a stage that never loaded from a picture that misses the WebView */}
+                      <If when={ready()}>
                         <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="stage-ready" />
                       </If>
                       <PickedRegion width={size().width} />
                     </View>
                     <Canvas width={size().width} height={size().height} />
                     <Outlines width={size().width} />
+                    {/* until then, the frame at its own size: what is coming, and when it is slow or fails, why, with a retry
+                    and the details to report; above the canvas so its buttons take presses */}
+                    <If when={!ready()}>
+                      <StageSkeleton />
+                    </If>
                   </View>
                 </If>
               </If>

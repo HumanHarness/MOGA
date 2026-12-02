@@ -67,9 +67,42 @@ preview.kind.media:
 preview.kind.reference:
   en: 'Video'
   zh: '视频'
+preview.copied:
+  en: 'Copied the details. Paste them into your report'
+  zh: '诊断信息已复制，贴到反馈里就行'
+preview.copy_details:
+  en: 'Copy details'
+  zh: '复制诊断信息'
+preview.copy_failed:
+  en: "Couldn't copy the details"
+  zh: '诊断信息没复制成功'
 preview.failed:
-  en: "The preview couldn't open. Edit it or switch tabs to try again"
-  zh: '预览打不开，改一下或切换标签页再试'
+  en: "The preview couldn't open while %{step}"
+  zh: '预览打不开：%{step}时出错'
+preview.failed_toast:
+  en: "The preview couldn't open while %{why}"
+  zh: '预览打不开：%{why}时出错'
+preview.retry:
+  en: 'Retry'
+  zh: '重试'
+preview.slow:
+  en: 'Still loading after %{s} s: %{step}'
+  zh: '已经加载了 %{s} 秒：%{step}'
+preview.step.document:
+  en: 'reading the document'
+  zh: '读取文档'
+preview.step.stage:
+  en: 'drawing it on the stage'
+  zh: '舞台绘制'
+preview.wait.document:
+  en: 'waiting for the document'
+  zh: '还在等文档'
+preview.wait.sent:
+  en: 'waiting for the stage to start'
+  zh: '还在等舞台启动'
+preview.wait.stage:
+  en: 'waiting for the stage to draw it'
+  zh: '还在等舞台画出来'
 preview.loading:
   en: 'Loading the preview…'
   zh: '预览加载中…'
