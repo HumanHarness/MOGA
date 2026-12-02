@@ -81,6 +81,11 @@
           "ja": "ライブラリにコードベースと Web サイト：フォルダをリンクし、リポジトリをクローンし、サイトをキャプチャして、チャットで @ できます。サイトの色はライト・ダーク両方のプロジェクトトークンになります。"
         },
         {
+          "zh": "网站宣传片：@ 一个网站，让 Agent 用它自己的版块、文字和字体，一个连续运镜拍成一支宣传片。",
+          "en": "Site promos: @ a website and the agent films it from its own sections, words and fonts, in one travelling camera move.",
+          "ja": "サイトのプロモーション：Web サイトを @ すると、Agent がそのサイト自身のセクション、文字、フォントから、ひと続きのカメラワークで動画にします。"
+        },
+        {
           "zh": "逐个元素审阅 Agent 的改动，看改动前后，一部分留下一部分撤回。",
           "en": "Review an agent's change element by element, see it before and after, and keep or take back each part.",
           "ja": "Agent の変更を要素ごとにレビューし、前後を見比べ、部分ごとに残すか取り消すかを選べます。"
