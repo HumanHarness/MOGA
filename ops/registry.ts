@@ -57,6 +57,7 @@ import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
 import * as refs from './refs.ts';
+import { relPath } from './rel.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -193,7 +194,7 @@ const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
-const rel = (ctx: Context, f: string) => path.relative(ctx.project.dir, f);
+const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
 /** A stretch of the history: from..to, or one commit (from its parent to it). */
 const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (i.commit && !i.from) {
@@ -777,6 +778,53 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'add_code',
+    fr: 'FR1',
+    description:
+      'Add a code layer: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the layer start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. Load libraries from the project (import_file, then "/media/three.module.min.js" in an import or a script src) rather than the network. The layer is type "code" with props.html; change it later with set_props (html, start, drive, seed), set_motion and set_keyframe like any layer.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['composition'],
+      properties: {
+        composition: S.composition,
+        html: { type: 'string', description: 'The page: markup, <style> and <script> (module scripts work)' },
+        file: { type: 'string', description: 'Or an .html file on disk (absolute, or relative to the project) whose text becomes html' },
+        scene: { type: 'string', description: 'Scene id (default: the first scene)' },
+        id: { type: 'string', description: 'Layer id (default: "code")' },
+        x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
+        y: { type: 'number', description: 'Centre y in px (default: the frame centre)' },
+        w: { type: 'number', exclusiveMinimum: 0, description: 'Box width in px (default: the frame width)' },
+        h: { type: 'number', exclusiveMinimum: 0, description: 'Box height in px (default: the frame height)' },
+        start: { type: 'number', minimum: 0, description: "Scene seconds where the page's time 0 falls (held on its first frame before)" },
+        drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
+        seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
+        radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+      },
+    },
+    positional: ['composition'],
+    run: (ctx, i) => {
+      if ((i.html === undefined) === (i.file === undefined)) throw new Error('give the page as html or as file, one of the two');
+      const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
+      const meta = ctx.project.compiled({ composition: i.composition }).meta;
+      const id = i.id ?? 'code';
+      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
+      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
+      mutateComposition(ctx, i.composition, (d) => {
+        const s = i.scene ? (d.scenes || []).find((x) => x.id === i.scene) : d.scenes?.[0];
+        if (!s) throw new Error(i.scene ? `no scene "${i.scene}" in ${i.composition}` : `${i.composition} has no scene`);
+        s.layers = s.layers || [];
+        if (s.layers.some((l) => l.id === id)) throw new Error(`scene "${s.id}" has a layer "${id}" already: pass another id`);
+        s.layers.push({ id, type: 'code', props: props as Layer['props'] });
+      });
+      const c = ctx.project.compiled({ composition: i.composition });
+      const scene = c.scenes.find((x) => x.id === (i.scene ?? c.scenes[0].id))!;
+      const l = scene.layers.find((x) => x.id === id)!;
+      return { composition: i.composition, scene: scene.id, layer: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
+    },
+  },
+  {
     name: 'add_sound',
     fr: 'FR1',
     description:
@@ -1273,7 +1321,7 @@ export const OPERATIONS: Operation[] = [
           if (broken) throw new Error(`${broken.message} (on ${n})`);
           found[n] = hits;
         }
-        return { id: rule.id, file: path.relative(ctx.project.dir, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
+        return { id: rule.id, file: rel(ctx, file), description: rule.description, severity: rule.severity, frames: rule.frames, found };
       } catch (e) {
         undo();
         throw new Error(`lint/${i.id}.ts not written: ${(e as Error).message.split('\n')[0]}`);
@@ -1296,9 +1344,9 @@ export const OPERATIONS: Operation[] = [
       const code = fs.readFileSync(file, 'utf8');
       try {
         const r = await loadRule(file);
-        return { id: r.id, file: path.relative(ctx.project.dir, file), description: r.description, severity: r.severity, frames: r.frames, code };
+        return { id: r.id, file: rel(ctx, file), description: r.description, severity: r.severity, frames: r.frames, code };
       } catch (e) {
-        return { id: i.id, file: path.relative(ctx.project.dir, file), error: (e as Error).message.split('\n')[0], code };
+        return { id: i.id, file: rel(ctx, file), error: (e as Error).message.split('\n')[0], code };
       }
     },
   },
@@ -1375,7 +1423,7 @@ export const OPERATIONS: Operation[] = [
           format: 'code',
           language: 'typescript',
           text: fs.readFileSync(file, 'utf8'),
-          path: path.relative(ctx.project.dir, file),
+          path: rel(ctx, file),
         };
       }
       // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
@@ -2154,7 +2202,7 @@ export const OPERATIONS: Operation[] = [
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', base);
-        const rel = path.relative(ctx.project.dir, f);
+        const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
           if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
           throw new Error(`${rel} exists already (replace=true to replace it)`);
@@ -2169,11 +2217,11 @@ export const OPERATIONS: Operation[] = [
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${path.relative(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
-        return path.relative(ctx.project.dir, f);
+        return relPath(ctx.project.dir, f);
       };
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {
