@@ -12,7 +12,9 @@
 // An asset of the same name that is already here and the same is shared; one that differs is copied under a new
 // name (<name>-2, …) and the copied layers point at it, so nothing of this project changes by importing.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
 import { idOf, listProjects } from './projects.ts';
 import { Project as ProjectClass } from './project.ts';
 import { head } from './history.ts';
@@ -390,6 +392,41 @@ export function readBundle(dir: string): { kind: Kind | 'taste'; name: string; f
   const f = path.join(dir, 'moga-bundle.json');
   if (!fs.existsSync(f)) throw new Error(`${dir} is not a MOGA bundle (no moga-bundle.json; export_item makes one)`);
   return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+
+/** A bundle folder as one .zip file, the folder itself at its top (<name>.moga/…), for where a folder can't go: a
+ * browser's download, an email. import_item reads it back (unzipBundle). */
+export function zipBundle(dir: string): Uint8Array {
+  const top = path.basename(dir);
+  const files: Record<string, Uint8Array> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (e.isFile()) files[[top, ...path.relative(dir, f).split(path.sep)].join('/')] = new Uint8Array(fs.readFileSync(f));
+    }
+  };
+  walk(dir);
+  return zipSync(files, { level: 6, mtime: new Date(1980, 0, 2) });
+}
+
+/** A zipped bundle (zipBundle) unpacked into a new folder `root` under the system's temp folder; `dir` is the bundle
+ * in it, for readBundle and copyInto. The caller removes `root` when done. */
+export function unzipBundle(file: string): { root: string; dir: string } {
+  const files = unzipSync(new Uint8Array(fs.readFileSync(file)));
+  for (const rel of Object.keys(files))
+    if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`${file} is not a MOGA bundle: it writes outside its folder (${rel})`);
+  fs.mkdirSync(os.tmpdir(), { recursive: true });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
+  for (const [rel, data] of Object.entries(files)) {
+    if (rel.endsWith('/')) continue;
+    const f = path.join(root, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  }
+  // the bundle is the folder at the top that holds moga-bundle.json (or the zip's root, zipped without one)
+  const top = fs.readdirSync(root).find((d) => fs.existsSync(path.join(root, d, 'moga-bundle.json')));
+  return { root, dir: top ? path.join(root, top) : root };
 }
 
 /** The other projects this computer remembers (whose folders are still there). */
