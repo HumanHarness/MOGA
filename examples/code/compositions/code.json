@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Code layers",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light"
+  },
+  "scenes": [
+    {
+      "id": "orbit",
+      "start": 0,
+      "end": 4,
+      "background": "{md.sys.color.surface}",
+      "layers": [
+        {
+          "id": "title",
+          "type": "text",
+          "props": {
+            "text": "three.js, seek",
+            "x": 960,
+            "y": 110,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "knot",
+          "type": "code",
+          "props": {
+            "html": "<canvas id=\"c\"></canvas>\n<script type=\"module\">\n  import * as THREE from '/media/three.module.min.js';\n  const { width, height, colors } = window.MOGA_CODE;\n  const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, alpha: true });\n  renderer.setPixelRatio(1);\n  renderer.setSize(width, height);\n  const scene = new THREE.Scene();\n  const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 100);\n  camera.position.set(0, 0, 11);\n  const knot = new THREE.Mesh(\n    new THREE.TorusKnotGeometry(1.6, 0.5, 220, 32),\n    new THREE.MeshStandardMaterial({ color: colors['md.sys.color.primary'], roughness: 0.35, metalness: 0.2 }),\n  );\n  scene.add(knot);\n  scene.add(new THREE.AmbientLight(0xffffff, 0.6));\n  const key = new THREE.DirectionalLight(0xffffff, 2.2);\n  key.position.set(3, 4, 5);\n  scene.add(key);\n  // seek mode: draw time t, any frame in any order\n  window.seek = (t) => {\n    knot.rotation.set(t * 0.6, t * 0.9, 0);\n    const s = 1 - Math.exp(-4 * t);\n    knot.scale.setScalar(0.6 + 0.4 * s);\n    camera.position.z = 11 - 1.5 * Math.min(1, t / 4);\n    renderer.render(scene, camera);\n  };\n</script>\n",
+            "x": 960,
+            "y": 570,
+            "w": 1600,
+            "h": 800
+          }
+        }
+      ]
+    },
+    {
+      "id": "particles",
+      "start": 4,
+      "end": 8,
+      "background": "{md.sys.color.surface}",
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      },
+      "layers": [
+        {
+          "id": "title",
+          "type": "text",
+          "props": {
+            "text": "rAF + physics, clock",
+            "x": 960,
+            "y": 110,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "burst",
+          "type": "code",
+          "props": {
+            "html": "<canvas id=\"c\"></canvas>\n<script>\n  // clock mode: an ordinary rAF loop with state and randomness; MOGA steps its clock one frame at a time\n  const { width, height, colors } = window.MOGA_CODE;\n  const cv = document.getElementById('c');\n  cv.width = width;\n  cv.height = height;\n  const g = cv.getContext('2d');\n  const dots = [];\n  let last = performance.now();\n  function spawn() {\n    dots.push({ x: width / 2, y: height * 0.8, vx: (Math.random() - 0.5) * 520, vy: -380 - Math.random() * 520, r: 6 + Math.random() * 12, hue: Math.random() < 0.5 });\n  }\n  function frame(now) {\n    const dt = (now - last) / 1000;\n    last = now;\n    for (let i = 0; i < 6; i++) spawn();\n    g.clearRect(0, 0, width, height);\n    for (const d of dots) {\n      d.vy += 900 * dt;\n      d.x += d.vx * dt;\n      d.y += d.vy * dt;\n      if (d.y > height - d.r) { d.y = height - d.r; d.vy *= -0.55; }\n      g.fillStyle = d.hue ? colors['md.sys.color.primary'] : colors['md.sys.color.tertiary'];\n      g.beginPath();\n      g.arc(d.x, d.y, d.r, 0, Math.PI * 2);\n      g.fill();\n    }\n    while (dots.length > 900) dots.shift();\n    requestAnimationFrame(frame);\n  }\n  requestAnimationFrame(frame);\n</script>\n",
+            "x": 960,
+            "y": 560,
+            "w": 1600,
+            "h": 800,
+            "seed": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "dots",
+      "start": 8,
+      "end": 11,
+      "background": "{md.sys.color.surface}",
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      },
+      "layers": [
+        {
+          "id": "title",
+          "type": "text",
+          "props": {
+            "text": "CSS animation, adapter",
+            "x": 960,
+            "y": 110,
+            "fontSize": "{video.type.headline}",
+            "color": "{md.sys.color.on-surface}"
+          }
+        },
+        {
+          "id": "dots",
+          "type": "code",
+          "props": {
+            "html": "<style>\n  body { display: flex; align-items: center; justify-content: center; gap: 48px; }\n  i { width: 96px; height: 96px; border-radius: 50%; background: var(--c); animation: hop 1.2s cubic-bezier(.3,0,.2,1) infinite alternate; }\n  i:nth-child(2) { animation-delay: .15s } i:nth-child(3) { animation-delay: .3s } i:nth-child(4) { animation-delay: .45s }\n  @keyframes hop { from { transform: translateY(120px) scale(.8) } to { transform: translateY(-120px) scale(1.1) } }\n</style>\n<i></i><i></i><i></i><i></i>\n<script>\n  // adapter mode: plain CSS animations, seeked by MOGA\n  document.body.style.setProperty('--c', window.MOGA_CODE.colors['md.sys.color.secondary']);\n</script>\n",
+            "x": 960,
+            "y": 560,
+            "w": 1600,
+            "h": 800
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -49,7 +49,7 @@ export type Transition = { type: TransitionType; dur?: Time };
  * radius rounds the box. The nested composition keeps its own size, frame rate, scenes, camera and seed; it paints
  * its own background, unless its meta.background is "transparent".
  */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition';
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition' | 'code';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
