@@ -85,7 +85,7 @@ function registryTools(projectDir: string): Tools {
     async call(name, input) {
       if (DESKTOP_ONLY.has(name)) return { ok: false, text: `${name} is not available in MOGA's web version` };
       try {
-        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp' })) };
+        return { ok: true, text: JSON.stringify(await registry.run(name, input, { ...ctx(projectDir), surface: 'mcp', lintAtEnd: true })) };
       } catch (e) {
         return { ok: false, text: (e as Error).message };
       }

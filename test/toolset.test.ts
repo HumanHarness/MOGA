@@ -6,6 +6,7 @@ import { registry } from '../ops/registry.ts';
 import { FILE_TOOLS } from '../agent/files.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, gist, toolset } from '../agent/toolset.ts';
 import { compactResult } from '../agent/results.ts';
+import { apiTurn } from '../agent/api-chat.ts';
 
 const all = [...registry.operations.map((o) => ({ name: o.name, description: o.description, inputSchema: o.input })), ...FILE_TOOLS];
 const names = (s: ReturnType<typeof toolset>) => s.functions().map((f) => f.function.name);
@@ -84,4 +85,81 @@ test('operations another covers are not listed, and still run when named', () =>
     assert.ok(s.has(old), old);
   }
   assert.match(loader, /\bremove \(/);
+});
+
+test('the agent reads lean schemas: no patterns, shared words said once, a batch names the fields it repeats', () => {
+  const sent = toolset(all).functions();
+  const motion = sent.find((f) => f.function.name === 'set_motion')!.function.parameters as any;
+  assert.doesNotMatch(JSON.stringify(sent), /"pattern"/);
+  assert.equal(motion.properties.feedback.description, 'Ids of the feedback this change answers');
+  assert.deepEqual(motion.properties.layers.items.properties.motion, { description: 'as motion above' });
+  // the operation itself still checks the full schema
+  assert.ok((registry.operations.find((o) => o.name === 'set_motion')!.input as any).properties.layers.items.properties.motion.items);
+});
+
+test('a turn that changed a composition is linted once at its end, and errors on what it touched send it back', async (t) => {
+  const asked: any[] = [];
+  const replies = [
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        { id: 'a', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":400}}' } },
+      ],
+    },
+    { role: 'assistant', content: '放大了' },
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [
+        { id: 'b', type: 'function', function: { name: 'set_props', arguments: '{"composition":"teaser","layer":"headline","props":{"fontSize":160}}' } },
+      ],
+    },
+    { role: 'assistant', content: '放大到 160' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  const ran: [string, any][] = [];
+  let lints = 0;
+  const tools = {
+    list: async () => [
+      { name: 'set_props', inputSchema: { type: 'object' } },
+      { name: 'lint', inputSchema: { type: 'object' } },
+    ],
+    call: async (name: string, input: any) => {
+      ran.push([name, input]);
+      if (name !== 'lint') return { ok: true, text: '{"saved":"1 scenes"}' };
+      // the first lint finds the headline overlapping, and an older error on another layer it leaves alone
+      const issues =
+        lints++ === 0
+          ? [
+              { rule: 'layout/text-overlap', severity: 'error', scene: 'intro', layer: 'headline', message: 'overlaps "sub"', fix: 'Move one' },
+              { rule: 'layout/overflow', severity: 'error', scene: 'end', layer: 'cta', message: 'old' },
+            ]
+          : [];
+      return { ok: true, text: JSON.stringify({ errors: issues.length, issues }) };
+    },
+    close() {},
+  };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
+    () => {},
+  );
+  assert.equal(r.text, '放大了\n\n放大到 160');
+  assert.deepEqual(
+    ran.filter(([n]) => n === 'lint').map(([, i]) => i),
+    [
+      { composition: 'teaser', render: true },
+      { composition: 'teaser', render: true },
+    ],
+  );
+  const back = asked[2].messages.at(-1);
+  assert.equal(back.role, 'user');
+  assert.match(back.content, /<lint composition="teaser" errors="1">\n- layout\/text-overlap on intro\/headline: overlaps "sub" \(Move one\)/);
+  assert.doesNotMatch(back.content, /cta/);
+  assert.equal(asked.length, 4);
 });
