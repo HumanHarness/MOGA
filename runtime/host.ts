@@ -29,6 +29,9 @@ type Msg = {
   lang?: string;
   /** A commit: the composition or asset as it was then (a change seen before and after). */
   version?: string;
+  /** With `version`: only this element as it was then, in the version `on` (one element before, the rest after). */
+  unit?: string;
+  on?: string;
   theme?: 'light' | 'dark';
   t?: number;
   /** A hit's last frame: the layers in the region on any frame from `t` to it. */
@@ -143,7 +146,10 @@ async function handle(m: Msg) {
   if (m.type === 'load') {
     showVideo(false);
     const key = m.asset ? 'asset=' + encodeURIComponent(m.asset) : 'composition=' + encodeURIComponent(m.composition || '');
-    const at = (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') + (m.version ? '&version=' + encodeURIComponent(m.version) : '');
+    const at =
+      (m.lang ? '&lang=' + encodeURIComponent(m.lang) : '') +
+      (m.version ? '&version=' + encodeURIComponent(m.version) : '') +
+      (m.version && m.unit && m.on ? '&unit=' + encodeURIComponent(m.unit) + '&on=' + encodeURIComponent(m.on) : '');
     // the web version has no stage server: it sends the document itself
     const { doc, tokens } = m.doc
       ? { doc: m.doc, tokens: m.tokens }

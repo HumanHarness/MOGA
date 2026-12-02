@@ -1,30 +1,21 @@
-# The Studio's words for the stack of changes waiting for a look, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for the side panel of changes waiting for a look, in English and Chinese. Keys name what a text is for; edit both languages together.
 _version: 2
 
-inbox.and:
-  en: ', '
-  zh: '、'
-inbox.and_more:
-  en: '%{names} and %{n} in all'
-  zh: '%{names} 等 %{n} 个'
-inbox.aside:
-  en: 'Set aside'
-  zh: '先放一边'
-inbox.changed:
-  en: 'Changed %{what}, %{n} waiting'
-  zh: '改了 %{what}，%{n} 处待看'
-inbox.collapse:
-  en: 'Collapse'
-  zh: '收起'
-inbox.expand:
-  en: 'Show the rest'
-  zh: '展开其余的'
-inbox.in_history:
-  en: '%{n} more in the history'
-  zh: '另有 %{n} 批在历史里'
-inbox.more:
-  en: '%{n} more waiting'
-  zh: '还有 %{n} 批待看'
-inbox.open:
-  en: 'Before and after'
-  zh: '看前后'
+inbox.close:
+  en: 'Close'
+  zh: '关闭'
+inbox.empty_body:
+  en: 'What an agent changes next shows here, element by element'
+  zh: 'Agent 之后改的内容会按元素列在这里'
+inbox.then:
+  en: '; '
+  zh: '；'
+inbox.title:
+  en: 'Changes to look at'
+  zh: '待看的改动'
+inbox.title_n:
+  en: '%{n} changes to look at'
+  zh: '%{n} 处改动待看'
+inbox.waiting:
+  en: '%{n} waiting'
+  zh: '%{n} 处待看'

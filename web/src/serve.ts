@@ -161,8 +161,12 @@ function projectServer(o: { ctx: () => Context; registry: typeof Registry; proje
         const composition = u.searchParams.get('composition') || '';
         // an older version (a commit), for a change before and after (studio/features/compare.tsx)
         const version = u.searchParams.get('version');
+        // one element of a change before, the rest after (studio/features/compare.tsx)
+        const unit = u.searchParams.get('unit'),
+          on = u.searchParams.get('on');
+        const only = unit && on ? { only: { unit, on } } : {};
         const doc = version
-          ? stageDocAt(p, version, asset ? { asset, lang } : { composition, lang })
+          ? stageDocAt(p, version, { ...(asset ? { asset } : { composition }), lang, ...only })
           : asset
             ? p.assetDoc(asset, lang)
             : p.stageDoc(composition, lang);

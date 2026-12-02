@@ -10,19 +10,17 @@ import { base, WEB, type Unit } from '../api';
 import { activeTab, lang, mode, playhead, playing, revision, timeline } from '../store';
 import { Chip } from '../ui/chip';
 import { Icon } from '../ui/icon';
-import { changes, focused, leaf, queue, RejectCard, rejecting, skip, unitName, unitState, unitWhat, Verdict } from './review';
-import { IconButton } from '../ui/button';
+import { changes, focused, leaf, unitName, unitWhat } from './review';
 import { t as tr } from 'nsh/i18n';
 
 /** The tab in front is a compare tab. */
 export const comparing = computed(() => activeTab()?.kind === 'compare');
-const target = computed(() => activeTab()?.compare ?? null);
-const units = computed(() => {
+export const target = computed(() => activeTab()?.compare ?? null);
+export const units = computed(() => {
   const t = target();
   return t ? (changes()[`${t.from}..${t.to}`]?.units ?? []) : [];
 });
 const unit = computed(() => units().find((u) => u.id === focused()) ?? null);
-const state = computed(() => (unit() ? unitState(unit()!) : null));
 
 type Look = 'side' | 'wipe' | 'onion';
 const look = signal<Look>('side');
@@ -111,10 +109,13 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     const what: Record<string, string> = alone ? { asset: t.asset! } : { composition: t.composition! };
     const n = ++tries;
     why.set('loading');
+    // the before side changes the element looked at alone: everything else as it is after
+    const only: Record<string, string> = props.side === 'before' && props.version !== 'now' && focused() && t.to ? { unit: focused()!, on: t.to } : {};
     const msg = {
       type: 'load',
       ...what,
       ...(props.version !== 'now' ? { version: props.version } : {}),
+      ...only,
       theme: mode(),
       ...(lang() ? { lang: lang() } : {}),
     };
@@ -123,7 +124,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
     // as the preview does (features/preview.tsx)
     else
       void fetch(
-        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
+        `${base()}/api/stage?${new URLSearchParams({ ...what, ...(props.version !== 'now' ? { version: props.version } : {}), ...only, ...(lang() ? { lang: lang()! } : {}), inline: '1' })}`,
       )
         .then(async (r) => {
           const s = (await r.json()) as { doc?: unknown; tokens?: unknown };
@@ -137,6 +138,7 @@ function Stage(props: { version: string; side: 'before' | 'after'; testID: strin
   };
   effect(() => {
     target();
+    if (props.side === 'before') focused();
     scope();
     lang();
     revision();
@@ -202,7 +204,7 @@ function Side(props: { label: string; right?: boolean }) {
   );
 }
 
-function Frames(props: { width: number; height: number }) {
+function Frames(props: { width: number; height: number; stacked?: boolean }) {
   const w = () => props.width,
     h = () => props.height;
   const drag = (x: number) => split.set(Math.max(0, Math.min(1, x / w())));
@@ -210,7 +212,7 @@ function Frames(props: { width: number; height: number }) {
     <If
       when={look() !== 'side'}
       else={
-        <View class="flex-row gap-(--space-4)" testID="compare-side">
+        <View class={`${props.stacked ? 'flex-col' : 'flex-row'} gap-(--space-4)`} testID="compare-side">
           <View style={{ width: w(), height: h() }}>
             <Stage version={target()!.from} side="before" testID="stage-before" delta={delta()} />
             <Side label={sideLabel('before')} />
@@ -291,29 +293,32 @@ export function chipText(u: Unit) {
     : `${unitName(u)} · ${u.change === 'restyled' ? tr('compare.restyled') : u.change === 'both' ? tr('compare.restyled_retimed') : unitWhat(u)}`;
 }
 
-/** The row over the play bar: how to compare, what to look at, and the verdict on the element looked at. */
-function Controls() {
+/** How the two versions are looked at: in the review side panel beside the preview, so the frames keep the height. */
+export function CompareControls() {
   return (
     <View class="flex-row flex-wrap items-center gap-(--space-2) self-stretch" testID="compare-controls">
       <Chip label={tr('compare.side')} icon="panels-top-left" selected={look() === 'side'} onPress={() => look.set('side')} testID="look-side" />
       <Chip label={tr('compare.wipe')} icon="git-compare" selected={look() === 'wipe'} onPress={() => (look.set('wipe'), split.set(0.5))} testID="look-wipe" />
       <Chip label={tr('compare.onion')} icon="layers" selected={look() === 'onion'} onPress={() => (look.set('onion'), split.set(0.5))} testID="look-onion" />
-      <If when={look() !== 'side'}>
-        <View class="w-28">
-          <Slider
-            value={split()}
-            min={0}
-            max={1}
-            step={0.01}
-            onChange={({ value }) => split.set(value as number)}
-            accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
-            class="h-8 justify-center"
-            trackClass="h-1 rounded-(--radius-full) bg-muted"
-            rangeClass="rounded-(--radius-full) bg-primary"
-            thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
-          />
-        </View>
-      </If>
+      {/* the slider keeps its room in side by side too, so the chips and the list under them hold still */}
+      <View class="w-28" style={{ opacity: look() === 'side' ? 0 : 1, pointerEvents: look() === 'side' ? 'none' : 'auto' }}>
+        <If when={look() !== 'side'}>
+          <View class="w-full">
+            <Slider
+              value={split()}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={({ value }) => split.set(value as number)}
+              accessibilityLabel={look() === 'wipe' ? tr('compare.wipe_at') : tr('compare.onion_strength')}
+              class="h-8 justify-center"
+              trackClass="h-1 rounded-(--radius-full) bg-muted"
+              rangeClass="rounded-(--radius-full) bg-primary"
+              thumbClass="h-4 w-4 rounded-(--radius-full) bg-primary"
+            />
+          </View>
+        </If>
+      </View>
       <If when={moved(unit())}>
         <Chip
           label={tr('compare.align_enter')}
@@ -338,57 +343,33 @@ function Controls() {
       <If when={target()?.asset}>
         <Chip label={tr('compare.alone')} icon="shapes" selected={scope() === 'alone'} onPress={() => scope.set('alone')} testID="scope-alone" />
       </If>
-      <View class="flex-1" />
-      <If when={unit() && target()}>
-        <Text class="max-w-48 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">
-          {unit() ? unitName(unit()!) : ''}
-        </Text>
-        {/* the element can go between two reads while the tab switches to another change: never read it as there */}
-        {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        {unit() && target() ? <Verdict from={target()!.from} to={target()!.to} u={unit()!} title={target()!.title} where="focus" labelled /> : null}
-      </If>
-      {/* what else waits for a look, from any agent: count it, and go on without deciding this one */}
-      <If when={target() && queue().length}>
-        <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground" testID="compare-waiting">
-          {tr('compare.waiting', { n: queue().length })}
-        </Text>
-        <IconButton
-          icon="skip-forward"
-          label={tr('compare.next_waiting')}
-          size="sm"
-          onPress={() => skip(target()!.from, target()!.to, focused())}
-          testID="compare-next"
-        />
-      </If>
     </View>
   );
 }
 
-/** What the preview shows in a compare tab, in the room the stage would have: the frames get all the height the
- * chips and the controls over the play bar leave. */
+/** What the preview shows in a compare tab, in the room the stage would have: the frames get all of it. */
 export function CompareStage(props: { room: { width: number; height: number } }) {
   const frame = computed(() => {
     const aw = timeline()?.width ?? 16,
       ah = timeline()?.height ?? 9;
-    // only the row of controls under the frames: the frames take the rest (elements are picked in the history)
-    const h = Math.max(80, props.room.height - 48 - 24);
-    const w = look() === 'side' ? (props.room.width - 16) / 2 : props.room.width;
-    const k = Math.max(0, Math.min(w / aw, h / ah));
-    return { width: Math.floor(aw * k), height: Math.floor(ah * k) };
+    // the frames take all the room: how they are looked at, and the verdicts, are in the review side panel
+    const H = Math.max(80, props.room.height - 24),
+      W = props.room.width;
+    const fit = (w: number, h: number) => Math.max(0, Math.min(w / aw, h / ah));
+    if (look() !== 'side') {
+      const k = fit(W, H);
+      return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: false };
+    }
+    // side by side, or one over the other: whichever gives the two frames more room
+    const row = fit((W - 16) / 2, H),
+      col = fit(W, (H - 16) / 2);
+    const k = Math.max(row, col);
+    return { width: Math.floor(aw * k), height: Math.floor(ah * k), stacked: col > row };
   });
   return (
     <If when={target()}>
-      <View class="flex-1 justify-end gap-(--space-3) self-stretch" style={{ width: props.room.width }} testID="compare">
-        <View class="flex-1 items-center justify-center">
-          <Frames width={frame().width} height={frame().height} />
-        </View>
-        <Controls />
-        <If when={rejecting() && unit() && target()}>
-          {/* not agreeing: the reason floats over the preview from the buttons, taking no room from the frames */}
-          <View class="absolute right-0" style={{ bottom: 48 }}>
-            {unit() && target() ? <RejectCard from={target()!.from} to={target()!.to} u={unit()!} /> : null}
-          </View>
-        </If>
+      <View class="flex-1 items-center justify-center self-stretch" style={{ width: props.room.width }} testID="compare">
+        <Frames width={frame().width} height={frame().height} stacked={frame().stacked} />
       </View>
     </If>
   );
