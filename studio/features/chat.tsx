@@ -1,10 +1,28 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
+import {
+  batch,
+  cleanup,
+  computed,
+  effect,
+  Image,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  untracked,
+  Video,
+  View,
+  type JSX,
+  type ScrollRef,
+  type Signal,
+  type ViewRef,
+} from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
+import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
@@ -1395,10 +1413,26 @@ function Previews(props: { drafts: Draft[] }) {
 
 /** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
 const AT_END = 48;
+/** How tall the fade is where the list comes out from under the header (Tobs' message panel). */
+const FADE = space('space-6');
+/** How tall the fade is up from the pane's bottom edge, under the floating composer's lower part. */
+const BOTTOM_FADE = space('space-10');
+
+/** The mask of a list `h` tall, as Tobs' message panel's: a layer between the list and the composer floating over it,
+ * fading the list out up from the pane's bottom edge (so the words still show past the composer's top and sides as
+ * they scroll under it) and in under the header at the top. */
+const fade = (h: number) =>
+  `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, h - BOTTOM_FADE)}px, transparent ${h}px)`;
+
+/** What the list and the composer floating over its end share: how far up from the pane's bottom the composer reaches,
+ * and whether you have scrolled away from the end (回到底部 shows, and takes you back with `toEnd`). */
+type Pane = { overlay: Signal<number>; away: Signal<boolean>; toEnd: () => void };
 
 /** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
- * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again). */
-function Messages() {
+ * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again).
+ * The list runs on under the composer, which floats over its end as Tobs' does: its last message stops above the
+ * composer, and scrolled up the words pass behind it, fading out only toward the pane's bottom edge. */
+function Messages(props: { pane: Pane }) {
   let box: ScrollRef | undefined;
   const y = signal(0);
   const view = signal(0);
@@ -1409,61 +1443,81 @@ function Messages() {
     follow.set(true);
     box?.scrollTo({ y: end(), animated: false });
   };
+  props.pane.toEnd = toEnd;
+  effect(() => props.pane.away.set(!follow() && end() - y() >= AT_END));
+  cleanup(() => props.pane.away.set(false));
   // another conversation opens at its end
   effect(() => {
     if (chat()?.id) untracked(() => follow.set(true));
   });
-  // while following, every change of size (a new message, a reply growing) goes to the end
+  // while following, every change of size (a new message, a reply growing, the composer growing) goes to the end
   effect(() => {
     const to = end();
     if (untracked(follow) && view()) box?.scrollTo({ y: to, animated: false });
   });
   return (
-    <View class="flex-1">
-      <Scroll
-        class="flex-1"
-        testID="messages"
-        ref={(r) => (box = r)}
-        scrollEventThrottle={50}
-        onScroll={bind((e) => {
-          y.set(e.offset.y);
-          follow.set(end() - e.offset.y < AT_END);
-        })}
-        onLayout={bind((e) => view.set(e.bounds.size.height))}
+    <Scroll
+      class="flex-1"
+      style={{ maskImage: fade(view()) }}
+      testID="messages"
+      ref={(r) => (box = r)}
+      scrollEventThrottle={50}
+      onScroll={bind((e) => {
+        y.set(e.offset.y);
+        follow.set(end() - e.offset.y < AT_END);
+      })}
+      onLayout={bind((e) => view.set(e.bounds.size.height))}
+    >
+      <View
+        class="gap-(--space-5) px-(--space-5) pt-(--space-5)"
+        style={{ paddingBottom: FADE + props.pane.overlay() }}
+        onLayout={bind((e) => content.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-5) p-(--space-5)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
-          {(chat()?.messages ?? []).map((m) => (
-            <Bubble m={m} />
-          ))}
-        </View>
-      </Scroll>
-      <If when={!follow() && end() - y() >= AT_END}>
-        {/* a row of its own between the list and the composer, on the right, a gap apart from the composer */}
-        <View class="flex-row justify-end px-(--space-5) pt-(--space-2) pb-(--space-2)">
-          <Button label={tr('chat.to_end')} icon="chevron-down" variant="tonal" size="sm" onPress={toEnd} testID="to-end" />
-        </View>
-      </If>
-    </View>
+        {(chat()?.messages ?? []).map((m) => (
+          <Bubble m={m} />
+        ))}
+      </View>
+    </Scroll>
   );
 }
 
 export function ChatPane() {
+  const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
+  const emptyHeight = signal(0);
   return (
     <View class="flex-1">
       <Header />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <If
-          when={chat()?.messages.length}
-          else={
-            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)" testID="chat-empty">
-              <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
-              <Starters />
-            </Scroll>
-          }
-        >
-          <Messages />
-        </If>
-        <Composer />
+        <View class="flex-1">
+          <If
+            when={chat()?.messages.length}
+            else={
+              <Scroll
+                class="flex-1"
+                style={{ maskImage: fade(emptyHeight()) }}
+                contentClass="gap-(--space-5) px-(--space-5)"
+                contentStyle={{ paddingBottom: FADE + pane.overlay() }}
+                onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
+                testID="chat-empty"
+              >
+                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
+                <Starters />
+              </Scroll>
+            }
+          >
+            <Messages pane={pane} />
+          </If>
+          {/* the composer floats over the list's end; 回到底部 floats just above it on the right, a round tonal icon
+              button (M3 Expressive) over the list, as Tobs' jump button does */}
+          <If when={pane.away()}>
+            <View class="absolute right-(--space-5)" style={{ bottom: pane.overlay() + space('space-3') }}>
+              <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
+            </View>
+          </If>
+          <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
+            <Composer />
+          </View>
+        </View>
       </If>
     </View>
   );

@@ -3,6 +3,7 @@ import { Text, View } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
+import { Hint } from './button';
 
 export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
@@ -29,8 +30,14 @@ export function Tabs<T extends string>(props: { value: T; items: { value: T; lab
 }
 
 /** M3 segmented buttons, for a filter or a mode inside a pane. */
-/** testID: each segment is `<testID>-<value>` (default `segment`), so two in one view stay apart. */
-export function Segmented<T extends string>(props: { value: T; items: { value: T; label: string }[]; onChange: (v: T) => void; testID?: string }) {
+/** testID: each segment is `<testID>-<value>` (default `segment`), so two in one view stay apart. An item with an icon
+ * shows the icon alone (a panel header's view switch), its label said on hover and to screen readers. */
+export function Segmented<T extends string>(props: {
+  value: T;
+  items: { value: T; label: string; icon?: IconName }[];
+  onChange: (v: T) => void;
+  testID?: string;
+}) {
   return (
     <View class="h-8 flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)">
       {props.items.map((it) => (
@@ -40,11 +47,18 @@ export function Segmented<T extends string>(props: { value: T; items: { value: T
           onPress={() => props.onChange(it.value)}
           accessibilityLabel={it.label}
           testID={`${props.testID ?? 'segment'}-${it.value}`}
-          class="group justify-center rounded-(--radius-full) px-(--space-4) hover:bg-surface-container-highest selected:bg-secondary-container"
+          tooltip={it.icon ? <Hint>{it.label}</Hint> : undefined}
+          class={`group items-center justify-center rounded-(--radius-full) ${it.icon ? 'px-(--space-3)' : 'px-(--space-4)'} hover:bg-surface-container-highest selected:bg-secondary-container`}
         >
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
-            {it.label}
-          </Text>
+          {it.icon ? (
+            <View>
+              <Icon name={it.icon} size={16} tone={props.value === it.value ? 'on-secondary-container' : 'muted-foreground'} />
+            </View>
+          ) : (
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground group-selected:text-on-secondary-container">
+              {it.label}
+            </Text>
+          )}
         </Tab>
       ))}
     </View>

@@ -35,6 +35,8 @@ export type PanelDef = {
   bottom?: boolean;
   /** false: render draws its own Panel and header (the preview, the timeline), so it has a place of its own, no tabs. */
   chrome?: boolean;
+  /** Controls at the right end of its header while it shows (the library's grid/list switch). */
+  actions?: () => JSX.Element;
 };
 
 /** The panels of a window: MOGA's own and its project's plugins. */

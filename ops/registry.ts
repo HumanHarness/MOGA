@@ -1071,7 +1071,71 @@ export const OPERATIONS: Operation[] = [
     description:
       'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
     input: { type: 'object', properties: {} },
-    run: () => hub.myPackages(),
+    run: async (ctx) => {
+      const r = await hub.myPackages();
+      // local: this project has the component under its tag, so hub_update can publish its next version from here
+      return { packages: r.packages.map((c) => ({ ...c, local: fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)) })) };
+    },
+  },
+  {
+    name: 'hub_update',
+    fr: 'FR1',
+    description:
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag) is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
+    input: {
+      type: 'object',
+      required: ['name'],
+      properties: {
+        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
+        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
+        version: { type: 'string', description: 'Default: the patch after the newest' },
+        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
+      },
+    },
+    positional: ['name'],
+    run: async (ctx, i) => {
+      const pkg = await hub.info(i.name);
+      const tag = i.tag ?? pkg.tag;
+      if (pkg.version) {
+        const now = packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+        const was = (await hub.manifestOf(i.name, pkg.version)).files;
+        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
+        if (same && !i.version) throw new Error(`${tag} has not changed since ${i.name}@${pkg.version}`);
+      }
+      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
+      const r = (await registry.run(
+        'hub_publish',
+        { tag, version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        ctx,
+      )) as Record<string, unknown>;
+      return { ...r, previous: pkg.version };
+    },
+  },
+  {
+    name: 'hub_unlist',
+    fr: 'FR1',
+    description:
+      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, false),
+  },
+  {
+    name: 'hub_relist',
+    fr: 'FR1',
+    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.setListed(i.name, true),
+  },
+  {
+    name: 'hub_delete',
+    fr: 'FR1',
+    description:
+      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+    positional: ['name'],
+    run: (_ctx, i) => hub.remove(i.name),
   },
   {
     name: 'taste',
@@ -2201,7 +2265,7 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
+      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows, component the project component a component element draws) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -2227,14 +2291,24 @@ export const OPERATIONS: Operation[] = [
       const raw: Doc | null = i.composition ? MG.migrate(ctx.project.get('compositions', i.composition)) : null;
       const tracks = new Map<
         string,
-        { track: string; asset: string | null; composition: string | null; type: string; parts: { in: string; element: string; start: number; end: number }[] }
+        {
+          track: string;
+          asset: string | null;
+          composition: string | null;
+          type: string;
+          component?: string;
+          parts: { in: string; element: string; start: number; end: number }[];
+        }
       >();
+      // a component element drawing one of the project's own components says which: it can be packed (pack_component)
+      const own = new Set(readProjectComponents(ctx.project.dir).components.map((x) => x.tag));
       for (const g of c.groups)
         for (const l of g.layers) {
           const rawLayer = raw ? MG.findElement(raw, l.id)?.el : undefined;
           const key = rawLayer ? trackOf(rawLayer) : l.id;
           const nested = l.type === 'composition' && typeof l.props.composition === 'string' ? l.props.composition : null;
-          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, parts: [] };
+          const tag = l.type === 'component' && typeof l.props.tag === 'string' && own.has(l.props.tag) ? l.props.tag : undefined;
+          const t = tracks.get(key) || { track: key, asset: l.use ?? null, composition: nested, type: l.type, ...(tag ? { component: tag } : {}), parts: [] };
           t.parts.push({ in: g.id, element: l.id, start: +l.start.toFixed(3), end: +l.end.toFixed(3) });
           tracks.set(key, t);
         }
@@ -4929,14 +5003,14 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Write a composition or an asset to <to>/<name>.moga, a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
+      "Write a composition or an asset to <to>/<name>.moga (to defaults to out/exports), a folder anyone can send to another person or computer and import with import_item { bundle }: with the assets its layers use, the media files they point at, the translations of its strings (locales/), the project tokens it names that MOGA does not define (tokens.json) and the motion presets its taste defines. Returns what went in; missing lists media it points at that are not on disk. kind taste writes the project's taste instead (TASTE.md with its rules and their cases, the rule files in rules/*.md, and its own style package) to <to>/<name or taste>.moga; on the CLI `moga export-item taste <to>` works too.",
     input: {
       type: 'object',
       required: ['kind'],
       properties: {
         kind: { enum: ['composition', 'asset', 'taste'] },
         name: { type: 'string', description: "The composition or asset (for taste: the bundle's name, default taste)" },
-        to: { type: 'string', description: 'The folder to write the bundle in (required)' },
+        to: { type: 'string', description: 'The folder to write the bundle in (default out/exports, where an earlier bundle of the same name is replaced)' },
       },
     },
     positional: ['kind', 'name', 'to'],
@@ -4949,9 +5023,11 @@ export const OPERATIONS: Operation[] = [
               if (!i.name) throw new Error('give to: the folder to write the bundle in');
               return exchange.exportTaste(ctx.project, i.name);
             })();
-      if (!i.to) throw new Error('give to: the folder to write the bundle in');
       if (!i.name) throw new Error('give name: the composition or asset to export');
-      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, i.to);
+      // out/exports is MOGA's own: exporting again replaces the bundle there (a folder given is never overwritten)
+      const to = i.to ?? path.join(ctx.outDir, 'exports');
+      if (!i.to) fs.rmSync(path.join(to, `${i.name}.moga`), { recursive: true, force: true });
+      return exchange.exportBundle(ctx.project, i.kind === 'composition' ? 'compositions' : 'assets', i.name, to);
     },
   },
   {

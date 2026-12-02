@@ -1,5 +1,6 @@
 // The library's top row (添加素材 split button, 导出) and the drop hint, light and dark; a double click opens a card.
 import { expect, open, test } from 'nsh/test';
+import { pickFilter } from './place';
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const PH = process.env.PHASE ?? 'after';
 const out = (name: string) => `../out/lib/${PH}-${name}.png`;
@@ -30,7 +31,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`export-menu-${colorScheme}`));
     await app.keyboard.press('escape');
     // a card: a press picks it (a sound plays in place), a double click opens it in a tab
-    await app.press('id:kind-asset');
+    await pickFilter(app, 'kind-asset');
     await app.waitFor('id:card-open-media-media/music.mp3', { timeout: 5000 });
     expect(app.shows('id:media-sound')).toBe(false);
     await app.press('id:card-open-media-media/music.mp3');
@@ -40,7 +41,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:card-open-media-media/music.mp3');
     await app.waitFor('id:media-sound', { timeout: 5000 });
     await app.screenshot(out(`double-${colorScheme}`));
-    await app.press('id:kind-asset');
+    await pickFilter(app, 'kind-asset');
     // 全部工程: the start screen holds every project, and the way back
     await app.press('id:rail-home');
     await app.waitFor('id:launch-back');
