@@ -13,7 +13,16 @@ import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
 const SVG = 'http://www.w3.org/2000/svg';
 
-type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _code?: CodeFrame };
+/**
+ * How a video layer's clip is asked of the stage server: a path in the project ("/media/a.mp4" as "media/a.mp4"), or
+ * a video linked where it is, by its absolute path (POSIX "/Users/…", Windows "C:\…"), which the server tells apart by
+ * the project's links (ops/stage-server.ts). Paths under the project's own folders keep the leading slash off.
+ */
+const PROJECT_DIRS = /^\/(media|out|assets|compositions)\//;
+const clipSrc = (src: string) => (PROJECT_DIRS.test(src) || !src.startsWith('/') ? src.replace(/^\//, '') : src);
+type LayerEl = HTMLDivElement & { _c?: HTMLElement & { renderAt?: (t: number) => void }; _v?: View; _still?: Still; _code?: CodeFrame };
+/** A video layer's still: the one asked for last, whether one is on its way, and who waits for one to show. */
+type Still = { want: string; busy: boolean; waiters: { src: string; done: () => void }[] };
 /**
  * One composition drawn into a root element: the page's own (#stage), or a nested one inside a composition layer,
  * which draws its own scenes, camera and transitions at its own size and frame rate (AE's precomp).
@@ -373,12 +382,12 @@ type Theme = 'light' | 'dark';
       // a clip handed in with the document (the web version's preview, which has no stage server) plays in a video element
       if (/^(data|blob):/.test(String(p.src))) return paintClip(e, p, t, fps);
       const img = e.firstElementChild as HTMLImageElement;
-      const clip = String(p.src).replace(/^\//, '');
+      const clip = clipSrc(String(p.src));
       const n = Math.floor(t * fps + 1e-6);
       img.style.objectFit = String(p.fit || 'cover');
       let cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
       // playing: the frame decoded in the page, never a wrong one (a frame not ready yet keeps the picture as it is)
-      const dec = playing ? decoded.get(clip + '@' + fps) : undefined;
+      const dec = playing || scrubbing ? decoded.get(clip + '@' + fps) : undefined;
       if (dec) {
         if (!cv) {
           cv = document.createElement('canvas');
@@ -406,14 +415,43 @@ type Theme = 'light' | 'dark';
       }
       // relative to runtime/stage.html, so it reaches the project the Studio serves under /p/<id>/ too
       const src = '../footage?src=' + encodeURIComponent(clip) + '&fps=' + fps + '&n=' + n;
-      if (img.getAttribute('src') !== src) {
-        img.src = src;
-        const shown = img.decode().catch(() => {});
-        pending.push(shown);
-        // after playing, the decoded picture stays up until the still for this frame is there
-        if (cv && cv.style.display !== 'none')
-          shown.then(() => img.getAttribute('src') === src && !playing && ((cv!.style.display = 'none'), (img.style.display = '')));
-      } else if (cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+      const st = (e._still ??= { want: img.getAttribute('src') ?? '', busy: false, waiters: [] });
+      if (st.want !== src) {
+        st.want = src;
+        pending.push(new Promise((done) => st.waiters.push({ src, done })));
+        if (!st.busy) showStills(e, st);
+      } else if (!st.busy && cv && cv.style.display !== 'none' && !playing && img.complete) [cv.style.display, img.style.display] = ['none', ''];
+    }
+
+    // A still is loaded aside and put in when it has arrived, one at a time, the latest asked for next: while the
+    // playhead is dragged the layer keeps showing the last still that arrived (a new src on every move would cancel
+    // each load before it lands, and nothing would show until the pointer stops). A wait for a still the playhead
+    // has already left ends when the one after it shows.
+    async function showStills(e: LayerEl, st: Still) {
+      st.busy = true;
+      for (;;) {
+        const want = st.want;
+        const next = new Image();
+        next.src = want;
+        const ok = await next.decode().then(
+          () => true,
+          () => false,
+        );
+        const img = e.firstElementChild as HTMLImageElement;
+        if (ok) {
+          next.style.cssText = img.style.cssText;
+          e.replaceChild(next, img);
+          // after playing, the decoded picture stays up until the still for this frame is there
+          const cv = e.querySelector<HTMLCanvasElement>('canvas.footage');
+          if (cv && cv.style.display !== 'none') {
+            if (playing || st.want !== want) next.style.display = 'none';
+            else [cv.style.display, next.style.display] = ['none', ''];
+          }
+        }
+        st.waiters = st.waiters.filter((w) => (w.src === st.want && st.want !== want ? true : (w.done(), false)));
+        if (st.want === want) break;
+      }
+      st.busy = false;
     }
 
     const BLUR_SWAP = 40; // px at 1080p, the reference's peak defocus in a blur swap
@@ -513,9 +551,7 @@ type Theme = 'light' | 'dark';
       },
       clips: () => [
         ...C.scenes.flatMap((s) =>
-          s.layers
-            .filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src)))
-            .map((l) => String(l.props.src).replace(/^\//, '') + '@' + C.meta.fps),
+          s.layers.filter((l) => l.type === 'video' && !/^(data|blob):/.test(String(l.props.src))).map((l) => clipSrc(String(l.props.src)) + '@' + C.meta.fps),
         ),
         ...subs.flatMap((s) => s.clips()),
       ],
@@ -525,6 +561,8 @@ type Theme = 'light' | 'dark';
   // Playing on the stage's own clock: frame n is always t = n / fps, counted from when play began, so a slow frame
   // never stretches time; video layers decode their clips in the page while it plays (runtime/footage.ts).
   let playing = false;
+  /** painting as the playhead is jumped or dragged (scrub): decoded frames, not stills */
+  let scrubbing = false;
   let playGen = 0;
   /** video layers whose frame was not decoded yet in the last frame painted */
   let held = 0;
@@ -542,12 +580,7 @@ type Theme = 'light' | 'dark';
       [...new Set(view!.clips())].map(async (key) => {
         // a nested composition's clips decode at its own frame rate
         const at = key.lastIndexOf('@');
-        if (!opening.has(key))
-          opening.set(
-            key,
-            Footage.open(key.slice(0, at), Number(key.slice(at + 1))).catch(() => null),
-          );
-        const f = await opening.get(key)!;
+        const f = await openClip(key, at);
         if (f) decoded.set(key, f);
       }),
     );
@@ -584,8 +617,58 @@ type Theme = 'light' | 'dark';
     };
     requestAnimationFrame(step);
   }
+  function openClip(key: string, at: number) {
+    if (!opening.has(key))
+      opening.set(
+        key,
+        Footage.open(key.slice(0, at), Number(key.slice(at + 1)))
+          .then((f) => {
+            // paused, a frame decoded is painted when it is the one waited for (or nearer to it than what shows)
+            if (f) f.onFrame = () => scrubbing && !playing && repaintSoon();
+            return f;
+          })
+          .catch(() => null),
+      );
+    return opening.get(key)!;
+  }
+  let repainting = false;
+  // a stage left alone lets its decoders go, as after playing: counted from the last thing done, a clip opened or a
+  // frame decoded, not from the jump (opening a long clip takes seconds)
+  function keep() {
+    clearTimeout(idle);
+    idle = setTimeout(release, IDLE);
+  }
+  function repaintSoon() {
+    if (repainting) return;
+    repainting = true;
+    requestAnimationFrame(() => {
+      repainting = false;
+      if (!scrubbing || playing) return;
+      keep();
+      renderFrame(lastT);
+    });
+  }
+  /** Paints t paused, from decoded frames: the preview's playhead jumped or dragged (protocol.ts scrub). */
+  function scrub(t: number) {
+    if (playing) pause();
+    scrubbing = true;
+    keep();
+    for (const key of new Set(view!.clips())) {
+      if (decoded.has(key)) continue;
+      const at = key.lastIndexOf('@');
+      openClip(key, at).then((f) => {
+        if (f && scrubbing && !f.closed && opening.get(key)) {
+          decoded.set(key, f);
+          keep();
+          repaintSoon();
+        }
+      });
+    }
+    renderFrame(t);
+  }
   /** Stops playing; the stage settles on the still of the frame it was on. Returns that time. */
   function pause() {
+    scrubbing = false;
     playGen++;
     stopSounds();
     clearTimeout(idle);
@@ -714,6 +797,7 @@ type Theme = 'light' | 'dark';
   let idle: ReturnType<typeof setTimeout> | undefined;
   function release() {
     clearTimeout(idle);
+    scrubbing = false;
     for (const f of decoded.values()) f.close();
     decoded.clear();
     opening.clear();
@@ -769,6 +853,7 @@ type Theme = 'light' | 'dark';
     setTheme,
     play,
     pause,
+    scrub,
     get compiled() {
       return C;
     },

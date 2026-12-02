@@ -1,6 +1,6 @@
 // M3 buttons on nsh/base Button: filled, tonal, outlined and text; icon buttons standard, tonal and filled.
 // Pill shaped (M3 Expressive), 40 pt tall, label-large type. Pages pick a variant; they never style a button.
-import { Text, View } from 'nsh';
+import { signal, Text, View } from 'nsh';
 import { Button as BaseButton, Tooltip } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
@@ -125,6 +125,52 @@ export function FloatingToolbar(props: { items: { icon: IconName; label: string;
       {props.items.map((it) => (
         <IconButton icon={it.icon} label={it.label} size="sm" onPress={it.onPress} testID={it.testID} />
       ))}
+    </View>
+  );
+}
+
+type Verdict = 'good' | 'bad';
+const VERDICT: Record<Verdict, { hover: string; on: string; hoverIcon: Tone; onIcon: Tone }> = {
+  good: { hover: 'bg-good', on: 'bg-good-foreground', hoverIcon: 'good-foreground', onIcon: 'good' },
+  bad: { hover: 'bg-bad', on: 'bg-bad-foreground', hoverIcon: 'bad-foreground', onIcon: 'bad' },
+};
+/** Good and bad as the two halves of a split button (Button split's shape: outer corners large-increased, inner ones
+ * extra-small, 2 px apart). At rest both are the theme's tonal colour; hovered a half shows its green or red, and the
+ * chosen half turns deep green or deep red. A press on the chosen half takes it back. */
+export function VerdictSplit(props: {
+  value: Verdict | null;
+  onChange: (v: Verdict | null) => void;
+  labels: Record<Verdict, string>;
+  testIDs?: Record<Verdict, string>;
+}) {
+  const hovered = signal<Verdict | null>(null);
+  const half = (v: Verdict, corners: string) => {
+    const on = () => props.value === v;
+    const press = () => props.onChange(on() ? null : v);
+    const look = () => (on() ? VERDICT[v].on : hovered() === v ? VERDICT[v].hover : 'bg-secondary');
+    const tone = (): Tone => (on() ? VERDICT[v].onIcon : hovered() === v ? VERDICT[v].hoverIcon : 'secondary-foreground');
+    return (
+      <View onMouseEnter={() => hovered.set(v)} onMouseLeave={() => hovered.set(null)}>
+        <BaseButton
+          ref={spot(props.testIDs?.[v], () => press)}
+          onPress={press}
+          selected={on()}
+          accessibilityLabel={props.labels[v]}
+          testID={props.testIDs?.[v]}
+          tooltip={<Hint>{props.labels[v]}</Hint>}
+          class={`h-10 w-12 items-center justify-center ${corners} ${look()}`}
+        >
+          <View>
+            <Icon name={v === 'good' ? 'thumbs-up' : 'thumbs-down'} size={18} tone={tone()} />
+          </View>
+        </BaseButton>
+      </View>
+    );
+  };
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      {half('good', 'rounded-l-(--radius-lg-increased) rounded-r-(--radius-xs)')}
+      {half('bad', 'rounded-l-(--radius-xs) rounded-r-(--radius-lg-increased)')}
     </View>
   );
 }

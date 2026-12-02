@@ -557,7 +557,7 @@ function Card(props: { last: boolean }) {
           <Text class={`${body} tabular-nums text-muted-foreground`}>
             {props.last ? tr('guide.finished', { n: g().done.filter(Boolean).length }) : tr('guide.intro', { n: g().tasks.length })}
           </Text>
-          <View class="flex-row justify-end gap-(--space-2) pt-(--space-2)">
+          <View class="flex-row flex-wrap justify-end gap-(--space-2) pt-(--space-2)">
             {props.last ? (
               <Button label={tr('guide.finish')} onPress={endGuide} testID="guide-finish" />
             ) : (

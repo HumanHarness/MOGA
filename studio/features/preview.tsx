@@ -9,7 +9,6 @@ import {
   platform,
   Scroll,
   signal,
-  Storage,
   Text,
   untracked,
   View,
@@ -19,11 +18,12 @@ import {
   type WebViewRef,
   type JSX,
 } from 'nsh';
-import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider } from 'nsh/base';
+import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider, TextView, type TextViewBlock, type TextViewDocument } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
-import { Picker } from '../ui/select';
-import { Button, Hint, IconButton } from '../ui/button';
+import { Picker, SplitButton } from '../ui/select';
+import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
+import { wheelScrub } from './wheel-scrub';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
 import { base, op, WEB } from '../api';
@@ -43,6 +43,7 @@ import {
   reference,
   references,
   mediaFile,
+  docItem,
   lint,
   mode,
   openTab,
@@ -59,7 +60,6 @@ import {
   afterSaying,
   setAfterSaying,
   type AfterSaying,
-  listedAsNote,
   revision,
   refresh,
 } from '../store';
@@ -72,7 +72,9 @@ import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
 import {
   canSubmit,
+  create,
   draft,
+  judge,
   levels,
   offered,
   offeredTags,
@@ -387,13 +389,13 @@ function Canvas(props: { width: number; height: number }) {
       class="absolute inset-0"
       onMouseMove={(e) => !from() && hover(e.position, k())}
       onMouseLeave={() => hovered.set(null)}
-      // two fingers sideways (or Shift + wheel) scrub through time: a swipe across the frame's width is the whole film
+      // two fingers sideways, Shift + wheel or a mouse wheel scrub through time (a swipe across the frame's width is the
+      // whole film); Alt + a mouse wheel steps a frame a notch (wheel-scrub.ts)
       onWheel={(e) => {
-        const dx = e.modifiers.shift ? e.delta.y : e.delta.x;
-        if (Math.abs(dx) <= Math.abs(e.delta.y) && !e.modifiers.shift) return;
-        const d = duration();
+        const t = wheelScrub(e, playhead(), duration(), props.width, timeline()?.fps ?? 30);
+        if (t === null) return;
         playing.set(false);
-        playhead.set(Math.max(0, Math.min(d, playhead() + ((dx * (e.deltaMode === 'lines' ? 16 : 1)) / props.width) * d)));
+        playhead.set(t);
       }}
       // the guide's pointer drags a box (or clicks) here through these same handlers
       ref={spot('inspector', undefined, { drag: { grant, move, release } })}
@@ -584,108 +586,9 @@ function RangeBar() {
   );
 }
 
-/** What is said about the picked part sits beside the preview, never over it: a side panel of the preview's own (not
- * a panel of the layout) whose width the person drags. It holds the card that says when and what (FeedbackCard) and,
- * under it, the thread: everything already said about the same elements, nearest in time first; a press on one goes
- * to its moment. */
-const sideWidth = signal(460);
-void Storage.getItem('moga.feedback-side').then((v) => v && sideWidth.set(Math.max(360, Math.min(640, +v || 460))));
-function FeedbackSide() {
-  let x0 = 0;
-  let w0 = 0;
-  return (
-    <View class="flex-row" style={{ width: sideWidth() }} testID="feedback-side">
-      {/* its edge: drag it to make the side wider or narrower */}
-      <View
-        class="w-3 items-center justify-center hover:bg-accent"
-        onStartShouldSetResponder={() => true}
-        onResponderGrant={(e) => {
-          x0 = e.pageX;
-          w0 = sideWidth();
-        }}
-        onResponderMove={(e) => sideWidth.set(Math.max(360, Math.min(640, w0 - (e.pageX - x0))))}
-        onResponderRelease={() => void Storage.setItem('moga.feedback-side', String(sideWidth()))}
-        accessibilityLabel={tr('range.resize')}
-        testID="feedback-side-edge"
-      >
-        <View class="h-10 w-1 rounded-(--radius-full) bg-outline" />
-      </View>
-      <View class="flex-1 overflow-hidden rounded-(--radius-lg) bg-surface-container">
-        <Scroll class="flex-1" contentClass="gap-(--space-6) p-(--space-5)">
-          <FeedbackCard />
-          <Thread />
-        </Scroll>
-      </View>
-    </View>
-  );
-}
-
-/** What was said before about the picked elements (or scene), as one thread under the card. */
-function Thread() {
-  const said = computed(() => {
-    const s = selection();
-    const tl = timeline();
-    if (!s || !tl) return [];
-    const names = new Set(s.layers?.length ? s.layers : s.layer ? [s.layer] : []);
-    const at = (s.from ?? s.t ?? playhead()) as number;
-    const about = (layer?: string, layers?: string[], scene?: string) =>
-      names.size ? !!((layer && names.has(layer)) || layers?.some((l) => names.has(l))) : !!scene && scene === s.scene;
-    const rows = [
-      ...tl.notes
-        .filter((n) => listedAsNote(n) && about(n.layer, undefined, n.scene))
-        .map((n) => ({
-          key: 'n' + n.id,
-          t: n.t,
-          text: n.text,
-          who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'),
-          judge: n.author === 'judge',
-          verdict: n.verdict,
-          open: n.status !== 'resolved',
-        })),
-      ...tl.examples
-        .filter((e) => about(e.layer, e.layers, e.scene))
-        .map((e) => ({
-          key: 'e' + e.id,
-          t: e.t ?? e.from ?? 0,
-          text: e.note || (e.verdict === 'good' ? tr('common.good') : tr('common.bad')),
-          who: e.verdict === 'good' ? tr('common.good') : tr('common.bad'),
-          verdict: e.verdict,
-          open: e.status !== 'resolved',
-        })),
-    ];
-    return rows.sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at));
-  });
-  return (
-    <If when={said().length}>
-      <View class="gap-(--space-2)" testID="feedback-thread">
-        <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">
-          {tr('range.said', { n: said().length })}
-        </Text>
-        {said().map((r) => (
-          <Press
-            onPress={() => seek(r.t)}
-            class="flex-row items-start gap-(--space-2) rounded-(--radius) px-(--space-2) py-(--space-1) hover:bg-accent"
-            accessibilityLabel={`${r.who}：${r.text}`}
-          >
-            <Icon
-              name={r.verdict === 'good' ? 'thumbs-up' : r.verdict === 'bad' ? 'thumbs-down' : r.who === tr('common.ai_review') ? 'sparkles' : 'message-square'}
-              size={16}
-              tone={r.verdict === 'good' ? 'good-strong' : r.verdict === 'bad' ? 'destructive' : 'muted-foreground'}
-            />
-            <View class="flex-1">
-              <Text class={`text-(length:--type-body-medium) leading-(--type-body-medium-line) ${r.open ? 'text-foreground' : 'text-muted-foreground'}`}>
-                {r.text}
-              </Text>
-              <Text class="tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{`${r.t.toFixed(2)} s · ${r.who}`}</Text>
-            </View>
-          </Press>
-        ))}
-      </View>
-    </If>
-  );
-}
-
-function FeedbackCard() {
+/** What is said about the picked part: the card at the head of the feedback panel (features/comments.tsx), so the
+ * preview keeps its whole width. It says when and what, and takes thumbs, words, tags and dimensions. */
+export function FeedbackCard() {
   const isSolo = computed(() => !!solo() && solo() === selection()?.layer);
   return (
     <View class="gap-(--space-5)" testID="feedback-card">
@@ -726,6 +629,8 @@ function FeedbackCard() {
           </Text>
         </View>
         <RangeBar />
+        {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
+            so it sits here, apart from what is said below */}
         <View class="flex-row flex-wrap items-center gap-(--space-3)">
           <If when={selection()?.layer}>
             <Button
@@ -746,108 +651,151 @@ function FeedbackCard() {
             />
           </If>
           <View class="flex-1" />
-          {/* quotes and notes live on a composition; an asset tab is judged good or bad. One group, so when the side is
-              narrow it goes under 只看这个 whole rather than leaving a thumb alone on a line */}
-          <View class="flex-row items-center gap-(--space-3)">
-            <If when={composition()}>
-              <Button label={tr('common.quote')} icon="quote" variant="text" onPress={() => quoteSelection(selection())} testID="card-quote" />
-              <Button
-                label={tr('common.comment')}
-                icon="message-square-plus"
-                variant={writing() === 'note' ? 'filled' : 'text'}
-                onPress={() => writing.set('note')}
-                testID="card-comment"
-              />
-            </If>
-            <IconButton
-              icon="thumbs-up"
-              label={tr('common.good')}
-              variant={writing() === 'good' ? 'filled' : 'tonal'}
-              onPress={() => writing.set('good')}
-              testID="card-good"
-            />
-            <IconButton
-              icon="thumbs-down"
-              label={tr('common.bad')}
-              variant={writing() === 'bad' ? 'filled' : 'tonal'}
-              onPress={() => writing.set('bad')}
-              testID="card-bad"
-            />
-          </View>
-        </View>
-        <If when={writing()}>
-          <View class="flex-row items-center gap-(--space-3)">
-            <View class="flex-1">
-              <TextField
-                value={draft()}
-                onChange={draft.set}
-                onSubmit={() => void submit()}
-                autoFocus
-                label={writing() === 'note' ? tr('preview.write_comment') : tr('preview.write_reason')}
-                placeholder={
-                  writing() === 'note'
-                    ? tr('preview.comment_placeholder')
-                    : writing() === 'good'
-                      ? tr('preview.good_placeholder')
-                      : tr('preview.bad_placeholder')
-                }
-                testID="feedback-draft"
-              />
-            </View>
-            {/* a split button: the press does what the person chose last (or in Settings); the arrow chooses */}
-            <View class="flex-row items-center gap-(--space-1)">
-              <Button
-                split
-                label={AFTER[afterSaying()].button}
-                icon={AFTER[afterSaying()].icon}
-                onPress={() => void submit()}
-                disabled={!canSubmit()}
-                testID="feedback-submit"
-              />
-              <Picker
-                items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-                value={afterSaying()}
-                onChange={(v) => setAfterSaying(v as AfterSaying)}
-                label={tr('after.label')}
-                split
-                testID="feedback-after"
-              />
-            </View>
-          </View>
-          {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-          <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
-            <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
-              {picked().map((id) => (
-                <Chip
-                  label={phrases().find((p) => p.id === id)?.text ?? id}
-                  icon="quote"
-                  tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
-                  onRemove={() => picked.set(picked().filter((x) => x !== id))}
-                />
-              ))}
-              {tagged().map((t) => (
-                <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-              ))}
-              {dimensions().map((d) => (
-                <DimensionChip id={d.id} name={d.name} />
-              ))}
-              {offeredTags().map((o) => (
-                <Chip
-                  label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
-                  icon="hash"
-                  tone="raised"
-                  onPress={() => tag(o.tag)}
-                  testID={`tag-${o.tag}`}
-                />
-              ))}
-              {offered().map((p) => (
-                <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-              ))}
-            </View>
+          <If when={composition()}>
+            <Button label={tr('preview.quote_to_chat')} icon="quote" variant="outlined" onPress={() => quoteSelection(selection())} testID="card-quote" />
           </If>
+        </View>
+      </View>
+      {/* saying something about it: the field always open, thumbs and 发表 under it; 发表 appears once there is something to post */}
+      <View class="gap-(--space-4)" testID="feedback-say">
+        {/* the words take a line of their own and may run to several lines; thumbs and 记下 go under them */}
+        <TextField
+          multiline
+          value={draft()}
+          onChange={draft.set}
+          label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
+          placeholder={
+            writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
+          }
+          testID="feedback-draft"
+        />
+        <View class="flex-row items-center gap-(--space-3)">
+          <VerdictSplit
+            value={writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null}
+            onChange={judge}
+            labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+            testIDs={{ good: 'card-good', bad: 'card-bad' }}
+          />
+          <View class="flex-1" />
+          <If when={canSubmit()}>
+            <SplitButton
+              label={AFTER[afterSaying()].button}
+              icon={AFTER[afterSaying()].icon}
+              onPress={() => void submit()}
+              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+              value={afterSaying()}
+              onChange={(v) => setAfterSaying(v as AfterSaying)}
+              menuLabel={tr('after.label')}
+              testID="feedback-submit"
+              menuTestID="feedback-after"
+            />
+          </If>
+        </View>
+        {/* what it is (tags) and how good (dimensions, scored by dragging), always in sight; + makes either on the spot */}
+        <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
+          <CreateChip />
+          {tagged().map((t) => (
+            <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+          ))}
+          {dimensions().map((d) => (
+            <DimensionChip id={d.id} name={d.name} />
+          ))}
+          {offeredTags().map((o) => (
+            <Chip
+              label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
+              icon="hash"
+              tone="raised"
+              onPress={() => tag(o.tag)}
+              testID={`tag-${o.tag}`}
+            />
+          ))}
+        </View>
+        {/* reusable phrases: the ones picked, then those that fit the typing */}
+        <If when={picked().length || offered().length}>
+          <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
+            {picked().map((id) => (
+              <Chip
+                label={phrases().find((p) => p.id === id)?.text ?? id}
+                icon="quote"
+                tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
+                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+              />
+            ))}
+            {offered().map((p) => (
+              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+            ))}
+          </View>
         </If>
       </View>
     </View>
+  );
+}
+
+/**
+ * The + at the head of the tags and dimensions: pressed, it becomes a chip one types into, ending in a split button
+ * that makes what is typed a tag (on this mark) or a dimension (for the library); Enter makes it, Escape or x leaves.
+ */
+const creating = signal(false);
+const createKind = signal<'tag' | 'dimension'>('tag');
+const createText = signal('');
+function CreateChip() {
+  const done = async () => {
+    await create(createKind(), createText());
+    createText.set('');
+    creating.set(false);
+  };
+  const kinds = () => [
+    { value: 'tag', title: tr('preview.create_tag'), icon: 'hash' as IconName },
+    { value: 'dimension', title: tr('preview.create_dimension'), icon: 'sliders-horizontal' as IconName },
+  ];
+  return (
+    <>
+      <If when={creating()}>
+        <View
+          class="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3) pr-(--space-1)"
+          testID="create-chip"
+        >
+          <Icon name={createKind() === 'tag' ? 'hash' : 'sliders-horizontal'} size={16} tone="muted-foreground" />
+          <View class="w-36">
+            <TextField
+              bare
+              autoFocus
+              value={createText()}
+              onChange={createText.set}
+              onSubmit={() => void done()}
+              label={createKind() === 'tag' ? tr('preview.create_tag') : tr('preview.create_dimension')}
+              placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
+              testID="create-input"
+            />
+          </View>
+          <SplitButton
+            size="sm"
+            label={createKind() === 'tag' ? tr('preview.make_tag') : tr('preview.make_dimension')}
+            onPress={() => void done()}
+            disabled={!createText().trim()}
+            items={kinds()}
+            value={createKind()}
+            onChange={(v) => createKind.set(v as 'tag' | 'dimension')}
+            menuLabel={tr('preview.create_kind')}
+            testID="create-submit"
+            menuTestID="create-kind"
+          />
+          <IconButton
+            icon="x"
+            label={tr('common.cancel')}
+            size="sm"
+            onPress={() => {
+              createText.set('');
+              creating.set(false);
+            }}
+            testID="create-cancel"
+          />
+        </View>
+      </If>
+      <If when={!creating()}>
+        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" size="sm" onPress={() => creating.set(true)} testID="create-open" />
+      </If>
+    </>
   );
 }
 
@@ -921,10 +869,20 @@ function DimensionChip(props: { id: string; name: string }) {
 }
 
 const KIND_NAME = (k: Tab['kind']) => tr(`preview.kind.${k}`);
-const KIND_ICON: Record<Tab['kind'], IconName> = { composition: 'clapperboard', asset: 'shapes', reference: 'video', compare: 'git-compare', media: 'image' };
+const KIND_ICON: Record<Tab['kind'], IconName> = {
+  composition: 'clapperboard',
+  asset: 'shapes',
+  reference: 'video',
+  compare: 'git-compare',
+  media: 'image',
+  doc: 'file-code',
+};
+/** A doc tab's icon, by what it shows: a rule, a skill, a code file. */
+const DOC_ICON: Record<string, IconName> = { rule: 'ruler', skill: 'slash', code: 'file-code' };
 /** A picture or a sound under media/, by its file's extension. */
 export const isSound = (path: string) => /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(path);
-const tabIcon = (t: Tab): IconName => (t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : KIND_ICON[t.kind]);
+const tabIcon = (t: Tab): IconName =>
+  t.kind === 'media' ? (isSound(t.name) ? 'mic' : 'image') : t.kind === 'doc' ? (DOC_ICON[t.name.split(':')[0]] ?? 'file-code') : KIND_ICON[t.kind];
 
 // a tab's right-click menu, as in a browser: close it, the others, or the ones to its right
 type TabMenuItem = { label: string; disabled?: boolean; onSelect: () => void };
@@ -981,7 +939,9 @@ function Tabs() {
           ? (t.compare?.title ?? tr('preview.kind.compare'))
           : t.kind === 'media'
             ? t.name.slice(t.name.lastIndexOf('/') + 1)
-            : t.name;
+            : t.kind === 'doc'
+              ? docTitle(t.name)
+              : t.name;
   // the open tabs scroll sideways inside what is left of the header. Arrows show when some are out of view (a mouse
   // wheel does not scroll sideways), the active one is scrolled into view, and + stays outside, always in reach.
   let strip: ScrollRef | undefined;
@@ -1093,7 +1053,9 @@ function Tabs() {
 }
 
 /** Whether a tab is open: a new project has none, and its preview says so rather than show an empty stage. */
-const showing = computed(() => !!(composition() || asset() || reference() || mediaFile()));
+const showing = computed(() => !!(composition() || asset() || reference() || mediaFile() || docItem()));
+/** A tab with nothing to play or check: a picture or sound, or a text. */
+const still = () => !!(mediaFile() || docItem());
 
 /**
  * A copy taken from another project says so, and that changing it changes only this project's copy (the default).
@@ -1157,10 +1119,10 @@ function Toolbar() {
         <FormatChip />
       </If>
       <ReviewChip />
-      <If when={showing() && !reference() && !mediaFile()}>
+      <If when={showing() && !reference() && !still()}>
         <Chip label={status().label} icon={status().tone === 'bad' ? 'circle-exclamation-point' : 'shield-check'} tone={status().tone} testID="lint-status" />
       </If>
-      <If when={composition() && !reference() && !mediaFile()}>
+      <If when={composition() && !reference() && !still()}>
         <ExportButton />
       </If>
     </PanelHeader>
@@ -1237,6 +1199,61 @@ function Clock(props: { jump: string; onJump: (v: string) => void }) {
 const clockOf = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '–:––');
 
 /** A picture under media/ fills the room it has, whole; a sound gets a play button and where it is, to listen to. */
+/** A doc tab's title: a skill as its /name, a code file by its file name, a rule by its id. */
+const docTitle = (item: string) => {
+  const [kind, ...rest] = item.split(':');
+  const name = rest.join(':');
+  return kind === 'skill' ? '/' + name : kind === 'code' ? name.slice(name.lastIndexOf('/') + 1) : name;
+};
+type DocText = { title: string; format: 'markdown' | 'code'; language?: string; text: string; path?: string };
+// a document at reading size: body text, headings that step down, tables and code at the body's small size
+const DOC_MD = {
+  paragraph: 'text-(length:--type-body-large) leading-(--type-body-large-line)',
+  heading: 'mt-(--space-4) text-(length:--type-title-large) leading-(--type-title-large-line) font-semibold',
+  list: 'gap-(--space-1)',
+  code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+  codeBlock: 'rounded-(--radius) text-(length:--type-body-medium) leading-(--type-body-medium-line)',
+};
+function wrapCode(b: TextViewBlock): TextViewBlock {
+  if (b.type === 'codeBlock') return { ...b, wrap: true };
+  if (b.type === 'blockquote' || b.type === 'details') return { ...b, children: b.children.map(wrapCode) };
+  if (b.type === 'list') return { ...b, items: b.items.map((i) => ({ ...i, children: i.children.map(wrapCode) })) };
+  return b;
+}
+/** A rule, a skill or a code file, read: Markdown as a page, code in a block, nothing to edit (the agent edits). */
+function DocStage(props: { item: string }) {
+  const doc = signal<DocText | null>(null);
+  const failed = signal('');
+  effect(() => {
+    const [kind, ...rest] = props.item.split(':');
+    doc.set(null);
+    failed.set('');
+    op<DocText>('read_item', { kind, name: rest.join(':') }).then(doc.set, (e: Error) => failed.set(e.message));
+  });
+  // code shows as one block in its language; long lines wrap at the page's width, here and in a Markdown page's code
+  const page = (): TextViewDocument => {
+    const d = doc();
+    if (!d) return { blocks: [] };
+    if (d.format === 'code') return { blocks: [{ type: 'codeBlock', language: d.language ?? undefined, code: d.text.replace(/\n$/, ''), wrap: true }] };
+    const md = TextView.parse(d.text);
+    return { ...md, blocks: md.blocks.map(wrapCode) };
+  };
+  return (
+    <View class="flex-1 pl-(--space-3)" testID="doc-stage">
+      <If when={!failed()} else={<Empty icon="circle-exclamation-point" title={docTitle(props.item)} body={failed()} />}>
+        <Scroll class="flex-1 rounded-(--radius-xl) bg-surface-container-lowest" contentClass="gap-(--space-3) p-(--space-6)">
+          <If when={doc()?.path}>
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="doc-path">
+              {doc()?.path ?? ''}
+            </Text>
+          </If>
+          <TextView document={page()} class="text-(length:--type-body-large) leading-(--type-body-large-line) text-foreground" classes={DOC_MD} />
+        </Scroll>
+      </If>
+    </View>
+  );
+}
+
 function MediaStage(props: { path: string }) {
   const name = () => props.path.slice(props.path.lastIndexOf('/') + 1);
   const mine = () => held() === props.path;
@@ -1360,7 +1377,7 @@ export function PreviewPane() {
       <CopyNote />
       <View class="flex-1 flex-row pr-(--space-3) pb-(--space-3)">
         {/* a picture or a sound has no stage or timeline: it is looked at, or listened to */}
-        <If when={!mediaFile()} else={<MediaStage path={mediaFile()} />}>
+        <If when={!still()} else={docItem() ? <DocStage item={docItem()} /> : <MediaStage path={mediaFile()} />}>
           <View class="flex-1">
             <View
               class="flex-1 items-center justify-center px-(--space-7)"
@@ -1430,13 +1447,9 @@ export function PreviewPane() {
             </If>
           </View>
         </If>
-        {/* what is said about the picked part, beside the picture so it never covers it */}
-        <If when={showing() && !mediaFile() && !comparing() && (selection() || writing())}>
-          <FeedbackSide />
-        </If>
         {/* what agents changed that waits for a look, element by element: beside the picture like the comments, and
             always in a compare tab, where it holds how the two are looked at and the verdicts */}
-        <If when={showing() && !mediaFile() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
+        <If when={showing() && !still() && (comparing() || (reviewOpen() && !selection() && !writing()))}>
           <ReviewSide />
         </If>
       </View>

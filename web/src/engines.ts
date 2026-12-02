@@ -10,6 +10,7 @@ import { active, listModels, readProviders, route } from '../../agent/providers.
 export type EngineId = 'api' | 'claude' | 'codex' | 'deepseek';
 export type { Ask, ToolCall, TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
 import type { TurnEvent, TurnInput, TurnResult } from '../../agent/turn.ts';
+import { say } from './words.ts';
 export type EngineModel = { id: string; name: string; description?: string; isDefault?: boolean };
 export type Engine = {
   id: EngineId;
@@ -94,9 +95,9 @@ function registryTools(projectDir: string): Tools {
 const desktop = (label: string, id: EngineId): Engine => ({
   id,
   label,
-  available: () => ({ ok: false, detail: '需要 MOGA 桌面版（它在你的电脑上启动这个 Agent）' }),
+  available: () => ({ ok: false, detail: say('web.needs_desktop') }),
   models: async () => [],
-  turn: () => Promise.reject(new Error(`${label} 需要 MOGA 桌面版`)),
+  turn: () => Promise.reject(new Error(say('web.needs_desktop_engine', { label }))),
 });
 
 const api: Engine = {

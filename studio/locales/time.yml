@@ -1,15 +1,43 @@
-# The Studio's words for time, in English and Chinese. Keys name what a text is for; edit both languages together.
+# The Studio's words for time, in every language the Studio speaks. Keys name what a text is for; edit both languages together.
 _version: 2
 
 time.days_ago:
   en: '%{n} d ago'
   zh: '%{n} 天前'
+  zh-Hant: '%{n} 天前'
+  ja: '%{n} 日前'
+  ko: '%{n}일 전'
+  es: 'hace %{n} d'
+  de: 'vor %{n} T.'
+  fr: 'il y a %{n} j'
+  pt: 'há %{n} d'
 time.hours_ago:
   en: '%{n} h ago'
   zh: '%{n} 小时前'
+  zh-Hant: '%{n} 小時前'
+  ja: '%{n} 時間前'
+  ko: '%{n}시간 전'
+  es: 'hace %{n} h'
+  de: 'vor %{n} Std.'
+  fr: 'il y a %{n} h'
+  pt: 'há %{n} h'
 time.just_now:
   en: 'just now'
   zh: '刚刚'
+  zh-Hant: '剛剛'
+  ja: 'たった今'
+  ko: '방금'
+  es: 'ahora mismo'
+  de: 'gerade eben'
+  fr: "à l'instant"
+  pt: 'agora mesmo'
 time.minutes_ago:
   en: '%{n} min ago'
   zh: '%{n} 分钟前'
+  zh-Hant: '%{n} 分鐘前'
+  ja: '%{n} 分前'
+  ko: '%{n}분 전'
+  es: 'hace %{n} min'
+  de: 'vor %{n} Min.'
+  fr: 'il y a %{n} min'
+  pt: 'há %{n} min'
