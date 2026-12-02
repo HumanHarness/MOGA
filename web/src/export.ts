@@ -18,6 +18,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Sound } from '../../core/types.ts';
+import { ENCODE_DEFAULTS, type Encode } from '../../ops/render.ts';
 import type { Project, Target } from '../../ops/project.ts';
 import { StagePage, type Theme } from './stage.ts';
 
@@ -28,12 +29,23 @@ export type ExportOptions = {
   scale?: number;
   /** draft: Mediabunny's medium quality (3 Mbps at 1080p H.264) instead of high (6 Mbps). */
   draft?: boolean;
+  /** Advanced encoding (render's encode): a codec, a bitrate (or a CRF turned into one), keyframes, the sound's bitrate. */
+  encode?: Encode;
   /** Frames [fromFrame, toFrame) only; the whole composition by default. */
   range?: { fromFrame: number; toFrame: number };
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 };
 export type ExportResult = { blob: Blob; ext: 'mp4' | 'webm'; frames: number; seconds: number };
+
+/** WebCodecs encodes to a bitrate, not a constant quality: a set bitrate is used as it is; a CRF becomes one, about
+ * 6 Mbps for 1080p30 at CRF 18 (Mediabunny's high quality), halving for every 6 more; without either, final's or
+ * draft's Mediabunny quality. */
+function bitrateOf(e: Encode, pixels: number, fps: number, draft: boolean) {
+  if (e.bitrate) return e.bitrate * 1000;
+  if (e.crf === undefined) return draft ? QUALITY_MEDIUM : QUALITY_HIGH;
+  return Math.round(6_000_000 * (pixels / (1920 * 1080)) * (fps / 30) * Math.pow(2, (18 - e.crf) / 6));
+}
 
 export async function exportVideo(project: Project, tg: Target, o: ExportOptions = {}): Promise<ExportResult> {
   const page = await StagePage.open(project, tg, o.theme);
@@ -44,7 +56,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     // encoders want even sides
     const W = Math.round((width * scale) / 2) * 2;
     const H = Math.round((height * scale) / 2) * 2;
-    const mp4 = await getFirstEncodableVideoCodec(['avc'], { width: W, height: H });
+    const e = o.encode ?? {};
+    const mp4 = await getFirstEncodableVideoCodec(e.codec === 'h265' ? ['hevc', 'avc'] : ['avc'], { width: W, height: H });
     const codec = mp4 ?? (await getFirstEncodableVideoCodec(['vp9', 'vp8', 'av1'], { width: W, height: H }));
     if (!codec) throw new Error('这个浏览器不能编码视频（没有 WebCodecs 编码器）。请换用新版 Chrome、Edge 或 Safari。');
     const canvas = document.createElement('canvas');
@@ -52,7 +65,12 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     canvas.height = H;
     const g = canvas.getContext('2d')!;
     const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: new BufferTarget() });
-    const video = new CanvasSource(canvas, { codec, bitrate: o.draft ? QUALITY_MEDIUM : QUALITY_HIGH, keyFrameInterval: 2, latencyMode: 'quality' });
+    const video = new CanvasSource(canvas, {
+      codec,
+      bitrate: bitrateOf(e, W * H, fps, !!o.draft),
+      keyFrameInterval: e.keyframe ?? ENCODE_DEFAULTS.final.keyframe,
+      latencyMode: 'quality',
+    });
     output.addVideoTrack(video, { frameRate: fps });
     const first = o.range?.fromFrame ?? 0;
     const total = Math.max(1, (o.range?.toFrame ?? Math.round(duration * fps)) - first);
@@ -61,7 +79,8 @@ export async function exportVideo(project: Project, tg: Target, o: ExportOptions
     const mix = sounds.length ? await mixSounds(project.dir, sounds, first / fps, total / fps) : null;
     const audioCodec =
       mix && (await getFirstEncodableAudioCodec(mp4 ? ['aac', 'opus'] : ['opus', 'vorbis'], { numberOfChannels: 2, sampleRate: mix.sampleRate }));
-    const audio = mix && audioCodec ? new AudioBufferSource({ codec: audioCodec, bitrate: 192_000 }) : null;
+    const audio =
+      mix && audioCodec ? new AudioBufferSource({ codec: audioCodec, bitrate: (e.audio ?? ENCODE_DEFAULTS[o.draft ? 'draft' : 'final'].audio) * 1000 }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
     for (let k = 0; k < total; k++) {

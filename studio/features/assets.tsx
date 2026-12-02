@@ -1,6 +1,6 @@
 // Assets: one browser over the library (compositions, 素材 of every kind, skills) with folders, kind chips and a search
 // across every folder; + brings files in. Pointing and judging happen on the timeline under the preview.
-import { computed, effect, Image, Picker as Files, Scroll, signal, Storage, Text, Video, View } from 'nsh';
+import { computed, effect, Image, Picker as Files, Scroll, signal, Storage, Text, Video, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { Chip } from '../ui/chip';
@@ -24,6 +24,8 @@ const seek = (t: number) => {
 };
 import { SCOPE, where } from './describe';
 import { spot } from '../ui/spot';
+import { popMenu, RightMenu, type MenuEntry } from '../ui/menu';
+import { openExport } from './export';
 import { t as tr } from 'nsh/i18n';
 
 /** The frame a mark was judged on; a stretch plays its clip in place, as it looked then. */
@@ -597,93 +599,111 @@ function RowMedia(props: { r: Row }) {
   );
 }
 
+/** A composition's right-click menu: export it, or every composition picked with it. */
+const menuOf = (r: Row) => (): MenuEntry[] => {
+  const comps = picked().includes(keyOf(r))
+    ? picked()
+        .filter((k) => k.startsWith('composition:'))
+        .map((k) => k.slice('composition:'.length))
+    : [r.name];
+  return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
+};
+const hasMenu = (r: Row) => r.kind === 'composition' && !r.project;
+/** A row or card with its right-click menu, where it has one. */
+function WithMenu(props: { r: Row; children: JSX.Element }) {
+  return hasMenu(props.r) ? <RightMenu items={menuOf(props.r)}>{props.children}</RightMenu> : props.children;
+}
+
 function ItemRow(props: { r: Row }) {
   const r = props.r;
   const here = () => picked().includes(keyOf(r));
   return (
-    <View
-      class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
-      {...dragProps(() => refOf(r))}
-      testID={`row-${r.kind}-${r.name}`}
-    >
+    <WithMenu r={r}>
       <View
-        onPress={(e) => {
-          const k = keyOf(r);
-          // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
-          if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-          if (e.clickCount >= 2) return open(r);
-          picked.set([k]);
-        }}
-        role="button"
-        ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
-        class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
-        accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
-        testID={`item-${r.kind}-${r.name}`}
+        onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
+        class={`flex-row items-center gap-(--space-2) rounded-(--radius-lg) pr-(--space-2) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'hover:bg-accent'}`}
+        {...dragProps(() => refOf(r))}
+        testID={`row-${r.kind}-${r.name}`}
       >
-        <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
-        <View class="flex-1 gap-(--space-1)">
-          <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
-          <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail)}
-          </Text>
+        <View
+          onPress={(e) => {
+            const k = keyOf(r);
+            // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
+            if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+            if (e.clickCount >= 2) return open(r);
+            picked.set([k]);
+          }}
+          role="button"
+          ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
+          class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
+          accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
+          testID={`item-${r.kind}-${r.name}`}
+        >
+          <Icon name={iconOf(r)} size={20} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <View class="flex-1 gap-(--space-1)">
+            <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+            <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {query() || kinds().length ? `${r.folder ? r.folder + ' · ' : ''}${localDetail(r.detail)}` : localDetail(r.detail)}
+            </Text>
+          </View>
         </View>
-      </View>
-      <If when={r.from}>
-        <Chip label={tr('library.from', { project: r.from?.projectName ?? tr('common.another_project') })} icon="folder-input" />
-      </If>
-      <If when={r.usedBy?.length}>
-        <Chip label={tr('library.used_by', { n: r.usedBy?.length })} icon="layers" testID={`used-${r.kind}-${r.name}`} />
-      </If>
-      <If when={r.good}>
-        <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />
-      </If>
-      <If when={r.bad}>
-        <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
-      </If>
-      <If when={here() && picked().length === 1 && !r.project}>
-        <Picker
-          icon="folder-input"
-          label={tr('library.move_one', { title: r.title })}
-          value={null}
-          items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
-          onChange={(to) => void moveRows([r], to)}
-          testID={`move-${r.kind}-${r.name}`}
-        />
-      </If>
-      {r.project ? (
-        <Button
-          label={importing() === keyOf(r) ? tr('library.importing') : tr('library.import')}
-          icon="folder-input"
-          variant="tonal"
-          size="sm"
-          accessibilityLabel={tr('library.copy_here', { project: r.project.name, kind: KIND_NAME(r.kind), title: r.title })}
-          disabled={!!importing()}
-          onPress={() => void importRow(r)}
-          testID={`import-${r.kind}-${r.name}`}
-        />
-      ) : (
-        <>
-          {/* the library never edits a film itself: cite it in the conversation and say what to do with it */}
-          <IconButton
-            icon="at-sign"
-            label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
-            size="sm"
-            onPress={() => cite(r)}
-            testID={`cite-${r.kind}-${r.name}`}
+        <If when={r.from}>
+          <Chip label={tr('library.from', { project: r.from?.projectName ?? tr('common.another_project') })} icon="folder-input" />
+        </If>
+        <If when={r.usedBy?.length}>
+          <Chip label={tr('library.used_by', { n: r.usedBy?.length })} icon="layers" testID={`used-${r.kind}-${r.name}`} />
+        </If>
+        <If when={r.good}>
+          <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />
+        </If>
+        <If when={r.bad}>
+          <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
+        </If>
+        <If when={here() && picked().length === 1 && !r.project}>
+          <Picker
+            icon="folder-input"
+            label={tr('library.move_one', { title: r.title })}
+            value={null}
+            items={[{ value: '', title: tr('library.top') }, ...allFolders().map((f) => ({ value: f, title: f }))]}
+            onChange={(to) => void moveRows([r], to)}
+            testID={`move-${r.kind}-${r.name}`}
           />
-          {opens(r) ? (
+        </If>
+        {r.project ? (
+          <Button
+            label={importing() === keyOf(r) ? tr('library.importing') : tr('library.import')}
+            icon="folder-input"
+            variant="tonal"
+            size="sm"
+            accessibilityLabel={tr('library.copy_here', { project: r.project.name, kind: KIND_NAME(r.kind), title: r.title })}
+            disabled={!!importing()}
+            onPress={() => void importRow(r)}
+            testID={`import-${r.kind}-${r.name}`}
+          />
+        ) : (
+          <>
+            {/* the library never edits a film itself: cite it in the conversation and say what to do with it */}
             <IconButton
-              icon="app-window"
-              label={tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })}
+              icon="at-sign"
+              label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
               size="sm"
-              onPress={() => open(r)}
-              testID={`open-${r.kind}-${r.name}`}
+              onPress={() => cite(r)}
+              testID={`cite-${r.kind}-${r.name}`}
             />
-          ) : null}
-        </>
-      )}
-      <RowMedia r={r} />
-    </View>
+            {opens(r) ? (
+              <IconButton
+                icon="app-window"
+                label={tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })}
+                size="sm"
+                onPress={() => open(r)}
+                testID={`open-${r.kind}-${r.name}`}
+              />
+            ) : null}
+          </>
+        )}
+        <RowMedia r={r} />
+      </View>
+    </WithMenu>
   );
 }
 
@@ -731,79 +751,82 @@ function ItemCard(props: { r: Row; width: number }) {
   const plays = sound || r.kind === 'reference';
   const on = () => sound && sounding() === r.name;
   return (
-    <View
-      class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
-      style={{ width: props.width }}
-      {...dragProps(() => refOf(r))}
-      testID={`card-${r.kind}-${r.name}`}
-    >
+    <WithMenu r={r}>
       <View
-        role="button"
-        onPress={(e) => {
-          const k = keyOf(r);
-          // Shift or ⌘ adds it to what is picked; a plain press picks it and opens it to look at or play
-          if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
-          picked.set([k]);
-          if (sound) return toggleSound(r.name);
-          open(r);
-          if (r.kind === 'reference') playing.set(true);
-        }}
-        accessibilityLabel={
-          plays ? `${on() ? tr('preview.pause') : tr('preview.play')} ${r.title}` : tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })
-        }
-        class="items-center justify-center overflow-hidden bg-surface-container-lowest"
-        style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
-        testID={`card-open-${r.kind}-${r.name}`}
+        onContextMenu={hasMenu(r) ? popMenu(menuOf(r)) : undefined}
+        class={`gap-(--space-2) rounded-(--radius-lg) p-(--space-3) ${dragging()?.id === r.name && dragging()?.kind === r.kind ? 'bg-primary/25' : here() ? 'bg-secondary-container' : 'bg-surface-container-high hover:bg-surface-container-highest'}`}
+        style={{ width: props.width }}
+        {...dragProps(() => refOf(r))}
+        testID={`card-${r.kind}-${r.name}`}
       >
-        {frameOf(r) ? (
-          <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
-        ) : (
-          <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
-        )}
-        {plays ? (
-          <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
-            <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
-          </View>
-        ) : null}
-      </View>
-      <View class="flex-row items-center gap-(--space-2)">
-        <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
-        <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
-        {r.project ? null : (
-          <IconButton
-            icon="at-sign"
-            label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
-            size="sm"
-            onPress={() => cite(r)}
-            testID={`cite-${r.kind}-${r.name}`}
-          />
-        )}
-      </View>
-      <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-        {localDetail(r.detail).replace(/^[^·]+ · /, '')}
-      </Text>
-      <If when={r.good || r.bad || r.project}>
-        <View class="flex-row flex-wrap gap-(--space-2)">
-          <If when={r.good}>
-            <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />
-          </If>
-          <If when={r.bad}>
-            <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
-          </If>
-          <If when={r.project}>
-            <Button
-              label={importing() === keyOf(r) ? tr('library.importing') : tr('library.import')}
-              icon="folder-input"
-              variant="tonal"
-              size="sm"
-              disabled={!!importing()}
-              onPress={() => void importRow(r)}
-              testID={`import-${r.kind}-${r.name}`}
-            />
-          </If>
+        <View
+          role="button"
+          onPress={(e) => {
+            const k = keyOf(r);
+            // Shift or ⌘ adds it to what is picked; a plain press picks it and opens it to look at or play
+            if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
+            picked.set([k]);
+            if (sound) return toggleSound(r.name);
+            open(r);
+            if (r.kind === 'reference') playing.set(true);
+          }}
+          accessibilityLabel={
+            plays ? `${on() ? tr('preview.pause') : tr('preview.play')} ${r.title}` : tr('library.open', { kind: KIND_NAME(r.kind), title: r.title })
+          }
+          class="items-center justify-center overflow-hidden bg-surface-container-lowest"
+          style={{ aspectRatio: 16 / 9, borderRadius: PICTURE_RADIUS }}
+          testID={`card-open-${r.kind}-${r.name}`}
+        >
+          {frameOf(r) ? (
+            <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
+          ) : (
+            <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
+          )}
+          {plays ? (
+            <View class="absolute right-(--space-3) bottom-(--space-3) h-10 w-10 items-center justify-center rounded-(--radius-full) bg-primary">
+              <Icon name={on() ? 'pause' : 'play'} size={20} tone="primary-foreground" />
+            </View>
+          ) : null}
         </View>
-      </If>
-    </View>
+        <View class="flex-row items-center gap-(--space-2)">
+          <Icon name={iconOf(r)} size={16} tone={here() ? 'on-secondary-container' : 'primary'} />
+          <Text class="flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{r.title}</Text>
+          {r.project ? null : (
+            <IconButton
+              icon="at-sign"
+              label={tr('library.cite', { kind: KIND_NAME(r.kind), title: r.title })}
+              size="sm"
+              onPress={() => cite(r)}
+              testID={`cite-${r.kind}-${r.name}`}
+            />
+          )}
+        </View>
+        <Text class="tabular-nums truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+          {localDetail(r.detail).replace(/^[^·]+ · /, '')}
+        </Text>
+        <If when={r.good || r.bad || r.project}>
+          <View class="flex-row flex-wrap gap-(--space-2)">
+            <If when={r.good}>
+              <Chip label={`${tr('common.good')} ${r.good}`} icon="thumbs-up" tone="good" />
+            </If>
+            <If when={r.bad}>
+              <Chip label={`${tr('common.bad')} ${r.bad}`} icon="thumbs-down" tone="bad" />
+            </If>
+            <If when={r.project}>
+              <Button
+                label={importing() === keyOf(r) ? tr('library.importing') : tr('library.import')}
+                icon="folder-input"
+                variant="tonal"
+                size="sm"
+                disabled={!!importing()}
+                onPress={() => void importRow(r)}
+                testID={`import-${r.kind}-${r.name}`}
+              />
+            </If>
+          </View>
+        </If>
+      </View>
+    </WithMenu>
   );
 }
 

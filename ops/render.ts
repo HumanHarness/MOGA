@@ -40,7 +40,45 @@ export type PreviewResult = {
   cached?: number;
 };
 export type Progress = (done: number, total: number) => void;
-export type VideoOptions = { out: string; workers?: number; theme?: Theme; range?: Range; scale?: number; fast?: boolean; onFrame?: Progress };
+/** How a video is encoded, beyond final or draft: the codec, quality (CRF) or a target bitrate, the encoder's speed, the
+ * keyframe interval and the sound's bitrate. Each one left out takes final's (or draft's) value. */
+export type Encode = {
+  codec?: 'h264' | 'h265';
+  /** Constant quality, 0 (lossless) to 51; lower is better and larger. */
+  crf?: number;
+  /** A target bitrate in kbps instead of a constant quality. */
+  bitrate?: number;
+  preset?: (typeof PRESETS)[number];
+  /** Seconds between keyframes. */
+  keyframe?: number;
+  /** The sound's bitrate in kbps. */
+  audio?: number;
+};
+export const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'] as const;
+/** What final and draft are, so the Studio can show them and a person start from one. */
+export const ENCODE_DEFAULTS = {
+  final: { codec: 'h264', crf: 18, preset: 'medium', keyframe: 2, audio: 192 },
+  draft: { codec: 'h264', crf: 26, preset: 'ultrafast', keyframe: 2, audio: 128 },
+} as const;
+/** ffmpeg's video arguments for an encode. */
+export function encodeArgs(fps: number, fast: boolean, e: Encode = {}): string[] {
+  const d = ENCODE_DEFAULTS[fast ? 'draft' : 'final'];
+  const h265 = (e.codec ?? d.codec) === 'h265';
+  const rate = e.bitrate
+    ? ['-b:v', `${Math.round(e.bitrate)}k`, '-maxrate', `${Math.round(e.bitrate * 1.5)}k`, '-bufsize', `${Math.round(e.bitrate * 2)}k`]
+    : ['-crf', String(e.crf ?? d.crf)];
+  return [
+    '-c:v',
+    h265 ? 'libx265' : 'libx264',
+    '-preset',
+    e.preset ?? d.preset,
+    ...rate,
+    '-g',
+    String(Math.max(1, Math.round(fps * (e.keyframe ?? d.keyframe)))),
+    ...(h265 ? ['-tag:v', 'hvc1', '-x265-params', 'log-level=error'] : []),
+  ];
+}
+export type VideoOptions = { out: string; workers?: number; theme?: Theme; range?: Range; scale?: number; fast?: boolean; encode?: Encode; onFrame?: Progress };
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled';
 export type Job = {
   id: string;
@@ -93,7 +131,7 @@ const footageStamp = (dir: string | undefined, s: CompiledScene) =>
     });
 
 // The composition's sounds, mixed under a rendered stretch [from, from + len) seconds of the video, as AAC.
-function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number) {
+function mixSounds(dir: string, video: string, sounds: Sound[], from: number, len: number, kbps = 192) {
   const inputs: string[] = [];
   const chains: string[] = [];
   sounds.forEach((s, i) => {
@@ -133,7 +171,7 @@ function mixSounds(dir: string, video: string, sounds: Sound[], from: number, le
     '-c:a',
     'aac',
     '-b:a',
-    '192k',
+    `${kbps}k`,
     '-shortest',
     tmp,
   ]);
@@ -251,8 +289,8 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
     });
   }
   // An ffmpeg encoder fed JPEG frames on stdin; killed if the scope ends before it finishes.
-  encoderR(out: string, fps: number, fast: boolean): Effect.Effect<Encoder, never, Scope.Scope> {
-    const enc = fast ? ['-preset', 'ultrafast', '-crf', '26'] : ['-preset', 'medium', '-crf', '18'];
+  encoderR(out: string, fps: number, fast: boolean, e?: Encode): Effect.Effect<Encoder, never, Scope.Scope> {
+    const enc = encodeArgs(fps, fast, e);
     return Effect.acquireRelease(
       Effect.sync(() => {
         fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -268,8 +306,6 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
           'mjpeg',
           '-i',
           '-',
-          '-c:v',
-          'libx264',
           ...enc,
           '-pix_fmt',
           'yuv420p',
@@ -364,7 +400,7 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       });
       const encoded = yield* Effect.scoped(
         Effect.gen({ self: this }, function* () {
-          const ff = yield* this.encoderR(o.out, c.meta.fps, fast);
+          const ff = yield* this.encoderR(o.out, c.meta.fps, fast, o.encode);
           yield* attempt('encode', async () => {
             for (const f of r.files) if (!ff.stdin.write(fs.readFileSync(f))) await new Promise((res) => ff.stdin.once('drain', res));
             ff.stdin.end();
@@ -375,7 +411,14 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
       if (encoded.code) return yield* new RenderError({ message: 'ffmpeg: ' + encoded.stderr.trim() });
       if (c.meta.sounds?.length)
         yield* attempt('sound', async () =>
-          mixSounds(this.project.dir, o.out, c.meta.sounds!, range.fromFrame / c.meta.fps, (range.toFrame - range.fromFrame) / c.meta.fps),
+          mixSounds(
+            this.project.dir,
+            o.out,
+            c.meta.sounds!,
+            range.fromFrame / c.meta.fps,
+            (range.toFrame - range.fromFrame) / c.meta.fps,
+            o.encode?.audio ?? ENCODE_DEFAULTS[fast ? 'draft' : 'final'].audio,
+          ),
         );
       return {
         out: o.out,
