@@ -160,3 +160,30 @@ preview.write_reason:
 preview.wrote_back:
   en: 'Written back to the original in %{where}; its history can undo it.'
   zh: '已经写回 %{where} 的原件，那边的历史里可以撤回。'
+preview.create:
+  en: 'Make a tag or dimension'
+  zh: '新建标签或维度'
+preview.create_dimension:
+  en: 'Dimension'
+  zh: '维度'
+preview.create_kind:
+  en: 'Make it a tag or a dimension'
+  zh: '建成标签还是维度'
+preview.create_tag:
+  en: 'Tag'
+  zh: '标签'
+preview.dimension_placeholder:
+  en: 'e.g. Readability'
+  zh: '如 可读性'
+preview.make_dimension:
+  en: 'Add dimension'
+  zh: '建维度'
+preview.make_tag:
+  en: 'Add tag'
+  zh: '建标签'
+preview.quote_to_chat:
+  en: 'Quote in chat'
+  zh: '引用到对话'
+preview.tag_placeholder:
+  en: 'e.g. Stylized'
+  zh: '如 风格化'

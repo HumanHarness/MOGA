@@ -128,3 +128,42 @@ export function FloatingToolbar(props: { items: { icon: IconName; label: string;
     </View>
   );
 }
+
+type Verdict = 'good' | 'bad';
+const VERDICT: Record<Verdict, { off: string; on: string; offIcon: Tone; onIcon: Tone }> = {
+  good: { off: 'bg-good hover:bg-good/70 active:bg-good/50', on: 'bg-good-foreground hover:bg-good-foreground/90', offIcon: 'good-foreground', onIcon: 'good' },
+  bad: { off: 'bg-bad hover:bg-bad/70 active:bg-bad/50', on: 'bg-bad-foreground hover:bg-bad-foreground/90', offIcon: 'bad-foreground', onIcon: 'bad' },
+};
+/** Good and bad as the two halves of a split button (Button split's shape: outer corners large-increased, inner ones
+ * extra-small, 2 px apart), green and red; the chosen half turns deep green or deep red. A press on the chosen half
+ * takes it back. */
+export function VerdictSplit(props: {
+  value: Verdict | null;
+  onChange: (v: Verdict | null) => void;
+  labels: Record<Verdict, string>;
+  testIDs?: Record<Verdict, string>;
+}) {
+  const half = (v: Verdict, corners: string) => {
+    const on = () => props.value === v;
+    const press = () => props.onChange(on() ? null : v);
+    return (
+      <BaseButton
+        ref={spot(props.testIDs?.[v], () => press)}
+        onPress={press}
+        selected={on()}
+        accessibilityLabel={props.labels[v]}
+        testID={props.testIDs?.[v]}
+        tooltip={<Hint>{props.labels[v]}</Hint>}
+        class={`h-10 w-12 items-center justify-center ${corners} ${on() ? VERDICT[v].on : VERDICT[v].off}`}
+      >
+        <Icon name={v === 'good' ? 'thumbs-up' : 'thumbs-down'} size={18} tone={on() ? VERDICT[v].onIcon : VERDICT[v].offIcon} />
+      </BaseButton>
+    );
+  };
+  return (
+    <View class="flex-row items-center gap-(--space-1)">
+      {half('good', 'rounded-l-(--radius-lg-increased) rounded-r-(--radius-xs)')}
+      {half('bad', 'rounded-l-(--radius-xs) rounded-r-(--radius-lg-increased)')}
+    </View>
+  );
+}

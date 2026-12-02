@@ -21,8 +21,8 @@ import {
 } from 'nsh';
 import { Button as Press, ContextMenu, Input, MenuItem as MenuRow, Slider } from 'nsh/base';
 import { Menu } from 'nsh/desktop';
-import { Picker } from '../ui/select';
-import { Button, Hint, IconButton } from '../ui/button';
+import { Picker, SplitButton } from '../ui/select';
+import { Button, Hint, IconButton, VerdictSplit } from '../ui/button';
 import { spot, type Point } from '../ui/spot';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
@@ -72,7 +72,9 @@ import { PREVIEW } from '../panels';
 import { heard, held, seekSound, sounding, toggleSound } from './listen';
 import {
   canSubmit,
+  create,
   draft,
+  judge,
   levels,
   offered,
   offeredTags,
@@ -726,6 +728,8 @@ function FeedbackCard() {
           </Text>
         </View>
         <RangeBar />
+        {/* looking at it and handing it on: alone on the preview, or quoted into the chat. Quoting says nothing about it,
+            so it sits here, apart from what is said below */}
         <View class="flex-row flex-wrap items-center gap-(--space-3)">
           <If when={selection()?.layer}>
             <Button
@@ -746,108 +750,151 @@ function FeedbackCard() {
             />
           </If>
           <View class="flex-1" />
-          {/* quotes and notes live on a composition; an asset tab is judged good or bad. One group, so when the side is
-              narrow it goes under 只看这个 whole rather than leaving a thumb alone on a line */}
-          <View class="flex-row items-center gap-(--space-3)">
-            <If when={composition()}>
-              <Button label={tr('common.quote')} icon="quote" variant="text" onPress={() => quoteSelection(selection())} testID="card-quote" />
-              <Button
-                label={tr('common.comment')}
-                icon="message-square-plus"
-                variant={writing() === 'note' ? 'filled' : 'text'}
-                onPress={() => writing.set('note')}
-                testID="card-comment"
-              />
-            </If>
-            <IconButton
-              icon="thumbs-up"
-              label={tr('common.good')}
-              variant={writing() === 'good' ? 'filled' : 'tonal'}
-              onPress={() => writing.set('good')}
-              testID="card-good"
-            />
-            <IconButton
-              icon="thumbs-down"
-              label={tr('common.bad')}
-              variant={writing() === 'bad' ? 'filled' : 'tonal'}
-              onPress={() => writing.set('bad')}
-              testID="card-bad"
-            />
-          </View>
-        </View>
-        <If when={writing()}>
-          <View class="flex-row items-center gap-(--space-3)">
-            <View class="flex-1">
-              <TextField
-                value={draft()}
-                onChange={draft.set}
-                onSubmit={() => void submit()}
-                autoFocus
-                label={writing() === 'note' ? tr('preview.write_comment') : tr('preview.write_reason')}
-                placeholder={
-                  writing() === 'note'
-                    ? tr('preview.comment_placeholder')
-                    : writing() === 'good'
-                      ? tr('preview.good_placeholder')
-                      : tr('preview.bad_placeholder')
-                }
-                testID="feedback-draft"
-              />
-            </View>
-            {/* a split button: the press does what the person chose last (or in Settings); the arrow chooses */}
-            <View class="flex-row items-center gap-(--space-1)">
-              <Button
-                split
-                label={AFTER[afterSaying()].button}
-                icon={AFTER[afterSaying()].icon}
-                onPress={() => void submit()}
-                disabled={!canSubmit()}
-                testID="feedback-submit"
-              />
-              <Picker
-                items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
-                value={afterSaying()}
-                onChange={(v) => setAfterSaying(v as AfterSaying)}
-                label={tr('after.label')}
-                split
-                testID="feedback-after"
-              />
-            </View>
-          </View>
-          {/* one wrapping row: phrases picked, tags (what it is), dimensions (how good, scored by dragging), then what fits the typing */}
-          <If when={picked().length || offered().length || dimensions().length || tagged().length || offeredTags().length}>
-            <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
-              {picked().map((id) => (
-                <Chip
-                  label={phrases().find((p) => p.id === id)?.text ?? id}
-                  icon="quote"
-                  tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
-                  onRemove={() => picked.set(picked().filter((x) => x !== id))}
-                />
-              ))}
-              {tagged().map((t) => (
-                <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
-              ))}
-              {dimensions().map((d) => (
-                <DimensionChip id={d.id} name={d.name} />
-              ))}
-              {offeredTags().map((o) => (
-                <Chip
-                  label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
-                  icon="hash"
-                  tone="raised"
-                  onPress={() => tag(o.tag)}
-                  testID={`tag-${o.tag}`}
-                />
-              ))}
-              {offered().map((p) => (
-                <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
-              ))}
-            </View>
+          <If when={composition()}>
+            <Button label={tr('preview.quote_to_chat')} icon="quote" variant="outlined" onPress={() => quoteSelection(selection())} testID="card-quote" />
           </If>
+        </View>
+      </View>
+      {/* saying something about it: thumbs, words and 发表 in one line, the field always open; 发表 appears once there is something to post */}
+      <View class="gap-(--space-4)" testID="feedback-say">
+        <View class="flex-row items-center gap-(--space-3)">
+          <VerdictSplit
+            value={writing() === 'good' || writing() === 'bad' ? (writing() as 'good' | 'bad') : null}
+            onChange={judge}
+            labels={{ good: tr('common.good'), bad: tr('common.bad') }}
+            testIDs={{ good: 'card-good', bad: 'card-bad' }}
+          />
+          <View class="min-w-0 flex-1">
+            <TextField
+              value={draft()}
+              onChange={draft.set}
+              onSubmit={() => void submit()}
+              label={writing() === 'good' || writing() === 'bad' ? tr('preview.write_reason') : tr('preview.write_comment')}
+              placeholder={
+                writing() === 'good' ? tr('preview.good_placeholder') : writing() === 'bad' ? tr('preview.bad_placeholder') : tr('preview.comment_placeholder')
+              }
+              testID="feedback-draft"
+            />
+          </View>
+          <If when={canSubmit()}>
+            <SplitButton
+              label={AFTER[afterSaying()].button}
+              icon={AFTER[afterSaying()].icon}
+              onPress={() => void submit()}
+              items={(Object.keys(AFTER) as AfterSaying[]).map((k) => ({ value: k, title: AFTER[k].title }))}
+              value={afterSaying()}
+              onChange={(v) => setAfterSaying(v as AfterSaying)}
+              menuLabel={tr('after.label')}
+              testID="feedback-submit"
+              menuTestID="feedback-after"
+            />
+          </If>
+        </View>
+        {/* what it is (tags) and how good (dimensions, scored by dragging), always in sight; + makes either on the spot */}
+        <View class="flex-row flex-wrap items-center gap-(--space-3)" testID="tags-dimensions">
+          <CreateChip />
+          {tagged().map((t) => (
+            <Chip label={t} icon="hash" tone="raised" onRemove={() => tagged.set(tagged().filter((x) => x !== t))} testID={`tagged-${t}`} />
+          ))}
+          {dimensions().map((d) => (
+            <DimensionChip id={d.id} name={d.name} />
+          ))}
+          {offeredTags().map((o) => (
+            <Chip
+              label={o.fresh ? tr('preview.new_tag', { tag: o.tag }) : o.tag}
+              icon="hash"
+              tone="raised"
+              onPress={() => tag(o.tag)}
+              testID={`tag-${o.tag}`}
+            />
+          ))}
+        </View>
+        {/* reusable phrases: the ones picked, then those that fit the typing */}
+        <If when={picked().length || offered().length}>
+          <View class="flex-row flex-wrap gap-(--space-3)" testID="phrases">
+            {picked().map((id) => (
+              <Chip
+                label={phrases().find((p) => p.id === id)?.text ?? id}
+                icon="quote"
+                tone={writing() === 'good' ? 'good' : writing() === 'bad' ? 'bad' : 'raised'}
+                onRemove={() => picked.set(picked().filter((x) => x !== id))}
+              />
+            ))}
+            {offered().map((p) => (
+              <Chip label={`${p.text} · ${p.uses}`} icon="plus" tone="raised" onPress={() => pick(p.id)} testID={`phrase-${p.text}`} />
+            ))}
+          </View>
         </If>
       </View>
     </View>
+  );
+}
+
+/**
+ * The + at the head of the tags and dimensions: pressed, it becomes a chip one types into, ending in a split button
+ * that makes what is typed a tag (on this mark) or a dimension (for the library); Enter makes it, Escape or x leaves.
+ */
+const creating = signal(false);
+const createKind = signal<'tag' | 'dimension'>('tag');
+const createText = signal('');
+function CreateChip() {
+  const done = async () => {
+    await create(createKind(), createText());
+    createText.set('');
+    creating.set(false);
+  };
+  const kinds = () => [
+    { value: 'tag', title: tr('preview.create_tag'), icon: 'hash' as IconName },
+    { value: 'dimension', title: tr('preview.create_dimension'), icon: 'sliders-horizontal' as IconName },
+  ];
+  return (
+    <>
+      <If when={creating()}>
+        <View
+          class="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-surface-container-highest pl-(--space-3) pr-(--space-1)"
+          testID="create-chip"
+        >
+          <Icon name={createKind() === 'tag' ? 'hash' : 'sliders-horizontal'} size={16} tone="muted-foreground" />
+          <View class="w-36">
+            <TextField
+              bare
+              autoFocus
+              value={createText()}
+              onChange={createText.set}
+              onSubmit={() => void done()}
+              label={createKind() === 'tag' ? tr('preview.create_tag') : tr('preview.create_dimension')}
+              placeholder={createKind() === 'tag' ? tr('preview.tag_placeholder') : tr('preview.dimension_placeholder')}
+              testID="create-input"
+            />
+          </View>
+          <SplitButton
+            size="sm"
+            label={createKind() === 'tag' ? tr('preview.make_tag') : tr('preview.make_dimension')}
+            onPress={() => void done()}
+            disabled={!createText().trim()}
+            items={kinds()}
+            value={createKind()}
+            onChange={(v) => createKind.set(v as 'tag' | 'dimension')}
+            menuLabel={tr('preview.create_kind')}
+            testID="create-submit"
+            menuTestID="create-kind"
+          />
+          <IconButton
+            icon="x"
+            label={tr('common.cancel')}
+            size="sm"
+            onPress={() => {
+              createText.set('');
+              creating.set(false);
+            }}
+            testID="create-cancel"
+          />
+        </View>
+      </If>
+      <If when={!creating()}>
+        <IconButton icon="plus" label={tr('preview.create')} variant="tonal" size="sm" onPress={() => creating.set(true)} testID="create-open" />
+      </If>
+    </>
   );
 }
 
