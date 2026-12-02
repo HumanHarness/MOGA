@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { evidenceObject, publishEvidence, sha256 } from '../scripts/pr-evidence.ts';
+import { evidenceObject, npxCall, publishEvidence, sha256 } from '../scripts/pr-evidence.ts';
 import { field, problems, uiPaths } from '../scripts/check-pr-visual-evidence.ts';
 
 const SHA = 'a'.repeat(40);
@@ -61,4 +61,18 @@ test('a Studio PR needs light and dark Before/After pictures and a design review
   assert.deepEqual(problems({ paths, body }), []);
   assert.match(problems({ paths, body: body.replace('| | Light | Dark |', '| | Light | Light |') }).join(), /dark-theme/);
   assert.equal(field(body, 'Design review'), '设置里多了一行版本；浅色和深色、中文都看过。');
+});
+
+test('wrangler runs without a shell, so cmd.exe cannot split the cache-control value', () => {
+  const args = ['--yes', 'wrangler@4.95.0', '--cache-control', 'public, max-age=31536000, immutable'];
+  const win = npxCall(args, { platform: 'win32', execPath: 'C:\\Program Files\\nodejs\\node.exe', exists: (f) => f.endsWith('npx-cli.js') });
+  assert.equal(win.shell, false);
+  assert.equal(win.command, 'C:\\Program Files\\nodejs\\node.exe');
+  assert.deepEqual(win.args, ['C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npx-cli.js', ...args]);
+  const mac = npxCall(args, { platform: 'darwin', execPath: '/opt/node/bin/node', exists: (f) => f === '/opt/node/lib/node_modules/npm/bin/npx-cli.js' });
+  assert.deepEqual(mac, { command: '/opt/node/bin/node', args: ['/opt/node/lib/node_modules/npm/bin/npx-cli.js', ...args], shell: false });
+  // no npm beside node: through cmd.exe, the value quoted as one argument
+  const bare = npxCall(args, { platform: 'win32', execPath: 'D:\\node\\node.exe', exists: () => false });
+  assert.equal(bare.shell, true);
+  assert.equal(bare.command, 'npx --yes wrangler@4.95.0 --cache-control "public, max-age=31536000, immutable"');
 });
