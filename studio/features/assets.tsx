@@ -297,7 +297,7 @@ export const libraryView = () => view();
 /** A row's detail as the server words it (in Chinese), in the language Studio shows: its kind, and the words around
  * the numbers. What the person or the agent wrote (descriptions) stays as written. */
 const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
-  [/^合成 · ([\d.]+) s · (\d+) 个场景/, (_, d, n) => tr('library.detail.composition', { d, n })],
+  [/^合成 · ([\d.]+) s · (\d+) 个元素/, (_, d, n) => tr('library.detail.composition', { d, n })],
   [/^技能 · 这个工程的/, () => tr('library.detail.skill_project')],
   [/^技能 · MOGA 自带/, () => tr('library.detail.skill_builtin')],
   [/^规则 · 这个工程的/, () => tr('library.detail.rule_project')],

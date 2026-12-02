@@ -439,7 +439,7 @@ In any MOGA project folder:
 ```bash
 moga help                          # every operation
 moga lint teaser                   # scene lint: data and render rules, light and dark
-moga add-note --composition teaser --t 6.4 --layer cta --verdict bad --text "the button presses too fast"
+moga add-note --composition teaser --t 6.4 --element cta --verdict bad --text "the button presses too fast"
 moga distill                       # propose rules from good and bad notes
 moga still teaser 4.4 --theme dark # render one frame
 moga render teaser                 # MP4

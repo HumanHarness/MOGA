@@ -93,8 +93,8 @@ test('patch_composition applies JSON Patch and refuses a broken result', async (
 });
 
 test('notes round-trip: add, list open, resolve', async () => {
-  const n = await run('add_note', { composition: 'teaser', t: 6.4, layer: 'cta', text: '按钮按下太快，晚半拍' });
-  assert.equal(n.scene, 'action');
+  const n = await run('add_note', { composition: 'teaser', t: 6.4, element: 'cta', text: '按钮按下太快，晚半拍' });
+  assert.equal(n.layer, 'cta');
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 1);
   await run('resolve_note', { composition: 'teaser', id: n.id, resolution: 'pressed at 1.65s' });
   assert.equal((await run('list_notes', { composition: 'teaser', status: 'open' })).length, 0);
@@ -334,8 +334,8 @@ test('stagger like Anime.js: from the centre, the edges or at random, on a split
     composition: { meta: { width: 1920, height: 1080, fps: 30 }, scenes: [{ id: 'grid', start: 0, end: 3, layers: cards }] },
   });
   try {
-    const out = await run('stagger_layers', { composition: 'stagger-grid', layers: cards.map((c) => c.id), each: 0.06, from: 'center' });
-    const at = Object.fromEntries(out.map((o: any) => [o.layer, o.at]));
+    const out = await run('stagger_layers', { composition: 'stagger-grid', elements: cards.map((c) => c.id), each: 0.06, from: 'center' });
+    const at = Object.fromEntries(out.map((o: any) => [o.element, o.at]));
     assert.equal(at.c4, 0.5);
     assert.ok(at.c1 > at.c4 && at.c0 > at.c1 && at.c0 === at.c8, JSON.stringify(at));
     const doc = await run('get_composition', { name: 'stagger-grid' });
@@ -779,12 +779,12 @@ test('pin freezes a composition: edits after it do not reach the pin, and releas
   assert.equal(ctx.project.isPinned(pin), false);
 });
 
-test('set_props sets several layers in one change, finding a layer by its id alone', async () => {
+test('set_props sets several elements in one change, finding an element by its id alone', async () => {
   const r = await run('set_props', {
     composition: 'teaser',
-    layers: [
-      { layer: 'card1', props: { fill: '{md.sys.color.primary-container}' } },
-      { layer: 'card2', props: { fill: '{md.sys.color.tertiary-container}' } },
+    elements: [
+      { element: 'card1', props: { fill: '{md.sys.color.primary-container}' } },
+      { element: 'card2', props: { fill: '{md.sys.color.tertiary-container}' } },
     ],
   });
   const team = r.elements.find((s: any) => s.id === 'team');
@@ -792,8 +792,9 @@ test('set_props sets several layers in one change, finding a layer by its id alo
     ['card1', 'card2'].map((id) => team.elements.find((l: any) => l.id === id).props.fill),
     ['{md.sys.color.primary-container}', '{md.sys.color.tertiary-container}'],
   );
+  // the names it took before still work
   await assert.rejects(run('set_props', { composition: 'teaser', layers: [{ layer: 'nope', props: {} }] }), /element "nope" not found/);
-  await assert.rejects(run('set_props', { composition: 'teaser' }), /takes layer and props, or layers/);
+  await assert.rejects(run('set_props', { composition: 'teaser' }), /takes element and props, or elements/);
   // a JSON Patch replace stays RFC 6902: the value must be there
   await assert.rejects(
     run('patch_composition', { name: 'teaser', patch: [{ op: 'replace', path: '/elements/0/elements/1/props/fontSize', value: 150 }] }),
@@ -812,15 +813,15 @@ test('get_composition reads one element or nested composition with its patch pat
 test('set_motion sets several elements in one change, each by its id', async () => {
   const r = await run('set_motion', {
     composition: 'teaser',
-    layers: [
-      { layer: 'card1', motion: [{ use: 'grow', at: 0.2 }] },
-      { layer: 'card2', motion: null },
+    elements: [
+      { element: 'card1', motion: [{ use: 'grow', at: 0.2 }] },
+      { element: 'card2', motion: null },
     ],
   });
   const team = r.elements.find((s: any) => s.id === 'team');
   assert.deepEqual(team.elements.find((l: any) => l.id === 'card1').motion, [{ use: 'grow', at: 0.2 }]);
   assert.equal(team.elements.find((l: any) => l.id === 'card2').motion, undefined);
-  await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes layer and motion, or layers/);
+  await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes element and motion, or elements/);
 });
 
 test('remove deletes any kind through the operation that owns it', async () => {

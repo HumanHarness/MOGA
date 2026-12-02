@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { fromCompletion, recordUsage } from './usage.ts';
 import path from 'node:path';
 import type { Compiled, Layer, Note } from '../core/types.ts';
-import { docLayers, groupAtTime, groupOf, layerOf } from '../core/core.ts';
+import { docLayers } from '../core/core.ts';
 import { asNote, notesOf, statusOf } from './feedback.ts';
 import { REPO } from './project.ts';
 import { contactSheet } from './render.ts';
@@ -133,19 +133,19 @@ Lint (${report.errors} errors, ${report.warnings} warnings):
 ${JSON.stringify(report.issues.map((x) => ({ rule: x.rule, layer: x.layer, message: x.message })))}
 
 Bad examples people marked in this project (failures; flag anything that repeats one):
-${JSON.stringify(examples.filter((e) => e.verdict === 'bad').map((e) => ({ scope: e.scope, scene: e.scene, layer: e.layer ?? e.track, note: e.note, tags: e.tags })))}
+${JSON.stringify(examples.filter((e) => e.verdict === 'bad').map((e) => ({ scope: e.scope, layer: e.layer ?? e.track, note: e.note, tags: e.tags })))}
 
 Good examples people marked (the bar to meet):
 ${JSON.stringify(examples.filter((e) => e.verdict === 'good').map((e) => ({ scope: e.scope, note: e.note, tags: e.tags })))}
 
 Findings of yours people disagreed with (your view was wrong; do not say it again, here or anywhere alike):
-${JSON.stringify(answered.filter((n) => n.answer === 'disagreed').map((n) => ({ composition: n.composition, scene: n.scene, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
+${JSON.stringify(answered.filter((n) => n.answer === 'disagreed').map((n) => ({ composition: n.composition, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
 
 Findings of yours people agreed with (keep seeing these):
-${JSON.stringify(answered.filter((n) => n.answer === 'agreed').map((n) => ({ composition: n.composition, scene: n.scene, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
+${JSON.stringify(answered.filter((n) => n.answer === 'agreed').map((n) => ({ composition: n.composition, layer: n.layer, verdict: n.verdict ?? 'bad', text: n.text, why: n.why })))}
 
 Open review notes from people:
-${JSON.stringify(openNotes.map((n) => ({ t: n.t, scene: n.scene, text: n.text })))}
+${JSON.stringify(openNotes.map((n) => ({ t: n.t, text: n.text })))}
 
 The two images are contact sheets of the key frames, light theme then dark theme.`,
     },
@@ -184,13 +184,10 @@ The two images are contact sheets of the key frames, light theme then dark theme
     for (const e of lib.examples({ composition: i.composition, all: true }))
       if (e.author === 'judge' && statusOf(e) !== 'resolved' && !e.answer && !isMark(e)) lib.remove(e.id);
     saved = v.notes.map((n, k) => {
-      // the nested composition it sits in, as add_note keeps it
-      const own = n.layer ? (layerOf(c, n.layer)?.group ?? groupOf(c, n.layer)?.id) : groupAtTime(c, n.t).id;
       const e: Example = {
         id: `j${stamp}${k}`,
         scope: 'frame',
         composition: i.composition,
-        ...(own ? { scene: own } : {}),
         t: +n.t.toFixed(3),
         ...(n.layer ? { layer: n.layer } : {}),
         note: n.text,

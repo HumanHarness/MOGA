@@ -731,7 +731,7 @@ function mentionOptions(query: string): Option[] {
         detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
         group: tr('chat.g.now'),
         icon: 'film',
-        search: '场景 scene',
+        search: '合成 composition',
         ref: { kind: 'scene', id: sc.id, label: sc.id },
       });
     for (const track of tl.tracks)

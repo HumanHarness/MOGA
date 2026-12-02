@@ -430,7 +430,7 @@ test('judge sends sheets, storyboard and lint to the model and saves its timed n
     assert.equal(r.sheets.length, 2);
     const notes = (await run('list_notes', { composition: 'teaser' })).filter((n: any) => n.author === 'judge');
     assert.equal(notes.length, 1);
-    assert.equal(notes[0].scene, 'action');
+    assert.equal(notes[0].layer, 'ask');
     assert.ok(notes[0].t <= 12);
     // a re-run replaces the judge's open notes instead of piling them up
     await run('judge', { composition: 'teaser' });

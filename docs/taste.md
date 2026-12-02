@@ -10,33 +10,33 @@ note (good / bad)  →  features  →  distill  →  proposal  →  accept_rule 
 
 ## 1. Cases: notes with a verdict
 
-Any review note can carry `verdict: "good"` (keep doing this) or `"bad"` (never again), plus `tags`. Anchor it to a
-layer when the point is about one element (a card, a headline, a track); a note without a layer is about its scene.
+Any review note can carry `verdict: "good"` (keep doing this) or `"bad"` (never again), plus `tags`. Anchor it to an
+element when the point is about one (a card, a headline, a nested composition); a note without one is about the moment.
 
 ```json
-{ "id": "n1x2", "t": 3.2, "scene": "team", "layer": "card1", "text": "card bounces too much", "verdict": "bad", "author": "vain" }
+{ "id": "n1x2", "t": 3.2, "layer": "card1", "text": "card bounces too much", "verdict": "bad", "author": "vain" }
 ```
 
-`add_note { composition, t, text, layer?, verdict?, tags? }` writes one. A bad case is also an open note to fix; a good
+`add_note { composition, t, text, element?, verdict?, tags? }` writes one. A bad case is also an open note to fix; a good
 case is a keeper and never counts as open.
 
 Marks in the library (`mark_example`, what the Studio's good and bad buttons write) are cases too: a mark on a
-composition counts with its layer (or its only circled layer), else its scene, and its note and tags are the words
+composition counts with its element (or its only circled element), and its note and tags are the words
 `distill` reads. Their case ids start with `library:`. Marks on a reference video are not cases of a composition; they
 say what to copy, and `compare { composition, example }` measures a copy against exactly that stretch and region.
 
 ## 2. Features
 
-`features { composition, scene?, layer? }` lists what can be measured about a layer: its entrance and exit (preset,
+`features { composition, element? }` lists what can be measured about an element: its entrance and exit (preset,
 time, time after the cut, spring stiffness, damping and bounce, overshoot, settle, peak speed, distance), text (size at 1080p,
-split, stagger, typing rate), blur peak, press, its colour and place (below), and its scene (transition in and out,
+split, stagger, typing rate), blur peak, press, its colour and place (below), and the composition it is in (transition in and out,
 length, palette, fill, balance, type scale). `cases` lists every
 good and bad note in the project, measured. `pick_variant` turns a choice between variants into cases: the pick is
 good, the others bad.
 
 ### Colour and layout
 
-What a scene looks like is measured from the document too (`core/design-features.ts`), so feedback on the look
+What a composition looks like is measured from the document too (`core/design-features.ts`), so feedback on the look
 becomes a rule like feedback on motion. Colours are read in the composition's theme, as OKLCH:
 
 | feature                                                                | what it measures                                                                                                                                                                                                                  |
@@ -45,18 +45,18 @@ becomes a rule like feedback on motion. Colours are read in the composition's th
 | `color.family`                                                         | the hue as a person names it: neutral, brown (a dark, weak orange or yellow: what people call 土), red, orange, yellow, green, cyan, blue, purple, pink                                                                           |
 | `color.token`                                                          | the token it is painted with, or `raw`                                                                                                                                                                                            |
 | `color.brandDistance`, `color.hueOffBrand`                             | for a colour (not a grey): ΔE in OKLab × 100 to the nearest brand colour (primary, secondary, tertiary, the project's own colour tokens), and degrees of hue from the nearest brand hue                                           |
-| `color.contrast`                                                       | a text's WCAG contrast against what is painted right behind it (the box under it, else the scene background)                                                                                                                      |
-| `scene.bgLightness`, `scene.bgChroma`, `scene.hues`, `scene.chromaMax` | the background, how many hue families the scene uses, its loudest chroma                                                                                                                                                          |
+| `color.contrast`                                                       | a text's WCAG contrast against what is painted right behind it (the box under it, else the composition's background)                                                                                                                      |
+| `composition.bgLightness`, `composition.bgChroma`, `composition.hues`, `composition.chromaMax` | the background, how many hue families the composition uses, its loudest chroma                                                                                                                                                          |
 | `layout.edge`, `layout.gap`, `layout.alignOff`, `layout.area`          | the layer's box at rest, in 1080p pixels: distance to the frame's edge, to its nearest separate element (a label on its card is not separate), to the nearest shared edge or centre line (0: aligned), and its share of the frame |
-| `scene.fill`, `scene.balance`, `scene.margin`                          | how much of the frame is covered, how far the visual weight (area × distance from the background) sits from the centre (0 centred, 1 in a corner), the closest any element comes to the edge                                      |
-| `scene.typeRatio`, `scene.typeSizes`                                   | the largest text size over the next one, and how many sizes are used                                                                                                                                                              |
+| `composition.fill`, `composition.balance`, `composition.margin`                          | how much of the frame is covered, how far the visual weight (area × distance from the background) sits from the centre (0 centred, 1 in a corner), the closest any element comes to the edge                                      |
+| `composition.typeRatio`, `composition.typeSizes`                                   | the largest text size over the next one, and how many sizes are used                                                                                                                                                              |
 
 Text boxes are estimated from the text (CJK one em a character, Latin about half), so layout features are close, not
 exact; the render lint (`layout/collision`, `layout/crowded`, `a11y/contrast`) measures painted frames.
 
 ## From words to a rule
 
-Most vague feedback on a look can be measured. `list_features { words, composition?, scene?, layer? }` says which
+Most vague feedback on a look can be measured. `list_features { words, composition?, element? }` says which
 features a person's words point at ("颜色有点土" → chroma, lightness, family; "太挤了" → gap, edge, fill), with what
 each means in plain Chinese, how to make variants that differ in it alone, and its value now. The agent then:
 
@@ -105,17 +105,17 @@ with its reason and cases). A rule travels to another project with its taste (`e
 ## Rules as code
 
 Some standards are more than a bound on one feature: a share of the frame in the brand colour, a relation between
-layers or scenes, a measure taken on the painted pixels. The agent writes those as code with its own file tools:
+elements or nested compositions, a measure taken on the painted pixels. The agent writes those as code with its own file tools:
 `lint/<id>.ts`, a module that does
 
 ```ts
 export default {
   description: '品牌主色在每个画面里至少占 5%',
   severity: 'warn', // error | warn | review
-  frames: true, // paint each scene's middle frame; themes: ['light', 'dark'] for both
-  check({ doc, scenes, features, box, color, frames }) {
-    // features(scene, layer?) is every feature above; frames[i].at(x, y) is a pixel in composition pixels
-    return [{ scene: 'intro', message: '…', fix: '…' }];
+  frames: true, // paint each shot's middle frame; themes: ['light', 'dark'] for both
+  check({ doc, groups, features, color, frames }) {
+    // features(element) is every feature above; frames[i].at(x, y) is a pixel in composition pixels
+    return [{ layer: 'intro', message: '…', fix: '…' }];
   },
 };
 ```
@@ -137,6 +137,6 @@ in the same answer; a full `lint` adds the render rules.
 
 ## 6. Enforce and keep honest
 
-Lint applies every rule to every layer (scene.* features once per scene) as `taste/<id>`, with the person's reason in
+Lint applies every rule to every element (composition.* features once per composition) as `taste/<id>`, with the person's reason in
 the fix. CI checks each rule against the values its cases had when it was accepted: an edit that loosens or tightens
 a rule past what the person said fails as a taste regression.

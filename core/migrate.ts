@@ -125,7 +125,7 @@ export const migrate = (doc: DocV1): Doc => migrateDoc(doc).doc;
  * when its id clashed), or, said about a whole scene, at the nested composition the scene became (none when the one scene is now
  * the composition itself).
  */
-export function migrateNote<N extends Pick<Note, 'scene' | 'layer'>>(n: N, doc: DocV1, renamed: Renamed): N {
+export function migrateNote<N extends { scene?: string; layer?: string }>(n: N, doc: DocV1, renamed: Renamed): N {
   if (!n.scene) return n;
   const { scene, ...rest } = n;
   const groups = (doc.scenes?.length || 0) > 1;
