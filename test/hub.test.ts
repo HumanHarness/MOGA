@@ -255,3 +255,38 @@ test('publishers manage their own packages: a next version, off and back on the 
     process.env.MOGA_HUB_TOKEN = 'secret';
   }
 });
+
+test('a library folder goes to the Hub as a bundle: its card counts what it holds, and it imports whole', async () => {
+  const kit = createContext(tmpProject());
+  writeTile(kit.project.dir, 'Kit');
+  fs.mkdirSync(path.join(kit.project.dir, 'skills', 'price-kit'), { recursive: true });
+  fs.writeFileSync(path.join(kit.project.dir, 'skills', 'price-kit', 'SKILL.md'), '---\nname: price-kit\ndescription: Prices\n---\nUse price-tag.\n');
+  await run(kit, 'move_to_folder', {
+    folder: 'prices',
+    items: [
+      { kind: 'component', name: 'price-tag' },
+      { kind: 'skill', name: 'price-kit' },
+    ],
+  });
+  const r = await run(kit, 'hub_publish', { folder: 'prices', version: '1.0.0', name: 'price-kit', preview: false });
+  assert.equal(r.version, '1.0.0');
+  const [card] = (await run(user, 'hub_search', { query: 'price-kit' })).packages;
+  assert.equal(card.kind, 'bundle');
+  assert.deepEqual(card.contents, { component: 1, skill: 1 });
+  assert.equal(card.folder, 'prices');
+
+  const other = createContext(tmpProject());
+  const got = await run(other, 'hub_import', { name: 'price-kit' });
+  assert.deepEqual(got.added.sort(), ['component:price-tag', 'skill:price-kit']);
+  assert.deepEqual((await run(other, 'hub_search', { query: 'price-kit' })).packages[0].imported, { tag: 'prices', version: '1.0.0' });
+
+  // a next version from the same folder; the copy imported before stays as it was, and hub_outdated says so
+  await assert.rejects(run(kit, 'hub_update', { name: 'price-kit', preview: false }), /folder prices has not changed/);
+  writeTile(kit.project.dir, 'Kit 2');
+  assert.equal((await run(kit, 'hub_update', { name: 'price-kit', preview: false })).version, '1.0.1');
+  assert.match(fs.readFileSync(path.join(other.project.dir, 'components/price-tag/component.js'), 'utf8'), /'Kit '/);
+  const [o] = await run(other, 'hub_outdated');
+  assert.deepEqual([o.name, o.latest, o.bundle, o.tag], ['price-kit', '1.0.1', true, 'prices']);
+  // a name stays one kind
+  await assert.rejects(run(kit, 'hub_publish', { tag: 'price-tag', version: '9.0.0', name: 'price-kit', preview: false }), /is a bundle/);
+});

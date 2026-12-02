@@ -1,6 +1,6 @@
 // Inside the web stage page (DP9): take a picture of the painted frame. The browser has no screenshot API, so the
 // stage's DOM is serialised into an SVG foreignObject and drawn onto a canvas (snapdom does the serialising: shadow
-// roots of the m3e-kit components, fonts and images inlined). Exact pixels may differ from a Chromium screenshot in
+// roots of components, fonts and images inlined). Exact pixels may differ from a Chromium screenshot in
 // small ways; layout, colours and motion are the same document painted by the same runtime.
 import { snapdom } from '@zumer/snapdom';
 

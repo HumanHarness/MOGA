@@ -38,7 +38,6 @@
         "ops/taste.ts",
         "tokens/",
         "styles/",
-        "vendor/m3e-kit/",
         "ops/library.ts",
         "ops/feedback.ts",
         "ops/references.ts",
@@ -53,6 +52,7 @@
         "ops/projects.ts",
         "ops/exchange.ts",
         "ops/packages.ts",
+        "ops/bundles.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
         "ops/review.ts",
@@ -74,7 +74,7 @@
         {
           "id": "FR1.3",
           "fr": "Share colours, shapes and motion feel with the product.",
-          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas, beside the project's own components (an element written for the project, with its props schema, used the same way); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use."
+          "dp": "DP1.3 Design tokens, including spring tokens, and the project's own components (an element written for the project or imported as a package, M3 Expressive's among them, with its props schema); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use."
         },
         {
           "id": "FR1.4",

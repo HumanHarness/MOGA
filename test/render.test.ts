@@ -191,6 +191,39 @@ test('still renders PNGs headlessly for compositions and assets', async () => {
   assert.match(a[0].file, /dark\.png$/);
 });
 
+test('look: one time is that frame; a stretch is a grid with a caption band under each tile, no wider than max_edge', async () => {
+  const one = await run('look', { composition: 'teaser', t: 4.4 });
+  assert.match(one.file, /\.jpg$/);
+  assert.deepEqual(one.frames, [{ t: 4.4, frame: 132 }]);
+  assert.equal(probe(one.file).w, 1280);
+  const grid = await run('look', { composition: 'teaser', from: 1, to: 3, grid: '2x2', max_edge: 800, theme: 'dark' });
+  assert.deepEqual(
+    grid.frames.map((f: any) => f.frame),
+    [30, 50, 69, 89],
+  );
+  const { w, h } = probe(grid.file);
+  assert.ok(w <= 800 && h <= 800 && Math.max(w, h) > 760, `${w}x${h}`);
+  // the bands add height: taller than two 16:9 frames
+  assert.ok(h > (w / 2) * (9 / 16) * 2, `${w}x${h}`);
+  const whole = await run('look', { asset: 'botCard', grid: '3x2' });
+  assert.equal(whole.frames.length, 6);
+  // through MCP the answer carries the picture
+  const client = new Client({ name: 't', version: '1' });
+  const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined));
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [path.join(REPO, 'cli/moga.ts'), 'mcp', '--project', ctx.project.dir], env }),
+  );
+  try {
+    const r = (await client.callTool({ name: 'look', arguments: { composition: 'teaser', t: 2 } })) as { content: { type: string; mimeType?: string }[] };
+    assert.deepEqual(
+      r.content.map((c) => c.mimeType ?? c.type),
+      ['text', 'image/jpeg'],
+    );
+  } finally {
+    await client.close();
+  }
+});
+
 test('layers_at says what is on screen at a time and where; a region narrows it; judged examples ride along', async () => {
   await run('mark_example', { verdict: 'bad', scope: 'frame', composition: 'teaser', t: 6.2, layers: ['cta'], note: '按钮抖', still: false });
   const all = await run('layers_at', { composition: 'teaser', t: 6.2 });

@@ -193,3 +193,37 @@ test('a Claude Code or Codex turn is linted at its end, and errors on what it to
   assert.equal(r.text, '放大了\n\n挪开了');
   assert.equal(r.tools.length, 2);
 });
+
+test("a tool's picture is shown to the model after the step's answers, and becomes one line once the turn ends", async (t) => {
+  const asked: any[] = [];
+  const replies = [
+    {
+      role: 'assistant',
+      content: null,
+      tool_calls: [{ id: 'a', type: 'function', function: { name: 'look', arguments: '{"composition":"teaser","t":2}' } }],
+    },
+    { role: 'assistant', content: '标题在中间' },
+  ];
+  t.mock.method(globalThis, 'fetch', async (_u: string, init: RequestInit) => {
+    asked.push(JSON.parse(String(init.body)));
+    return Response.json({ choices: [{ message: replies[asked.length - 1] }] });
+  });
+  const tools = {
+    list: async () => [{ name: 'look', inputSchema: { type: 'object' } }],
+    call: async () => ({ ok: true, text: '{"file":"out/x.jpg"}', images: [{ mimeType: 'image/jpeg', data: 'AAAA' }] }),
+    close() {},
+  };
+  const r = await apiTurn(
+    { url: 'https://x', key: 'k', model: 'm', provider: 'opencode-go' },
+    tools,
+    { system: 's', prompt: 'p', conversation: 'c', projectDir: '', repo: '' },
+    () => {},
+  );
+  const [tool, shown] = asked[1].messages.slice(-2);
+  assert.equal(tool.role, 'tool');
+  assert.equal(shown.role, 'user');
+  assert.deepEqual(shown.content[1], { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } });
+  const kept = r.transcript!.messages as any[];
+  assert.match(kept.find((m) => m.role === 'user' && /image from look/.test(m.content)).content, /seen in an earlier turn/);
+  assert.ok(!JSON.stringify(kept).includes('AAAA'));
+});

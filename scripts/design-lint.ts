@@ -205,7 +205,7 @@ export function checkStudioStyle(rel: string, text: string): Finding[] {
       `${m[0]} draws a line`,
       'Separate with a tonal surface (bg-surface-container-low … -highest, a gap between blocks) and show a state with a fill (selected:bg-secondary-container, bg-primary/20).',
     );
-  // every spacing, type size and corner comes from a token (studio/theme.json, from the m3e-kit tokens)
+  // every spacing, type size and corner comes from a token (studio/theme.json, from the M3 Expressive tokens)
   const V = '(?<![\\w(-])-?(?:[a-z-]+:)*';
   for (const m of code.matchAll(new RegExp(`${V}[a-z-]+-\\[[^\\]\\s]+\\]`, 'g')))
     add(
@@ -270,7 +270,7 @@ export function checkStyle(rel: string, text: string): Finding[] {
       'style/raw-color',
       m.index,
       `colour literal ${m[2]}`,
-      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours come from the m3e-kit scheme (vendor/m3e-kit/tokens.json) through app/src/theme.ts.',
+      'Use a colour token (colorVars from @astryxdesign/core/theme/tokens.stylex); new colours come from the M3 Expressive scheme (tokens/m3e.json) through app/src/theme.ts.',
     );
   if (rel.endsWith('.tsx')) {
     for (const m of code.matchAll(/\s(className|style)=[{'"]/g))

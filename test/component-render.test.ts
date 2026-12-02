@@ -165,11 +165,9 @@ test('a TSX component draws on the stage like a plain one', async () => {
   assert.ok(differ(a, b) > 0.01, 'the bar did not grow');
 });
 
-test('ctx gives a component M3E motion and tokens: ease, tween, token, kit and a seeded random', async () => {
+test('ctx gives a component M3E motion and tokens: ease, tween, token and a seeded random', async () => {
   const probe = `export default class extends HTMLElement {
   renderAt(t, props, ctx) {
-    if (!this.shape) { this.shape = document.createElement('m3e-shape'); this.append(this.shape); }
-    ctx.kit(this.shape, { shape: 'cookie-9', size: 80 });
     this.dataset.out = JSON.stringify({
       spring: [0, 0.2, 3].map((s) => ctx.ease('{md.sys.motion.spring.expressive.spatial.default}', s)),
       curve: ctx.ease('outQuart', 0.9, 1.8),
@@ -179,7 +177,7 @@ test('ctx gives a component M3E motion and tokens: ease, tween, token, kit and a
       braced: ctx.token('{md.sys.color.primary}'),
       random: [ctx.random(0), ctx.random(0), ctx.random(1)],
       theme: ctx.theme,
-      kit: this.shape.getAttribute('shape'),
+      kit: 'kit' in ctx,
     });
   }
 }`;
@@ -200,7 +198,7 @@ test('ctx gives a component M3E motion and tokens: ease, tween, token, kit and a
     assert.equal(o.random[0], o.random[1], 'the same i is the same number');
     assert.notEqual(o.random[0], o.random[2]);
     assert.equal(o.theme, 'light');
-    assert.equal(o.kit, 'cookie-9');
+    assert.equal(o.kit, false, 'there is no kit');
     assert.deepEqual(p.errors, []);
   } finally {
     await p.close();

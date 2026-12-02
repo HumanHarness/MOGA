@@ -1,5 +1,5 @@
 // Concentric corners: a surface inset inside another keeps the same curve, so its radius is the outer radius less the
-// inset, never below the kit's extra-small corner. Read from the theme's own tokens, so a token change carries through.
+// inset, never below M3 Expressive's extra-small corner. Read from the theme's own tokens, so a token change carries through.
 import theme from '../theme.json';
 
 const px = (token: string) => parseFloat((theme.cssVars.theme as Record<string, string>)[token] ?? '0');

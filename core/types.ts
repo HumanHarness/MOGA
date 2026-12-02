@@ -366,7 +366,7 @@ export type EaseSpec =
 export type Severity = 'error' | 'warn' | 'review';
 export type Issue = { rule: string; severity: Severity; message: string; fix: string; layer?: string; t?: number; [k: string]: unknown };
 
-/** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json); a project's own components use the same form. */
+/** JSON Schema of a component's props (components/<tag>/schema.json). */
 export type PropSchema = {
   type: 'number' | 'string' | 'boolean' | 'array';
   description?: string;
@@ -385,7 +385,7 @@ export type ComponentSchema = {
   title: string;
   description: string;
   properties: Record<string, PropSchema>;
-  /** project: one of the project's own (components/<tag>/); absent for the kit's. */
+  /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
 };
 export type Components = Record<string, ComponentSchema>;

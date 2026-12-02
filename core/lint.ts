@@ -22,7 +22,7 @@ type Where = { layer?: string; t?: number };
 // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
-  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 kit drive it.' },
+  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 scheme drive it.' },
   'token/theme-object': {
     sev: 'error',
     doc: 'A value written as { light, dark }: the stage reads one string and drops it. Light and dark come from a token (its dark value), so use a {token} ref.',
@@ -107,7 +107,7 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
-  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
+  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the project has no component for (components/<tag>/).' },
   'component/build': {
     sev: 'error',
     doc: "A project component's source does not build (TypeScript, JSX or an import it cannot find), so its layers draw nothing.",
@@ -618,7 +618,7 @@ export function lintDoc(
           add(
             'component/unknown',
             L,
-            `<${tag}> is not in the component kit`,
+            `<${tag}> is not one of the project's components`,
             `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
           );
         else

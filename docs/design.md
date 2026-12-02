@@ -16,13 +16,13 @@ Customer need: Make motion graphics easy to adjust: agents do most of the work, 
 ## Requirements and design parameters
 
 - **FR1** Describe a video as editable data.
-  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `vendor/m3e-kit/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
+  DP1 Document model: compositions (nested in compositions), elements, assets and design tokens, compiled into one evaluable form. (`core/core.ts`, `core/migrate.ts`, `core/eases.ts`, `core/types.ts`, `core/i18n.ts`, `ops/project.ts`, `ops/components.ts`, `ops/rel.ts`, `ops/taste.ts`, `tokens/`, `styles/`, `ops/library.ts`, `ops/feedback.ts`, `ops/references.ts`, `ops/ffmpeg.ts`, `ops/codebases.ts`, `ops/sites.ts`, `ops/site-style.ts`, `ops/ratings.ts`, `ops/organize.ts`, `ops/history.ts`, `ops/trail.ts`, `ops/projects.ts`, `ops/exchange.ts`, `ops/packages.ts`, `ops/bundles.ts`, `ops/package-format.ts`, `ops/hub.ts`, `ops/review.ts`, `ops/search-text.ts`, `ops/search-index.ts`)
   - **FR1.1** Place elements on a timeline and change them over time.
     DP1.1 Scenes, layers and keyframe segments.
   - **FR1.2** Reuse an element, a part of a timeline or a whole video in other videos.
     DP1.2 Assets referenced by name from layers, and templates (clips, tracks, whole compositions) promoted from good examples and inserted at a time; a component packed into one file anyone imports into another project, copied in and pinned by its content hash.
   - **FR1.3** Share colours, shapes and motion feel with the product.
-    DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas, beside the project's own components (an element written for the project, with its props schema, used the same way); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use.
+    DP1.3 Design tokens, including spring tokens, and the project's own components (an element written for the project or imported as a package, M3 Expressive's among them, with its props schema); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use.
   - **FR1.4** Put every change on an exact frame.
     DP1.4 Whole-frame time base: seconds, frames or beats in the document, snapped to frame numbers when compiled.
   - **FR1.5** Show the same video in another language by translating only its words.

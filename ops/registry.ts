@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
-import { contactSheet, PRESETS, type Progress } from './render.ts';
+import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
 import { Library, applyTemplate, trackOf, type Example } from './library.ts';
@@ -52,6 +52,8 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
+import * as bundles from './bundles.ts';
+import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
@@ -241,6 +243,66 @@ const toFrame = (ctx: Context, i: In, t: number | string) => {
   const c = ctx.project.compiled(target(i));
   return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
 };
+
+const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
+/** n frames spread over from..to (both ends in), or its middle for one. */
+const spread = (from: number, to: number, n: number) =>
+  n === 1 ? [Math.round((from + to) / 2)] : [...new Set(Array.from({ length: n }, (_, k) => Math.round(from + ((to - from) * k) / (n - 1))))];
+/** look: what is asked for as one image (lookSheet), and the frames in it. */
+async function look(ctx: Context, i: In): Promise<{ file: string; frames: { t: number; frame: number }[] }> {
+  const [cols, rows] = String(i.grid ?? '2x2')
+    .split('x')
+    .map(Number);
+  const n = cols * rows;
+  const one = i.t !== undefined;
+  const e = i.example ? new Library(ctx.project).example(i.example) : undefined;
+  const ref: string | undefined = i.reference ?? e?.reference;
+  let files: Still[];
+  let name: string;
+  if (ref) {
+    // a reference: its own seconds (or frames), at t, across from/to, or across all of it
+    const r = probeReference(ctx.project.dir, ref);
+    const sec = (v: number | string) => MG.toFrames(v, r.fps) / r.fps;
+    const region = e?.region;
+    const at = one
+      ? [sec(i.t)]
+      : i.from !== undefined || i.to !== undefined || e?.from !== undefined || e?.t !== undefined
+        ? (() => {
+            const a = i.from !== undefined ? sec(i.from) : (e?.from ?? e?.t ?? 0);
+            const b = i.to !== undefined ? sec(i.to) : (e?.to ?? e?.t ?? r.duration);
+            return a === b ? [a] : spread(a * r.fps, Math.min(b, r.duration) * r.fps - 1, n).map((f) => f / r.fps);
+          })()
+        : spread(0, r.duration * r.fps - 1, n).map((f) => f / r.fps);
+    name = path.basename(ref);
+    files = at.map((t) => {
+      const file = path.join(ctx.outDir, 'tmp', 'look', `${name}-${t.toFixed(3)}.png`);
+      referenceFrame(ctx.project.dir, ref, t, file, { region });
+      return { frame: Math.round(t * r.fps), t, file };
+    });
+  } else if (i.component) {
+    const p = (await OPS.preview_component.run(ctx, { tag: i.component, frames: one ? 1 : n, theme: i.theme ?? 'light' })) as {
+      frames: { frame: number; t: number; file: string }[];
+    };
+    name = i.component;
+    files = p.frames.map((f) => ({ ...f, file: path.resolve(ctx.project.dir, f.file) }));
+  } else {
+    // a composition or an asset, or the one an example judged
+    const tg: In = { ...i, composition: i.composition ?? e?.composition, asset: i.asset ?? e?.asset };
+    if (e && !one && i.from === undefined && i.to === undefined) {
+      if (e.t !== undefined) tg.t = e.t;
+      else if (e.from !== undefined) Object.assign(tg, { from: e.from, to: e.to ?? e.from });
+    }
+    needTarget(tg);
+    const rg = range(ctx, tg);
+    const frames = tg.t !== undefined ? [toFrame(ctx, tg, tg.t)] : spread(rg.fromFrame, rg.toFrame - 1, n);
+    name = (tg.asset || tg.composition) + langSuffix(i);
+    files = await ctx.renderer.stills(target(tg), frames, { theme: i.theme, outDir: path.join(ctx.outDir, 'tmp', 'look', name) });
+  }
+  const span = files.length === 1 ? `f${files[0].frame}` : `f${files[0].frame}-${files.at(-1)!.frame}-${cols}x${rows}`;
+  const out = path.join(ctx.outDir, 'tmp', 'look', `${name}-${span}${i.theme ? '-' + i.theme : ''}.jpg`);
+  const file = lookSheet(files, out, { cols, rows, maxEdge: i.max_edge ?? 1280 });
+  return { file: rel(ctx, file), frames: files.map((f) => ({ t: +f.t.toFixed(3), frame: f.frame })) };
+}
 
 /** Bytes under a file or folder. */
 const sizeOf = (f: string): number => {
@@ -637,7 +699,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_tokens',
     fr: 'FR1',
     description:
-      'List design tokens (DTCG: the m3e-kit set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
+      'List design tokens (DTCG: the M3 Expressive set plus MOGA video additions) with resolved light/dark values for a colour scheme (meta.seed / meta.variant). Springs include their settle time in seconds.',
     input: {
       type: 'object',
       properties: {
@@ -664,18 +726,16 @@ export const OPERATIONS: Operation[] = [
     name: 'list_components',
     fr: 'FR1',
     description:
-      'List the components a "component" layer can use (props.tag): the M3 Expressive kit and the project\'s own (components/<tag>/, source "project"), with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
+      'List the components a "component" layer can use (props.tag): the project\'s own (components/<tag>/), M3 Expressive\'s (m3e-button, m3e-shape…) among them once imported as packages, with their animatable props. Give a tag for its full prop schema (and a project component\'s source and files); set props through attrs{} or "attr:<prop>" and keyframe "attr:<prop>". A project component that does not load is listed with its error.',
     input: { type: 'object', properties: { tag: { type: 'string', description: 'e.g. m3e-button' } } },
     positional: ['tag'],
     run: (ctx, i) => {
       const all = ctx.project.components();
-      const { components: mine, problems } = readProjectComponents(ctx.project.dir);
+      const { problems } = readProjectComponents(ctx.project.dir);
       if (i.tag) {
         const broken = problems.find((p) => p.tag === i.tag);
         if (broken) throw new Error(broken.error);
         if (!all[i.tag]) throw new Error(`unknown component "${i.tag}"`);
-        const own = mine.find((c) => c.tag === i.tag);
-        if (!own) return { tag: i.tag, ...all[i.tag], source: 'kit' };
         const f = componentFiles(ctx.project.dir, i.tag);
         const pkg = packages.packageStatus(ctx.project).find((x) => x.tag === i.tag);
         return {
@@ -691,7 +751,7 @@ export const OPERATIONS: Operation[] = [
       return [
         ...Object.entries(all).map(([tag, s]) => ({
           tag,
-          source: s['x-moga-source'] ?? 'kit',
+          source: 'project',
           ...(pkgs.has(tag) ? { package: pkgs.get(tag) } : {}),
           title: s.title,
           description: s.description,
@@ -762,7 +822,7 @@ export const OPERATIONS: Operation[] = [
     name: 'preview_component',
     fr: 'FR4',
     description:
-      'Look at a component (a project one, or a kit one) on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
+      'Look at a component on its own before putting it in a composition: frames over `dur` seconds as a contact sheet, in light and dark (or one theme), with props set (attrs) and keyframes on its animatable props (anim: [{ prop: "attr:<prop>", at, dur, from, to, ease? }]; by default every animatable number of a project component runs from its minimum to its maximum, else 0 to 1). Returns the sheets, each frame and any script error the component threw (fix those first).',
     input: {
       type: 'object',
       required: ['tag'],
@@ -826,6 +886,57 @@ export const OPERATIONS: Operation[] = [
   },
   // ------------------------------------------------------------------ write
   {
+    name: 'pack_folder',
+    fr: 'FR1',
+    description:
+      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts) and the rules written in TASTE.md, at out/packages/<name>-<version>.mogapkg (or in `to`). A package holds code, text, data, fonts and pictures only (no video or sound), up to 8 MB and 200 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
+    input: {
+      type: 'object',
+      required: ['folder', 'version'],
+      properties: {
+        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
+        version: { type: 'string', description: 'e.g. 1.0.0' },
+        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        license: { type: 'string', default: 'MIT' },
+        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
+        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
+      },
+    },
+    positional: ['folder', 'version'],
+    run: async (ctx, i) => {
+      const warnings: string[] = [];
+      const { items } = bundles.folderContents(ctx.project, i.folder);
+      const first = items.find((x) => x.kind === 'component');
+      const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
+      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
+      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, packages.fileName(manifest));
+      fs.writeFileSync(file, bytes);
+      const { files, ...m } = manifest;
+      return {
+        file,
+        bytes: bytes.length,
+        ...m,
+        files: Object.keys(files),
+        previews: Object.keys(previews ?? {}),
+        ...(skipped.length ? { skipped } : {}),
+        ...(warnings.length ? { warnings } : {}),
+      };
+    },
+  },
+  {
+    name: 'folder_bundle',
+    fr: 'FR1',
+    description:
+      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
+    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
+    positional: ['folder'],
+    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
+  },
+  {
     name: 'pack_component',
     writes: true,
     fr: 'FR1',
@@ -852,20 +963,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
       const warnings: string[] = [];
-      let previews: Record<string, Uint8Array> | undefined;
-      if (i.preview !== false)
-        try {
-          // the cover is one frame, the last: the animation has settled there, so it shows the component whole
-          const pv = (await registry.run('preview_component', { tag: i.tag, theme: 'both', frames: 2 }, ctx)) as {
-            frames: { file: string; theme: string }[];
-            errors: string[];
-          };
-          if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-          const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
-          previews = Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
-        } catch (e) {
-          warnings.push(`packed without a preview: ${(e as Error).message}`);
-        }
+      const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
       const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
       const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
       fs.mkdirSync(dir, { recursive: true });
@@ -901,6 +999,8 @@ export const OPERATIONS: Operation[] = [
         : fromUrl
           ? await packages.fetchPackage(i.url)
           : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
+      if (readAny(bytes).manifest.kind === 'bundle')
+        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
       return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
     },
   },
@@ -961,12 +1061,13 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
+      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills and rules) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
-      required: ['tag', 'version'],
+      required: ['version'],
       properties: {
         tag: { type: 'string' },
+        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
         version: { type: 'string' },
         name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
         title: { type: 'string' },
@@ -977,9 +1078,10 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['tag', 'version'],
     run: async (ctx, i) => {
-      const packed = (await registry.run('pack_component', i, ctx)) as { file: string; warnings?: string[] };
+      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
+      const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
       const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}) };
+      return { ...r, file: packed.file, ...(packed.warnings ? { warnings: packed.warnings } : {}), ...(packed.skipped ? { skipped: packed.skipped } : {}) };
     },
   },
   {
@@ -1075,20 +1177,27 @@ export const OPERATIONS: Operation[] = [
     run: async (ctx) => {
       const r = await hub.myPackages();
       // local: this project has the component under its tag, so hub_update can publish its next version from here
-      return { packages: r.packages.map((c) => ({ ...c, local: fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)) })) };
+      const here = new Set(folders(ctx.project));
+      return {
+        packages: r.packages.map((c) => ({
+          ...c,
+          local: c.kind === 'bundle' ? !!c.folder && here.has(c.folder) : fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)),
+        })),
+      };
     },
   },
   {
     name: 'hub_update',
     fr: 'FR1',
     description:
-      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag) is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
     input: {
       type: 'object',
       required: ['name'],
       properties: {
         name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
         tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
+        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
         version: { type: 'string', description: 'Default: the patch after the newest' },
         preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
       },
@@ -1096,17 +1205,22 @@ export const OPERATIONS: Operation[] = [
     positional: ['name'],
     run: async (ctx, i) => {
       const pkg = await hub.info(i.name);
+      const bundle = pkg.kind === 'bundle';
       const tag = i.tag ?? pkg.tag;
+      const folder = i.folder ?? pkg.folder ?? '';
+      const what = bundle ? `folder ${folder}` : tag;
       if (pkg.version) {
-        const now = packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
+        const now = bundle
+          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
+          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
         const was = (await hub.manifestOf(i.name, pkg.version)).files;
         const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
-        if (same && !i.version) throw new Error(`${tag} has not changed since ${i.name}@${pkg.version}`);
+        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
       }
       const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
       const r = (await registry.run(
         'hub_publish',
-        { tag, version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
+        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
         ctx,
       )) as Record<string, unknown>;
       return { ...r, previous: pkg.version };
@@ -2071,7 +2185,7 @@ export const OPERATIONS: Operation[] = [
         };
       }
       // a taste rule as a page: what it wants, why, the cases it must keep telling apart, and where it fires now
-      const cell = (v: unknown) => String(v).replace(/\|/g, '\\|');
+      const cell = (v: unknown) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
       const lines = [
         `# ${r.id}`,
         '',
@@ -4517,6 +4631,34 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'look',
+    idempotent: true,
+    fr: 'FR4',
+    description:
+      'See a composition, asset, reference video, component or judged example as one image: at t one frame; over a stretch (from/to, an element, or neither: the whole) a grid of frames, each with its time under it. The finished video: render.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        component: { type: 'string', description: 'Component tag' },
+        example: { type: 'string', description: 'Judged example id' },
+        t: S.time,
+        from: S.time,
+        to: S.time,
+        element: S.element,
+        grid: { enum: GRIDS, default: '2x2', description: 'Columns x rows' },
+        max_edge: { type: 'integer', minimum: 256, maximum: 2048, default: 1280, description: 'Longer side of the image, px' },
+        theme: S.theme,
+        lang: S.lang,
+      },
+    },
+    positional: ['composition', 't'],
+    image: true,
+    run: (ctx, i) => look(ctx, i),
+  },
+  {
     name: 'sheet',
     fr: 'FR4',
     description:
@@ -5474,6 +5616,23 @@ const LINT_AFTER = new Set([
   'set_motion',
   'stagger_layers',
 ]);
+
+/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
+ * shows the component whole. A failure is a warning: the package goes without a cover. */
+async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
+  try {
+    const pv = (await registry.run('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
+      frames: { file: string; theme: string }[];
+      errors: string[];
+    };
+    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
+    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
+    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
+  } catch (e) {
+    warnings.push(`packed without a preview: ${(e as Error).message}`);
+    return undefined;
+  }
+}
 
 export const registry = {
   operations: OPERATIONS,

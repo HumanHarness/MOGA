@@ -146,7 +146,7 @@ export const uiLangTag = () => langTag(uiLocale());
 effect(() => {
   if (uiLang() === null && uiLocale() === 'zh-Hant') setLocale('zh-Hant');
 });
-/** The colour scheme: one of the M3E kit's seed colours in one of its variants (`seed/variant`), all its tokens. */
+/** The colour scheme: one of M3 Expressive's seed colours in one of its variants (`seed/variant`), all its tokens. */
 export const DEFAULT_SCHEME = 'classic-blue/tonal-spot';
 export const scheme = signal<string>(DEFAULT_SCHEME);
 const applyScheme = (id: string) => {

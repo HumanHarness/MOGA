@@ -53,7 +53,7 @@ test('import_package copies it in, records it, and leaves the same content alone
   const cfg = JSON.parse(fs.readFileSync(path.join(to.project.dir, 'moga.json'), 'utf8'));
   assert.deepEqual(cfg.packages['score-tile'], { name: '@acme/score-tile', version: '1.0.0', hash: r.hash });
   assert.ok(cfg.name, 'the rest of moga.json is kept');
-  const [s] = await run(to, 'list_packages', {});
+  const s = (await run(to, 'list_packages', {})).find((x: any) => x.tag === 'score-tile');
   assert.equal(s.modified, false);
   const listed = (await run(to, 'list_components', {})).find((c: any) => c.tag === 'score-tile');
   assert.deepEqual(listed.package, { name: '@acme/score-tile', version: '1.0.0', modified: false });
@@ -131,7 +131,7 @@ test('import_package takes a web address', async () => {
   }
 });
 
-test('the timeline names the project component a component layer draws, and not a kit one', async () => {
+test('the timeline names the project component a component layer draws, and none for a tag the project lacks', async () => {
   writeSource(from.project.dir, 'Score');
   const doc = {
     version: 1,
@@ -143,7 +143,7 @@ test('the timeline names the project component a component layer draws, and not 
         end: 2,
         layers: [
           { id: 'tile', type: 'component', props: { tag: 'score-tile', x: 0, y: 0, w: 400, h: 200 } },
-          { id: 'chip', type: 'component', props: { tag: 'm3e-chip', x: 0, y: 300, w: 200, h: 60, attrs: { label: 'x' } } },
+          { id: 'chip', type: 'component', props: { tag: 'x-missing', x: 0, y: 300, w: 200, h: 60 } },
         ],
       },
     ],

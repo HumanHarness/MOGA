@@ -4,6 +4,7 @@
 // `moga serve --project <a copy of examples/components>` whose MOGA_HUB_URL is `pnpm hub:local --sign-in-as Vain`, which
 // confirms every sign-in code by itself. nsh test --target web test/publish.test.tsx
 import { expect, open, test } from 'nsh/test';
+import { pickFilter } from './place';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
 const out = (name: string) => `../out/studio-nsh/${name}.png`;
@@ -45,7 +46,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitUntil(() => !app.shows('id:publish-dialog'), { timeout: 30000 });
 
     // 在线 › 我的: what they published, with how often it was imported
-    await app.press('id:scope-online');
+    await pickFilter(app, 'scope-online');
     await app.waitFor('id:account-bar', { timeout: 10000 });
     await app.press('id:account-mine');
     await app.waitFor('id:online-stats-stat-tile', { timeout: 10000 });

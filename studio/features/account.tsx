@@ -169,7 +169,11 @@ function SignInDialog() {
 
 // ---- publishing a project component
 
-const publishing = signal<{ tag: string; title: string } | null>(null);
+/** What is being published: a component (tag) or a library folder as a bundle (folder). */
+const publishing = signal<{ tag?: string; folder?: string; title: string } | null>(null);
+type BundleItem = { kind: 'component' | 'skill' | 'rule'; name: string };
+/** A folder's bundle as it would be packed: what goes in and what is left out, with why. */
+const bundled = signal<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] } | null>(null);
 const pubName = signal('');
 const pubVersion = signal('1.0.0');
 const pubDescription = signal('');
@@ -187,6 +191,30 @@ export function startPublish(tag: string, title: string) {
   });
 }
 
+/** From a library folder's right-click menu: publish what it holds (components, skills, rules) as one bundle. */
+export function startPublishFolder(folder: string, title: string) {
+  requireSignIn(() => {
+    pubName.set(/^[a-z0-9][a-z0-9-]*$/.test(title) ? title : '');
+    pubVersion.set('1.0.0');
+    pubDescription.set('');
+    pubError.set('');
+    bundled.set(null);
+    publishing.set({ folder, title });
+    op<{ items: BundleItem[]; skipped: { kind: string; name: string; why: string }[] }>('folder_bundle', { folder }).then(bundled.set, (e) =>
+      pubError.set((e as Error).message),
+    );
+  });
+}
+
+/** "3 组件 · 2 技能 · 1 规则": what a bundle holds, counted by kind. */
+export function contentsLine(c: Record<string, number> | undefined): string {
+  return (['component', 'skill', 'rule'] as const)
+    .filter((k) => c?.[k])
+    .map((k) => tr(`account.count_${k}`, { n: c![k] }))
+    .join(' · ');
+}
+const countOf = (items: BundleItem[]) => items.reduce<Record<string, number>>((n, i) => ({ ...n, [i.kind]: (n[i.kind] ?? 0) + 1 }), {});
+
 async function publish() {
   const p = publishing();
   if (!p) return;
@@ -194,9 +222,9 @@ async function publish() {
   pubError.set('');
   try {
     const r = await op<{ name: string; version: string; already?: boolean }>('hub_publish', {
-      tag: p.tag,
+      ...(p.folder ? { folder: p.folder } : { tag: p.tag }),
       version: pubVersion().trim(),
-      name: pubName().trim() || p.tag,
+      ...(pubName().trim() || p.tag ? { name: pubName().trim() || p.tag } : {}),
       ...(pubDescription().trim() ? { description: pubDescription().trim() } : {}),
     });
     publishing.set(null);
@@ -229,8 +257,37 @@ function PublishDialog() {
           {tr('account.publish_as', { name: account()?.name ?? '' })}
         </Text>
       </View>
+      {publishing()?.folder ? (
+        <View class="gap-(--space-2) rounded-(--radius-lg) bg-surface-container-highest p-(--space-3)" testID="publish-bundle">
+          <View class="flex-row items-center gap-(--space-2)">
+            <Icon name="folder" size={16} tone="primary" />
+            <Text class="flex-1 text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+              {bundled() ? contentsLine(countOf(bundled()!.items)) || tr('account.bundle_empty') : tr('account.bundle_reading')}
+            </Text>
+          </View>
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+            {(bundled()?.items ?? []).map((i) => (i.kind === 'skill' ? '/' + i.name : i.name)).join(', ')}
+          </Text>
+          {bundled()?.skipped.length ? (
+            <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground" testID="publish-skipped">
+              {tr('account.bundle_skipped', {
+                items: bundled()!
+                  .skipped.map((x) => x.name)
+                  .join(', '),
+              })}
+            </Text>
+          ) : null}
+          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{tr('account.bundle_limits')}</Text>
+        </View>
+      ) : null}
       <Labeled label={tr('account.package_name')}>
-        <TextField value={pubName()} onChange={pubName.set} label={tr('account.package_name')} placeholder={publishing()?.tag} testID="publish-name" />
+        <TextField
+          value={pubName()}
+          onChange={pubName.set}
+          label={tr('account.package_name')}
+          placeholder={publishing()?.tag ?? 'my-kit'}
+          testID="publish-name"
+        />
       </Labeled>
       <Labeled label={tr('account.version')}>
         <TextField value={pubVersion()} onChange={pubVersion.set} label={tr('account.version')} placeholder="1.0.0" testID="publish-version" />
@@ -252,7 +309,7 @@ function PublishDialog() {
         <Button
           label={pubBusy() ? tr('account.publishing') : tr('account.publish')}
           icon="upload"
-          disabled={pubBusy() || !pubVersion().trim()}
+          disabled={pubBusy() || !pubVersion().trim() || (!!publishing()?.folder && (!pubName().trim() || !bundled()?.items.length))}
           onPress={() => void publish()}
           testID="publish-go"
         />
@@ -274,6 +331,9 @@ export type MyPackage = {
   listed?: boolean;
   local?: boolean;
   previews: Record<string, string>;
+  kind?: string;
+  contents?: Record<string, number>;
+  folder?: string;
 };
 
 const profName = signal('');
@@ -341,9 +401,9 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
     <ListRow
       index={props.index}
       count={props.count}
-      icon="component"
+      icon={c.kind === 'bundle' ? 'folder' : 'component'}
       badge={off ? { box: 'bg-surface-container-highest', ink: 'muted-foreground' } : undefined}
-      headline={c.title}
+      headline={c.kind === 'bundle' ? `${c.title} · ${contentsLine(c.contents)}` : c.title}
       supporting={`${c.name} · ${tr('account.stats', { version: c.version ?? '—', imports: c.imports, projects: c.projects ?? 0 })}`}
       dim={off}
       fill="highest"
@@ -354,7 +414,7 @@ function PackageRow(props: { c: MyPackage; index: number; count: number }) {
             {off ? <Chip label={tr('account.unlisted')} icon="eye-off" testID={`my-unlisted-${c.name}`} /> : null}
             {c.local ? null : (
               <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-                {tr('account.no_local', { tag: c.tag })}
+                {tr('account.no_local', { tag: c.kind === 'bundle' ? (c.folder ?? c.name) : c.tag })}
               </Text>
             )}
           </View>

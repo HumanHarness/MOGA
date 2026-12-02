@@ -21,7 +21,7 @@ import { Segmented } from '../ui/tabs';
 import { Popover } from 'nsh/base';
 import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
-import { startPublish } from './account';
+import { startPublish, startPublishFolder } from './account';
 
 const seek = (t: number) => {
   playing.set(false);
@@ -759,6 +759,9 @@ const menuOf = (r: Row) => (): MenuEntry[] => {
     : [r.name];
   return [{ label: comps.length > 1 ? tr('export.library_many', { n: comps.length }) : tr('export.library'), onSelect: () => openExport(comps) }];
 };
+const folderMenu = (f: { path: string; name: string }) => (): MenuEntry[] => [
+  { label: tr('account.publish_folder_menu'), onSelect: () => void startPublishFolder(f.path, f.name) },
+];
 const hasMenu = (r: Row) => (r.kind === 'composition' || r.kind === 'component') && !r.project;
 /** A row or card with its right-click menu, where it has one. */
 function WithMenu(props: { r: Row; children: JSX.Element }) {
@@ -1313,19 +1316,24 @@ export function AssetsPane() {
               </View>
             </View>
           ) : (
-            <Press
-              onPress={() => enter(f.path)}
-              {...dropProps(f.path)}
-              class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(f.path)}`}
-              accessibilityLabel={tr('library.open_folder', { name: f.name })}
-              testID={`folder-${f.path}`}
-            >
-              <Icon name="folder" size={20} tone="primary" />
-              <View class="flex-1">
-                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+            // a folder's right-click menu publishes it as a bundle: its components, skills and rules together
+            <RightMenu items={folderMenu(f)}>
+              <View onContextMenu={popMenu(folderMenu(f))}>
+                <Press
+                  onPress={() => enter(f.path)}
+                  {...dropProps(f.path)}
+                  class={`flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-3) py-(--space-2) ${dropFill(f.path)}`}
+                  accessibilityLabel={tr('library.open_folder', { name: f.name })}
+                  testID={`folder-${f.path}`}
+                >
+                  <Icon name="folder" size={20} tone="primary" />
+                  <View class="flex-1">
+                    <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">{f.name}</Text>
+                  </View>
+                  <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
+                </Press>
               </View>
-              <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{String(f.items)}</Text>
-            </Press>
+            </RightMenu>
           ),
         )}
         {/* marks keep their richer card (the clip plays in place); everything else is a row. The rows come in once

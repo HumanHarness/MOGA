@@ -1,0 +1,103 @@
+// Bundles (ops/bundles.ts): a library folder's components, skills and rules packed into one package and imported into
+// another project, each to its place and filed in the bundle's folder. No browser.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
+import { registry } from '../ops/registry.ts';
+import { createContext } from '../ops/context.ts';
+import { ownTasteRule, putTasteRule } from '../ops/taste.ts';
+import { tmpProject } from './helpers.ts';
+
+const from = createContext(tmpProject());
+const to = createContext(tmpProject());
+const run = (ctx: typeof from, name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+const SCHEMA = { title: 'Score', description: 'A number', properties: { value: { type: 'number', default: 0 } } };
+
+function writeKit(dir: string, label: string) {
+  const c = path.join(dir, 'components', 'score-tile');
+  fs.mkdirSync(c, { recursive: true });
+  fs.writeFileSync(path.join(c, 'component.js'), `export default class extends HTMLElement { renderAt(t, p) { this.textContent = '${label} ' + p.value; } }\n`);
+  fs.writeFileSync(path.join(c, 'schema.json'), JSON.stringify(SCHEMA));
+  fs.writeFileSync(path.join(c, 'badge.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+  fs.mkdirSync(path.join(dir, 'skills', 'score-kit'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'skills', 'score-kit', 'SKILL.md'),
+    `---\nname: score-kit\ndescription: Use the score tile (${label})\n---\nPut a score-tile on the card.\n`,
+  );
+  fs.mkdirSync(path.join(dir, 'lint'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'lint', 'score-size.ts'), `export default { description: 'scores are big', check() { return []; } };\n`);
+  putTasteRule(dir, { id: 'score-max', feature: 'text.size', min: 48, severity: 'warn', because: `${label}: scores read from afar` });
+}
+
+test('pack_folder bundles what the folder holds and says what it leaves out', async () => {
+  writeKit(from.project.dir, 'A');
+  await run(from, 'move_to_folder', {
+    folder: '记分/套件',
+    items: [
+      { kind: 'component', name: 'score-tile' },
+      { kind: 'skill', name: 'score-kit' },
+      { kind: 'rule', name: 'score-size' },
+      { kind: 'rule', name: 'score-max' },
+      { kind: 'skill', name: 'component' },
+    ],
+  });
+  await assert.rejects(run(from, 'pack_folder', { folder: '记分', version: '1.0.0', preview: false }), /give name/);
+  const r = await run(from, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false });
+  assert.equal(r.kind, 'bundle');
+  assert.equal(r.title, '记分');
+  assert.deepEqual(
+    r.items.map((i: any) => `${i.kind}:${i.name}`),
+    ['component:score-tile', 'rule:score-max', 'rule:score-size', 'skill:score-kit'],
+  );
+  assert.ok(r.files.includes('taste/score-max.json') && r.files.includes('lint/score-size.ts') && r.files.includes('components/score-tile/badge.png'));
+  assert.deepEqual(r.skipped, [{ kind: 'skill', name: 'component', why: "MOGA's own skill: every project has it" }]);
+  const again = await run(from, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false });
+  assert.equal(again.hash, r.hash);
+});
+
+test('a package holds no video or sound', async () => {
+  const c = path.join(from.project.dir, 'components', 'score-tile');
+  fs.writeFileSync(path.join(c, 'whoosh.mp3'), 'x');
+  await assert.rejects(run(from, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false }), /no video or sound/);
+  await assert.rejects(run(from, 'pack_component', { tag: 'score-tile', version: '1.0.0', preview: false }), /no video or sound/);
+  fs.rmSync(path.join(c, 'whoosh.mp3'));
+  // nor does one made by hand get in
+  const file = (await run(from, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false })).file;
+  const z = unzipSync(fs.readFileSync(file));
+  const m = JSON.parse(new TextDecoder().decode(z['moga-package.json']));
+  z['bundle/components/score-tile/clip.mp4'] = new Uint8Array([1]);
+  m.files['components/score-tile/clip.mp4'] = 'x';
+  z['moga-package.json'] = new TextEncoder().encode(JSON.stringify(m));
+  await assert.rejects(run(to, 'import_package', { data: Buffer.from(zipSync(z)).toString('base64') }), /hash|video/);
+});
+
+test('import_package puts each item in its place, files them, and updates only what came from it', async () => {
+  const file = (await run(from, 'pack_folder', { folder: '记分', version: '1.0.0', name: 'score-kit', preview: false })).file;
+  const r = await run(to, 'import_package', { path: file });
+  assert.equal(r.folder, '记分');
+  assert.equal(r.added.length, 4);
+  assert.ok(fs.existsSync(path.join(to.project.dir, 'components/score-tile/badge.png')));
+  assert.ok(fs.existsSync(path.join(to.project.dir, 'skills/score-kit/SKILL.md')));
+  assert.ok(fs.existsSync(path.join(to.project.dir, 'lint/score-size.ts')));
+  assert.equal(ownTasteRule(to.project.dir, 'score-max')?.because, 'A: scores read from afar');
+  const lib = await run(to, 'browse', { folder: '记分', deep: true });
+  const rows = (lib.items ?? lib).filter((x: any) => x.folder === '记分');
+  assert.ok(rows.some((x: any) => x.kind === 'skill' && x.name === 'score-kit'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(to.project.dir, 'moga.json'), 'utf8'));
+  assert.equal(cfg.bundles['score-kit'].version, '1.0.0');
+  assert.equal((await run(to, 'import_package', { path: file })).already.length, 4);
+
+  // a new version updates what was not changed here; something changed here stops it unless replace
+  writeKit(from.project.dir, 'B');
+  const v2 = (await run(from, 'pack_folder', { folder: '记分', version: '1.1.0', name: 'score-kit', preview: false })).file;
+  fs.appendFileSync(path.join(to.project.dir, 'skills/score-kit/SKILL.md'), 'Mine now.\n');
+  await assert.rejects(run(to, 'import_package', { path: v2 }), /skill:score-kit.*replace/);
+  assert.equal(ownTasteRule(to.project.dir, 'score-max')?.because, 'A: scores read from afar', 'nothing was written');
+  const up = await run(to, 'import_package', { path: v2, replace: true });
+  assert.deepEqual(up.replaced, ['skill:score-kit']);
+  assert.deepEqual(up.updated.sort(), ['component:score-tile', 'rule:score-max']);
+  assert.deepEqual(up.already, ['rule:score-size']);
+  assert.equal(ownTasteRule(to.project.dir, 'score-max')?.because, 'B: scores read from afar');
+});
