@@ -3,6 +3,8 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { compareVersions, type Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
@@ -10,8 +12,47 @@ import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 
+// WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
+const people: Record<string, { id: string; email: string; first_name: string; last_name: string; profile_picture_url: string }> = {
+  'code-ana': { id: 'user_ana', email: 'ana@example.com', first_name: 'Ana', last_name: 'Lima', profile_picture_url: 'https://example.com/ana.png' },
+  'code-bo': { id: 'user_bo', email: 'bo@example.com', first_name: 'Bo', last_name: '', profile_picture_url: '' },
+};
+const asked = new Map<string, number>();
+let nextCode = 'code-ana';
+const fakeWorkos = http.createServer(async (req, res) => {
+  let body = '';
+  for await (const c of req) body += c;
+  const b = JSON.parse(body || '{}');
+  res.setHeader('content-type', 'application/json');
+  if (b.client_id !== 'client_test') return res.writeHead(400).end(JSON.stringify({ error: 'invalid_client' }));
+  if (req.url === '/user_management/authorize/device')
+    return res.end(
+      JSON.stringify({
+        device_code: nextCode,
+        user_code: 'ABCD-EFGH',
+        verification_uri: 'https://auth.example/activate',
+        verification_uri_complete: 'https://auth.example/activate?code=ABCD-EFGH',
+        interval: 0,
+        expires_in: 60,
+      }),
+    );
+  const n = (asked.get(b.device_code) ?? 0) + 1;
+  asked.set(b.device_code, n);
+  if (n < 2) return res.writeHead(400).end(JSON.stringify({ error: 'authorization_pending' }));
+  res.end(JSON.stringify({ user: people[b.device_code], access_token: 'x', refresh_token: 'y' }));
+});
+await new Promise<void>((r) => fakeWorkos.listen(0, '127.0.0.1', r));
+after(() => fakeWorkos.close());
+process.env.MOGA_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-home-'));
+
 const bucket = r2();
-const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
+const env: Env = {
+  DB: d1(),
+  BLOBS: bucket,
+  HUB_ADMIN_TOKEN: 'secret',
+  WORKOS_CLIENT_ID: 'client_test',
+  WORKOS_API: `http://127.0.0.1:${(fakeWorkos.address() as { port: number }).port}`,
+};
 const { server, pending, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
 process.env.MOGA_HUB_TOKEN = 'secret';
@@ -98,5 +139,62 @@ test('being offline is a plain error, not a crash', async () => {
     await assert.rejects(run(user, 'hub_search', {}), /unreachable \(offline\?\)/);
   } finally {
     process.env.MOGA_HUB_URL = base;
+  }
+});
+
+/** Signs in as whoever's code comes next, the way the Studio does: start, then ask until confirmed. */
+async function signInAs(code: string) {
+  nextCode = code;
+  const s = await run(user, 'hub_sign_in');
+  assert.equal(s.user_code, 'ABCD-EFGH');
+  assert.deepEqual(await run(user, 'hub_sign_in_check', { device_code: s.device_code }), { pending: true });
+  return (await run(user, 'hub_sign_in_check', { device_code: s.device_code })).user;
+}
+
+test('people sign in to publish; a name is theirs; the card shows who made it and how many projects took it', async () => {
+  delete process.env.MOGA_HUB_TOKEN;
+  try {
+    assert.deepEqual(await run(user, 'hub_me'), { user: null });
+    writeTile(author.project.dir, 'Ana');
+    await assert.rejects(run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'ana-price', preview: false }), /sign in first/);
+
+    const ana = await signInAs('code-ana');
+    assert.equal(ana.name, 'Ana Lima', 'the name the sign-in brought');
+    assert.equal((await run(user, 'hub_me')).user.id, 'user_ana');
+    await assert.rejects(run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: '@moga/ana', preview: false }), /MOGA's own/);
+    await run(author, 'hub_publish', { tag: 'price-tag', version: '1.0.0', name: 'ana-price', preview: false });
+    await run(user, 'hub_profile', { name: 'Ana L.' });
+    let card = (await run(user, 'hub_info', { name: 'ana-price' })) as { publisher: { name: string; avatar: string } };
+    assert.deepEqual(card.publisher, { name: 'Ana L.', avatar: 'https://example.com/ana.png' });
+
+    // a picture of their own replaces the one from the sign-in
+    const png = path.join(author.project.dir, 'me.png');
+    fs.writeFileSync(png, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+    await run(author, 'hub_profile', { avatar: 'me.png' });
+    card = await run(user, 'hub_info', { name: 'ana-price' });
+    assert.match(card.publisher.avatar, /\/v1\/avatars\/user_ana\?v=/);
+    assert.equal((await fetch(card.publisher.avatar)).headers.get('content-type'), 'image/png');
+
+    // two projects import it, one of them twice: three imports, two projects
+    const other = createContext(tmpProject());
+    await run(user, 'hub_import', { name: 'ana-price', as: 'ana-tag' });
+    await run(other, 'hub_import', { name: 'ana-price' });
+    await run(other, 'hub_import', { name: 'ana-price', replace: true, as: 'price-tag-2' });
+    await Promise.all(pending);
+    const [mine] = (await run(user, 'hub_mine')).packages;
+    assert.equal(mine.name, 'ana-price');
+    assert.equal(mine.imports, 3);
+    assert.equal(mine.projects, 2);
+
+    // someone else can neither publish under that name nor take it down
+    await run(user, 'hub_sign_out');
+    assert.deepEqual(await run(user, 'hub_me'), { user: null });
+    await signInAs('code-bo');
+    await assert.rejects(run(author, 'hub_publish', { tag: 'price-tag', version: '2.0.0', name: 'ana-price', preview: false }), /belongs to someone else/);
+    await assert.rejects(run(user, 'hub_yank', { name: 'ana-price@1.0.0', reason: 'mine now' }), /belongs to someone else/);
+    assert.deepEqual((await run(user, 'hub_mine')).packages, []);
+    await run(user, 'hub_sign_out');
+  } finally {
+    process.env.MOGA_HUB_TOKEN = 'secret';
   }
 });

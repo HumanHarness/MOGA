@@ -1,13 +1,42 @@
 // The online library from a project (FR1.2): search MOGA Hub, look at a package, import one, see what has newer
 // versions, and publish. Everything here is optional: renders, previews and the local library never call it, and an
 // imported package is the project's own copy (packages.ts), so being offline only hides the online section.
-// The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing takes MOGA_HUB_TOKEN until
-// publishers sign in.
+// The Hub is hub.trymoga.app, or MOGA_HUB_URL (a local copy while testing). Publishing needs an account: signing in
+// (WorkOS's device flow: a code confirmed in the browser with Google or GitHub) leaves a session token in the MOGA
+// home (hub.json), sent with every call; MOGA_HUB_TOKEN, when set, is used instead (MOGA's own publishing).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Project } from './project.ts';
+import { home } from './projects.ts';
 import { importPackage, records, packageStatus, type ImportResult } from './packages.ts';
 
 const env = () => (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 export const hubUrl = () => (env().MOGA_HUB_URL ?? 'https://hub.trymoga.app').replace(/\/$/, '');
+
+type Session = { hub: string; token: string; user: HubUser };
+export type HubUser = { id: string; name: string; email?: string; avatar?: string };
+
+const sessionFile = () => path.join(home(), 'hub.json');
+/** The session signed in on this computer, for the Hub in use. */
+export function session(): Session | null {
+  try {
+    const s = JSON.parse(fs.readFileSync(sessionFile(), 'utf8')) as Session;
+    return s.hub === hubUrl() && s.token ? s : null;
+  } catch {
+    return null;
+  }
+}
+function saveSession(s: Session | null) {
+  fs.mkdirSync(home(), { recursive: true });
+  if (s) fs.writeFileSync(sessionFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+  else fs.rmSync(sessionFile(), { force: true });
+}
+const token = () => env().MOGA_HUB_TOKEN || session()?.token;
+const authed = (): Record<string, string> => {
+  const t = token();
+  return t ? { authorization: `Bearer ${t}` } : {};
+};
 
 export type HubCard = {
   name: string;
@@ -20,6 +49,9 @@ export type HubCard = {
   hash: string;
   size: number;
   imports: number;
+  /** how many projects imported it */
+  projects?: number;
+  publisher?: { name: string; avatar?: string };
   updated: string;
   /** light and dark covers (the settled last frame), when the package has them */
   previews: Record<string, string>;
@@ -44,10 +76,10 @@ async function call<T>(p: string, init?: RequestInit): Promise<T> {
   if (!res.ok) throw new Error((body as { error?: string })?.error ?? `the online library answered ${res.status}`);
   return body as T;
 }
-const bytesOf = async (url: string): Promise<Uint8Array> => {
+const bytesOf = async (url: string, headers: Record<string, string> = {}): Promise<Uint8Array> => {
   let res: Response;
   try {
-    res = await fetch(url, { headers: { 'user-agent': 'moga' } });
+    res = await fetch(url, { headers: { 'user-agent': 'moga', ...headers } });
   } catch (e) {
     throw new Error(`the online library is unreachable (offline?): ${(e as Error).message}`);
   }
@@ -87,7 +119,13 @@ export async function importFromHub(p: Project, ref: string, o: { as?: string; r
   if (!v) throw new Error(version ? `${name} has no version ${version}` : `${name} has no listed version`);
   if (v.state !== 'listed') throw new Error(`${name}@${v.version} was taken down${v.reason ? `: ${v.reason}` : ''}`);
   const url = `${hubUrl()}/v1/blobs/${v.hash}`;
-  const bytes = await bytesOf(url);
+  // an opaque id for this project, so the Hub can count projects without learning anything about them
+  const project = crypto
+    .createHash('sha256')
+    .update(`moga-project:${path.resolve(p.dir)}`)
+    .digest('base64url')
+    .slice(0, 22);
+  const bytes = await bytesOf(url, { 'x-moga-project': project });
   return importPackage(p, bytes, { ...o, url });
 }
 
@@ -114,25 +152,88 @@ export async function outdated(p: Project): Promise<Outdated[]> {
 }
 
 /** Sends a packed package to the Hub; it is listed at once. */
-export async function publish(
-  bytes: Uint8Array,
-  token = env().MOGA_HUB_TOKEN,
-): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
-  if (!token) throw new Error('publishing needs a token: set MOGA_HUB_TOKEN');
+export async function publish(bytes: Uint8Array): Promise<{ name: string; version: string; hash: string; latest?: string; already?: boolean }> {
+  if (!token()) throw new Error('publishing needs an account: sign in first (hub_sign_in)');
   return call('/v1/packages', {
     method: 'POST',
     body: bytes as unknown as BodyInit,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/zip' },
+    headers: { ...authed(), 'content-type': 'application/zip' },
   });
 }
 
-export async function yank(ref: string, reason: string, token = env().MOGA_HUB_TOKEN) {
-  if (!token) throw new Error('taking a version down needs a token: set MOGA_HUB_TOKEN');
+export async function yank(ref: string, reason: string) {
+  if (!token()) throw new Error('taking a version down needs an account: sign in first (hub_sign_in)');
   const { name, version } = parseRef(ref);
   if (!version) throw new Error('name the version: <name>@<version>');
   return call(`/v1/packages/${enc(name)}/${version}/yank`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { ...authed(), 'content-type': 'application/json' },
   });
 }
+
+export type SignIn = {
+  device_code: string;
+  user_code: string;
+  verification_uri: string;
+  verification_uri_complete: string;
+  interval: number;
+  expires_in: number;
+};
+
+/** Starts signing in: a code for the person to confirm at verification_uri_complete (Google or GitHub). */
+export const signIn = () => call<SignIn>('/v1/auth/device', { method: 'POST' });
+
+/** Asks once whether the code was confirmed; when it was, keeps the session on this computer. */
+export async function signInCheck(deviceCode: string): Promise<{ pending: true; slow?: boolean } | { user: HubUser }> {
+  const r = await call<{ pending?: boolean; slow?: boolean; token?: string; user?: HubUser }>('/v1/auth/token', {
+    method: 'POST',
+    body: JSON.stringify({ device_code: deviceCode }),
+    headers: { 'content-type': 'application/json' },
+  });
+  if (r.pending || !r.token || !r.user) return { pending: true, ...(r.slow ? { slow: true } : {}) };
+  saveSession({ hub: hubUrl(), token: r.token, user: r.user });
+  return { user: r.user };
+}
+
+/** Ends the session here (and on the Hub, when it answers). */
+export async function signOut(): Promise<{ signedOut: boolean }> {
+  const s = session();
+  if (!s) return { signedOut: false };
+  await call('/v1/auth/logout', { method: 'POST', headers: authed() }).catch(() => undefined);
+  saveSession(null);
+  return { signedOut: true };
+}
+
+/** Who is signed in here (asked of the Hub, so a name changed elsewhere shows), or null. */
+export async function me(): Promise<HubUser | null> {
+  const s = session();
+  if (!s) return null;
+  try {
+    const user = await call<HubUser>('/v1/me', { headers: authed() });
+    saveSession({ ...s, user });
+    return user;
+  } catch (e) {
+    if (/not signed in/.test((e as Error).message)) {
+      saveSession(null);
+      return null;
+    }
+    return s.user;
+  }
+}
+
+/** Changes the name shown on their packages and/or the picture (PNG or JPEG bytes; null goes back to none). */
+export async function setProfile(o: { name?: string; avatar?: Uint8Array | null }): Promise<HubUser> {
+  const s = session();
+  if (!s) throw new Error('sign in first (hub_sign_in)');
+  const user = await call<HubUser>('/v1/me', {
+    method: 'POST',
+    body: JSON.stringify({ name: o.name, avatar: o.avatar === undefined ? undefined : o.avatar && Buffer.from(o.avatar).toString('base64') }),
+    headers: { ...authed(), 'content-type': 'application/json' },
+  });
+  saveSession({ ...s, user });
+  return user;
+}
+
+/** What the signed-in person published, with imports and the projects that imported each. */
+export const myPackages = () => call<{ packages: HubCard[] }>('/v1/me/packages', { headers: authed() });

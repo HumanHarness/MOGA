@@ -15,6 +15,8 @@ import ruler from '../icons/ruler.svg';
 import arrowUp from '../icons/arrow-up.svg';
 import bot from '../icons/bot.svg';
 import user from '../icons/user.svg';
+import logIn from '../icons/log-in.svg';
+import upload from '../icons/upload.svg';
 import users from '../icons/users.svg';
 import bookmark from '../icons/bookmark.svg';
 import undo2 from '../icons/undo-2.svg';
@@ -116,6 +118,8 @@ export const ICONS = {
   'arrow-up': arrowUp,
   bot: bot,
   user: user,
+  'log-in': logIn,
+  upload: upload,
   users: users,
   bookmark: bookmark,
   'undo-2': undo2,

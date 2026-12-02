@@ -937,7 +937,7 @@ export const OPERATIONS: Operation[] = [
     name: 'hub_publish',
     fr: 'FR1',
     description:
-      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import. A version once published never changes: publish a new version instead. Needs MOGA_HUB_TOKEN for now.',
+      'Publish a project component to MOGA Hub: packs it (pack_component: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
     input: {
       type: 'object',
       required: ['tag', 'version'],
@@ -962,10 +962,90 @@ export const OPERATIONS: Operation[] = [
     name: 'hub_yank',
     fr: 'FR1',
     description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Needs MOGA_HUB_TOKEN.',
+      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Only its publisher can (hub_sign_in).',
     input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
     positional: ['name', 'reason'],
     run: (_ctx, i) => hub.yank(i.name, i.reason),
+  },
+  {
+    name: 'hub_sign_in',
+    fr: 'FR1',
+    description:
+      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
+    input: {
+      type: 'object',
+      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
+    },
+    run: async (_ctx, i) => {
+      const s = await hub.signIn();
+      if (!i.wait) return s;
+      process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
+      let every = (s.interval || 5) * 1000;
+      const until = Date.now() + (s.expires_in || 300) * 1000;
+      while (Date.now() < until) {
+        await new Promise((r) => setTimeout(r, every));
+        const r = await hub.signInCheck(s.device_code);
+        if ('user' in r) return r;
+        if (r.slow) every += 5000;
+      }
+      throw new Error('the code expired before it was confirmed; sign in again');
+    },
+  },
+  {
+    name: 'hub_sign_in_check',
+    fr: 'FR1',
+    description:
+      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
+    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
+    positional: ['device_code'],
+    run: (_ctx, i) => hub.signInCheck(i.device_code),
+  },
+  {
+    name: 'hub_sign_out',
+    fr: 'FR1',
+    description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
+    input: { type: 'object', properties: {} },
+    run: () => hub.signOut(),
+  },
+  {
+    name: 'hub_me',
+    fr: 'FR1',
+    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
+    input: { type: 'object', properties: {} },
+    run: async () => ({ user: await hub.me() }),
+  },
+  {
+    name: 'hub_profile',
+    fr: 'FR1',
+    description:
+      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
+    input: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        avatar: { type: 'string', description: 'A picture file, or "" for none' },
+        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
+      },
+    },
+    run: (ctx, i) =>
+      hub.setProfile({
+        name: i.name,
+        avatar: i.avatar_data
+          ? new Uint8Array(Buffer.from(i.avatar_data, 'base64'))
+          : i.avatar === undefined
+            ? undefined
+            : i.avatar === ''
+              ? null
+              : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
+      }),
+  },
+  {
+    name: 'hub_mine',
+    fr: 'FR1',
+    description:
+      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
+    input: { type: 'object', properties: {} },
+    run: () => hub.myPackages(),
   },
   {
     name: 'taste',
@@ -3000,6 +3080,20 @@ export const OPERATIONS: Operation[] = [
           good: a.good.length,
           bad: a.bad.length,
         });
+      // the project's own components (components/<tag>/): 素材 that move, which can be published to MOGA Hub
+      const pkgs = packages.records(ctx.project);
+      for (const [tag, c] of Object.entries(ctx.project.components()))
+        if (c['x-moga-source'] === 'project')
+          rows.push({
+            kind: 'component',
+            name: tag,
+            title: c.title || tag,
+            detail: `素材 · 组件${c.description ? ' · ' + c.description : ''}`,
+            media: 'motion',
+            folder: folderOf('component', tag),
+            tags: [],
+            ...(pkgs[tag] ? { from: { project: 'hub', name: pkgs[tag].name, version: pkgs[tag].version } } : {}),
+          });
       for (const r of (await registry.run('list_references', {}, ctx)) as { path: string; name: string; duration: number; good: string[]; bad: string[] }[])
         rows.push({
           kind: 'reference',
