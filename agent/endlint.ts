@@ -10,7 +10,7 @@ export const EDITS = /^(set_|patch_|put_composition|add_|new_composition|move_|s
 export const LINT_ROUNDS = 2;
 /** What a turn changed since its last lint: composition → the layers its edits named (null: any). */
 export type Touched = Map<string, Set<string> | null>;
-type Issue = { rule: string; severity: string; layer?: string; scene?: string; message?: string; fix?: string };
+type Issue = { rule: string; severity: string; layer?: string; message?: string; fix?: string };
 
 /** The layers a call names (one, or a batch's), or null when it may touch any. */
 function layersOf(input: unknown): string[] | null {
@@ -45,9 +45,7 @@ export async function lintReport(call: (name: string, input: unknown) => Promise
     if (!errors.length) continue;
     out.push(
       `<lint composition="${composition}" errors="${errors.length}">`,
-      ...errors
-        .slice(0, 8)
-        .map((x) => `- ${x.rule}${x.layer ? ` on ${x.scene ? x.scene + '/' : ''}${x.layer}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
+      ...errors.slice(0, 8).map((x) => `- ${x.rule}${x.layer ? ` on ${x.layer}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
       '</lint>',
     );
   }

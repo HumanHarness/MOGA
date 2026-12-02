@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler } from '../server/http.ts';
@@ -227,7 +228,7 @@ test('a video on disk is used where it is: linked, not copied, played from there
   assert.deepEqual(await run('missing_references', {}), [{ path: src, name: 'podcast.mp4', compositions: ['cut'] }]);
   assert.equal((await run('relink_reference', { from: src, to: moved })).path, moved);
   assert.deepEqual(await run('missing_references', {}), []);
-  assert.equal(ctx.project.get('compositions', 'cut').scenes![0].layers![0].props!.src, moved);
+  assert.equal(MG.docLayers(ctx.project.get('compositions', 'cut'))[0].layer.props!.src, moved);
   // copy=true still copies a video into the project
   assert.equal((await run('import_file', { path: moved, copy: true })).path, 'media/moved.mp4');
 });

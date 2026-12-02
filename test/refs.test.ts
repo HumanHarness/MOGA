@@ -20,12 +20,8 @@ after(() => {
 const head = async () => (await run('history', { limit: 1 }))[0].id as string;
 
 test('search finds rules, feedback and changes in brief, each a ref that lookup opens in full', async () => {
-  const note = await run('add_note', { composition: 'teaser', t: 0.5, scene: 'endcard', layer: 'logo', text: '标志和标语挤在一起了，'.repeat(12) });
-  await run(
-    'set_props',
-    { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 180 }, feedback: [note.id], message: '标志缩小，让开标语' },
-    agent,
-  );
+  const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: '标志和标语挤在一起了，'.repeat(12) });
+  await run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 180 }, feedback: [note.id], message: '标志缩小，让开标语' }, agent);
 
   const rules = await run('search', { q: 'collision', kind: 'rule' });
   assert.equal(rules[0].ref, 'rule:layout/collision');
@@ -55,7 +51,7 @@ test('search finds rules, feedback and changes in brief, each a ref that lookup 
   assert.deepEqual(opened[2].detail.feedback, [`feedback:${note.id}`]);
   assert.deepEqual(
     opened[2].detail.fields.map((f: { path: string; after: unknown }) => [f.path, f.after]),
-    [['/scenes/endcard/layers/logo/props/fontSize', 180]],
+    [['/elements/endcard/elements/logo/props/fontSize', 180]],
   );
   await assert.rejects(run('lookup', { ref: 'rule:nope/nothing' }), /no rule/);
   await assert.rejects(run('lookup', { ref: 'nope:x' }), /not a ref/);
@@ -81,7 +77,6 @@ test('a change names what it was based on; changes shows each ref in brief with 
     'set_props',
     {
       composition: 'teaser',
-      scene: 'endcard',
       layer: 'logo',
       props: { fontSize: 170 },
       message: '按碰撞规则让开标语',
@@ -107,17 +102,17 @@ test('a change names what it was based on; changes shows each ref in brief with 
 
   // a made-up ref links the change to nothing: refused, and nothing changes
   await assert.rejects(
-    run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 1 }, basis: ['rule:made/up'] }, agent),
+    run('set_props', { composition: 'teaser', layer: 'logo', props: { fontSize: 1 }, basis: ['rule:made/up'] }, agent),
     /nothing at ref "rule:made\/up"/,
   );
   assert.equal(await head(), to);
 });
 
 test('the feedback a change answers is not repeated in its basis', async () => {
-  const note = await run('add_note', { composition: 'teaser', t: 0.5, scene: 'endcard', layer: 'logo', text: '标志再大一点' });
+  const note = await run('add_note', { composition: 'teaser', t: 0.5, layer: 'logo', text: '标志再大一点' });
   await run(
     'set_props',
-    { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 200 }, feedback: [note.id], basis: [`feedback:${note.id}`, 'taste'] },
+    { composition: 'teaser', layer: 'logo', props: { fontSize: 200 }, feedback: [note.id], basis: [`feedback:${note.id}`, 'taste'] },
     agent,
   );
   assert.deepEqual((await run('lookup', { ref: `commit:${await head()}` })).detail.basis, ['taste']);

@@ -3,18 +3,31 @@
 // by element; one step, or one element of it, can be taken back alone while everything after it stays (a person who
 // kept four steps and dislikes one takes back that one), and any version can be restored, or undone back to just before
 // it. Taking back and restoring are changes of their own, so they can be undone too. A snapshot names the version.
-import { computed, Scroll, Text, View } from 'nsh';
+import { computed, Text, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
 import { op, type Commit } from '../api';
 import { activeTab, asset, composition, loadVersions, restoreTo, versions } from '../store';
 import { openSide } from '../panels';
-import { badgeOf, batches, changes, focused, KIND_ICON, loadChanges, openCompare, rollback, sourceOf, unitName, unitState } from './review';
-import { cornersOf, ListCard } from '../ui/list';
+import {
+  badgeOf,
+  batches,
+  changes,
+  ConfidenceChip,
+  focused,
+  KIND_ICON,
+  loadChanges,
+  openCompare,
+  rollback,
+  sourceOf,
+  unitName,
+  unitState,
+  Verdict,
+} from './review';
+import { cornersOf } from '../ui/list';
 import { chipText } from './compare';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
@@ -83,6 +96,11 @@ export function fieldName(path: string) {
 }
 
 const onlyHere = scoped(true);
+/** What the 反馈与历史 panel lists: everything, what waits for a look, the feedback threads, or the changes alone. */
+export type HistoryFilter = 'all' | 'waiting' | 'feedback' | 'changes';
+export const historyFilter = scoped<HistoryFilter>('all');
+/** The step feedback is being written on (from its 写反馈): the panel's box below says so, and sends it to the agent. */
+export const writingOn = scoped<{ id: string; title: string } | null>(null);
 const open = scoped<string | null>(null);
 /** Opens the history on one change (from a note's thread). */
 export function showVersion(id: string) {
@@ -97,11 +115,12 @@ export const historyHere = () => onlyHere();
 /** The panel's guide is done: the list it showed and the name it typed go back. */
 export function resetHistory(here: boolean) {
   onlyHere.set(here);
+  historyFilter.set('all');
   naming.set(false);
   snapName.set('');
 }
 const openFile = scopedComputed(() => (composition() ? `compositions/${composition()}.json` : asset() ? `assets/${asset()}.json` : null));
-const shown = scopedComputed(() => {
+export const shown = scopedComputed(() => {
   const h = openFile();
   return onlyHere() && h ? versions().filter((c) => c.op === 'start' || c.changes.some((x) => x.path === h)) : versions();
 });
@@ -109,6 +128,19 @@ const shown = scopedComputed(() => {
 /** The row the pointer is over: it shows its quiet action (take back this step, or this element), as the timeline's blocks do. */
 const hovered = scoped<string | null>(null);
 const leave = (key: string) => hovered() === key && hovered.set(null);
+/** A step one of whose elements no one has decided on yet: an agent's, in a batch with something still waiting. */
+export function waitsFor(c: Commit) {
+  const b = batches().find((x) => x.pending.length && x.commits.includes(c.id));
+  if (!b || !c.parent) return false;
+  const own = changes()[`${c.parent}..${c.id}`];
+  if (!own) {
+    void loadChanges(c.parent, c.id);
+    return true;
+  }
+  return own.units.some((u) => b.pending.some((p) => p.id === u.id));
+}
+/** An element no one has decided on yet and still as the agent left it. */
+const waiting = (u: { decision?: string; now: string }) => !u.decision && u.now === 'after';
 /** Takes back what a step did, all of it or some elements, keeping everything after it. */
 const takeBack = (c: Commit, units = changes()[`${c.parent}..${c.id}`]?.units ?? []) => (units.length ? rollback(c.parent!, c.id, units) : Promise.resolve());
 
@@ -142,11 +174,19 @@ function Detail(props: { c: Commit }) {
                 <Text class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">{chipText(u)}</Text>
                 {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
               </Press>
-              <View class="w-10 items-center">
-                <If when={hovered() === k && u.decision !== 'rolled_back'}>
-                  <IconButton icon="undo-2" label={tr('history.undo_unit')} size="sm" onPress={() => void takeBack(c, [u])} testID={`undo-unit-${u.id}`} />
-                </If>
-              </View>
+              {/* waiting for a look: keep it or not, here; looked at: take it back alone */}
+              <If
+                when={waiting(u)}
+                else={
+                  <View class="w-10 items-center">
+                    <If when={hovered() === k && u.decision !== 'rolled_back'}>
+                      <IconButton icon="undo-2" label={tr('history.undo_unit')} size="sm" onPress={() => void takeBack(c, [u])} testID={`undo-unit-${u.id}`} />
+                    </If>
+                  </View>
+                }
+              >
+                <Verdict from={c.parent!} to={c.id} u={u} title={title} />
+              </If>
             </View>
           );
         })}
@@ -163,6 +203,16 @@ function Detail(props: { c: Commit }) {
           />
           <Button label={tr('history.undo_step')} icon="undo-2" variant="tonal" size="sm" onPress={() => void takeBack(c)} testID="version-undo-step" />
         </If>
+        <If when={c.op !== 'start'}>
+          <Button
+            label={tr('history.write_feedback')}
+            icon="message-square-plus"
+            variant="tonal"
+            size="sm"
+            onPress={() => writingOn.set({ id: c.id, title })}
+            testID="version-feedback"
+          />
+        </If>
         <Button label={tr('history.restore')} icon="rotate-ccw-clock" variant="text" size="sm" onPress={() => void restoreTo(c.id)} testID="version-restore" />
         <If when={c.parent}>
           <Button label={tr('history.before')} icon="clock" variant="text" size="sm" onPress={() => void restoreTo(c.id, true)} testID="version-before" />
@@ -173,11 +223,11 @@ function Detail(props: { c: Commit }) {
 }
 
 /** One step, a row of its run's list card: the badge says who, the title what, then who · when and the files. */
-function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
+export function Row(props: { c: Commit; latest: boolean; index: number; count: number }) {
   const c = props.c;
   const opened = () => open() === c.id;
   // an agent's step in a batch no one has looked at yet
-  const waiting = () => batches().some((b) => b.pending.length && b.commits.includes(c.id));
+  const waits = () => waitsFor(c);
   const undoable = !!c.parent && c.op !== 'start';
   return (
     <View
@@ -212,9 +262,10 @@ function Row(props: { c: Commit; latest: boolean; index: number; count: number }
                 {[who(c), when(c.at), props.latest ? tr('history.now') : ''].filter(Boolean).join(' · ')}
               </Text>
             </View>
-            <If when={waiting() || (c.changes.length && c.op !== 'start')}>
+            <If when={waits() || c.confidence || (c.changes.length && c.op !== 'start')}>
               <View class="flex-row flex-wrap gap-(--space-1)">
-                {waiting() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
+                {waits() ? <Chip label={tr('history.waiting')} icon="eye" tone="primary" size="sm" /> : null}
+                <ConfidenceChip c={c.confidence} />
                 {c.op !== 'start' ? c.changes.slice(0, 3).map((x) => <Chip size="sm" label={fileName(x.path)} icon={FILE_ICON(x.path)} />) : null}
                 {c.op !== 'start' && c.changes.length > 3 ? <Chip size="sm" label={`+${c.changes.length - 3}`} /> : null}
               </View>
@@ -246,7 +297,7 @@ function Row(props: { c: Commit; latest: boolean; index: number; count: number }
 }
 
 /** Steps in runs: an agent's batch (or one conversation turn) is one card, anything else a card of its own. */
-function runsOf(cs: Commit[]) {
+export function runsOf(cs: Commit[]) {
   const keyOf = (c: Commit) => batches().find((b) => b.commits.includes(c.id))?.from ?? (c.author.by ? JSON.stringify(c.author.by) : c.id);
   const runs: Commit[][] = [];
   let last = '';
@@ -259,8 +310,8 @@ function runsOf(cs: Commit[]) {
   return runs;
 }
 
-export function HistoryPane() {
-  void loadVersions();
+/** Which steps show (this tab's or the whole project's) and naming the version now: the panel's tools for its history. */
+export function HistoryTools() {
   const snap = async () => {
     const n = snapName().trim();
     if (!n) return;
@@ -273,15 +324,15 @@ export function HistoryPane() {
     });
   };
   return (
-    <View class="flex-1 gap-(--space-2)">
-      <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
+    <View class="gap-(--space-2)">
+      <View class="flex-row items-center gap-(--space-2)">
         <Chip label={tr('history.this_tab')} icon="app-window" selected={onlyHere()} onPress={() => onlyHere.set(true)} testID="history-here" />
         <Chip label={tr('history.whole_project')} icon="layers" selected={!onlyHere()} onPress={() => onlyHere.set(false)} testID="history-all" />
         <View class="flex-1" />
         <IconButton icon="bookmark" label={tr('history.snapshot')} size="sm" onPress={() => naming.set(!naming())} testID="snapshot" />
       </View>
       <If when={naming()}>
-        <View class="flex-row items-center gap-(--space-2) px-(--space-4)">
+        <View class="flex-row items-center gap-(--space-2)">
           <View class="flex-1">
             <TextField
               value={snapName()}
@@ -296,18 +347,6 @@ export function HistoryPane() {
           <Button label={tr('history.save')} size="sm" onPress={() => void snap()} testID="snapshot-save" />
         </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-3) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
-        {runsOf(shown()).map((run) => (
-          <ListCard>
-            {run.map((c, i) => (
-              <Row c={c} latest={c.id === versions()[0]?.id} index={i} count={run.length} />
-            ))}
-          </ListCard>
-        ))}
-        <If when={!shown().length}>
-          <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
-        </If>
-      </Scroll>
     </View>
   );
 }

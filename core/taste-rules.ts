@@ -9,10 +9,10 @@
 //   distill()   bad cases against good cases, feature by feature: a feature on which every bad case lies beyond every
 //               good one becomes a proposed rule (a max or min halfway between, or the bad names to avoid), with the
 //               cases it came from, so it can be checked against them for as long as it lives.
-import { resolve } from './core.ts';
+import { resolve, groupOf, layerOf, groupAtTime, prevGroup, nextGroup, inGroupTime } from './core.ts';
 import { layerDesign, sceneDesign } from './design-features.ts';
 import { layerMoves, unitTail } from './lint.ts';
-import type { Compiled, CompiledLayer, CompiledScene, Issue, Note, TasteRule } from './types.ts';
+import type { Compiled, CompiledLayer, CompiledGroup, Issue, Note, TasteRule } from './types.ts';
 
 export type Value = number | string;
 export type Features = Record<string, Value>;
@@ -20,20 +20,22 @@ export type Features = Record<string, Value>;
 const round = (v: number, d = 3) => +v.toFixed(d);
 
 /** Scene-level features: what kind of cut brings the scene in, how long it lasts, how much is in it. */
-export function sceneFeatures(c: Compiled, s: CompiledScene): Features {
+export function sceneFeatures(c: Compiled, s: CompiledGroup): Features {
   return {
-    'scene.in': s.index > 0 ? s.transition?.type || 'cut' : 'start',
+    'scene.in': prevGroup(c, s) ? s.transition?.type || 'cut' : 'start',
     ...(s.transition?.dur !== undefined ? { 'scene.inDur': round(s.transition.dur) } : {}),
     'scene.length': round(s.end - s.start),
     'scene.layers': s.layers.length,
-    ...(c.scenes[s.index + 1]?.transition ? { 'scene.out': c.scenes[s.index + 1].transition!.type } : {}),
+    ...(nextGroup(c, s)?.transition ? { 'scene.out': nextGroup(c, s)!.transition!.type } : {}),
     // its colours and layout: background, hue families, strongest chroma, fill, balance, margin, type scale
     ...sceneDesign(c, s).scene,
   };
 }
 
 /** Everything measurable about one layer, plus its scene's features. */
-export function features(c: Compiled, s: CompiledScene, l: CompiledLayer): Features {
+export function features(c: Compiled, s: CompiledGroup, own: CompiledLayer): Features {
+  // its moves on its group's clock, as the group's other features are
+  const l = inGroupTime(own, s);
   const px = c.meta.height / 1080;
   const value = (v: unknown) => Number(resolve(v, c.tokens));
   const f: Features = { ...sceneFeatures(c, s), 'layer.type': l.type };
@@ -110,7 +112,7 @@ export function inScope(r: TasteRule, f: Features): boolean {
 /** Apply the taste rules to every layer (scene.* features once per scene). */
 export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
   const out: Issue[] = [];
-  for (const s of c.scenes)
+  for (const s of c.groups)
     for (const r of rules) {
       const scenic = r.feature.startsWith('scene.');
       const fix = (why: string) =>
@@ -119,7 +121,7 @@ export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
           : `${r.not ? `Avoid ${r.not.join(', ')}` : `Use one of ${r.only!.join(', ')}`} for ${r.feature}${r.because ? ` (${r.because})` : ''}.${why ? '' : ''}`;
       if (scenic) {
         const why = breaks(r, sceneFeatures(c, s)[r.feature]);
-        if (why) out.push({ rule: `taste/${r.id}`, severity: r.severity, scene: s.id, t: s.start, message: why, fix: fix(why) });
+        if (why) out.push({ rule: `taste/${r.id}`, severity: r.severity, ...(s.id ? { layer: s.id } : {}), t: s.start, message: why, fix: fix(why) });
         continue;
       }
       for (const l of s.layers) {
@@ -131,7 +133,6 @@ export function checkRules(c: Compiled, rules: TasteRule[]): Issue[] {
           out.push({
             rule: `taste/${r.id}`,
             severity: r.severity,
-            scene: s.id,
             layer: l.id,
             t: +(s.start + (typeof f['enter.at'] === 'number' ? (f['enter.at'] as number) : 0)).toFixed(3),
             message: why,
@@ -149,9 +150,9 @@ export type Case = { id: string; verdict: 'good' | 'bad'; text: string; layerTyp
 export function casesOf(c: Compiled, composition: string, notes: Note[] = c.doc.notes || []): Case[] {
   return notes.flatMap((n): Case[] => {
     if (!n.verdict) return [];
-    const s = c.scenes.find((x) => x.id === n.scene) || c.scenes.find((x) => n.t >= x.start && n.t < x.end);
-    if (!s) return [];
-    const l = n.layer ? s.layers.find((x) => x.id === n.layer) : undefined;
+    // said about an element, a group, or a moment (then the group on screen)
+    const l = n.layer ? layerOf(c, n.layer) : undefined;
+    const s = (l && groupOf(c, l.group)) || (n.layer && groupOf(c, n.layer)) || (n.scene && groupOf(c, n.scene)) || groupAtTime(c, n.t);
     return [
       {
         id: `${composition}#${n.id}`,
