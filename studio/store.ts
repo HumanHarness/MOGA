@@ -94,6 +94,11 @@ export const error = signal('');
  * (撤回, 去看看). */
 export type Notice = { text: string; action?: { label: string; run: () => void } };
 export const notice = signal<Notice | null>(null);
+/** The palette (Ctrl/⌘+K) is open: one field to find and open an asset, a composition, a panel or a Settings page. */
+export const paletteOpen = signal(false);
+/** A reference the palette's Shift+Enter puts into the message: the composer takes it at its caret when it had the
+ * focus as the palette opened, else at the end, and keeps the focus for typing on. */
+export const citing = signal<Ref | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 export function tell(text: string, action?: Notice['action']) {
   notice.set({ text, action });
