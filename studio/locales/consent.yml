@@ -9,7 +9,7 @@ consent.body:
   ko: 'MOGA는 익명 사용 통계를 보내 어떤 기능이 도움이 되고 어디서 막히는지 파악할 수 있습니다. 허용하지 않으면 아무것도 보내지 않습니다.'
   es: 'MOGA puede enviar estadísticas de uso anónimas para saber qué funciones ayudan y dónde se atasca la gente. No se envía nada si no lo permites.'
   de: 'MOGA kann anonyme Nutzungsstatistiken senden, damit wir sehen, welche Funktionen helfen und wo es hakt. Ohne deine Erlaubnis wird nichts gesendet.'
-  fr: 'MOGA peut envoyer des statistiques d''utilisation anonymes pour savoir quelles fonctions aident et où l''on bloque. Rien n''est envoyé sans votre accord.'
+  fr: "MOGA peut envoyer des statistiques d'utilisation anonymes pour savoir quelles fonctions aident et où l'on bloque. Rien n'est envoyé sans votre accord."
   pt: 'O MOGA pode enviar estatísticas de uso anônimas para sabermos quais recursos ajudam e onde as pessoas travam. Nada é enviado sem a sua permissão.'
 consent.later:
   en: 'You can change this any time in Settings › Diagnostics.'
@@ -29,7 +29,7 @@ consent.never:
   ko: '절대 보내지 않는 것: 입력한 내용, 파일, 프로젝트·영상 이름, 오류 메시지, 당신을 식별할 수 있는 정보.'
   es: 'Nunca se envía: lo que escribes, tus archivos, nombres de proyectos o vídeos, mensajes de error ni nada que te identifique.'
   de: 'Nie gesendet: was du eingibst, deine Dateien, Projekt- oder Videonamen, Fehlermeldungen oder irgendetwas, das dich identifiziert.'
-  fr: 'Jamais envoyé : ce que vous tapez, vos fichiers, les noms de projets ou de vidéos, les messages d''erreur, ni rien qui vous identifie.'
+  fr: "Jamais envoyé : ce que vous tapez, vos fichiers, les noms de projets ou de vidéos, les messages d'erreur, ni rien qui vous identifie."
   pt: 'Nunca enviado: o que você digita, seus arquivos, nomes de projetos ou vídeos, mensagens de erro ou qualquer coisa que identifique você.'
 consent.no:
   en: 'No thanks'
@@ -49,7 +49,7 @@ consent.sends:
   ko: '보내는 것: 사용한 기능과 도구, 걸린 시간, 실패한 단계.'
   es: 'Se envía: qué funciones y herramientas se usan, cuánto tardan y qué paso falló.'
   de: 'Gesendet: welche Funktionen und Werkzeuge genutzt werden, wie lange sie dauern und welcher Schritt fehlschlug.'
-  fr: 'Envoyé : les fonctions et outils utilisés, leur durée et l''étape qui a échoué.'
+  fr: "Envoyé : les fonctions et outils utilisés, leur durée et l'étape qui a échoué."
   pt: 'Enviado: quais recursos e ferramentas são usados, quanto tempo levam e qual etapa falhou.'
 consent.title:
   en: 'Help improve MOGA?'

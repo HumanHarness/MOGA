@@ -109,7 +109,7 @@ diagnostics.analytics:
   ko: '익명 사용 통계'
   es: 'Estadísticas de uso anónimas'
   de: 'Anonyme Nutzungsstatistik'
-  fr: 'Statistiques d''utilisation anonymes'
+  fr: "Statistiques d'utilisation anonymes"
   pt: 'Estatísticas de uso anônimas'
 diagnostics.analytics_body:
   en: 'Which features are used and where errors happen, as names and numbers only. Never your words, files, project names or messages.'
@@ -119,7 +119,7 @@ diagnostics.analytics_body:
   ko: '어떤 기능을 썼는지, 어디서 오류가 났는지를 이름과 숫자로만 보냅니다. 입력한 글, 파일, 프로젝트 이름, 오류 메시지는 보내지 않습니다.'
   es: 'Qué funciones se usan y dónde ocurren los errores, solo como nombres y números. Nunca tus textos, archivos, nombres de proyecto ni mensajes.'
   de: 'Welche Funktionen genutzt werden und wo Fehler auftreten, nur als Namen und Zahlen. Nie deine Texte, Dateien, Projektnamen oder Meldungen.'
-  fr: 'Les fonctions utilisées et l''endroit où surviennent les erreurs, uniquement sous forme de noms et de nombres. Jamais vos textes, fichiers, noms de projet ni messages.'
+  fr: "Les fonctions utilisées et l'endroit où surviennent les erreurs, uniquement sous forme de noms et de nombres. Jamais vos textes, fichiers, noms de projet ni messages."
   pt: 'Quais recursos são usados e onde ocorrem erros, apenas como nomes e números. Nunca seus textos, arquivos, nomes de projeto ou mensagens.'
 diagnostics.analytics_off:
   en: 'Off'
