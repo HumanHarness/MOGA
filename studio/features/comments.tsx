@@ -163,7 +163,10 @@ function Row(props: { it: Item; fps: number }) {
   const when = e ? [SCOPE(e.scope), where(e)] : [`${fmt(it.t, props.fps)}${it.to !== undefined ? ` – ${fmt(it.to, props.fps)}` : ''}`, it.where];
   // the changes agents made for it: the one kept is its fix, the ones taken back are tries
   const tries = it.note?.attempts ?? [];
-  const fix = [...tries].reverse().find((a) => a.outcome === 'accepted');
+  const lastKept = [...tries].reverse().find((a) => a.outcome === 'accepted');
+  // the fix: the kept change the person marked resolved with; still open, the last kept change waits for that mark
+  const fix = !it.open ? (tries.find((a) => a.fixed) ?? lastKept) : undefined;
+  const kept = it.open ? lastKept : undefined;
   const back = tries.filter((a) => a.outcome === 'rolled_back').length;
   const scores = () => Object.entries(e?.scores ?? {}).map(([d, n]) => ({ d, name: dimensions().find((x) => x.id === d)?.name ?? d, n }));
   return (
@@ -212,6 +215,8 @@ function Row(props: { it: Item; fps: number }) {
                 label={tr(back ? 'comments.fixed_after' : 'comments.fixed_by', { text: clip(fix.message, 24), n: back + 1 })}
                 testID={`fixed-${it.key}`}
               />
+            ) : kept ? (
+              <Chip size="sm" tone="raised" icon="git-commit-horizontal" label={tr('comments.kept', { text: clip(kept.message, 24) })} testID={`kept-${it.key}`} />
             ) : back ? (
               <Chip size="sm" icon="undo-2" label={tr('comments.tried', { n: back })} testID={`tried-${it.key}`} />
             ) : null}

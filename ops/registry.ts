@@ -230,9 +230,21 @@ async function stretchOf(ctx: Context, e: Example): Promise<{ from: number; to: 
   return parts.length ? real(Math.min(...parts.map((p) => p.start)), Math.max(...parts.map((p) => p.end))) : undefined;
 }
 
+/**
+ * Marked resolved: the last kept change it had is its fix (the attempt says so, and its message is the resolution, unless
+ * one was written). A mark with no kept change archives nothing.
+ */
+function fixOf(e: Example): Partial<Example> {
+  const a = e.attempts?.findLast((x) => x.outcome === 'accepted');
+  if (!a) return {};
+  for (const x of e.attempts!) delete x.fixed;
+  a.fixed = true;
+  return e.resolution ? {} : { resolution: a.message };
+}
+
 /** What a verdict did to the feedback the change answered, for the result. */
-const feedbackOf = (fb: { resolved: string[]; reopened: string[]; waiting: string[] }) => ({
-  ...(fb.resolved.length ? { resolved: fb.resolved } : {}),
+const feedbackOf = (fb: { answered: string[]; reopened: string[]; waiting: string[] }) => ({
+  ...(fb.answered.length ? { answered: fb.answered } : {}),
   ...(fb.reopened.length ? { reopened: fb.reopened } : {}),
   ...(fb.waiting.length ? { waiting: fb.waiting } : {}),
 });
@@ -1162,7 +1174,7 @@ export const OPERATIONS: Operation[] = [
     },
     run: (ctx, i) =>
       onNote(ctx, i.composition, i.id, (note) => {
-        note.status = i.status;
+        Object.assign(note, { status: i.status, ...(i.status === 'resolved' ? fixOf(note) : {}) });
       }),
   },
   {
@@ -1195,7 +1207,7 @@ export const OPERATIONS: Operation[] = [
       onNote(ctx, i.composition, i.id, (note) => {
         if (i.text) note.thread = [...(note.thread || []), { author: 'person', text: i.text, at: new Date().toISOString() }];
         if (i.verdict === 'accepted')
-          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []) });
+          Object.assign(note, { status: 'resolved', review: 'accepted', keep: keepOf(ctx.project, i.composition, note.thread || []), ...fixOf(note) });
         else Object.assign(note, { status: 'open', review: 'rejected' });
       }),
   },
@@ -3456,7 +3468,7 @@ export const OPERATIONS: Operation[] = [
     name: 'review_change',
     fr: 'FR1',
     description:
-      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) is resolved once every element answering it is kept, with this change recorded as its fix (attempts: the elements before and after, and a short clip). rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
+      "Keep or take back elements of a change (units from changes; default all of them). accept: kept as they are; the feedback a change answered (a unit's feedback) gets this change on its record once every element answering it is kept (attempts: the elements before and after, and a short clip), and stays open: a kept change can be only part of a fix, so the person marks the feedback resolved (review_note accepted), and the last kept change is then its fix. rollback: each goes back to what it was before the change, in the files as they are now, so everything else the change did stays; recorded as one commit, so undo puts it back; the feedback it answered opens again. feedback (with rollback): why, made before it is taken back so it is about what the agent did: added to the thread of the feedback the element answered, or else a bad note on the element; the agent reads it and tries again. Do not take back a person's accepted element on your own.",
     mutates: true,
     keepsHistory: true,
     input: {
@@ -3469,7 +3481,7 @@ export const OPERATIONS: Operation[] = [
         units: { type: 'array', items: { type: 'string' }, description: 'Unit ids from changes (c:teaser/endcard/logo); default every unit' },
         decision: { enum: ['accept', 'rollback'] },
         feedback: { type: 'string', description: 'Why it is taken back, for the agent (rollback only)' },
-        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept fix with the feedback it resolves' },
+        clip: { type: 'boolean', default: true, description: 'Keep a short clip of a kept change with the feedback it answers' },
       },
     },
     run: async (ctx, i) => {
@@ -3483,9 +3495,9 @@ export const OPERATIONS: Operation[] = [
       });
       if (i.decision === 'accept') {
         review.record(ctx.project, all.from, all.to, ids, 'accepted');
-        // the feedback these elements answer is resolved once every element that answers it is kept
+        // the feedback these elements answer hears of it once every element that answers it is kept; the person marks it resolved
         const fb = review.settle(ctx.project, all.from, all.to, ids, 'accepted');
-        for (const id of fb.resolved) {
+        for (const id of fb.answered) {
           const a = new Library(ctx.project).example(id).attempts?.at(-1);
           const span =
             a &&
@@ -3497,7 +3509,7 @@ export const OPERATIONS: Operation[] = [
             );
           if (span && i.clip !== false) keepFixClip(ctx, id, span);
         }
-        if (fb.resolved.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.resolved } });
+        if (fb.answered.length || fb.reopened.length) ctx.onChange?.({ op: 'set_note_status', input: { ids: fb.answered } });
         return { decision: 'accepted', units: ids, ...feedbackOf(fb) };
       }
       if (i.feedback && !units.length) throw new Error('nothing to give feedback on');
@@ -3613,12 +3625,12 @@ export const OPS: Record<string, Operation> = Object.fromEntries(OPERATIONS.map(
 for (const o of OPERATIONS)
   if (o.mutates && !o.keepsHistory) {
     o.input.properties.message = { type: 'string', description: 'One line saying why, kept with the change in the history' };
-    // and which feedback it answers: the person keeps the change, and that feedback is resolved with it as the fix
+    // and which feedback it answers: the person keeps the change, then marks that feedback resolved with it as the fix
     o.input.properties.feedback = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change, that feedback is marked resolved with this change as its fix; when they take it back, it opens again.',
+        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
   }
 /** Who made a change and what it was: the Studio is a person, an agent works through MCP or the command line. */

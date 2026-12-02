@@ -152,8 +152,9 @@ await registry.run(
   },
   agent,
 );
-// the person kept the press: its comment is resolved with that change as the fix; the logo still waits for a look
+// the person kept the press and marked its comment resolved, so that change is its fix; the logo still waits for a look
 await run('review_change', { from: checkpoint, to: history.head(ctx.project)!.id, units: ['c:teaser/action/cta'], decision: 'accept' });
+await run('review_note', { composition: 'teaser', id: press.id, verdict: 'accepted' });
 
 // a conversation about the bad press, with the agent's answer
 const at = (m: number) => new Date(Date.now() - m * 60000).toISOString();

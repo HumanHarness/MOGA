@@ -85,7 +85,7 @@ function Row(props: { from: string; to: string; title: string; u: Unit; index: n
         badge={badgeOf(u)}
         headline={unitName(u)}
         supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
-        chips={<UnitChips u={u} />}
+        chips={<UnitChips u={u} from={props.from} to={props.to} />}
         // in the compare tab, a verdict on the element looked at goes on to the next one waiting
         trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} where={on() ? 'focus' : undefined} />}
         onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u, instead: true })}

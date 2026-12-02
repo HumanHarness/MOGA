@@ -20,7 +20,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // the reply's card: the press was kept and resolved its comment, the logo waits and says which comment it is for
+    // the reply's card: the press was kept and its comment marked resolved, the logo waits and says which comment it is for
     await app.waitFor('id:messages', { timeout: 15000 });
     await app.press('id:sessions');
     await app.press('label:打开对话 这里按钮按下的时候形状来回变形，看着很晃');
@@ -37,6 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`feedback-link-panel-${colorScheme}`));
     // keeping the logo resolves the comment it was made for
     await app.press('id:review-side >> id:accept-c:teaser/endcard/logo');
+    // kept, the logo's comment is not done until the person says so: the row offers 标记已解决
     await app.wait(2500);
     await app.screenshot(out(`feedback-link-accepted-${colorScheme}`));
     // the comments: each resolved one says which change fixed it

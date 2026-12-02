@@ -208,14 +208,20 @@ async function after(from: string, to: string) {
   await Promise.all([loadChanges(from, to), refresh(), loadVersions(), loadPending()]);
 }
 export async function accept(from: string, to: string, units: Unit[]) {
-  const r = await op<{ resolved?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
-  await Promise.all([loadChanges(from, to), loadPending(), ...(r.resolved?.length ? [refresh()] : [])]);
-  // keeping the change settled the feedback it was made for: say which
-  const done = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.resolved?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
-  if (done.length) tell(tr('review.toast_resolved', { text: done.map((f) => clip(f.text)).join(tr('common.list_sep')) }));
+  const r = await op<{ answered?: string[] }>('review_change', { from, to, units: units.map((u) => u.id), decision: 'accept' });
+  await Promise.all([loadChanges(from, to), loadPending(), ...(r.answered?.length ? [refresh()] : [])]);
+  // keeping the change is not the feedback done: it can be part of the way. Say which feedback now waits for a mark
+  const kept = units.flatMap((u) => u.feedback ?? []).filter((f, k, all) => r.answered?.includes(f.id) && all.findIndex((x) => x.id === f.id) === k);
+  if (kept.length) tell(tr('review.toast_answered', { text: kept.map((f) => clip(f.text)).join(tr('common.list_sep')) }));
+}
+/** The person says a piece of feedback is done: the last change kept for it is archived as its fix. */
+export async function resolveFeedback(from: string, to: string, f: FeedbackLink) {
+  await op('review_note', { composition: f.composition, id: f.id, verdict: 'accepted' });
+  await Promise.all([loadChanges(from, to), loadPending(), refresh()]);
+  tell(tr('review.toast_resolved', { text: clip(f.text) }));
 }
 
-// ---- which feedback a change answers: the agent names it on the change, and keeping the change resolves it
+// ---- which feedback a change answers: the agent names it on the change; once the change is kept, the person marks it resolved
 /** Feedback in a few words, for a chip. */
 export const clip = (text: string, n = 18) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
 /** Takes the timeline to a piece of feedback and lights its row. */
@@ -224,19 +230,34 @@ export function showFeedback(f: FeedbackLink) {
   if (n) seek(n.t);
   noteFocused.set(f.id);
 }
-/** Under an element: the feedback its change was made for, 针对「…」, and 已解决「…」 once keeping it resolved that. */
-export function ForFeedback(props: { u: Unit }) {
+/**
+ * Under an element: the feedback its change was made for, 针对「…」. Once the element is kept, each piece of feedback
+ * offers 标记已解决, as a kept change can be only part of a fix; 已解决「…」 once the person said so.
+ */
+export function ForFeedback(props: { u: Unit; from: string; to: string }) {
   return (
     <>
       {(props.u.feedback ?? []).map((f) => (
-        <Chip
-          size="sm"
-          icon={f.status === 'resolved' ? 'check' : 'message-square'}
-          tone={f.status === 'resolved' ? 'good' : 'raised'}
-          label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
-          onPress={() => showFeedback(f)}
-          testID={`for-${props.u.id}-${f.id}`}
-        />
+        <>
+          <Chip
+            size="sm"
+            icon={f.status === 'resolved' ? 'check' : 'message-square'}
+            tone={f.status === 'resolved' ? 'good' : 'raised'}
+            label={tr(f.status === 'resolved' ? 'review.for_feedback_done' : 'review.for_feedback', { text: clip(f.text) })}
+            onPress={() => showFeedback(f)}
+            testID={`for-${props.u.id}-${f.id}`}
+          />
+          {f.status !== 'resolved' && props.u.decision === 'accepted' && f.composition ? (
+            <Chip
+              size="sm"
+              icon="check"
+              tone="primary"
+              label={tr('review.mark_resolved')}
+              onPress={() => void resolveFeedback(props.from, props.to, f)}
+              testID={`resolve-${props.u.id}-${f.id}`}
+            />
+          ) : null}
+        </>
       ))}
     </>
   );
@@ -387,13 +408,13 @@ export function badgeOf(u: Unit): { box: string; ink: Tone } {
   return { box: 'bg-secondary-container', ink: 'on-secondary-container' };
 }
 /** Under an element: where it stands (kept, taken back), then the feedback its change was made for. */
-export function UnitChips(props: { u: Unit }) {
+export function UnitChips(props: { u: Unit; from: string; to: string }) {
   const state = () => unitState(props.u);
   return (
     <If when={state() || props.u.feedback?.length}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
         {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        <ForFeedback u={props.u} />
+        <ForFeedback u={props.u} from={props.from} to={props.to} />
       </View>
     </If>
   );
@@ -410,7 +431,7 @@ function Row(props: { from: string; to: string; u: Unit; title: string; index: n
       badge={badgeOf(u)}
       headline={unitName(u)}
       supporting={[u.scene && u.kind === 'layer' ? u.scene : '', unitWhat(u)].filter(Boolean).join(' · ')}
-      chips={<UnitChips u={u} />}
+      chips={<UnitChips u={u} from={props.from} to={props.to} />}
       trailing={<Verdict from={props.from} to={props.to} u={u} title={props.title} />}
       onPress={() => openCompare({ from: props.from, to: props.to, title: props.title, unit: u })}
       dim={!pending(u)}

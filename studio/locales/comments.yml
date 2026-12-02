@@ -82,6 +82,9 @@ comments.fixed_after:
 comments.fixed_by:
   en: 'Fixed by: %{text}'
   zh: '由这次改动解决：%{text}'
+comments.kept:
+  en: 'Change kept, not marked resolved: %{text}'
+  zh: '已接受改动，未标记解决：%{text}'
 comments.tried:
   en: '%{n} changes sent back'
   zh: '退回过 %{n} 次改动'
