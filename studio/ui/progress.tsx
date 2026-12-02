@@ -58,7 +58,8 @@ export function LinearProgress(props: { value?: Accessor<number | null>; testID?
           for (let x = x0; x <= x1 + 0.01; x += 1) {
             const fade = Math.min(1, (x - x0) / (length / 2), (x1 - x) / (length / 2));
             const y = mid + Math.sin(((x - phase) / length) * Math.PI * 2) * AMP * Math.max(0, fade);
-            x === x0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
+            if (x === x0) cx.moveTo(x, y);
+            else cx.lineTo(x, y);
           }
           cx.stroke();
         };
