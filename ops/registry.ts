@@ -134,7 +134,12 @@ const S = {
 const ENGINE = {
   enum: ['api', 'claude', 'codex', 'deepseek'],
   description:
-    'api: the model service set up with set_provider, on your own key; claude: Claude Code (your Claude subscription); codex: Codex (your ChatGPT subscription); deepseek: DeepSeek on OpenCode Go',
+    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
+};
+const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
+const PROVIDER = {
+  type: 'string',
+  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
 };
 // The command line waits for every render: its process ends with the command.
 const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
@@ -2520,6 +2525,71 @@ export const OPERATIONS: Operation[] = [
     run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
   },
   {
+    name: 'list_agent_models',
+    fr: 'FR8',
+    description:
+      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
+    input: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: 'Only models whose id or name contains these words' },
+        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
+      },
+    },
+    positional: ['q'],
+    run: async (_ctx, i) => {
+      const words = String(i.q ?? '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      const only = (ms: { id: string; name?: string }[]) =>
+        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
+      const agents = (['claude', 'codex'] as const)
+        .filter((id) => !i.engine || i.engine === id)
+        .map(async (id) => {
+          const e = ENGINES[id];
+          const ok = e.available();
+          const base = { engine: id, label: e.label };
+          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
+          try {
+            const c = await e.catalog!();
+            return {
+              ...base,
+              ok: true,
+              detail: ok.detail,
+              ...(c.billing ? { billing: c.billing } : {}),
+              ...(c.plan ? { plan: c.plan } : {}),
+              models: only(c.models),
+            };
+          } catch (err) {
+            return { ...base, ok: false, detail: (err as Error).message, models: [] };
+          }
+        });
+      const s = readProviders();
+      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
+        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
+        // a server on this computer that is not running has no models to offer
+        if (p.local && !r.live) return null;
+        const model = s.models[p.id] ?? p.models[0] ?? null;
+        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
+        return {
+          engine: 'api' as const,
+          provider: p.id,
+          label: p.label,
+          ok: !('error' in r),
+          detail: 'error' in r ? r.error : p.label,
+          billing: 'key' as const,
+          // the service the api engine answers with when a conversation names none
+          ...(s.active === p.id ? { active: true } : {}),
+          live: r.live,
+          model,
+          models: only(models),
+        };
+      });
+      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
+    },
+  },
+  {
     name: 'list_providers',
     fr: 'FR8',
     description:
@@ -2716,8 +2786,13 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, composition: S.composition, title: { type: 'string' } } },
-    run: (ctx, i) => ctx.chats.create(i.engine || (ENGINES.api.available().ok ? 'api' : 'deepseek'), i.composition, i.title),
+    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    run: (ctx, i) =>
+      ctx.chats.create(
+        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        i.composition,
+        i.title,
+      ),
   },
   {
     name: 'chat_send',
@@ -2733,6 +2808,8 @@ export const OPERATIONS: Operation[] = [
         text: { type: 'string' },
         skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
         engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
         refs: {
           type: 'array',
           items: {
