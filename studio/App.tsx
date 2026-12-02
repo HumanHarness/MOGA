@@ -55,7 +55,7 @@ import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
 import { followProject } from './features/live';
-import { Guide } from './features/guide';
+import { GuideLayer } from './features/guide';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
 import { Splash, splashReady } from './features/splash';
@@ -379,7 +379,7 @@ function App() {
         <ChangelogDialog />
         <AnalyticsDialog />
       </If>
-      <Guide />
+      <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
       {/* the launch, over everything: the mark, then a zoom through it into the app */}

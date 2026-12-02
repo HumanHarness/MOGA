@@ -21,6 +21,7 @@ import { composition, info, mode, playhead, selection, tabs, tell, timeline } fr
 import { open as openPanel } from '../panels';
 import { t as tr } from 'nsh/i18n';
 import { here, perScope, scoped, scopedComputed } from '../scope';
+import { GuideLayer } from './guide';
 
 export const EXPORTS = 'exports';
 
@@ -638,6 +639,8 @@ export function ExportDialog() {
           testID="export-start"
         />
       </View>
+      {/* the onboarding draws over the dialog while it is open */}
+      <GuideLayer />
     </Dialog>
   );
 }
