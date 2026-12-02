@@ -56,3 +56,8 @@ test('every provider a page cannot call has a relay to its own URL', async () =>
   const { PROVIDERS } = await import('../agent/providers.ts');
   for (const p of PROVIDERS.filter((p) => !p.browser)) assert.equal(RELAYS[p.id], p.url, p.id);
 });
+
+test("the tab's build gives Node's import.meta.dirname a value: without it ops/taste.ts throws as the page starts", async () => {
+  const src = await import('node:fs').then((fs) => fs.readFileSync(new URL('../web/vite.config.ts', import.meta.url), 'utf8'));
+  assert.match(src, /'import\.meta\.dirname':/);
+});
