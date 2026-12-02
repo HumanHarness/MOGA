@@ -332,7 +332,10 @@ test('a background render reports progress and cancels cleanly: no pages or enco
   assert.equal(done.status, 'cancelled');
   const browser = await ctx.renderer.browser();
   assert.equal(browser.contexts().length, 0, 'every stage page closed');
-  const ffmpeg = execFileSync('sh', ['-c', 'pgrep -x ffmpeg || true']).toString().trim();
+  // only this process's encoders: the other render test files run alongside and start ffmpeg of their own
+  const ffmpeg = execFileSync('sh', ['-c', `pgrep -P ${process.pid} -x ffmpeg || true`])
+    .toString()
+    .trim();
   assert.equal(ffmpeg, '', 'no encoder left running');
   const list: any = await registry.run('jobs', {}, live);
   assert.equal(list.find((j: any) => j.id === job.id).status, 'cancelled');
@@ -531,13 +534,18 @@ test('a video layer shows its clip frame by frame, and sounds are mixed under th
 // A render takes its frames from a begin-frame grabber. Where that browser stops answering (on Windows it never
 // answered its first beginFrame in single-process mode), opening one must fail in bounded time, so the render falls
 // back to screenshots instead of hanging.
-test('a frame grabber opens and paints a frame on this platform', { timeout: 120000 }, async () => {
+test('a frame grabber opens and paints a frame on this platform', { timeout: 120000 }, async (t) => {
   const { openGrabber } = await import('../ops/frame-grab.ts');
   const { createStageHandler, listen } = await import('../ops/stage-server.ts');
   const server = await listen(createStageHandler(ctx.project), 0);
   const port = (server.address() as { port: number }).port;
   try {
-    const g = await openGrabber(`http://127.0.0.1:${port}/runtime/stage.html?composition=teaser`, 1920, 1080);
+    const g = await openGrabber(`http://127.0.0.1:${port}/runtime/stage.html?composition=teaser`, 1920, 1080).catch((e: Error) => {
+      // Chromium has no begin-frame control on macOS; render.ts then takes screenshots instead, which other tests cover
+      if (/BeginFrameControl is not supported/.test(e.message)) return null;
+      throw e;
+    });
+    if (!g) return t.skip('Chromium has no begin-frame control on this platform; renders fall back to screenshots');
     try {
       const jpeg = await g.frame(60, 80);
       assert.equal(jpeg[0], 0xff);

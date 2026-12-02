@@ -111,8 +111,9 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
       String(bframes),
       '-g',
       '12',
-      '-crf',
-      '0',
+      // near-lossless, not -crf 0: lossless x264 drops B-frames, and the reordering is what this test is for
+      '-qp',
+      '1',
       f,
     ]);
     const src = path.relative(ctx.project.dir, f);
@@ -127,7 +128,8 @@ test('the footage index picks, for every still, the frame ffmpeg put in it', asy
       '-i',
       path.join(path.dirname(first), '%06d.jpg'),
       '-vf',
-      'scale=1:1:flags=area,format=yuv444p',
+      // the stills are full-range JPEGs; say so, or newer ffmpeg (9.x) reads them back unsqueezed and every number is off
+      'scale=1:1:flags=area:in_range=pc:out_range=tv,format=yuv444p',
       '-f',
       'rawvideo',
       '-',

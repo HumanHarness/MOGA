@@ -318,7 +318,12 @@ export class Renderer extends EventEmitter<{ job: [Job] }> {
         ff.finished = new Promise((r) => ff.on('close', (code) => r({ code, stderr })));
         return ff;
       }),
-      (ff) => Effect.sync(() => void (ff.exitCode === null && ff.kill('SIGKILL'))),
+      // wait for the killed encoder to exit, so a cancel that returns has nothing left running
+      (ff) =>
+        Effect.promise(async () => {
+          if (ff.exitCode === null && ff.signalCode === null) ff.kill('SIGKILL');
+          await ff.finished;
+        }),
     );
   }
 
