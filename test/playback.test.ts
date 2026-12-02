@@ -134,7 +134,11 @@ test('jumping and dragging the playhead shows decoded frames, each the frame its
         const d = (e as CustomEvent).detail as { n: number; target: number; painted: boolean };
         if (!d.painted) return;
         const cv = (e.target as HTMLElement).querySelector('canvas')!;
-        const at = (x: number) => cv.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
+        // read through a 2D copy, whatever context the layer's canvas has
+        const copy = document.createElement('canvas');
+        [copy.width, copy.height] = [cv.width, cv.height];
+        copy.getContext('2d')!.drawImage(cv, 0, 0);
+        const at = (x: number) => copy.getContext('2d')!.getImageData(x, cv.height >> 1, 1, 1).data[0];
         out.push({ n: d.n, target: d.target, left: at(cv.width >> 2), right: at((3 * cv.width) >> 2) });
       });
       const settle = async (n: number) => {
