@@ -14,7 +14,6 @@ import type { Example, Note } from '../api';
 import { dimensions, fmt, listedAsNote, quote, send, settleNote, tell, timeline } from '../store';
 import { ExampleMedia } from './assets';
 import { SCOPE, where } from './describe';
-import { clip } from './review';
 import { seek } from './feedback';
 import { focused, waiting } from './timeline';
 import { t as tr } from 'nsh/i18n';
