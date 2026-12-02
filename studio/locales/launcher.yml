@@ -1,9 +1,6 @@
 # The Studio's words for launcher, in English and Chinese. Keys name what a text is for; edit both languages together.
 _version: 2
 
-launcher.ai_start:
-  en: 'Let the AI start'
-  zh: '让 AI 直接开始'
 launcher.ai_start_body:
   en: 'Say what you want to make and pick an AI: it creates the project and makes a first cut.'
   zh: '说一句想做什么，选一个 AI，它会建好工程、做出第一版。'
@@ -44,8 +41,8 @@ launcher.less:
   en: 'Show less'
   zh: '收起'
 launcher.look:
-  en: 'Appearance and layout'
-  zh: '外观与布局'
+  en: 'Language, appearance and layout'
+  zh: '语言、外观与布局'
 launcher.look_body:
   en: 'Pick once and confirm: the start screen will not ask again, and Settings can change it any time.'
   zh: '选好后点「好了」，启动页就不再问，以后在设置里随时能改。'
@@ -109,3 +106,6 @@ launcher.change_ai:
 launcher.look_done:
   en: 'Done'
   zh: '好了'
+launcher.ai_new:
+  en: 'New project from AI'
+  zh: '从 AI 新建工程'
