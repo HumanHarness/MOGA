@@ -5029,7 +5029,7 @@ export const registry = {
     }
     // every edit of an asset or a composition is checked at once: the data rules, taste rules and code rules that
     // need no painting, so the one who changed it sees what it broke in the same answer (lint renders the rest)
-    if (LINT_AFTER.has(name) && result && typeof result === 'object' && !Array.isArray(result)) {
+    if (LINT_AFTER.has(name) && !ctx.lintAtEnd && result && typeof result === 'object' && !Array.isArray(result)) {
       const tg = i.asset ? { asset: i.asset } : name === 'put_asset' ? { asset: i.name } : { composition: i.composition ?? i.name };
       const there =
         'asset' in tg ? ctx.project.list('assets').includes(tg.asset) : !!tg.composition && ctx.project.list('compositions').includes(tg.composition);

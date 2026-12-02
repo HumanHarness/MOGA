@@ -20,6 +20,18 @@ type Msg = {
 };
 const rec = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 const STEPS = 48;
+/** Operations that change a composition: a turn that ran one is linted at its end. */
+const EDITS = /^(set_|patch_|put_composition|add_|new_composition|move_|stagger_|nest_|use_template|restore|undo|redo|remove)/;
+/** How many times a turn's end lint sends errors back before the turn ends anyway. */
+const LINT_ROUNDS = 2;
+type Issue = { rule: string; severity: string; layer?: string; scene?: string; message?: string; fix?: string };
+/** The layers a call names (one, or a batch's), or null when it may touch any. */
+function layersOf(input: unknown): string[] | null {
+  const i = rec(input);
+  if (typeof i.layer === 'string') return [i.layer];
+  if (Array.isArray(i.layers)) return i.layers.map((l) => String(rec(l).layer));
+  return null;
+}
 /** A tool answer longer than this is made one line once its turn is over. */
 const KEEP = 600;
 function settled(m: Msg, all: Msg[]): Msg {
@@ -64,6 +76,33 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
     // would be read again on every later turn; a read is cheaper than carrying a stale one), its edits kept whole
     const transcript = () => ({ messages: messages.map((m, k) => (k >= start ? settled(m, messages) : m)), tools: set.loaded() });
     const calls: ToolCall[] = [];
+    let lintRounds = 0;
+    // what the turn has changed since its last lint: composition → the layers its edits named (null: any)
+    let touched = new Map<string, Set<string> | null>();
+    // the lint of the latest state, started as soon as an edit lands, so it runs while the model writes its reply
+    let pending: Promise<string> | undefined;
+    const lintTouched = async (touched: Map<string, Set<string> | null>): Promise<string> => {
+      const out: string[] = [];
+      for (const [composition, layers] of touched) {
+        const r = await tools.call('lint', { composition, render: true }).catch(() => undefined);
+        let issues: Issue[] = [];
+        try {
+          issues = (JSON.parse(r?.text ?? '{}').issues ?? []) as Issue[];
+        } catch {
+          continue;
+        }
+        const errors = issues.filter((x) => x.severity === 'error' && (!layers || !x.layer || layers.has(x.layer)));
+        if (!errors.length) continue;
+        out.push(
+          `<lint composition="${composition}" errors="${errors.length}">`,
+          ...errors
+            .slice(0, 8)
+            .map((x) => `- ${x.rule}${x.layer ? ` on ${x.scene ? x.scene + '/' : ''}${x.layer}` : ''}: ${x.message ?? ''}${x.fix ? ` (${x.fix})` : ''}`),
+          '</lint>',
+        );
+      }
+      return out.length ? `${out.join('\n')}\nLint of what you changed found these errors. Fix them, then reply again.` : '';
+    };
     let text = '';
     for (let step = 0; step < STEPS; step++) {
       if (i.signal?.aborted) throw new Error('stopped');
@@ -99,7 +138,18 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         text += (text ? '\n\n' : '') + msg.content;
         on({ kind: 'text', text: msg.content });
       }
-      if (!msg.tool_calls?.length) return { text, tools: calls, model: api.model, transcript: transcript() };
+      if (!msg.tool_calls?.length) {
+        // the turn is done: lint what it changed once, rendered (overflow, overlap, safe area), and send back the
+        // errors on what it touched, so a change made over several steps is judged whole
+        const found = lintRounds < LINT_ROUNDS && pending ? await pending : '';
+        pending = undefined;
+        if (!found) return { text, tools: calls, model: api.model, transcript: transcript() };
+        lintRounds++;
+        touched = new Map();
+        messages.push({ role: 'user', content: found });
+        continue;
+      }
+      let edited = false;
       for (const tc of msg.tool_calls) {
         let input: unknown = {};
         try {
@@ -126,9 +176,17 @@ export async function apiTurn(api: Api, tools: Tools, i: TurnInput, on: (e: Turn
         if (viaRun && !r.ok && set.has(name)) r.text += `\n\n${set.load([name])}`;
         const call = { name, input, ok: r.ok };
         calls.push(call);
+        if (r.ok && EDITS.test(name) && typeof rec(input).composition === 'string') {
+          const c = String(rec(input).composition);
+          const ls = layersOf(input);
+          const had = touched.get(c);
+          touched.set(c, had === null || ls === null ? null : new Set([...(had ?? []), ...ls]));
+          edited = true;
+        }
         on({ kind: 'tool', call });
         messages.push({ role: 'tool', tool_call_id: tc.id, content: compactResult(name, r.text) || '(no output)' });
       }
+      if (edited) pending = lintTouched(new Map(touched));
     }
     return { text: text || `(stopped after ${STEPS} tool steps)`, tools: calls, model: api.model, transcript: transcript() };
   } finally {

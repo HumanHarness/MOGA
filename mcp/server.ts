@@ -28,13 +28,13 @@ const USE_PROJECT = {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 };
 
-export function createMcpServer(start: Context | null, by?: Context['by']) {
+export function createMcpServer(start: Context | null, by?: Context['by'], lintAtEnd = false) {
   let ctx = start;
   // this connection: its commits form one batch to review, named after the program that connected
   const session = 's' + Math.random().toString(36).slice(2, 10);
   const use = async (dir: string) => {
     if (ctx && path.resolve(dir) === ctx.project.dir) return ctx;
-    const next: Context = { ...createContext(dir), ...(by ? { by } : {}) };
+    const next: Context = { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) };
     await ctx?.renderer.close();
     ctx = next;
     return ctx;
@@ -117,10 +117,10 @@ function startDir(projectDir?: string): string | null {
   return findProject() ?? projects.listProjects().find((p) => !p.missing)?.dir ?? null;
 }
 
-export async function serveStdio(projectDir?: string, by?: Context['by']) {
+export async function serveStdio(projectDir?: string, by?: Context['by'], lintAtEnd = false) {
   const dir = startDir(projectDir);
-  const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}) } : null;
-  const { server, current } = createMcpServer(start, by);
+  const start: Context | null = dir ? { ...createContext(dir), ...(by ? { by } : {}), ...(lintAtEnd ? { lintAtEnd } : {}) } : null;
+  const { server, current } = createMcpServer(start, by, lintAtEnd);
   await server.connect(new StdioServerTransport());
   const bye = async () => {
     await current()?.renderer.close();
