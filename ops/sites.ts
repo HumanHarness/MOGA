@@ -5,6 +5,7 @@
 // Then @ reaches it like any 素材, and the agent builds in that style from the pictures and the values.
 import fs from 'node:fs';
 import path from 'node:path';
+import { relPath } from './rel.ts';
 
 export type SiteStyle = {
   description: string;
@@ -104,7 +105,7 @@ export function saveSite(project: string, name: string, c: SiteCapture): Site {
     title: c.title,
     captured: new Date().toISOString(),
     style: c.style,
-    shots: Object.fromEntries(Object.entries(c.shots).map(([k, v]) => [k, path.relative(project, v)])),
+    shots: Object.fromEntries(Object.entries(c.shots).map(([k, v]) => [k, relPath(project, v)])),
   };
   fs.writeFileSync(path.join(sitesDir(project), name, 'site.json'), JSON.stringify(site, null, 2) + '\n');
   return site;

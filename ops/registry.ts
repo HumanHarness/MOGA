@@ -41,6 +41,7 @@ import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
+import { relPath } from './rel.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase'] as const;
@@ -177,7 +178,7 @@ const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
 const needTarget = (i: In) => {
   if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
 };
-const rel = (ctx: Context, f: string) => path.relative(ctx.project.dir, f);
+const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
 /** A stretch of the history: from..to, or one commit (from its parent to it). */
 const stretch = (ctx: Context, i: In): { from: string; to: string } => {
   if (i.commit && !i.from) {
@@ -1871,7 +1872,7 @@ export const OPERATIONS: Operation[] = [
       // Buffer holds at most 2 GiB); on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
       if (media && i.path && !i.data) {
         const f = path.join(ctx.project.dir, 'media', base);
-        const rel = path.relative(ctx.project.dir, f);
+        const rel = relPath(ctx.project.dir, f);
         if (fs.existsSync(f) && !i.replace) {
           if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
           throw new Error(`${rel} exists already (replace=true to replace it)`);
@@ -1886,11 +1887,11 @@ export const OPERATIONS: Operation[] = [
       const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
-        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
-        if (fs.existsSync(f) && !i.replace) throw new Error(`${path.relative(ctx.project.dir, f)} exists already (replace=true to replace it)`);
+        if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return relPath(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) throw new Error(`${relPath(ctx.project.dir, f)} exists already (replace=true to replace it)`);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, bytes);
-        return path.relative(ctx.project.dir, f);
+        return relPath(ctx.project.dir, f);
       };
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {

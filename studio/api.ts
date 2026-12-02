@@ -1,6 +1,7 @@
 // The app has no private API: it calls MOGA's operations over HTTP (`moga serve`), the same ones the CLI and MCP run.
 import { computed, signal, Storage } from 'nsh';
 import { note, noteError } from './log';
+import { outPath, urlPath } from './file-url';
 
 // On trymoga.app MOGA runs in the page itself (web/src/boot.ts sets mogaInPage on the page; NSH runs the app in a frame
 // of it) and answers on the page's own origin.
@@ -16,6 +17,10 @@ if (!WEB) Storage.getItem('moga.server').then((v) => v && server.set(v));
 export const projectId = signal('');
 /** Where this window's project is served: every call, page and media file of the project goes here. */
 export const base = computed(() => (projectId() ? `${server()}/p/${projectId()}` : server()));
+/** A file of the project (media/…, library/…, a path an operation returned) at its URL. */
+export const fileUrl = (p: string) => `${base()}/${urlPath(p)}`;
+/** A rendered file (out/…) at its URL: the server hands out/ out at /files/. */
+export const outUrl = (p: string) => `${base()}/${outPath(p)}`;
 
 export async function op<T>(name: string, input: object = {}): Promise<T> {
   const t0 = Date.now();

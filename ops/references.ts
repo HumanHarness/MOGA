@@ -6,6 +6,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { relPath } from './rel.ts';
 
 type Region = { x: number; y: number; w: number; h: number };
 
@@ -29,7 +30,7 @@ export function listMedia(dir: string): { path: string; name: string; kind: Excl
       if (e.isDirectory()) walk(f);
       else {
         const k = mediaKind(e.name);
-        if (k && k !== 'video') out.push({ path: path.relative(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
+        if (k && k !== 'video') out.push({ path: relPath(dir, f), name: e.name, kind: k, bytes: fs.statSync(f).size });
       }
     }
   };
@@ -108,7 +109,7 @@ export function listReferences(dir: string, linked: string[] = []): Reference[] 
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const f = path.join(d, e.name);
       if (e.isDirectory()) walk(f);
-      else if (VIDEO.includes(path.extname(e.name).toLowerCase())) out.push(probeReference(dir, path.relative(dir, f)));
+      else if (VIDEO.includes(path.extname(e.name).toLowerCase())) out.push(probeReference(dir, relPath(dir, f)));
     }
   };
   if (fs.existsSync(root)) walk(root);

@@ -26,7 +26,7 @@ import { spot, type Point } from '../ui/spot';
 import { wheelScrub } from './wheel-scrub';
 import { Chip } from '../ui/chip';
 import type { Region } from '../api';
-import { base, op, WEB } from '../api';
+import { base, fileUrl, op, WEB } from '../api';
 import {
   active,
   asset,
@@ -1222,7 +1222,7 @@ function MediaStage(props: { path: string }) {
           />
         </View>
       ) : (
-        <Image src={`${base()}/${props.path}`} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
+        <Image src={fileUrl(props.path)} class="h-full w-full object-contain" accessibilityLabel={name()} testID="media-image" />
       )}
     </View>
   );
