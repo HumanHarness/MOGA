@@ -2,6 +2,7 @@
 import { Text, View } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Icon, type IconName } from './icon';
+import { spot } from './spot';
 
 export function Tabs<T extends string>(props: { value: T; items: { value: T; label: string; icon?: IconName }[]; onChange: (v: T) => void }) {
   return (
@@ -34,6 +35,7 @@ export function Segmented<T extends string>(props: { value: T; items: { value: T
     <View class="h-8 flex-row gap-(--space-1) self-start rounded-(--radius-full) bg-surface-container-high p-(--space-1)">
       {props.items.map((it) => (
         <Tab
+          ref={spot(props.testID && `${props.testID}-${it.value}`, () => () => props.onChange(it.value))}
           selected={props.value === it.value}
           onPress={() => props.onChange(it.value)}
           accessibilityLabel={it.label}

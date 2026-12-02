@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:card-open-media-media/coffee.webp');
     await app.waitFor('id:media-image', { timeout: 5000 });
     // 列表 goes back to rows
-    await app.press('id:segment-list');
+    await app.press('id:library-view-list');
     await app.waitFor('id:row-media-media/coffee.webp', { timeout: 5000 });
-    await app.press('id:segment-grid');
+    await app.press('id:library-view-grid');
   }, 90000);

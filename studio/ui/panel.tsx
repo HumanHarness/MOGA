@@ -1,7 +1,7 @@
 // A panel: a rounded tonal block on the window's background, a header of one fixed height (an icon and a label that
 // say what it is for, then its tabs or actions) and a body that takes the rest. Every panel in the window is one of
 // these, so gaps, header heights and colors stay the same everywhere and follow the theme.
-import { platform, reduceMotion, Text, View, type JSX, type ViewRef } from 'nsh';
+import { platform, reduceMotion, signal, Text, View, type JSX, type ViewRef } from 'nsh';
 import { ContextMenu, MenuItem as DrawnItem, Button as Press, Tooltip } from 'nsh/base';
 import { Menu, type MenuItem } from 'nsh/desktop';
 import { IconButton } from './button';
@@ -16,6 +16,7 @@ import {
   hide,
   isFloating,
   open,
+  panelGuide,
   panels,
   place,
   placeOf,
@@ -70,31 +71,60 @@ export function PanelHeader(props: {
       {props.stack && props.stack.length > 1 ? (
         <View ref={(r: ViewRef) => (tabRow = r)} class="flex-row items-center gap-(--space-1)" testID={`tabs-${key}`}>
           {props.stack.map((t) => (
-            <Handle
-              id={t.id}
-              icon={t.icon}
-              title={t.title}
-              front={t.id === props.front}
-              compact={t.id !== props.front}
-              tab
-              onPress={() => {
-                // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
-                if (t.id === props.front) return;
-                // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
-                // to its icon; only this row moves, and the panel's content switches at once
-                if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
-                open(t.id);
-              }}
-            />
+            <WithGuide id={t.id} title={t.title} on={t.id === props.front}>
+              <Handle
+                id={t.id}
+                icon={t.icon}
+                title={t.title}
+                front={t.id === props.front}
+                compact={t.id !== props.front}
+                tab
+                onPress={() => {
+                  // the tab showing stays: closing is the right-click menu's, so a quick second press does not take it away
+                  if (t.id === props.front) return;
+                  // like an M3E navigation bar: the chosen tab's pill opens out to its name on a spring, the other folds
+                  // to its icon; only this row moves, and the panel's content switches at once
+                  if (!reduceMotion()) tabRow?.animateLayout({ type: 'spring', ...SPRING.spatialFast });
+                  open(t.id);
+                }}
+              />
+            </WithGuide>
           ))}
         </View>
       ) : props.handle ? (
-        <Handle id={props.handle} icon={props.icon} title={props.title} front />
+        <WithGuide id={props.handle} title={props.title ?? ''} on>
+          <Handle id={props.handle} icon={props.icon} title={props.title} front />
+        </WithGuide>
       ) : (
         label
       )}
       {props.children}
       {props.onClose ? <IconButton icon="x" label={tr('layout.close_panel', { name: props.title ?? '' }).trim()} size="sm" onPress={props.onClose} /> : null}
+    </View>
+  );
+}
+
+/** Hover hands: a pointer that can hover gets the guide's button only while it is over the tab; a finger, always. */
+const HOVERS = platform.desktop || platform.os === 'web';
+/** The panel's front tab, and beside it, while the pointer is over it, an ⓘ that fades in and plays the panel's guide
+ * (how it is used with a mouse, a touchpad or a finger). `on`: this tab is the one showing; the others offer none. */
+function WithGuide(props: { id: string; title: string; on?: boolean; children: JSX.Element }) {
+  const over = signal(false);
+  const offered = () => !!props.on && panelGuide.has(props.id) && (over() || !HOVERS);
+  return (
+    <View class="flex-row items-center gap-(--space-1)" onMouseEnter={() => over.set(true)} onMouseLeave={() => over.set(false)}>
+      {props.children}
+      <If when={offered()}>
+        <Enter from="grow">
+          <IconButton
+            icon="info"
+            label={tr('guide.panel.open', { name: props.title })}
+            size="sm"
+            onPress={() => panelGuide.start(props.id)}
+            testID={`panel-guide-${props.id}`}
+          />
+        </Enter>
+      </If>
     </View>
   );
 }

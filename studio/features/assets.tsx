@@ -253,10 +253,32 @@ const folder = scoped('');
 const kinds = scoped<Kind[]>([]);
 const query = scoped('');
 const listing = scoped<Listing | null>(null);
+/** Rows a panel guide shows for a while, so search, filters and picking have something to work on: drawn here only,
+ * never saved in the project, never in its history, and gone when the guide ends. */
+const demo = scoped<Row[]>([]);
+export const showDemoRows = (rows: Pick<Row, 'kind' | 'name' | 'title' | 'detail' | 'media'>[]) => demo.set(rows.map((r) => ({ folder: '', tags: [], ...r })));
+/** The guide is done: its rows go, and so do the search, filters and picks its demos made. */
+export function hideDemoRows() {
+  demo.set([]);
+  query.set('');
+  kinds.set([]);
+  media.set([]);
+  picked.set([]);
+}
+/** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
+const demoShown = () => {
+  const q = query().trim().toLowerCase();
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'reference', 'media', 'codebase', 'site'] : [k]));
+  return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
+};
+/** Everything listed: the guide's demo rows first, then the project's. */
+const items = () => [...demoShown(), ...(listing()?.items ?? [])];
 // the rows picked: a click picks one, Shift or ⌘ click adds or takes one away
 const picked = scoped<string[]>([]);
 /** What the library shows and what is picked in it, for the guide to see a person pick or bring in a file. */
 export const libraryRows = () => listing()?.items ?? [];
+/** The view the library shows (grid or list), so a guide can put it back. */
+export const libraryView = () => view();
 /** A row's detail as the server words it (in Chinese), in the language Studio shows: its kind, and the words around
  * the numbers. What the person or the agent wrote (descriptions) stays as written. */
 const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
@@ -503,7 +525,7 @@ async function moveRows(rows: Row[], to: string) {
   });
 }
 /** The picked rows still listed here. */
-const pickedRows = () => (listing()?.items ?? []).filter((r) => picked().includes(keyOf(r)));
+const pickedRows = () => items().filter((r) => picked().includes(keyOf(r)));
 async function makeFolder() {
   const n = newName().trim();
   if (!n) return;
@@ -650,6 +672,8 @@ function WithMenu(props: { r: Row; children: JSX.Element }) {
 function ItemRow(props: { r: Row }) {
   const r = props.r;
   const here = () => picked().includes(keyOf(r));
+  /** Shift or ⌘: into what is picked, or out of it. */
+  const add = (k: string) => picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
   return (
     <WithMenu r={r}>
       <View
@@ -661,13 +685,13 @@ function ItemRow(props: { r: Row }) {
         <View
           onPress={(e) => {
             const k = keyOf(r);
+            if (e.modifiers?.shift || e.modifiers?.platform) return add(k);
             // Shift or ⌘ adds the row to what is picked, or takes it away; a double click opens it
-            if (e.modifiers?.shift || e.modifiers?.platform) return picked.set(here() ? picked().filter((x) => x !== k) : [...picked(), k]);
             if (e.clickCount >= 2) return open(r);
             picked.set([k]);
           }}
           role="button"
-          ref={spot(`item-${r.kind}-${r.name}`, () => () => picked.set([keyOf(r)]))}
+          ref={spot(`item-${r.kind}-${r.name}`, () => (keys) => (keys?.shift ? add(keyOf(r)) : picked.set([keyOf(r)])))}
           class="flex-1 flex-row items-center gap-(--space-3) rounded-(--radius-lg) py-(--space-2) pl-(--space-3)"
           accessibilityLabel={tr('library.row', { title: r.title, kind: KIND_NAME(r.kind) })}
           testID={`item-${r.kind}-${r.name}`}
@@ -745,7 +769,7 @@ function ItemRow(props: { r: Row }) {
 type View_ = 'grid' | 'list';
 const view = scoped<View_>('grid');
 onScope((w) => void Storage.getItem('moga.library-view').then((v) => (v === 'grid' || v === 'list') && view.of(w).set(v)));
-const setView = (v: View_) => {
+export const setView = (v: View_) => {
   view.set(v);
   void Storage.setItem('moga.library-view', v);
 };
@@ -913,7 +937,14 @@ function Picked() {
 }
 
 export function AssetsPane() {
-  const counts = computed(() => listing()?.counts);
+  // the guide's demo rows count with the project's
+  const counts = computed(() => {
+    const c = listing()?.counts;
+    if (!c || !demo().length) return c;
+    const out = { ...c };
+    for (const r of demo()) out[r.kind] = (out[r.kind] ?? 0) + 1;
+    return out;
+  });
   const toggle = (k: Kind) => kinds.set(kinds().includes(k) ? kinds().filter((x) => x !== k) : [...kinds(), k]);
   const over = signal(false);
   return (
@@ -964,6 +995,7 @@ export function AssetsPane() {
         <Segmented
           value={view()}
           onChange={setView}
+          testID="library-view"
           items={[
             { value: 'grid', label: tr('library.grid') },
             { value: 'list', label: tr('library.list') },
@@ -1048,7 +1080,7 @@ export function AssetsPane() {
         <If when={!!listing()}>
           <Enter class="gap-(--space-1)">
             {(() => {
-              const rows = (listing()?.items ?? []).filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
+              const rows = items().filter((r) => !media().length || !kinds().includes('asset') || (!!r.media && media().includes(r.media)));
               const marks = rows
                 .filter((r) => r.kind === 'example')
                 .map((r) => examples().find((x) => x.id === r.name))
@@ -1065,7 +1097,7 @@ export function AssetsPane() {
             })()}
           </Enter>
         </If>
-        <If when={listing() && !listing()!.folders.length && !listing()!.items.length}>
+        <If when={listing() && !listing()!.folders.length && !items().length}>
           <Empty
             icon="folder"
             title={
