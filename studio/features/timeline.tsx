@@ -846,7 +846,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
       <Press
         onPress={() => {
           focused.set(n.id);
-          openSide('comments');
+          openSide('history');
           seek(n.t);
         }}
         selected={focused() === n.id}
@@ -868,7 +868,7 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         // a mark is a note too (the same record): its row in the feedback panel opens, and says when it is handled
         if (timeline()?.notes.some((n) => n.id === e.id)) {
           focused.set(e.id);
-          openSide('comments');
+          openSide('history');
         }
         seek(props.it.t);
       }}
@@ -897,7 +897,7 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
     return <FeedChip it={it} w={w} class="absolute" style={{ left: it.t * props.pps, width: w, top: 4, height: FEED - 12 }} />;
   };
   return (
-    <Lane row={ROW.lane} testID="comments-lane" label={tr('panel.comments')}>
+    <Lane row={ROW.lane} testID="comments-lane" label={tr('timeline.feedback_lane')}>
       {groups().map((g, i) => {
         if (g.items.length === 1) return chip(g.items[0], i);
         const from = g.t;
@@ -929,7 +929,7 @@ function Chooser() {
     seek(it.t);
     if (it.note) {
       focused.set(it.note.id);
-      openSide('comments');
+      openSide('history');
     }
   };
   return (
@@ -1354,7 +1354,7 @@ export function TimelinePanel() {
                 <Text class="tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{`${tr('pick.composition_word')} · ${d().toFixed(1)} s`}</Text>
               </Press>
               <HeaderCell
-                title={`${tr('panel.comments')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
+                title={`${tr('timeline.feedback_lane')} ${waitingCount() || ''}${settled() ? ` · ${showResolved() ? tr('timeline.hide_resolved', { n: settled() }) : tr('timeline.show_resolved', { n: settled() })}` : ''}`}
                 icon="message-square"
                 row={ROW.lane}
                 onPress={settled() ? () => showResolved.set(!showResolved()) : undefined}

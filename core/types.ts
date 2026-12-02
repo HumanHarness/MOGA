@@ -151,6 +151,8 @@ export type Note = {
   tags?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
+  /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */
+  about?: string;
   /**
    * A person's answer to a model's finding (author "judge", verdict good or bad): agreed, it becomes an example with
    * the model's verdict (example) and, if bad, stays open to fix; disagreed, the model's view was wrong, the note is

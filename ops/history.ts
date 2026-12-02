@@ -32,7 +32,12 @@ export type Commit = {
   feedback?: string[];
   /** What the agent read and followed to make it (ops/refs.ts: rule:…, feedback:…, commit:…), as it named them. */
   basis?: string[];
+  /** How sure the agent said it was of this change (high, medium, low): the person's threshold keeps it or not. */
+  confidence?: Confidence;
 };
+/** How sure an agent is of a change, surest first. */
+export const CONFIDENCE = ['high', 'medium', 'low'] as const;
+export type Confidence = (typeof CONFIDENCE)[number];
 
 const dirOf = (p: Project) => path.join(p.dir, 'history');
 const logFile = (p: Project) => path.join(dirOf(p), 'commits.jsonl');
@@ -124,7 +129,17 @@ const diffTrees = (a: Record<string, string>, b: Record<string, string>): Change
  */
 export function record(
   p: Project,
-  c: { author: Author; op: string; message: string; snapshot?: string; undoes?: string; redoes?: string; feedback?: string[]; basis?: string[] },
+  c: {
+    author: Author;
+    op: string;
+    message: string;
+    snapshot?: string;
+    undoes?: string;
+    redoes?: string;
+    feedback?: string[];
+    basis?: string[];
+    confidence?: Confidence;
+  },
   base?: Record<string, string>,
 ): Commit | null {
   let last = head(p);
@@ -160,7 +175,7 @@ function write(p: Project, c: Commit): Commit {
  */
 export async function around<T>(
   p: Project,
-  c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[] },
+  c: { author: Author; op: string; message: string; feedback?: string[]; basis?: string[]; confidence?: Confidence },
   run: () => T | Promise<T>,
 ): Promise<T> {
   const base = treeNow(p);

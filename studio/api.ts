@@ -106,6 +106,8 @@ export type Note = {
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
   /** Every change an agent made for it and what the person made of each: the accepted one fixed it. */
   attempts?: Attempt[];
+  /** The change (commit) it is about: written on a step of the history. */
+  about?: string;
   /** Fields of what it is about changed after it was said: it may be out of date. */
   changed?: number;
   /** What it is about is gone: it has no place on the timeline. */
@@ -211,7 +213,13 @@ export type Commit = {
   message: string;
   changes: { path: string; before: string | null; after: string | null }[];
   snapshot?: string;
+  /** The feedback (note or mark ids) the agent said this change answers. */
+  feedback?: string[];
+  /** How sure the agent said it was. */
+  confidence?: Confidence;
 };
+/** How sure an agent is of a change. */
+export type Confidence = 'high' | 'medium' | 'low';
 export type FieldChange = { path: string; before?: unknown; after?: unknown };
 /** Where an element is in a version: its scene's span, when it comes in, a moment it has landed. */
 export type Place = { start: number; end: number; enter: number; at: number };
@@ -240,6 +248,8 @@ export type Unit = {
   was?: { scene: string };
   /** The feedback this element's change answers, as the agent named it: keeping it resolves that feedback. */
   feedback?: FeedbackLink[];
+  /** How sure the agent was of it, the least sure of its commits that said. */
+  confidence?: Confidence;
 };
 export type FeedbackLink = { id: string; text: string; status: 'open' | 'resolved'; verdict?: 'good' | 'bad'; author: string; composition?: string };
 /** One change an agent made for a piece of feedback, and what the person made of it. */

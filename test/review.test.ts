@@ -342,3 +342,28 @@ test('a transition taken out is placed on the cut it changed, not on the whole s
     assert.ok(side.at > Number(s.start) && side.at < Number(s.start) + Number(s.transition!.dur ?? 0) + 0.001);
   }
 });
+
+test('each element carries how sure the agent was: the least sure of the commits that changed it', async () => {
+  const first = doc().scenes![0]!;
+  const a = first.layers![0]!.id;
+  const from = (await run('history', { limit: 1 }))[0].id;
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { fontSize: 210 }, confidence: 'high' }, agent);
+  await run('set_props', { composition: 'teaser', scene: 'endcard', layer: 'logo', props: { opacity: 0.8 }, confidence: 'low' }, agent);
+  await run('set_props', { composition: 'teaser', scene: first.id, layer: a, props: { opacity: 0.4 } }, agent);
+  const to = (await run('history', { limit: 1 }))[0].id;
+  const units = (await run('changes', { from, to })).units as { id: string; confidence?: string }[];
+  assert.equal(units.find((u) => u.id === 'c:teaser/endcard/logo')!.confidence, 'low');
+  assert.equal(units.find((u) => u.id === `c:teaser/${first.id}/${a}`)!.confidence, undefined, 'a change that said nothing has none');
+  const [last] = await run('history', { limit: 3 });
+  assert.equal(last.confidence, undefined);
+  assert.ok((await run('history', { limit: 3 })).some((c: { confidence?: string }) => c.confidence === 'high'));
+});
+
+test('feedback written on a step of the history names that step', async () => {
+  const step = (await run('history', { limit: 1 }))[0].id;
+  const n = await run('add_note', { composition: 'teaser', t: 1, text: '这一步改太多了', about: step });
+  assert.equal(n.about, step);
+  const listed = ((await run('list_notes', { composition: 'teaser' })) as { id: string; about?: string }[]).find((x) => x.id === n.id);
+  assert.equal(listed!.about, step);
+  await assert.rejects(run('add_note', { composition: 'teaser', t: 1, text: 'x', about: 'nope' }));
+});
