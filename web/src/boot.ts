@@ -6,6 +6,7 @@ import { server } from './serve.ts';
 import { flush, PROJECT } from './store.ts';
 import { setSource } from '../../core/log.ts';
 import { startAnalytics } from '../../ops/analytics.ts';
+import { steadyComposition } from './ime.ts';
 import type { BootStep } from './boot-tile.ts';
 import theme from '../../studio/theme.json';
 import themes from '../../studio/themes.json';
@@ -57,6 +58,7 @@ async function run() {
   await import(/* @vite-ignore */ new URL(nsh, location.href).href);
   handOver();
   followGround();
+  steadyComposition();
 }
 
 /** The tile shown while the Studio loaded (vite.config.ts bootTile) stays on top until the launch animation has drawn
