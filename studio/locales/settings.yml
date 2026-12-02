@@ -1011,3 +1011,13 @@ settings.reply_steps_line:
   de: 'Eine Zeile'
   fr: 'Une ligne'
   pt: 'Uma linha'
+settings.section.notifications:
+  en: 'Notifications'
+  zh: '通知'
+  zh-Hant: '通知'
+  ja: '通知'
+  ko: '알림'
+  es: 'Notificaciones'
+  de: 'Mitteilungen'
+  fr: 'Notifications'
+  pt: 'Notificações'
