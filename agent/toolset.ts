@@ -9,7 +9,6 @@ type Tool = { name: string; description?: string; inputSchema: unknown };
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
 export const CORE = [
   'get_composition',
-  'timeline',
   'layers_at',
   'trail',
   'set_props',
@@ -18,10 +17,8 @@ export const CORE = [
   'lint',
   'still',
   'list_assets',
-  'get_asset',
   'list_motion',
   'list_tokens',
-  'search',
 ];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
@@ -35,8 +32,34 @@ export const APP_ONLY = new Set(
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),
 );
-/** The file tools (files.ts) are always sent. */
+/** Operations another one already covers for an agent: browse lists every kind, lookup opens any ref, remove deletes
+ * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
+ * names one, but load_tools does not list them. */
+export const REPLACED: Record<string, string> = {
+  list_compositions: 'browse',
+  list_references: 'browse',
+  list_media: 'browse',
+  list_codebases: 'browse',
+  list_sites: 'browse',
+  list_templates: 'browse',
+  list_examples: 'browse',
+  list_styles: 'taste',
+  get_asset: 'lookup',
+  get_template: 'lookup',
+  get_example: 'lookup',
+  read_item: 'lookup',
+  delete_composition: 'remove',
+  delete_asset: 'remove',
+  delete_reference: 'remove',
+  unlink_codebase: 'remove',
+  delete_site: 'remove',
+  remove_folder: 'remove',
+  remove_example: 'remove',
+  delete_lint_rule: 'remove',
+};
+/** The file tools (files.ts): read is always sent; the rest when the message points at code or a code rule, or on demand. */
 const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
+const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
 export const LOAD = 'load_tools';
 
 /** One line on what an operation does: its first sentence, cut short. */
@@ -62,11 +85,12 @@ export type Toolset = {
 export function toolset(all: Tool[], prompt = ''): Toolset {
   const byName = new Map(all.filter((t) => !APP_ONLY.has(t.name)).map((t) => [t.name, t]));
   const on = new Set<string>();
-  for (const t of byName.values()) if (FILE.has(t.name) || CORE.includes(t.name)) on.add(t.name);
+  const code = CODE.test(prompt);
+  for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
   // a skill or a message that names an operation will use it: load it from the start
   for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   // written once, so the request's prefix (tools come first) stays the same and the provider's cache keeps hitting
-  const rest = [...byName.keys()].filter((n) => !on.has(n));
+  const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
   const loader = {
     name: LOAD,
     description: `Load more of MOGA's operations for this turn, then call them like the others (calling one by name loads it too). The others: ${rest

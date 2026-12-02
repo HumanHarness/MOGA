@@ -32,6 +32,9 @@ const TURNS: { text: string; quotes?: any[]; done?: (d: Doc) => boolean }[] = pr
         quotes: [{ kind: 'moment', composition: 'teaser', t: 5.9, layers: ['cta'] }],
         done: (d) => JSON.stringify(layer(d, 'cta')?.motion?.[0]) !== JSON.stringify({ use: 'pop', at: 0.5 }),
       },
+      // the project itself, through browse and remove rather than its files
+      { text: '项目里有哪些合成和模板？列一下' },
+      { text: '把 teaser-slash 这个合成删掉', done: () => !project.list('compositions').includes('teaser-slash') },
     ];
 const key = process.env.OPENCODE_GO_API_KEY;
 if (!key) throw new Error('set OPENCODE_GO_API_KEY');

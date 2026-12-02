@@ -812,3 +812,11 @@ test('set_motion sets several layers in one change, finding a layer by its id al
   assert.equal(team.layers.find((l: any) => l.id === 'card2').motion, undefined);
   await assert.rejects(run('set_motion', { composition: 'teaser' }), /takes layer and motion, or layers/);
 });
+
+test('remove deletes any kind through the operation that owns it', async () => {
+  await run('put_asset', { name: 'scrap', asset: { type: 'rect', props: { w: 10, h: 10 } } });
+  assert.ok(ctx.project.list('assets').includes('scrap'));
+  await run('remove', { kind: 'asset', id: 'scrap' });
+  assert.ok(!ctx.project.list('assets').includes('scrap'));
+  await assert.rejects(run('remove', { kind: 'asset', id: 'scrap' }), /scrap/);
+});

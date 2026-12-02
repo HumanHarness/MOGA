@@ -457,6 +457,17 @@ function onNote(ctx: Context, composition: string, id: string, fn: (n: Example) 
   ctx.project.get('compositions', composition); // a composition that is not there says so
   return onFeedback(ctx.project, composition, id, fn);
 }
+/** What remove deletes, by kind: the operation that does it and the field it names the thing in. */
+const REMOVE = {
+  composition: ['delete_composition', 'name'],
+  asset: ['delete_asset', 'name'],
+  reference: ['delete_reference', 'path'],
+  codebase: ['unlink_codebase', 'name'],
+  site: ['delete_site', 'name'],
+  folder: ['remove_folder', 'folder'],
+  example: ['remove_example', 'id'],
+  rule: ['delete_lint_rule', 'id'],
+} as const;
 /** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
 const MOTION_LIST = {
   type: ['array', 'null'],
@@ -2448,6 +2459,28 @@ export const OPERATIONS: Operation[] = [
         return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
       }
       throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+    },
+  },
+  {
+    name: 'remove',
+    fr: 'FR1',
+    description:
+      'Delete or unlink one thing from the project by kind: a composition, asset, reference video, linked codebase, site, library folder, judged example or code rule (lint/<id>.ts). examples: keep (default) or delete the examples judged on a composition, asset or reference. The same as delete_composition, delete_asset, delete_reference, unlink_codebase, delete_site, remove_folder, remove_example, delete_lint_rule.',
+    mutates: true,
+    input: {
+      type: 'object',
+      required: ['kind', 'id'],
+      properties: {
+        kind: { enum: Object.keys(REMOVE) },
+        id: { type: 'string', description: 'Its name; a reference by its path, a folder by its path, an example or rule by its id' },
+        examples: { enum: ['keep', 'delete'], default: 'keep' },
+      },
+    },
+    positional: ['kind', 'id'],
+    run: (ctx, i) => {
+      const [op, key] = REMOVE[i.kind as keyof typeof REMOVE];
+      const withExamples = ['composition', 'asset', 'reference'].includes(i.kind);
+      return OPS[op].run(ctx, { [key]: i.id, ...(withExamples ? { examples: i.examples ?? 'keep' } : {}) });
     },
   },
   {
