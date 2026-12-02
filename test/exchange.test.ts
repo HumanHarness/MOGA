@@ -112,6 +112,14 @@ test('a zipped bundle is one file that imports like the folder', async () => {
   assert.equal(r.name, 'teaser-slash');
   assert.equal(r.from.name, 'teaser-slash');
   assert.ok(dst.project.list('assets').includes('title'));
+  // dropped on the library as bytes (the web version has no path to it), it comes in the same way
+  const web = createContext((await src('new_project', { name: '从网页拖进来' })).dir);
+  opened.push(web);
+  const data = fs.readFileSync(a.bundle).toString('base64');
+  const f: any = await registry.run('import_file', { name: 'teaser-slash.moga.zip', data }, web);
+  assert.deepEqual(f, { kind: 'composition', name: 'teaser-slash', path: 'compositions/teaser-slash.json' });
+  assert.ok(web.project.list('compositions').includes('teaser-slash'));
+  assert.ok(web.project.list('assets').includes('title'));
 });
 
 test('a bundle carries the media, translations, project tokens and motion presets a composition needs, and nothing more', async () => {

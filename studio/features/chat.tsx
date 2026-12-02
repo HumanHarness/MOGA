@@ -1140,7 +1140,10 @@ function Composer() {
       if (all.length) asking.set(null);
       for (const x of all) {
         if (x.kind === 'skill') skill.set(x.name);
-        else mention(refOfImport(x));
+        else {
+          const ref = refOfImport(x);
+          if (ref) mention(ref);
+        }
       }
     });
   };

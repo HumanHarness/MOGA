@@ -2746,7 +2746,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name". data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video layer names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -2830,7 +2830,32 @@ export const OPERATIONS: Operation[] = [
           throw new Error('a skill needs a name (front matter "name: my-skill", or the file named my-skill.md): lowercase letters, digits and -');
         return { kind: 'skill', name, path: write(path.join(ctx.project.dir, 'skills', name, 'SKILL.md')) };
       }
-      throw new Error(`MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json) or skill (.md)`);
+      // a component package (pack_component) comes in as import_package brings it, under its own tag
+      if (ext === '.mogapkg') {
+        const r = packages.importPackage(ctx.project, bytes, { replace: i.replace });
+        return { kind: 'component', name: r.tag, path: `components/${r.tag}` };
+      }
+      // a composition or an asset exported as one file (export_item zip) comes in as import_item brings a bundle
+      if (base.toLowerCase().endsWith('.moga.zip')) {
+        let file = i.path as string | undefined;
+        let tmp: string | null = null;
+        if (i.data) {
+          fs.mkdirSync(os.tmpdir(), { recursive: true });
+          tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-import-'));
+          file = path.join(tmp, base);
+          fs.writeFileSync(file, bytes);
+        }
+        try {
+          const r = (await registry.run('import_item', { bundle: file }, ctx)) as { kind: string; name: string };
+          const kind = r.kind === 'compositions' ? 'composition' : 'asset';
+          return { kind, name: r.name, path: `${r.kind}/${r.name}.json` };
+        } finally {
+          if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      }
+      throw new Error(
+        `MOGA does not know ${ext || 'this kind of file'}: a video, image, sound, subtitle, asset (.json), skill (.md), an exported composition or asset (.moga.zip) or a component package (.mogapkg)`,
+      );
     },
   },
   {

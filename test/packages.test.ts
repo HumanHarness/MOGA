@@ -61,6 +61,17 @@ test('import_package copies it in, records it, and leaves the same content alone
   assert.equal(again.already, true);
 });
 
+test('a .mogapkg dropped or picked in Studio comes in through import_file as import_package brings it', async () => {
+  const file = path.join(from.outDir, 'packages', 'acme-score-tile-1.0.0.mogapkg');
+  const web = createContext(tmpProject());
+  const data = fs.readFileSync(file).toString('base64');
+  const r = await run(web, 'import_file', { name: 'acme-score-tile-1.0.0.mogapkg', data });
+  assert.deepEqual(r, { kind: 'component', name: 'score-tile', path: 'components/score-tile' });
+  assert.ok(fs.existsSync(path.join(web.project.dir, 'components/score-tile/pad.js')));
+  const again = await run(web, 'import_file', { name: 'acme-score-tile-1.0.0.mogapkg', data });
+  assert.equal(again.name, 'score-tile', 'the same package again is the one already there');
+});
+
 test('a new version replaces an unchanged copy; a changed copy is kept unless asked', async () => {
   writeSource(from.project.dir, 'Points');
   const v2 = await run(from, 'pack_component', { tag: 'score-tile', version: '1.1.0', name: '@acme/score-tile', preview: false });

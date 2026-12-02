@@ -534,6 +534,8 @@ const picked = scopedComputed(() => {
   return { name: one.layer, asset: t.asset, component: t.component };
 });
 
+/** On the web a bundle goes out as one .moga.zip file: the menu says so. */
+const zipped = (label: string) => (WEB ? label.replace('.moga)', '.moga.zip)').replace('.moga）', '.moga.zip）') : label);
 /** The 导出 menu: every other way out, each disabled while it has nothing to take. */
 const moreItems = () => {
   const p = picked();
@@ -541,8 +543,8 @@ const moreItems = () => {
   return [
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
     { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !composition() },
-    { value: 'composition', title: tr('export.file_composition'), icon: 'clapperboard' as const, disabled: !composition() },
-    { value: 'asset', title: tr('export.file_asset'), icon: 'shapes' as const, disabled: !p?.asset },
+    { value: 'composition', title: zipped(tr('export.file_composition')), icon: 'clapperboard' as const, disabled: !composition() },
+    { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
     { value: 'project', title: tr('export.file_project'), icon: 'box' as const },
   ];
