@@ -48,7 +48,7 @@ export type Taste = {
   diagnostics: string[];
 };
 
-const BUILTIN = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'styles');
+const BUILTIN = path.resolve(import.meta.dirname, '..', 'styles');
 
 function split(text: string, where: string, diag: string[]): { front: Front; prose: string } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
