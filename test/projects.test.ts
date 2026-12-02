@@ -101,6 +101,15 @@ test('the sample project is copied, never opened in place, and a second ask open
   assert.notEqual(fs.readFileSync('examples/sample/compositions/promo.json', 'utf8'), '{}');
 });
 
+test('the sample comes in the language asked for: Chinese for zh, English otherwise', async () => {
+  const en = await run('new_project', { name: 'MOGA sample project', sample: true, lang: 'en-US' });
+  assert.ok(fs.existsSync(path.join(en.dir, 'compositions', 'moga-promo.json')));
+  assert.ok(!fs.existsSync(path.join(en.dir, 'compositions', 'promo.json')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(en.dir, 'moga.json'), 'utf8')).lang, 'en');
+  const zh = await run('new_project', { name: 'MOGA 樣例專案', sample: true, lang: 'zh-Hant' });
+  assert.ok(fs.existsSync(path.join(zh.dir, 'compositions', 'promo.json')));
+});
+
 test('a project packed as one .moga file opens as a new project, the same either way between desktop and web', async () => {
   fs.mkdirSync(path.join(ctx.project.dir, 'out'), { recursive: true });
   fs.writeFileSync(path.join(ctx.project.dir, 'out', 'big.mp4'), 'x');

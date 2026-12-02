@@ -23,7 +23,7 @@ import { Enter } from '../ui/motion';
 import { windowSize } from '../ui/panel';
 import { spots, type Point } from '../ui/spot';
 import { op } from '../api';
-import { info, switchProject, tell, timeline } from '../store';
+import { info, switchProject, tell, timeline, uiLocale } from '../store';
 import { here, scoped, type Win } from '../scope';
 import { guideNamed, hasGuide, remember, type Beat, type Gesture, type Guide, type Target, type Task } from './guides';
 import { t as tr } from 'nsh/i18n';
@@ -128,7 +128,17 @@ export function endGuide() {
 
 /** The sample project's name, in the language Studio shows; either name is the sample. */
 export const sampleName = () => tr('guide.sample_name');
-const SAMPLE_NAMES = new Set(['MOGA sample project', 'MOGA 样例工程']);
+const SAMPLE_NAMES = new Set([
+  'MOGA sample project',
+  'MOGA 样例工程',
+  'MOGA 樣例專案',
+  'MOGA サンプルプロジェクト',
+  'MOGA 샘플 프로젝트',
+  'Proyecto de ejemplo de MOGA',
+  'MOGA-Beispielprojekt',
+  "Projet d'exemple MOGA",
+  'Projeto de exemplo do MOGA',
+]);
 export const isSample = (name?: string) => !!name && SAMPLE_NAMES.has(name);
 const opening = signal(false);
 /** Opens (a copy of) the sample project in this window: a film, pictures, footage and music to try things on, and
@@ -137,7 +147,7 @@ export async function openSample(): Promise<boolean> {
   opening.set(true);
   const w = here();
   try {
-    const p = await op<{ id: string }>('new_project', { name: sampleName(), sample: true });
+    const p = await op<{ id: string }>('new_project', { name: sampleName(), sample: true, lang: uiLocale() });
     await w.run(() => switchProject(p.id));
     for (let k = 0; k < 100 && !(info.of(w)()?.id === p.id && timeline.of(w)()); k++) await wait(100);
     return true;

@@ -4088,10 +4088,11 @@ export const OPERATIONS: Operation[] = [
         name: { type: 'string', minLength: 1, maxLength: 80 },
         dir: { type: 'string' },
         sample: { type: 'boolean', description: "Start from MOGA's sample project." },
+        lang: { type: 'string', description: "The sample's language: zh (and zh-Hant) for the Chinese one, anything else for the English one. Default en." },
       },
     },
     positional: ['name'],
-    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample),
+    run: (_ctx, i) => projects.newProject(i.name, i.dir, !!i.sample, i.lang),
   },
   {
     name: 'import_item',

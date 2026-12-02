@@ -340,8 +340,13 @@ async function start(first: Win) {
   } finally {
     splashReady();
   }
-  // a build in the beta opens only for invited people: nothing else is asked over the lock
-  await untilUnlocked();
+  // a build in the beta opens only for invited people: nothing else is asked over the lock. MOGA started only after
+  // the launch (the lock asked for `moga serve`): load what found nothing then
+  if (await untilUnlocked())
+    await first.run(async () => {
+      await loadProject();
+      await Promise.all([loadChats(), loadPlugins()]);
+    });
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent

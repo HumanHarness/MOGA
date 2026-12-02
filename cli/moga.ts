@@ -6,7 +6,7 @@ import { findProject } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { createContext } from '../ops/context.ts';
 import { createHandler, listen, withProjects } from '../server/http.ts';
-import { openProject, projectById } from '../ops/projects.ts';
+import { listProjects, newProject, openProject, projectById, sampleName } from '../ops/projects.ts';
 import type { RequestListener } from 'node:http';
 import type { CheckResult } from '../ops/verify.ts';
 import { setSource, type LoggedError } from '../core/log.ts';
@@ -66,6 +66,15 @@ function printLint(r: CheckResult) {
     );
 }
 
+/** Where `moga serve` starts when it is not run in a project: the project opened last, else the sample project in the
+ * language of this computer (LANG), copied into the MOGA home once. */
+function serveStart(): string {
+  const last = listProjects().find((p) => !p.missing);
+  if (last) return last.dir;
+  const lang = (process.env.LC_ALL || process.env.LANG || Intl.DateTimeFormat().resolvedOptions().locale || 'en').replace('_', '-');
+  return newProject(sampleName(lang), undefined, true, lang).dir;
+}
+
 (async () => {
   if (cmd === 'help') return help(pos[0] && pos[0].replace(/-/g, '_'));
   // every MOGA process on the computer keeps its steps in the same daily log (logs, export_logs)
@@ -79,7 +88,10 @@ function printLint(r: CheckResult) {
   }
   // the project operations (new_project, list_projects, ...) run anywhere; every other one needs a project
   const free = ANY_PROJECT.has(cmd) && !project && !findProject();
-  const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(project), surface: 'cli' as const };
+  // `moga serve` outside a project (npx -y moga serve, for the desktop app) starts on the project opened last, or on
+  // a copy of the sample the first time
+  const start = cmd === 'serve' && !project && !findProject() ? serveStart() : project;
+  const ctx = free ? ({ surface: 'cli' } as Context) : { ...createContext(start), surface: 'cli' as const };
   if (cmd === 'serve') {
     // every other project the person works on is served too, at /p/<id>/ (list_projects), each with its own renderer
     const open = new Map<string, RequestListener>();

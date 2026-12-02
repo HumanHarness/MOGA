@@ -2,6 +2,37 @@
   "$comment": "What each version brings, newest first. The Studio shows the versions since the one a person last saw (studio/features/changelog.tsx), the web serves them at /changelog, and a GitHub release takes its notes from here. Add the next version on top before raising studio/nsh.json.",
   "versions": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-03",
+      "summary": {
+        "zh": "桌面版第一次打开就有引导：先告诉你怎么启动 MOGA，再输入邀请码；样例工程跟随界面语言。",
+        "en": "The desktop app now guides its first launch: it shows how to start MOGA, then asks for the invite code; the sample project follows the Studio's language.",
+        "ja": "デスクトップ版の初回起動を案内します：まず MOGA の起動方法を示し、次に招待コードを尋ねます。サンプルプロジェクトは Studio の言語に従います。"
+      },
+      "changes": [
+        {
+          "zh": "MOGA 还没在这台电脑上运行时，App 会显示一页启动说明（运行 npx -y moga serve，可一键复制），连上后自动进入邀请码页面，不再打开一个什么都做不了的空窗口。",
+          "en": "When MOGA is not running on the computer yet, the app shows how to start it (npx -y moga serve, one click to copy) and moves on to the invite code by itself once it answers, instead of opening an empty window.",
+          "ja": "MOGA がまだこのコンピュータで動いていないとき、アプリは起動方法（npx -y moga serve、ワンクリックでコピー）を示し、応答があれば自動で招待コードの画面へ進みます。空のウィンドウは開きません。"
+        },
+        {
+          "zh": "内测锁在连不上 MOGA 时也会锁住，不会因为没有回答就放行。",
+          "en": "The beta lock stays locked when MOGA cannot be reached, rather than letting the app through for lack of an answer.",
+          "ja": "MOGA に接続できないときもベータのロックは閉じたままです。応答がないことで通過しません。"
+        },
+        {
+          "zh": "在工程目录外运行 moga serve 会打开上次的工程；第一次运行会自动复制一份样例工程。",
+          "en": "moga serve outside a project opens the project you had open last, and copies the sample project the first time.",
+          "ja": "プロジェクトの外で moga serve を実行すると、前回のプロジェクトを開きます。初回はサンプルプロジェクトをコピーします。"
+        },
+        {
+          "zh": "桌面版的样例工程跟随界面语言：中文界面打开中文样例，其他语言打开英文样例。已经复制过的样例会原样打开，你的修改不会被覆盖。",
+          "en": "The desktop sample project follows the Studio's language: Chinese for a Chinese Studio, English otherwise. A sample you already have opens as it is, so your changes stay.",
+          "ja": "デスクトップ版のサンプルプロジェクトは Studio の言語に従います：中国語なら中国語版、それ以外は英語版。コピー済みのサンプルはそのまま開くので、変更は残ります。"
+        }
+      ]
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-02",
       "summary": {
