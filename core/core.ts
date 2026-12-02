@@ -578,43 +578,27 @@ export function layerProps(layer: CompiledLayer, lt: number, c: Compiled, theme?
   return out;
 }
 
-// A pointer path (Layer.path), smoothed once into 240 Hz samples: a spring-mass-damper chases a target that moves to
-// each stop LEAD seconds before its time (less when stops are close), as Cap and OpenScreen smooth a recorded cursor.
-const PATH_HZ = 240,
-  PATH_SPRING = { tension: 470, friction: 70, mass: 3 },
-  PATH_LEAD = 0.55;
-const pathCache = new WeakMap<object, { t0: number; xs: Float64Array; ys: Float64Array }>();
+// A pointer path (Layer.path): the pointer rests at each stop until it is time to go to the next, then glides there
+// on an ease-in-out curve (slow, fast, slow) and arrives at the stop's time, as a person moves a mouse to a control.
+// A longer move takes a little longer (PATH_MIN to PATH_MAX seconds), but never more than 80 % of the gap between stops.
+const PATH_MIN = 0.4,
+  PATH_MAX = 0.8,
+  PATH_PX_PER_S = 2400;
+const inOutCubic = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 export function pathAt(path: { at: number; x: number; y: number }[], t: number): { x: number; y: number } {
-  let c = pathCache.get(path);
-  if (!c) {
-    const t0 = path[0].at,
-      t1 = path[path.length - 1].at + 1.5;
-    const leaves = path.map((p, i) => (i ? p.at - Math.min(PATH_LEAD, (p.at - path[i - 1].at) * 0.8) : -Infinity));
-    const n = Math.ceil((t1 - t0) * PATH_HZ) + 1,
-      dt = 1 / PATH_HZ;
-    const xs = new Float64Array(n),
-      ys = new Float64Array(n);
-    let x = path[0].x,
-      y = path[0].y,
-      vx = 0,
-      vy = 0,
-      k = 0;
-    for (let i = 0; i < n; i++) {
-      const t = t0 + i * dt;
-      while (k + 1 < path.length && t >= leaves[k + 1]) k++;
-      const { tension: K, friction: F, mass: m } = PATH_SPRING;
-      vx += ((-K * (x - path[k].x) - F * vx) / m) * dt;
-      vy += ((-K * (y - path[k].y) - F * vy) / m) * dt;
-      x += vx * dt;
-      y += vy * dt;
-      xs[i] = x;
-      ys[i] = y;
-    }
-    c = { t0, xs, ys };
-    pathCache.set(path, c);
+  if (t <= path[0].at) return { x: path[0].x, y: path[0].y };
+  for (let k = 1; k < path.length; k++) {
+    const a = path[k - 1],
+      b = path[k];
+    if (t >= b.at) continue;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const dur = Math.min(Math.max(PATH_MIN, Math.min(PATH_MAX, 0.3 + dist / PATH_PX_PER_S)), (b.at - a.at) * 0.8);
+    const u = dur <= 0 ? 1 : Math.max(0, (t - (b.at - dur)) / dur);
+    const e = inOutCubic(Math.min(1, u));
+    return { x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e };
   }
-  const i = Math.max(0, Math.min(c.xs.length - 1, Math.round((t - c.t0) * PATH_HZ)));
-  return { x: c.xs[i], y: c.ys[i] };
+  const last = path[path.length - 1];
+  return { x: last.x, y: last.y };
 }
 
 // Which scenes are on screen at absolute time t, with their transition progress.

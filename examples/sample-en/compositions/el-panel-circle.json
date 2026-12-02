@@ -303,7 +303,7 @@
             "x": 1400,
             "y": 540,
             "w": 760,
-            "h": 690,
+            "h": 780,
             "fill": "{md.sys.color.surface-container-low}",
             "radius": 32
           },
@@ -319,7 +319,7 @@
           "type": "rect",
           "props": {
             "x": 1137.5,
-            "y": 251,
+            "y": 206,
             "w": 163,
             "h": 48,
             "fill": "{md.sys.color.secondary-container}",
@@ -341,7 +341,7 @@
           "props": {
             "text": "layer logo",
             "x": 1137.5,
-            "y": 251,
+            "y": 206,
             "fontSize": 26,
             "color": "{md.sys.color.on-secondary-container}",
             "fontWeight": 600,
@@ -363,7 +363,7 @@
           "props": {
             "text": "›  scene intro  ›  teaser",
             "x": 1467.5,
-            "y": 251,
+            "y": 206,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 500,
@@ -386,7 +386,7 @@
           "type": "shape",
           "props": {
             "x": 1732,
-            "y": 251,
+            "y": 206,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -410,7 +410,7 @@
           "props": {
             "text": "▣  2.20 s · f66",
             "x": 1216,
-            "y": 313,
+            "y": 268,
             "fontSize": 32,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 600,
@@ -433,7 +433,7 @@
           "type": "rect",
           "props": {
             "x": 1400,
-            "y": 371,
+            "y": 326,
             "w": 688,
             "h": 24,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -454,7 +454,7 @@
           "type": "rect",
           "props": {
             "x": 1339.2,
-            "y": 371,
+            "y": 326,
             "w": 90,
             "h": 24,
             "fill": "{md.sys.color.primary}",
@@ -475,7 +475,7 @@
           "type": "rect",
           "props": {
             "x": 1285.2,
-            "y": 371,
+            "y": 326,
             "w": 8,
             "h": 52,
             "fill": "{md.sys.color.primary}",
@@ -495,9 +495,9 @@
           "id": "fb-b0",
           "type": "rect",
           "props": {
-            "x": 1171,
-            "y": 445,
-            "w": 230,
+            "x": 1133.5,
+            "y": 400,
+            "w": 155,
             "h": 64,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": "{md.sys.shape.corner.full}"
@@ -516,8 +516,8 @@
           "id": "fb-b0i",
           "type": "shape",
           "props": {
-            "x": 1102,
-            "y": 445,
+            "x": 1098,
+            "y": 400,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -540,8 +540,8 @@
           "type": "text",
           "props": {
             "text": "Solo",
-            "x": 1188,
-            "y": 445,
+            "x": 1152.52,
+            "y": 400,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -561,9 +561,9 @@
           "id": "fb-b1",
           "type": "rect",
           "props": {
-            "x": 1629,
-            "y": 445,
-            "w": 230,
+            "x": 1616,
+            "y": 400,
+            "w": 256,
             "h": 64,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": "{md.sys.shape.corner.full}"
@@ -582,8 +582,8 @@
           "id": "fb-b1i",
           "type": "shape",
           "props": {
-            "x": 1560,
-            "y": 445,
+            "x": 1530,
+            "y": 400,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -606,8 +606,8 @@
           "type": "text",
           "props": {
             "text": "Quote in chat",
-            "x": 1646,
-            "y": 445,
+            "x": 1635.22,
+            "y": 400,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -629,7 +629,7 @@
           "props": {
             "tag": "m3e-icon-button",
             "x": 1096,
-            "y": 535,
+            "y": 490,
             "w": 80,
             "h": 80,
             "scale": 1.7,
@@ -658,7 +658,7 @@
           "props": {
             "tag": "m3e-icon-button",
             "x": 1188,
-            "y": 535,
+            "y": 490,
             "w": 80,
             "h": 80,
             "scale": 1.7,
@@ -685,9 +685,9 @@
           "id": "fb-fo",
           "type": "rect",
           "props": {
-            "x": 1424,
-            "y": 535,
-            "w": 346,
+            "x": 1400,
+            "y": 582,
+            "w": 694,
             "h": 78,
             "fill": "{md.sys.color.primary}",
             "radius": 22,
@@ -709,9 +709,9 @@
           "id": "fb-f",
           "type": "rect",
           "props": {
-            "x": 1424,
-            "y": 535,
-            "w": 340,
+            "x": 1400,
+            "y": 582,
+            "w": 688,
             "h": 72,
             "fill": "{md.sys.color.surface-container-high}",
             "radius": 20
@@ -731,8 +731,8 @@
           "type": "text",
           "props": {
             "text": "What works, what doesn't",
-            "x": 1424,
-            "y": 535,
+            "x": 1230,
+            "y": 582,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 400,
@@ -764,13 +764,13 @@
           "type": "text",
           "props": {
             "text": "A bigger logo",
-            "x": 1424,
-            "y": 535,
+            "x": 1400,
+            "y": 582,
             "fontSize": 28,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
             "font": "flex",
-            "w": 300,
+            "w": 640,
             "align": "left",
             "caret": true,
             "opacity": 0
@@ -797,7 +797,7 @@
           "type": "rect",
           "props": {
             "x": 1674,
-            "y": 535,
+            "y": 490,
             "w": 140,
             "h": 72,
             "fill": "{md.sys.color.primary}",
@@ -822,14 +822,14 @@
           "type": "rect",
           "props": {
             "x": 1694,
-            "y": 540,
+            "y": 495,
             "w": 320,
             "h": 320,
             "fill": "{md.sys.color.on-primary}",
             "radius": 160,
             "opacity": 0,
             "clipX": 1674,
-            "clipY": 535,
+            "clipY": 490,
             "clipW": 140,
             "clipH": 72,
             "clipR": 36
@@ -849,7 +849,7 @@
           "type": "shape",
           "props": {
             "x": 1636,
-            "y": 535,
+            "y": 490,
             "w": 28,
             "h": 28,
             "fill": "none",
@@ -873,7 +873,7 @@
           "props": {
             "text": "Save",
             "x": 1688,
-            "y": 535,
+            "y": 490,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 600,
@@ -894,7 +894,7 @@
           "type": "rect",
           "props": {
             "x": 1084,
-            "y": 631,
+            "y": 676,
             "w": 56,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
@@ -916,7 +916,7 @@
           "id": "fb-dr0i",
           "type": "shape",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 24,
             "h": 24,
             "fill": "none",
@@ -941,7 +941,7 @@
           "type": "rect",
           "props": {
             "x": 1217.5,
-            "y": 631,
+            "y": 676,
             "w": 187,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -965,7 +965,7 @@
           "props": {
             "text": "Legibility",
             "x": 1217.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -987,7 +987,7 @@
           "type": "rect",
           "props": {
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "w": 125,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -1036,7 +1036,7 @@
           "props": {
             "text": "Rhythm",
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -1065,7 +1065,7 @@
           "type": "rect",
           "props": {
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "w": 125,
             "h": 56,
             "fill": "{md.sys.color.primary}",
@@ -1125,7 +1125,7 @@
           "type": "rect",
           "props": {
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "w": 125,
             "h": 56,
             "fill": "{md.sys.color.primary-container}",
@@ -1184,7 +1184,7 @@
           "props": {
             "text": "Rhythm",
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 500,
@@ -1221,7 +1221,7 @@
           "props": {
             "text": "Rhythm",
             "x": 1385.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 500,
@@ -1250,7 +1250,7 @@
           "id": "fb-dr2k0",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1298,7 +1298,7 @@
           "id": "fb-dr2k1",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1346,7 +1346,7 @@
           "id": "fb-dr2k2",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1394,7 +1394,7 @@
           "id": "fb-dr2k3",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1442,7 +1442,7 @@
           "id": "fb-dr2k4",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1492,7 +1492,7 @@
           "props": {
             "text": "3",
             "x": 1518,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -1531,7 +1531,7 @@
           "props": {
             "text": "4",
             "x": 1518,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -1570,7 +1570,7 @@
           "props": {
             "text": "4",
             "x": 1454,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 700,
@@ -1600,7 +1600,7 @@
           "type": "rect",
           "props": {
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "w": 109.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-highest}",
@@ -1661,7 +1661,7 @@
           "props": {
             "text": "Brand",
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -1702,7 +1702,7 @@
           "type": "rect",
           "props": {
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "w": 109.5,
             "h": 56,
             "fill": "{md.sys.color.primary}",
@@ -1774,7 +1774,7 @@
           "type": "rect",
           "props": {
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "w": 109.5,
             "h": 56,
             "fill": "{md.sys.color.primary-container}",
@@ -1845,7 +1845,7 @@
           "props": {
             "text": "Brand",
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 500,
@@ -1894,7 +1894,7 @@
           "props": {
             "text": "Brand",
             "x": 1514.8,
-            "y": 631,
+            "y": 676,
             "fontSize": 26,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 500,
@@ -1935,7 +1935,7 @@
           "id": "fb-dr3k0",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -1995,7 +1995,7 @@
           "id": "fb-dr3k1",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -2055,7 +2055,7 @@
           "id": "fb-dr3k2",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -2115,7 +2115,7 @@
           "id": "fb-dr3k3",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -2175,7 +2175,7 @@
           "id": "fb-dr3k4",
           "type": "rect",
           "props": {
-            "y": 631,
+            "y": 676,
             "w": 6,
             "h": 22,
             "fill": "{md.sys.color.on-primary}",
@@ -2237,7 +2237,7 @@
           "props": {
             "text": "3",
             "x": 1639.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -2288,7 +2288,7 @@
           "props": {
             "text": "2",
             "x": 1639.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary}",
             "fontWeight": 700,
@@ -2339,7 +2339,7 @@
           "props": {
             "text": "2",
             "x": 1575.5,
-            "y": 631,
+            "y": 676,
             "fontSize": 28,
             "color": "{md.sys.color.on-primary-container}",
             "fontWeight": 700,
@@ -2381,7 +2381,7 @@
           "type": "rect",
           "props": {
             "x": 1121.8,
-            "y": 701,
+            "y": 746,
             "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
@@ -2405,7 +2405,7 @@
           "props": {
             "text": "# title",
             "x": 1126.2,
-            "y": 701,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2427,7 +2427,7 @@
           "type": "rect",
           "props": {
             "x": 1257.5,
-            "y": 701,
+            "y": 746,
             "w": 116,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
@@ -2463,7 +2463,7 @@
           "type": "rect",
           "props": {
             "x": 1257.5,
-            "y": 701,
+            "y": 746,
             "w": 116,
             "h": 56,
             "fill": "{md.sys.color.secondary-container}",
@@ -2510,7 +2510,7 @@
           "props": {
             "text": "# logo",
             "x": 1262,
-            "y": 701,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2531,7 +2531,7 @@
           "id": "fb-gr1x",
           "type": "shape",
           "props": {
-            "y": 701,
+            "y": 746,
             "w": 18,
             "h": 18,
             "fill": "none",
@@ -2564,7 +2564,7 @@
           "type": "rect",
           "props": {
             "x": 1393.2,
-            "y": 701,
+            "y": 746,
             "w": 131.5,
             "h": 56,
             "fill": "{md.sys.color.surface-container-high}",
@@ -2595,7 +2595,7 @@
           "props": {
             "text": "# cards",
             "x": 1397.8,
-            "y": 701,
+            "y": 746,
             "fontSize": 26,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2625,7 +2625,7 @@
           "props": {
             "text": "Said before · 1",
             "x": 1206,
-            "y": 781,
+            "y": 826,
             "fontSize": 24,
             "color": "{md.sys.color.on-surface-variant}",
             "fontWeight": 500,
@@ -2649,7 +2649,7 @@
           "props": {
             "text": "Title and subtitle too tight",
             "x": 1346,
-            "y": 827,
+            "y": 872,
             "fontSize": 28,
             "color": "{md.sys.color.on-surface}",
             "fontWeight": 500,
@@ -2789,43 +2789,38 @@
             },
             {
               "at": "192f",
-              "x": 1340.6,
-              "y": 574.5
+              "x": 1142.6,
+              "y": 621.5
             },
             {
               "at": "270f",
               "x": 1541.3,
-              "y": 670.5
+              "y": 715.5
             },
             {
               "at": "287f",
               "x": 1501.3,
-              "y": 670.5
+              "y": 715.5
             },
             {
               "at": "309f",
               "x": 1412.1,
-              "y": 670.5
+              "y": 715.5
             },
             {
               "at": "326f",
               "x": 1452.1,
-              "y": 670.5
+              "y": 715.5
             },
             {
               "at": "339f",
               "x": 1284.1,
-              "y": 740.5
+              "y": 785.5
             },
             {
               "at": "360f",
               "x": 1700.6,
-              "y": 574.5
-            },
-            {
-              "at": "432f",
-              "x": 1726.6,
-              "y": 859.5
+              "y": 529.5
             }
           ],
           "hotspot": [

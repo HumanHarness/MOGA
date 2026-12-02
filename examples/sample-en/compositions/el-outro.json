@@ -28,16 +28,16 @@
             {
               "prop": "opacity",
               "to": 0,
-              "at": "420f",
-              "dur": 0.35,
-              "ease": "inQuad"
+              "at": "393f",
+              "dur": 0.4,
+              "ease": "inOutSine"
             },
             {
               "prop": "scale",
               "to": 0.9,
-              "at": "420f",
+              "at": "393f",
               "dur": 0.4,
-              "ease": "inQuad"
+              "ease": "inOutCubic"
             }
           ],
           "allow": {

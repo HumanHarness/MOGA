@@ -121,6 +121,20 @@
               "at": "726f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "1138f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "1138f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
@@ -251,6 +265,20 @@
               "at": "2420f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "2810f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "2810f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
@@ -355,6 +383,20 @@
               "at": "3698f",
               "dur": 0.03,
               "ease": "linear"
+            },
+            {
+              "prop": "opacity",
+              "to": 0,
+              "at": "3968f",
+              "dur": 0.4,
+              "ease": "inOutSine"
+            },
+            {
+              "prop": "y",
+              "to": 564,
+              "at": "3968f",
+              "dur": 0.4,
+              "ease": "inOutCubic"
             }
           ],
           "allow": {
