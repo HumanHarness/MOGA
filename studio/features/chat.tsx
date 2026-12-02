@@ -229,6 +229,12 @@ const MD = {
   code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
   codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
+// what a reply said along the way, inside its work card: a size down from the answer
+const MD_STEP = {
+  ...MD,
+  paragraph: 'text-(length:--type-body-small) leading-(--type-body-small-line)',
+  heading: MD.heading.replace(/body-medium/g, 'body-small'),
+};
 
 // what a call was about, to tell one call from the next: the first of these its input names
 const ABOUT = ['composition', 'asset', 'name', 'layer', 'reference', 'file_path', 'path', 'command', 'pattern', 'query', 'q', 'url'];
@@ -332,7 +338,7 @@ function StepList(props: { steps: Step[]; running: boolean }) {
             markdown={step.text}
             options={{ streaming: props.running }}
             class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
-            classes={MD}
+            classes={MD_STEP}
           />
         ),
       )}
