@@ -37,6 +37,7 @@ import { openSide } from '../panels';
 import { showVersion } from './history';
 import { beforeShift, comparing, spans } from './compare';
 import { whole } from './review';
+import { OpenTabs, tabsInTimeline } from './tabs';
 import { Chip } from '../ui/chip';
 import { spot, type Point } from '../ui/spot';
 import {
@@ -115,7 +116,10 @@ function Bar() {
   return (
     <View>
       <PanelHeader icon="panel-bottom" title={tr('panel.timeline')} handle="timeline">
-        <View class="flex-1" />
+        {/* the open tabs sit here while the timeline is shown (features/tabs.tsx) */}
+        <If when={tabsInTimeline()} else={<View class="flex-1" />}>
+          <OpenTabs />
+        </If>
         {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
         <If when={composition() && !selection() && !writing()}>
           <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
