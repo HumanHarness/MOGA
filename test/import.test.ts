@@ -52,6 +52,24 @@ test('a file comes in as what it is, and shows in the library', async () => {
   assert.ok(names.some((n: string) => n.startsWith('skill:slow-down')));
 });
 
+test('a video on disk is copied in as it is, not read into memory (an hour of video is more than a Buffer holds)', async () => {
+  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'moga-drop-')), 'talk.mp4');
+  fs.writeFileSync(src, Buffer.alloc(3 << 20, 7));
+  const v = await run('import_file', { path: src });
+  assert.deepEqual(v, { kind: 'video', name: 'talk.mp4', path: 'media/talk.mp4' });
+  assert.ok(fs.readFileSync(path.join(ctx.project.dir, v.path)).equals(fs.readFileSync(src)));
+  // dropped again, the same file; another of that name is refused unless it replaces it
+  assert.deepEqual(await run('import_file', { path: src }), v);
+  fs.appendFileSync(src, 'x');
+  await assert.rejects(run('import_file', { path: src }), /exists already/);
+  await run('import_file', { path: src, replace: true });
+  assert.equal(fs.statSync(path.join(ctx.project.dir, v.path)).size, (3 << 20) + 1);
+  assert.deepEqual(
+    fs.readdirSync(path.join(ctx.project.dir, 'media')).filter((x) => x.includes('.part-')),
+    [],
+  );
+});
+
 test('find_media lists media on this computer by kind and words, newest first, ready for import_file', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-find-'));
   fs.mkdirSync(path.join(dir, 'Beach trip', 'node_modules'), { recursive: true });

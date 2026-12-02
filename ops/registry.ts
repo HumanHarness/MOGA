@@ -64,6 +64,23 @@ export type Operation = {
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
 // A mark becomes a note-shaped case: its layer, or its only circled layer; with no layer it is judged on its scene.
+/** Whether two files hold the same bytes, read a megabyte at a time. */
+function sameBytes(a: string, b: string) {
+  if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+  const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
+  try {
+    const [x, y] = [Buffer.alloc(1 << 20), Buffer.alloc(1 << 20)];
+    for (let at = 0; ;) {
+      const n = fs.readSync(fa, x, 0, x.length, at);
+      if (n === 0) return true;
+      if (fs.readSync(fb, y, 0, n, at) !== n || !x.subarray(0, n).equals(y.subarray(0, n))) return false;
+      at += n;
+    }
+  } finally {
+    fs.closeSync(fa);
+    fs.closeSync(fb);
+  }
+}
 function allCases(ctx: Context): Case[] {
   // the cases are what was said at a layer or a scene with a verdict: comments, findings and good/bad marks alike
   return ctx.project.list('compositions').flatMap((n) => casesOf(ctx.project.compiled({ composition: n }), n, notesOf(ctx.project, n)));
@@ -1783,9 +1800,26 @@ export const OPERATIONS: Operation[] = [
       }
       const base = path.basename(i.name ?? i.path);
       if (!/^[^/\\\0]{1,128}$/.test(base) || base.startsWith('.')) throw new Error(`not a file name: ${i.name}`);
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const stem = base.replace(/\.[^.]+$/, '');
       const ext = path.extname(base).toLowerCase();
+      const media = mediaKind(base);
+      // a file on disk is copied as it is, never read whole into memory: an hour of video is several GB (a Buffer
+      // holds at most 2 GiB), and on a disk that clones files (APFS, Btrfs, ReFS) the copy is instant and takes no space
+      if (media && i.path && !i.data) {
+        const f = path.join(ctx.project.dir, 'media', base);
+        const rel = path.relative(ctx.project.dir, f);
+        if (fs.existsSync(f) && !i.replace) {
+          if (sameBytes(f, i.path)) return { kind: media, name: base, path: rel };
+          throw new Error(`${rel} exists already (replace=true to replace it)`);
+        }
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        const tmp = `${f}.part-${process.pid}`;
+        // beside the server, which keeps answering while a disk without clones copies gigabytes
+        await fs.promises.copyFile(i.path, tmp, fs.constants.COPYFILE_FICLONE);
+        fs.renameSync(tmp, f);
+        return { kind: media, name: base, path: rel };
+      }
+      const bytes = i.data ? Buffer.from(i.data, 'base64') : fs.readFileSync(i.path);
       const write = (f: string) => {
         // the same file again is the one already there (dropped twice, or onto the composer to talk about it)
         if (fs.existsSync(f) && !i.replace && fs.readFileSync(f).equals(bytes)) return path.relative(ctx.project.dir, f);
@@ -1794,7 +1828,6 @@ export const OPERATIONS: Operation[] = [
         fs.writeFileSync(f, bytes);
         return path.relative(ctx.project.dir, f);
       };
-      const media = mediaKind(base);
       if (media) return { kind: media, name: base, path: write(path.join(ctx.project.dir, 'media', base)) };
       if (ext === '.json') {
         const name = stem.replace(/[^A-Za-z0-9_-]/g, '');
