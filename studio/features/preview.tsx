@@ -216,13 +216,17 @@ function retry() {
 const hovered = scoped<{ layer: string; box: Region } | null>(null);
 
 // the stage page, loaded as HTML with the server as its base: NSH puts its message bridge into it on every platform
+// only the answer for the server the window uses now counts: an older one (the server it started with, before the
+// one in Storage was read) can land later, and would blank the stage
 scopeEffect(() => {
   const at = base();
-  const set = stageHtml.set;
+  const current = base.of(here());
+  const set = (html: string) => untracked(current) === at && stageHtml.set(html);
+  const w = here();
   fetch(`${at}/runtime/stage.html`)
     .then((r) => r.text())
-    .then(set)
-    .catch(() => set(''));
+    .then((html) => w.run(() => set(html)))
+    .catch(() => w.run(() => set('')));
 });
 
 function onMessage(data: string) {
