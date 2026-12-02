@@ -11,6 +11,7 @@
   "scripts": {
     "m3e:sync": "node scripts/sync-m3e.ts",
     "serve": "node cli/moga.ts serve --project examples/tobs",
+    "hub:local": "node scripts/hub-local.ts",
     "studio": "cd studio && nsh run --port 8795",
     "studio:native": "mkdir -p out/studio-native && cd studio && nsh test --target ${NSH_TARGET:-macos} $([ \"${NSH_TARGET:-macos}\" = web ] || echo --fps) -v test/native.test.tsx 2>&1 | tee ../out/studio-native/run.log; cd .. && node scripts/native-check.ts",
     "bench": "node scripts/bench.ts",

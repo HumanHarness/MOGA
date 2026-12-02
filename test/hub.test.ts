@@ -3,56 +3,16 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import worker, { compareVersions, type D1, type Env, type R2 } from '../hub/worker.ts';
+import { compareVersions, type Env } from '../hub/worker.ts';
+import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
-import { REPO } from '../ops/project.ts';
-
-function d1(): D1 {
-  const db = new DatabaseSync(':memory:');
-  db.exec(fs.readFileSync(path.join(REPO, 'hub/migrations/0001_init.sql'), 'utf8'));
-  const stmt = (sql: string, args: unknown[] = []): any => ({
-    bind: (...v: unknown[]) => stmt(sql, v),
-    first: async () => (db.prepare(sql).get(...(args as never[])) as object | undefined) ?? null,
-    all: async () => ({ results: db.prepare(sql).all(...(args as never[])) }),
-    run: async () => db.prepare(sql).run(...(args as never[])),
-  });
-  return { prepare: (sql) => stmt(sql), batch: async (s) => Promise.all(s.map((x) => x.run())) };
-}
-function r2(): R2 & { keys: () => string[] } {
-  const m = new Map<string, Uint8Array>();
-  return {
-    get: async (k) => (m.has(k) ? { arrayBuffer: async () => m.get(k)!.slice().buffer } : null),
-    put: async (k, v) => void m.set(k, v),
-    keys: () => [...m.keys()],
-  };
-}
 
 const bucket = r2();
 const env: Env = { DB: d1(), BLOBS: bucket, HUB_ADMIN_TOKEN: 'secret' };
-const pending: Promise<unknown>[] = [];
-const server = http.createServer(async (req, res) => {
-  const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
-  const body = chunks.length ? Buffer.concat(chunks) : undefined;
-  const r = await worker.fetch(
-    new Request(`http://${req.headers.host}${req.url}`, {
-      method: req.method,
-      headers: req.headers as Record<string, string>,
-      body: req.method === 'GET' ? undefined : body,
-    }),
-    env,
-    { waitUntil: (p) => void pending.push(p) },
-  );
-  res.writeHead(r.status, Object.fromEntries(r.headers));
-  res.end(Buffer.from(await r.arrayBuffer()));
-});
-await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+const { server, pending, url: base } = await serve(env);
 process.env.MOGA_HUB_URL = base;
 process.env.MOGA_HUB_TOKEN = 'secret';
 after(() => server.close());
