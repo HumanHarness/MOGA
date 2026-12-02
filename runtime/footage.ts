@@ -219,43 +219,72 @@ export class Footage {
 }
 
 /**
- * How a decoded frame reaches its layer's canvas: `2d` (drawImage, the default) or `webgl` (the frame uploaded as a
- * texture and drawn as one quad), chosen by stage.html?draw=webgl. Both scale the frame to w × h with the same
- * filtering a canvas uses; which is faster depends on the engine (WebKit's drawImage of a VideoFrame waits on the GPU).
+ * How a decoded frame reaches its layer's canvas: `webgl` (the frame uploaded as a texture and drawn as one quad, the
+ * default) or `2d` (drawImage), stage.html?draw=2d|webgl. Both scale the frame to w × h with linear filtering. WebGL
+ * because WebKit's drawImage of a VideoFrame waits on the GPU: in the Mac Studio's web view it held four 4K60 clips
+ * to 12 frames a second and nine 1080p30 clips to 20, where the texture upload keeps every one at its full rate
+ * (moga-diag, M3). A page keeps at most MAX_GL canvases on WebGL, under the engines' cap on live contexts (WebKit
+ * and Chromium drop the oldest past 16); the layers after those, or a canvas whose context is refused or lost, draw
+ * with 2d.
  */
-const DRAW = new URLSearchParams(globalThis.location?.search ?? '').get('draw') === 'webgl' ? 'webgl' : '2d';
-const gls = new WeakMap<HTMLCanvasElement, { gl: WebGLRenderingContext; tex: WebGLTexture }>();
+const DRAW = new URLSearchParams(globalThis.location?.search ?? '').get('draw') === '2d' ? '2d' : 'webgl';
+const MAX_GL = 12;
+const gls = new WeakMap<HTMLCanvasElement, { gl: WebGLRenderingContext; tex: WebGLTexture } | null>();
+/** canvases holding a WebGL context; one no longer in the page gives its context back when room is needed */
+const live = new Set<HTMLCanvasElement>();
+const room = () => {
+  if (live.size < MAX_GL) return true;
+  for (const c of live)
+    if (!c.isConnected) {
+      gls.get(c)?.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      gls.set(c, null);
+      live.delete(c);
+    }
+  return live.size < MAX_GL;
+};
 export function drawFrame(cv: HTMLCanvasElement, f: VideoFrame, w: number, h: number) {
   if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];
-  if (DRAW === '2d') return cv.getContext('2d')!.drawImage(f, 0, 0, w, h);
   let g = gls.get(cv);
+  if (g === undefined) {
+    // a canvas keeps the context it was first given: WebGL while there is room for one, else 2d
+    const gl = DRAW === 'webgl' && room() ? cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true }) : null;
+    if (!gl) gls.set(cv, (g = null));
+    else {
+      live.add(cv);
+      cv.addEventListener('webglcontextlost', () => (live.delete(cv), gls.set(cv, null)), { once: true });
+      const sh = (type: number, src: string) => {
+        const s = gl.createShader(type)!;
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      };
+      const p = gl.createProgram()!;
+      gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0,1);}'));
+      gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,v);}'));
+      gl.linkProgram(p);
+      gl.useProgram(p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      for (const [k, v] of [
+        [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+        [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+        [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+        [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+      ])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gls.set(cv, (g = { gl, tex }));
+    }
+  }
+  // no WebGL for this canvas: a canvas that had a context cannot take another, so a lost one stays blank until the
+  // layer's next canvas (a 2d drawImage would throw on it)
   if (!g) {
-    const gl = cv.getContext('webgl', { alpha: false, antialias: false, preserveDrawingBuffer: true })!;
-    const sh = (type: number, src: string) => {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      return s;
-    };
-    const p = gl.createProgram()!;
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0,1);}'));
-    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 v;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,v);}'));
-    gl.linkProgram(p);
-    gl.useProgram(p);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    for (const [k, v] of [
-      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
-      [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
-      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-      [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
-    ])
-      gl.texParameteri(gl.TEXTURE_2D, k, v);
-    gls.set(cv, (g = { gl, tex }));
+    const c2 = cv.getContext('2d');
+    if (c2) c2.drawImage(f, 0, 0, w, h);
+    return;
   }
   const { gl } = g;
   gl.viewport(0, 0, w, h);
