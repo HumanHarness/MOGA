@@ -112,6 +112,10 @@ type VideoEl = {
 type PageWindow = { navigator: { mediaDevices?: Media }; document: { querySelector(s: string): VideoEl | null } };
 /** In a browser (the web version, or the web target of `nsh run` and `nsh test`), where web views get no camera. */
 const IN_BROWSER = platform.os === 'web';
+/** A stream a closed panel let go of, kept a moment: a panel dragged to another place mounts again at once and takes
+ * it over, so the camera does not turn off and on (its light would blink). Stopped if nobody takes it. */
+let kept: { stream: Stream; id: string | null; timer: ReturnType<typeof setTimeout> } | null = null;
+const KEEP_MS = 800;
 function pageCamera(send: (m: Msg) => void, testID: string) {
   const page = (globalThis as { top?: PageWindow }).top!;
   const md = page.navigator.mediaDevices;
@@ -133,12 +137,20 @@ function pageCamera(send: (m: Msg) => void, testID: string) {
       /* no list: the default camera only */
     }
   };
+  let current: string | null = null;
   const start = async (id: string | null) => {
     stop();
+    current = id;
     const ask = (want = {});
     if (!md) return send({ type: 'error', name: 'NotSupportedError' });
     try {
-      const s = await md.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id } } : true });
+      const k = kept;
+      if (k) {
+        clearTimeout(k.timer);
+        kept = null;
+        if (k.id !== id) k.stream.getTracks().forEach((t) => t.stop());
+      }
+      const s = k && k.id === id ? k.stream : await md.getUserMedia({ audio: false, video: id ? { deviceId: { exact: id } } : true });
       const v = video();
       if (want !== ask || !v) return s.getTracks().forEach((t) => t.stop());
       stream = s;
@@ -166,6 +178,17 @@ function pageCamera(send: (m: Msg) => void, testID: string) {
     if (m.type === 'start') void start(m.device ?? null);
     else if (m.type === 'stop') {
       want = null;
+      if (stream) {
+        const s = stream;
+        if (kept) kept.stream.getTracks().forEach((t) => t.stop());
+        const drop = () => {
+          if (kept?.stream !== s) return;
+          s.getTracks().forEach((t) => t.stop());
+          kept = null;
+        };
+        kept = { stream: s, id: current, timer: setTimeout(drop, KEEP_MS) };
+        stream = null;
+      }
       stop();
       md?.removeEventListener('devicechange', list);
     } else if (m.type === 'mirror') {
