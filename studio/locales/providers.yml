@@ -4,6 +4,9 @@ _version: 2
 providers.checking:
   en: 'Checking…'
   zh: '检查中…'
+providers.env_key:
+  en: 'Read from %{env}; paste one to use another'
+  zh: '已从 %{env} 读到；要换就粘贴新的'
 providers.get_key:
   en: 'Get a key'
   zh: '去拿 key'
@@ -16,18 +19,36 @@ providers.key_kept:
 providers.key_paste:
   en: 'Paste your API key'
   zh: '粘贴你的 API key'
+providers.loading_models:
+  en: 'Reading the models…'
+  zh: '正在读模型列表…'
+providers.local:
+  en: 'Runs on this computer; no key needed'
+  zh: '在这台电脑上跑，不用 key'
 providers.model:
   en: 'Model'
   zh: '模型'
+providers.n_models:
+  en: '%{n} models from %{name}'
+  zh: '%{name} 的 %{n} 个模型'
 providers.need_key:
   en: 'Still needs a key'
   zh: '还差一个 key'
+providers.no_match:
+  en: 'No model matches'
+  zh: '没有对得上的模型'
 providers.ready:
   en: 'Ready: %{name}'
   zh: '可以用了：%{name}'
 providers.save:
   en: 'Save and check'
   zh: '保存并检查'
+providers.search:
+  en: 'Type to search models'
+  zh: '输入来搜模型'
+providers.suggested:
+  en: 'Suggested models; add a key to see them all'
+  zh: '推荐的几个；填上 key 就能看到全部'
 providers.url:
   en: 'API address'
   zh: '接口地址'
