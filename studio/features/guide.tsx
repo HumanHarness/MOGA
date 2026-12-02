@@ -354,13 +354,19 @@ async function playTask() {
 async function yours(t: number) {
   const k = task()!;
   const y = k.yours!;
-  guide.set({ ...guide()!, phase: 'yours' });
-  caption.set(y.say);
-  action.set(null);
-  shown.set(false);
   if (y.open) inG(() => open(y.open!));
+  // the place is measured first, so the stepper and the caption come up where they stay (they ride high while it is
+  // low) and their buttons do not jump away from a press
   const id = inG(() => resolve(y.target));
-  box.set(id ? await measure(id) : null);
+  const r = id ? await measure(id) : null;
+  if (t !== token_ || !guide()) return;
+  batch(() => {
+    box.set(r);
+    guide.set({ ...guide()!, phase: 'yours' });
+    caption.set(y.say);
+    action.set(null);
+    shown.set(false);
+  });
   const before = inG(y.done);
   while (t === token_ && guide()) {
     const now = inG(y.done);
