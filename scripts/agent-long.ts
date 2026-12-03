@@ -79,7 +79,7 @@ function checks(p: Project): string[] {
         .filter(([k]) => k.startsWith('attr:'))
         .map(([k, v]) => [k.slice(5), v]),
     );
-    return { ...rest, ...(attrs ?? {}), ...keyed };
+    return { ...rest, ...attrs, ...keyed };
   };
   const text = (t: string) => ls.find((l) => JSON.stringify(shown(l)).includes(t));
   // yellow: a hue between orange and lime, saturated and light enough to read as yellow (#ffd54f, #ffcc00, yellow)
