@@ -95,7 +95,7 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
-/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
+/** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. In a depth space, points ([x, y, z] each, from the element's x, y, z) make it a line through the space instead, a smooth curve through them drawn piece by piece at each piece's own depth, so it passes behind one element and in front of another; draw and drawStart grow it along its length or send a stroke down it (runtime/depth.ts). */
 /**
  * composition: another composition of the project, nested as one layer (a precomp). props composition = its name;
  * w, h = the box it is drawn in (default: its own size, so scale 1 shows it pixel for pixel); fit = contain (default),

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
-import { cameraProps, camOf, depthIndex, lensBlur, nearFade, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
+import { cameraProps, camOf, depthIndex, lensBlur, linePieces, linePoints, nearFade, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
 import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
 import { readDoc } from '../core/collapse.ts';
@@ -264,4 +264,39 @@ test('an element on a card turns with it as one plane, in its depth, and edit_el
     MG.compile({ version: 2, meta: { width: 1920, height: 1080, fps: 30, duration: 1 }, elements: [lay('a', { x: 1 }, 'ghost')] } as Doc, {}),
   );
   assert.ok(bad.some((i: { rule: string }) => i.rule === 'depth/card-unknown'));
+});
+
+test('a line in depth is drawn in pieces of about equal length, and draw shows a part of it', () => {
+  assert.equal(linePoints([[0, 0]]), null, 'one point is no line');
+  assert.deepEqual(
+    linePoints([
+      [0, 0],
+      [10, 0, 5],
+    ]),
+    [
+      [0, 0, 0],
+      [10, 0, 5],
+    ],
+    'z is 0 when left out',
+  );
+  const line = [
+    [0, 0, 0],
+    [300, 0, -200],
+    [600, 0, 0],
+  ];
+  const all = linePieces(line);
+  assert.ok(all.length > 5 && all.every(Boolean), 'the whole line shows, in pieces');
+  assert.deepEqual(all[0]![0], [0, 0, 0]);
+  assert.deepEqual(all.at(-1)!.at(-1), [600, 0, 0], 'it runs from the first point to the last');
+  // the curve passes through its points, so its middle piece is far back
+  const mid = all[Math.floor(all.length / 2)]!;
+  assert.ok(
+    mid.some((p) => p[2]! < -190),
+    'the curve passes through the middle point',
+  );
+  const half = linePieces(line, 0.5);
+  assert.equal(half.length, all.length, 'as many pieces whatever shows, so the drawing keeps its parts');
+  assert.ok(half[0] && !half.at(-1), 'draw 0.5 shows the first half');
+  const tail = linePieces(line, 0.2, 0.8);
+  assert.ok(!tail[0] && tail.at(-1), 'drawStart 0.8 shows the last fifth');
 });

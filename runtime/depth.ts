@@ -1,5 +1,5 @@
 // Painting an element in a depth space (core/depth.ts): where it lands, how big, what is in front, how soft.
-import { project, lensBlur, nearFade, depthIndex, type Cam } from '../core/depth.ts';
+import { project, lensBlur, nearFade, depthIndex, linePoints, linePieces, type Cam } from '../core/depth.ts';
 import { clamp } from '../core/core.ts';
 import type { CompiledLayer } from '../core/types.ts';
 
@@ -9,6 +9,8 @@ import type { CompiledLayer } from '../core/types.ts';
  * Answers the scale it is drawn at, or 0 when it has passed the camera (then it is hidden).
  */
 export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string, any>, cam: Cam, W: number, H: number): number {
+  const line = l.type === 'shape' ? linePoints(p.points) : null;
+  if (line) return paintLine(e, p, line, cam, W, H);
   const q = project(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0, cam, W, H);
   const seen = nearFade(q.d, cam.lens);
   e.dataset.depth = q.d.toFixed(1);
@@ -27,6 +29,68 @@ export function placeInDepth(e: HTMLElement, l: CompiledLayer, p: Record<string,
   const k = Math.max(1e-3, (p.scale ?? 1) * q.s);
   e.style.filter = blur > 0.05 ? `blur(${(blur / k).toFixed(2)}px)` : '';
   return q.s;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+/**
+ * A line in depth (a shape with points): each piece of it a frame-sized SVG of its own, projected, as thick as its
+ * distance draws it, blurred and faded by it, at its own z-index. The element itself is left without a transform,
+ * opacity or z-index, so it makes no layer of its own and its pieces stand between the other elements of the space.
+ * Answers the scale its nearest piece is drawn at, or 0 when none shows.
+ */
+function paintLine(e: HTMLElement, p: Record<string, any>, line: number[][], cam: Cam, W: number, H: number): number {
+  Object.assign(e.style, { transform: '', zIndex: '', opacity: '', filter: '', willChange: 'auto', background: '', border: '', width: '0', height: '0' });
+  const k = Number(p.scale ?? 1),
+    o = [Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0];
+  const pieces = linePieces(
+    line.map((q) => q.map((v, j) => o[j]! + v * k)),
+    p.draw === undefined ? 1 : Number(p.draw),
+    Number(p.drawStart) || 0,
+  );
+  // the pieces are in a plain box of their own, so the shape's own paint (an SVG first child is its path) leaves them be
+  let box = e.firstElementChild as HTMLElement | null;
+  if (!box?.classList.contains('line')) {
+    box = document.createElement('div');
+    box.className = 'line';
+    box.style.cssText = 'position:absolute;left:0;top:0';
+    e.replaceChildren(box);
+  }
+  if (box.childElementCount !== pieces.length) {
+    box.replaceChildren();
+    for (let i = 0; i < pieces.length; i++) {
+      const svg = document.createElementNS(SVG, 'svg');
+      svg.setAttribute('class', 'piece');
+      svg.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;overflow:visible;pointer-events:none`;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.appendChild(document.createElementNS(SVG, 'path'));
+      box.appendChild(svg);
+    }
+  }
+  let near = 0;
+  pieces.forEach((piece, i) => {
+    const svg = box.children[i] as SVGSVGElement,
+      path = svg.firstElementChild as SVGPathElement;
+    const qs = piece?.map((q) => project(q[0]!, q[1]!, q[2]!, cam, W, H)) ?? [];
+    const d = qs.reduce((a, q) => a + q.d, 0) / (qs.length || 1);
+    const seen = Math.min(...qs.map((q) => nearFade(q.d, cam.lens)));
+    if (!qs.length || seen <= 0) {
+      svg.style.display = 'none';
+      return;
+    }
+    const s = (cam.lens / d) * cam.zoom;
+    near = Math.max(near, s);
+    svg.style.display = '';
+    svg.style.zIndex = depthIndex(d);
+    svg.style.opacity = String(clamp(Number(p.opacity ?? 1)) * seen);
+    const blur = (Number(p.blur) || 0) + lensBlur(d, cam);
+    svg.style.filter = blur > 0.05 ? `blur(${blur.toFixed(2)}px)` : '';
+    path.setAttribute('d', 'M' + qs.map((q) => `${q.sx.toFixed(1)} ${q.sy.toFixed(1)}`).join(' L'));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', p.stroke || 'currentColor');
+    path.setAttribute('stroke-width', String((Number(p.strokeWidth ?? 8) || 0) * k * s));
+  });
+  e.dataset.depth = near ? ((cam.lens * cam.zoom) / near).toFixed(1) : '';
+  return near;
 }
 
 /** The z-index a flat group inside a depth space is drawn at: the depth of life size (z 0), plus its transition's order. */

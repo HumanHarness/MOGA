@@ -120,3 +120,40 @@ test('a card turned in depth keeps its parts on it: the dot stays in front of it
   // the dot is drawn at its card's depth: tilted with it, so it is foreshortened too
   assert.ok(reds.length < 40, `the dot turns with the card (${reds.length} px wide)`);
 });
+
+test('a line in depth passes behind one card and in front of another', { timeout: 180000 }, async () => {
+  // one line across the frame, far back on the left and near on the right; a card on each side sits between
+  const deck = {
+    version: 2,
+    meta: { title: 'line', width: W, height: H, fps: 10, duration: 1, background: '#20242c' },
+    camera: { props: { lens: 800, aperture: 0 } },
+    elements: [
+      { id: 'left', type: 'shape', props: { x: 180, y: 180, w: 160, h: 160, fill: BLUE } },
+      { id: 'right', type: 'shape', props: { x: 460, y: 180, w: 160, h: 160, fill: GREEN } },
+      {
+        id: 'line',
+        type: 'shape',
+        props: {
+          x: 320,
+          y: 180,
+          z: 0,
+          points: [
+            [-300, 0, -200],
+            [0, 0, 0],
+            [300, 0, 200],
+          ],
+          stroke: RED,
+          strokeWidth: 16,
+        },
+        allow: { overlap: 'it passes behind one card and in front of the other' },
+      },
+    ],
+  };
+  await run('put_composition', { name: 'line', composition: deck });
+  const [p] = await stills('line', [0.5]);
+  // in the gap between the cards the line shows; over the left card it is behind it, over the right one in front
+  assert.ok(near(pixel(p, 320, H / 2), RED), 'the line shows between the cards');
+  assert.ok(near(pixel(p, 180, H / 2), BLUE), 'the left card covers the line behind it');
+  assert.ok(near(pixel(p, 460, H / 2), RED), 'the line passes in front of the right card');
+  assert.ok(near(pixel(p, 460, H / 2 - 40), GREEN), 'the right card shows above the line');
+});
