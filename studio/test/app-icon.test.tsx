@@ -1,7 +1,8 @@
-// The app icon setting on the desktop host where the icon can change (nsh test --target macos|windows, against a
-// running `moga serve`): Settings → Appearance shows the picker, and each pick reaches the Dock or the taskbar. The
-// pictures land in out/app-icon/; each pick logs `app-icon <name>` and holds 4 s, so a screen capture of the Dock or
-// the taskbar taken then shows it.
+// The app icon setting on the desktop host where the icon can change (`nsh test --target macos --foreground`, or
+// `--target windows`), against a running `moga serve`. Without --foreground the macOS test app stays out of the Dock.
+// Settings → Appearance shows the picker, and each pick reaches the Dock or the taskbar. The pictures land in
+// out/app-icon/; each pick logs `app-icon <name>` and holds 4 s, so a screen capture of the Dock or the taskbar taken
+// then shows it.
 import { open, test } from 'nsh/test';
 
 const ZH = JSON.stringify({ ui: 'zh-CN' });
