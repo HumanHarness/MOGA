@@ -10,7 +10,21 @@ import { TextField } from '../ui/field';
 import { Dot } from '../ui/surface';
 import { Icon } from '../ui/icon';
 import { op, type Message, type Question, type Quote } from '../api';
-import { chat, composition, openComposition, playhead, playing, selection, examples, quote, tell, timeline, restoreTo, versions, replySteps } from '../store';
+import {
+  chat,
+  composition,
+  openComposition,
+  playhead,
+  playing,
+  selection,
+  examples,
+  quote,
+  timeline,
+  restoreTo,
+  versions,
+  replySteps,
+  tellError,
+} from '../store';
 import { quoteLabel } from './describe';
 import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { TurnChanges } from './review';
@@ -256,7 +270,7 @@ export function Questions(props: { a: NonNullable<Message['asks']>[number]; ques
     await op('answer_agent', { chat: c.id, ask: a.id, allow: !skip, ...(answers ? { answers } : {}) }).catch((e: Error) =>
       w.run(() => {
         sent.set(false);
-        tell(e.message);
+        tellError(e.message, e);
       }),
     );
   };
@@ -343,7 +357,7 @@ export function Asked(props: { a: NonNullable<Message['asks']>[number]; running:
     const c = chat();
     if (!c) return;
     const w = here();
-    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
+    await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tellError(e.message, e)));
   };
   const open = a.allow === undefined && props.running;
   // set like a tool call's row (features/calls.tsx): the tool's icon and name, then what it asks; while it waits, on a

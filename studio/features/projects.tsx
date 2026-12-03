@@ -6,7 +6,7 @@ import { Picker as Files, Storage } from 'nsh';
 import { op, WEB, type ProjectEntry } from '../api';
 import { base64 } from '../file-url';
 import { download, reveal } from './export';
-import { switchProject, tell } from '../store';
+import { switchProject, tell, tellError } from '../store';
 import { loadPlugins } from './plugins';
 import { t as tr } from 'nsh/i18n';
 import { here } from '../scope';
@@ -31,7 +31,10 @@ export async function exportProject() {
     w.run(() => tell(tr('projects.exported', { dir: e.dir })));
   } catch (e) {
     w.run(() =>
-      tell((e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message),
+      tellError(
+        (e as Error).message === 'say where to (to), or add a folder to index in Settings first' ? tr('projects.add_folder_first') : (e as Error).message,
+        e,
+      ),
     );
   }
 }
@@ -47,7 +50,7 @@ export async function packProject() {
       w.run(() => tell(tr('projects.packed_web', { file: name })));
     } else w.run(() => tell(tr('projects.packed', { file: name }), { label: tr('export.show'), run: () => void reveal(r.file) }));
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
   }
 }
 
@@ -65,7 +68,7 @@ export async function openPackFile(): Promise<boolean> {
     s.run(() => tell(tr('projects.pack_opened', { name: p.name })));
     return true;
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
     return false;
   }
 }
@@ -132,7 +135,7 @@ export async function openLinked(): Promise<boolean> {
     await goTo(id);
     return true;
   } catch (e) {
-    w.run(() => tell((e as Error).message));
+    w.run(() => tellError((e as Error).message, e));
     return false;
   }
 }
