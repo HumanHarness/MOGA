@@ -107,3 +107,25 @@ test('an attr on a text element is refused, saying which prop to set', async () 
     /set "color" itself/,
   );
 });
+
+test('changes from two processes at once both land: each waits for the project lock', async () => {
+  const { spawn } = await import('node:child_process');
+  const dir = tmpProject();
+  const ctx = createContext(dir);
+  const rect = (id: string) => ({ id, type: 'shape', dur: 1, props: { shape: 'rect', x: 960, y: 540, w: 400, h: 300, fill: '#336699' } });
+  await registry.run(
+    'put_composition',
+    { name: 'seq', composition: { meta: { fps: 30, width: 1920, height: 1080 }, sequence: true, elements: [rect('a')] } },
+    ctx,
+  );
+  const add = (id: string) =>
+    new Promise<number>((ok) => {
+      const code = `import { registry } from './ops/registry.ts'; import { createContext } from './ops/context.ts';
+        const ctx = createContext(${JSON.stringify(dir)});
+        for (let k = 0; k < 5; k++) await registry.run('patch_composition', { name: 'seq', patch: [{ op: 'add', path: '/elements/-', value: { id: '${id}' + k, type: 'shape', dur: 1, props: { shape: 'rect', x: 960, y: 540, w: 10, h: 10, fill: '#000000' } } }], confidence: 'high' }, ctx);`;
+      spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: process.cwd(), stdio: 'inherit' }).on('exit', (c) => ok(c ?? 1));
+    });
+  assert.deepEqual(await Promise.all([add('x'), add('y')]), [0, 0]);
+  const ids = (ctx.project.get('compositions', 'seq').elements ?? []).map((l) => l.id).sort();
+  assert.equal(ids.length, 11, ids.join(','));
+});

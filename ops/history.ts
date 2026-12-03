@@ -5,6 +5,7 @@
 //   commits.jsonl      one commit per line, oldest first: who, which operation, what changed, and the whole tree
 // Going back (restore) writes the old files and is itself a commit, so nothing is ever lost. Moving to SQLite keeps
 // these operations and turns the two files into tables.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -184,6 +185,36 @@ function write(p: Project, c: Commit): Commit {
   fs.mkdirSync(path.join(dirOf(p), 'objects'), { recursive: true });
   fs.appendFileSync(logFile(p), JSON.stringify(c) + '\n');
   return c;
+}
+
+// ---- one change at a time: conversations run their operations in processes of their own (each its MCP server), and
+// a change reads the files, edits them and records the commit; two at once would each write over the other's
+const holding = new AsyncLocalStorage<string>();
+/** Runs fn while no other process (or call) changes this project: a lock directory beside the history, taken by
+ * mkdir (atomic), waited for, and broken when left behind for a minute. A call inside one already holding it runs. */
+export async function exclusive<T>(p: Project, fn: () => T | Promise<T>): Promise<T> {
+  if (holding.getStore() === p.dir) return fn();
+  const lock = path.join(dirOf(p), 'lock');
+  fs.mkdirSync(dirOf(p), { recursive: true });
+  for (let k = 0; ; k++) {
+    try {
+      fs.mkdirSync(lock);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      try {
+        if (Date.now() - fs.statSync(lock).mtimeMs > 60_000) fs.rmSync(lock, { recursive: true, force: true });
+      } catch {
+        // released meanwhile
+      }
+      await new Promise((ok) => setTimeout(ok, Math.min(5 + k * 5, 50)));
+    }
+  }
+  try {
+    return await holding.run(p.dir, fn);
+  } finally {
+    fs.rmSync(lock, { recursive: true, force: true });
+  }
 }
 
 /**

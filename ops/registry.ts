@@ -133,6 +133,9 @@ export type Operation = {
   positional?: string[];
   image?: boolean;
   mutates?: boolean;
+  /** A change that runs long and changes the project through other operations (an agent's turn): it does not hold the
+   * project's lock (history.exclusive), or those operations would wait for it. */
+  unlocked?: boolean;
   /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
    * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
   writes?: boolean;
@@ -4933,6 +4936,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'chat_send',
     fr: 'FR8',
+    unlocked: true,
     description:
       'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
     mutates: true,
@@ -6631,7 +6635,9 @@ export const registry = {
     // an agent that sets back a value the person moved away from is reminded of that decision (not stopped)
     const comp = op.mutates && who.author.kind === 'agent' ? (i.composition ?? (name.endsWith('_composition') ? i.name : undefined)) : undefined;
     const before = comp && ctx.project.list('compositions').includes(comp) ? ctx.project.get('compositions', comp) : null;
-    let result = op.mutates && !op.keepsHistory ? await history.around(ctx.project, who, () => op.run(ctx, i)) : await op.run(ctx, i);
+    // one change at a time across processes: each conversation's operations run in its own
+    const change = () => (op.keepsHistory ? op.run(ctx, i) : history.around(ctx.project, who, () => op.run(ctx, i)));
+    let result = op.mutates && !op.unlocked ? await history.exclusive(ctx.project, change) : op.mutates ? await change() : await op.run(ctx, i);
     if (comp && ctx.project.list('compositions').includes(comp)) {
       const r = reminder(before, ctx.project.get('compositions', comp), notesOf(ctx.project, comp));
       if (r && result && typeof result === 'object' && !Array.isArray(result)) result = { ...result, reminder: r };
