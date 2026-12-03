@@ -18,6 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.drag('id:inspector', { x: 260, y: 140 });
     await app.wait(600);
     await app.press('id:card-bad');
@@ -47,7 +49,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(400);
     await app.press('id:card-bad');
     await app.waitFor('id:phrase-画面太简陋', { timeout: 5000 });
-    await app.press('label:取消选中');
+    await app.press('label:取消选中 >> nth=0');
     await app.press('id:rail-settings');
     await app.press('id:settings-nav-rating');
     await app.waitFor('id:dimension-可读性', { timeout: 5000 });

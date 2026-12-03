@@ -7,7 +7,7 @@ import { Icon, type IconName, type Tone } from '../ui/icon';
 import { type Example, type Note, type Timeline } from '../api';
 import { selection, timeline } from '../store';
 import { openSide } from '../panels';
-import { noteFocused, openLayer, pickLayer, quoteSelection, seek, writing } from './feedback';
+import { noteFocused, openLayer, pickLayer, quoteSelection, sayAboutIt, seek } from './feedback';
 import { t as tr } from 'nsh/i18n';
 import { scoped } from '../scope';
 import { Lane } from './timeline-brush';
@@ -312,7 +312,7 @@ export function ClipActions(props: { p: Block; wide: boolean }) {
         tr('common.comment'),
         () => {
           take();
-          writing.set('note');
+          sayAboutIt();
         },
         `part-comment-${props.p.scene}-${props.p.layer}`,
       )}

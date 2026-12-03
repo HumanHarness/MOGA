@@ -377,12 +377,48 @@ export function quoteSelection(s: Selection | null) {
 
 // ---- looking at one component alone: the preview shows only it, the timeline zooms to its stretch
 export const solo = scoped<string | null>(null);
+/** Shows the picked component alone, or everything again (F). */
+export function toggleFocus() {
+  const l = selection()?.layer;
+  if (l) solo.set(solo() === l ? null : l);
+}
+/** The selection toolbar's words, given the focus by Enter once something is picked. */
+let sayInput: { focus(): void } | null = null;
+export const setSayInput = (r: { focus(): void } | null) => (sayInput = r);
+export function focusSay() {
+  if (!selection() || !sayInput) return false;
+  sayInput.focus();
+  return true;
+}
+/** Comment on what was just picked: the toolbar shows for the pick a turn later, then its words take the focus. */
+export function sayAboutIt() {
+  writing.set('note');
+  setTimeout(() => void focusSay(), 0);
+}
 /** Tracks hidden on the preview, and tracks shown alone (several may be), by name: a way of looking, not an edit. */
 export const hiddenTracks = scoped<string[]>([]);
 export const soloTracks = scoped<string[]>([]);
 const flip = (list: string[], x: string) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 export const toggleHidden = (track: string) => hiddenTracks.set(flip(hiddenTracks(), track));
 export const toggleSolo = (track: string) => soloTracks.set(flip(soloTracks(), track));
+/** The tracks what is picked sits on: a track itself, or the tracks of its elements. */
+export function pickedTracks() {
+  const s = selection();
+  if (s?.scope === 'track' && s.track) return [s.track];
+  const ls = s?.layer ? [s.layer] : (s?.layers ?? []);
+  return (timeline()?.tracks ?? []).filter((t) => t.parts.some((p) => ls.includes(p.layer))).map((t) => t.track);
+}
+/** Whether every track of what is picked is hidden on the preview. */
+export const pickedHidden = () => {
+  const ts = pickedTracks();
+  return ts.length > 0 && ts.every((t) => hiddenTracks().includes(t));
+};
+/** Hides what is picked on the preview, or shows it again (H). */
+export function toggleHide() {
+  const ts = pickedTracks();
+  if (!ts.length) return;
+  hiddenTracks.set(pickedHidden() ? hiddenTracks().filter((t) => !ts.includes(t)) : [...new Set([...hiddenTracks(), ...ts])]);
+}
 /** What the preview shows: the components alone (a soloed one, the soloed tracks'), and the hidden tracks'. */
 export const looking = scopedComputed(() => {
   const tl = timeline();

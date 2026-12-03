@@ -44,12 +44,23 @@ import { bind, here, scoped } from '../scope';
  * keys do the same to the playhead (arrows a frame, Shift a second) and I / O set an end there. */
 /** From a handle's centre to the track: half its 4 px width and M3E's 6 px gap. */
 export const GAP = 8;
-export function RangeBar() {
+/** `compact`: a short bar for the selection toolbar, its ends' times shown above it only while one is dragged. */
+export function RangeBar(props: { compact?: boolean; id?: string } = {}) {
+  const id = props.id ?? 'card-range';
   const width = signal(0);
   const fps = () => timeline()?.fps || 30;
   const d = () => duration() || 1;
-  const x = (t: number) => (t / d()) * width();
-  const tOf = (px: number) => (px / Math.max(1, width())) * d();
+  // the whole film; compact, the stretch and as much again on either side, held still while an end is dragged
+  const held = signal<{ lo: number; hi: number } | null>(null);
+  const around = () => {
+    if (!props.compact) return { lo: 0, hi: d() };
+    const { from, to } = span();
+    const pad = Math.max(1, to - from);
+    return { lo: Math.max(0, from - pad), hi: Math.min(d(), to + pad) };
+  };
+  const win = () => held() ?? around();
+  const x = (t: number) => ((t - win().lo) / Math.max(1e-3, win().hi - win().lo)) * width();
+  const tOf = (px: number) => (px / Math.max(1, width())) * (win().hi - win().lo);
   const dragging = signal<'from' | 'to' | null>(null);
   const mode = signal<'frames' | 'seconds' | 'fine'>('frames');
   let x0 = 0;
@@ -58,13 +69,17 @@ export function RangeBar() {
   const snap = (t: number) => (mode() === 'seconds' ? Math.round(t) : Math.round(t * fps()) / fps());
   /** An end's time as the timeline shows it: seconds to the hundredth and the frame. */
   const stamp = (t: number) => `${t.toFixed(2)} s · f${Math.round(t * fps())}`;
-  const done = () => dragging.set(null);
+  const done = () => {
+    dragging.set(null);
+    held.set(null);
+  };
   const handle = (end: 'from' | 'to') => (
     <View
       class="absolute top-0 bottom-0 w-6 -ml-(--space-4) items-center justify-center"
       style={{ left: x(span()[end]) }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={(e) => {
+        held.set(around());
         x0 = e.pageX;
         t0 = span()[end];
         which = end;
@@ -81,9 +96,9 @@ export function RangeBar() {
       onResponderRelease={done}
       onResponderTerminate={done}
       accessibilityLabel={tr('range.handle', { end: end === 'from' ? tr('timeline.from') : tr('timeline.to'), at: stamp(span()[end]) })}
-      testID={`card-range-${end}`}
+      testID={`${id}-${end}`}
     >
-      <View class="h-11 rounded-(--radius-full) bg-primary" style={{ width: dragging() === end ? 2 : 4 }} />
+      <View class={`${props.compact ? 'h-8' : 'h-11'} rounded-(--radius-full) bg-primary`} style={{ width: dragging() === end ? 2 : 4 }} />
     </View>
   );
   // each end's time over its handle, kept inside the card; the one being dragged stands out, and says how it snaps
@@ -95,7 +110,7 @@ export function RangeBar() {
         <View class={`h-6 justify-center rounded-(--radius-sm) px-(--space-2) ${dragging() === end ? 'bg-inverse-surface' : ''}`}>
           <Text
             class={`tabular-nums text-(length:--type-label-medium) leading-(--type-label-medium-line) ${dragging() === end ? 'text-inverse-on-surface' : 'text-muted-foreground'}`}
-            testID={`card-range-${end}-time`}
+            testID={`${id}-${end}-time`}
           >
             {stamp(span()[end])}
           </Text>
@@ -124,22 +139,24 @@ export function RangeBar() {
   };
   return (
     // how to drag it, on a pause over the bar rather than always in sight
-    <View class="gap-(--space-1)" tooltip={<Hint>{tr('range.hint')}</Hint>}>
-      <View class="h-6">
-        {label('from')}
-        <If when={!both()}>{label('to')}</If>
-      </View>
+    <View class={props.compact ? 'relative w-40' : 'gap-(--space-1)'} tooltip={<Hint>{tr('range.hint')}</Hint>}>
+      <If when={!props.compact || dragging()}>
+        <View class={props.compact ? 'absolute inset-x-0 -top-(--space-8) h-6' : 'h-6'}>
+          {label('from')}
+          <If when={!both()}>{label('to')}</If>
+        </View>
+      </If>
       <View
-        class="h-11 justify-center"
+        class={`${props.compact ? 'h-10' : 'h-11'} justify-center`}
         onLayout={bind((e) => width.set(e.bounds.size.width))}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => {
-          const t = snap(tOf(e.locationX));
+          const t = snap(win().lo + tOf(e.locationX));
           const { from, to } = span();
           setEnd(Math.abs(t - from) <= Math.abs(t - to) ? 'from' : 'to', t);
         }}
         accessibilityLabel={tr('range.label')}
-        testID="card-range"
+        testID={id}
       >
         {/* M3 Expressive's range slider: the track is cut around each handle, a gap on either side of it, so an end
             sits exactly on its time. Outer ends are half its height round, the ends at a handle extra-small (radius-full beside a small corner would scale the small one to nothing); the picked elements'

@@ -18,6 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.timeline.open': '*', 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     expect(app.shows('id:feedback-compose')).toBe(false);
     await app.screenshot(out(`panel-before-${colorScheme}`));
     // picking an element on the timeline brings the panel up, ready to write
