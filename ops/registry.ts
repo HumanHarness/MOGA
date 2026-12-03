@@ -3512,10 +3512,10 @@ export const OPERATIONS: Operation[] = [
       const hasTags = (h: Hit) => tagged.every((t) => (h.tags ?? []).some((x) => x.toLowerCase() === t || x.toLowerCase() === '@' + t));
       const docs = all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) }));
       const found = await matching(ctx.project.dir, docs, alts);
-      // too few hold every word whole: also what holds most of them, a run of Chinese read as the words in it
-      // ("片头的标志" finds 片头标志（蓄力）), after the ones that hold them all
+      // nothing holds every word whole: what holds most of them, a run of Chinese read as the words in it ("片头的标志"
+      // finds 片头标志（蓄力）)
       const part =
-        terms.length && found.size < 5
+        terms.length && !found.size
           ? partly(
               ctx.project.dir,
               docs,

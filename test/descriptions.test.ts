@@ -58,7 +58,8 @@ test('look on something not described yet asks for a description; describe with 
   await run('describe', { ref: 'media:media/desk.webp', text: 'A tidy desk' });
   assert.equal((await run('search', { q: 'tidy desk' })).length, 1);
   assert.deepEqual(await run('describe', { ref: 'media:media/desk.webp', text: '' }), { ref: 'media:desk', removed: true });
-  assert.equal((await run('search', { q: 'tidy desk' })).length, 0);
+  // gone: "tidy", a word only the description had, finds nothing ("tidy desk" still finds the file named desk, in part)
+  assert.equal((await run('search', { q: 'tidy' })).length, 0);
 });
 
 test('a description goes stale when what it describes changes', async () => {
