@@ -6,6 +6,7 @@
 //
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
+import { SelectionToolbar } from './features/selection-toolbar';
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
 import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
 import { ClosingHint, handleState } from './ui/collapse';
@@ -443,6 +444,8 @@ function App() {
         <PublishProjectDialog />
       </If>
       <GuideLayer />
+      {/* what is picked, said about right there: over where the snack bar shows */}
+      <SelectionToolbar />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
       {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}

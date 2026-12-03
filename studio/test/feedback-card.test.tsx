@@ -18,6 +18,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
+    // a pick no longer opens the 反馈与历史 panel: the card is in it
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.drag('id:inspector', { x: 260, y: 140 });
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
     await app.wait(600);

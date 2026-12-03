@@ -16,12 +16,14 @@ test('held with Shift, an end moves by whole seconds', async () => {
   });
   // headless draws no stage (it is a web view): the clock is enough to work the card
   await app.waitFor('id:clock', { timeout: 20000 });
+  // a pick no longer opens the 反馈与历史 panel: the card is in it
+  if (!app.shows('id:history')) await app.press('id:rail-history');
   await app.clear('id:clock');
   await app.type('id:clock', '6.2');
   await app.submit('id:clock');
   await app.keyboard.press('m');
   await app.waitFor('id:card-range', { timeout: 5000 });
-  const span = () => app.texts().find((t) => /^\d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
+  const span = () => app.texts().find((t) => /^(画面|一段) \d+\.\d\d( – \d+\.\d\d)? s$/.test(t)) ?? '';
   // held with Shift, an end moves by whole seconds
   await app.keyboard.down('Shift');
   await app.drag('id:card-range-to', { x: 50 });

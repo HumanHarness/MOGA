@@ -150,6 +150,7 @@ import calendarPlus from '../icons/calendar-plus.svg';
 import calendarClock from '../icons/calendar-clock.svg';
 import arrowUpNarrowWide from '../icons/arrow-up-narrow-wide.svg';
 import arrowDownWideNarrow from '../icons/arrow-down-wide-narrow.svg';
+import gripVertical from '../icons/grip-vertical.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -303,5 +304,6 @@ export const ICONS = {
   'calendar-clock': calendarClock,
   'arrow-up-narrow-wide': arrowUpNarrowWide,
   'arrow-down-wide-narrow': arrowDownWideNarrow,
+  'grip-vertical': gripVertical,
 };
 export type IconName = keyof typeof ICONS;
