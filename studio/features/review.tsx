@@ -15,7 +15,7 @@ import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { ListCard, ListRow } from '../ui/list';
 import { BasisRow } from './basis';
-import { op, type Batch, type Changes, type Confidence, type FeedbackLink, type Message, type Unit } from '../api';
+import { op, type Batch, type Changes, type FeedbackLink, type Message, type Unit } from '../api';
 import {
   active,
   autoAccept,
@@ -401,11 +401,6 @@ scopeEffect(() => {
     if (sure.length) void accept(b.from, b.to, sure);
   }
 });
-/** How sure an element's change was, as a chip in the colour of it: the agent's own word for it. */
-const TONE: Record<Confidence, 'good' | 'neutral' | 'bad'> = { high: 'good', medium: 'neutral', low: 'bad' };
-export function ConfidenceChip(props: { c?: Confidence }) {
-  return props.c ? <Chip size="sm" tone={TONE[props.c]} label={tr(`review.confidence_${props.c}`)} testID={`confidence-${props.c}`} /> : null;
-}
 const THRESHOLDS: { value: Threshold; icon: IconName }[] = [
   { value: 'none', icon: 'shield-check' },
   { value: 'high', icon: 'signal-high' },
@@ -555,10 +550,9 @@ export function badgeOf(u: Unit): { box: string; ink: Tone } {
 export function UnitChips(props: { u: Unit; from: string; to: string }) {
   const state = () => unitState(props.u);
   return (
-    <If when={state() || props.u.confidence || props.u.feedback?.length}>
+    <If when={state() || props.u.feedback?.length}>
       <View class="flex-row flex-wrap items-center gap-(--space-2)" testID={`unit-chips-${props.u.id}`}>
         {state() ? <Chip label={state()!.label} icon={state()!.icon} tone={state()!.tone} size="sm" /> : null}
-        <ConfidenceChip c={props.u.confidence} />
         <ForFeedback u={props.u} from={props.from} to={props.to} />
       </View>
     </If>
