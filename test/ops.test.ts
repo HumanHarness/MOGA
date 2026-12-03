@@ -942,3 +942,16 @@ test('edit_elements script computes and assigns many elements in one edit', asyn
     await run('delete_composition', { name: 'script-grid' });
   }
 });
+
+test('patching a name that is no composition fails instead of making an empty one', async () => {
+  const before = (await run('info', {})).compositions.map((c: any) => c.name);
+  await assert.rejects(
+    run('patch_composition', { name: 'headline', patch: [{ op: 'replace', path: '/meta/title', value: 'x' }] }),
+    /element of composition "teaser"/,
+  );
+  await assert.rejects(run('patch_composition', { name: 'nope', patch: [] }), /no composition "nope"/);
+  assert.deepEqual(
+    (await run('info', {})).compositions.map((c: any) => c.name),
+    before,
+  );
+});

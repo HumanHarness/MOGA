@@ -608,11 +608,19 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
-function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void): Doc {
-  // a new name starts from an empty document (put_composition creates)
-  const draft: Doc = ctx.project.list('compositions').includes(name)
-    ? structuredClone(ctx.project.get('compositions', name))
-    : { version: MG.DOC_VERSION, elements: [] };
+function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
+  const have = ctx.project.list('compositions');
+  // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
+  // document nobody sees (a nested composition is an element of its composition, not a composition of its own)
+  if (!have.includes(name) && !create) {
+    const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
+    throw new Error(
+      inside
+        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
+        : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
+    );
+  }
+  const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
   const next = MG.migrate(fn(draft) || draft);
   next.version = MG.DOC_VERSION;
   // element ids name an element anywhere in the composition, so two may not share one
@@ -1505,7 +1513,7 @@ export const OPERATIONS: Operation[] = [
       properties: { name: S.name, composition: { type: 'object', anyOf: [{ required: ['elements'] }, { required: ['scenes'] }] } },
     },
     positional: ['name'],
-    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition),
+    run: (ctx, i) => mutateComposition(ctx, i.name, () => i.composition, true),
   },
   {
     name: 'new_composition',
@@ -1533,11 +1541,16 @@ export const OPERATIONS: Operation[] = [
       if (ctx.project.list('compositions').includes(i.name)) throw new Error(`composition "${i.name}" exists already`);
       const size = formatSize(i, { width: 1920, height: 1080 });
       evenSides(size);
-      const doc = mutateComposition(ctx, i.name, () => ({
-        version: MG.DOC_VERSION,
-        meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
-        elements: [],
-      }));
+      const doc = mutateComposition(
+        ctx,
+        i.name,
+        () => ({
+          version: MG.DOC_VERSION,
+          meta: { ...(i.title ? { title: i.title } : {}), ...size, fps: i.fps ?? 30, duration: i.duration ?? 5, theme: i.theme ?? 'light' },
+          elements: [],
+        }),
+        true,
+      );
       return { name: i.name, meta: doc.meta };
     },
   },
