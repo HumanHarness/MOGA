@@ -22,7 +22,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.scroll('id:launch-explore', 560);
     await app.wait(500);
     await app.screenshot(out(`discover-hot-${colorScheme}`));
+    // 打开副本 becomes the download's bar across its card, how far on its right; a press stops it
+    await app.press('label:打开副本 >> nth=0');
+    const stop = 'label:停止 品牌发布会全片（含素材）';
+    await app.waitFor(stop, { timeout: 10000 });
+    await app.wait(7000); // a way along: the Hub here sends chunks slowly
+    await app.screenshot(out(`discover-opening-${colorScheme}`));
+    await app.press(stop);
+    await app.waitFor('label:打开副本 >> nth=0', { timeout: 10000 });
     await app.press('id:explore-by-rising');
     await app.wait(1000);
     await app.screenshot(out(`discover-rising-${colorScheme}`));
-  }, 60000);
+  }, 90000);

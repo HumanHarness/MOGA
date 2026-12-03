@@ -6,14 +6,14 @@
 import { computed, Image, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Button, IconButton } from '../ui/button';
+import { Button, morphNext, ProgressButton } from '../ui/button';
 import { Chip, ChipGroup } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { LinearProgress } from '../ui/progress';
-import { cloudJob, fraction, openFromHub, status, stopJob } from './imports';
+import { cloudJob, fraction, openFromHub, size, status, stopJob, type Job } from './imports';
 import { dialogBox } from '../ui/dialog';
 import { concentric } from '../ui/shape';
 import { op, type ProjectEntry } from '../api';
@@ -41,13 +41,8 @@ export type ProjectCard = {
 };
 type OwnCard = ProjectCard & { public: boolean; latest: string | null; latestSize: number; updated: string; dir?: string };
 
-/** 840 KB, 1.4 MB, 2.1 GB */
-export const bytes = (n: number) =>
-  n < 1048576
-    ? `${Math.max(1, Math.round(n / 1024))} KB`
-    : n < 1024 ** 3
-      ? `${(n / 1048576).toFixed(n < 10 * 1048576 ? 1 : 0)} MB`
-      : `${(n / 1024 ** 3).toFixed(1)} GB`;
+/** 840 KB, 14 MB, 2 GB: as the import module writes sizes. */
+export const bytes = (n: number) => (n < 1024 ? '1 KB' : size(n));
 
 /** requireSignIn, after asking MOGA who is signed in when this run has not asked yet (the library never does). */
 const signedIn = (next: () => void) => (account() === undefined ? void loadAccount().then(() => requireSignIn(next)) : requireSignIn(next));
@@ -226,6 +221,9 @@ function Cover(props: { c: ProjectCard }) {
   );
 }
 
+/** How far a download is, short enough for the bar it is on (12 MB / 37 MB · 32%): the bar says it is downloading. */
+const onBar = (j: Job) => (j.state === 'downloading' && j.bytes ? `${size(j.done)} / ${size(j.bytes)} · ${Math.floor((j.done / j.bytes) * 100)}%` : status(j));
+
 function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void }) {
   const c = props.c;
   return (
@@ -241,41 +239,22 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
           {[c.publisher?.name ?? '', bytes(c.size), ...(c.recent ? [tr('cloud.week_opens', { n: c.recent })] : [])].join(' · ')}
         </Text>
       </View>
-      {opening() === c.id ? (
-        // the import module's line for its download: how far the whole project has got, and stop; at the card's foot
-        <View class="mt-auto gap-(--space-1)">
-          <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`explore-progress-${c.id}`} />
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text
-              class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
-              testID={`explore-status-${c.id}`}
-            >
-              {cloudJob(c.id) ? status(cloudJob(c.id)!) : tr('cloud.opening', { size: bytes(c.size) })}
-            </Text>
-            <IconButton
-              icon="x"
-              label={tr('imports.stop', { name: c.title })}
-              size="sm"
-              disabled={!cloudJob(c.id)}
-              onPress={() => stopJob(cloudJob(c.id)!.id)}
-              testID={`explore-stop-${c.id}`}
-            />
-          </View>
-        </View>
-      ) : (
-        // at the card's foot, on its right: the buttons of a row of cards line up whatever their titles hold
-        <View class="mt-auto flex-row justify-end">
-          <Button
-            label={tr('cloud.open_copy')}
-            icon="download"
-            variant="tonal"
-            size="sm"
-            disabled={!!opening()}
-            onPress={() => props.onOpen(c)}
-            testID={`explore-open-${c.id}`}
-          />
-        </View>
-      )}
+      {/* at the card's foot: 打开副本 on the right, which then becomes the download's bar across the card (the import
+          module's job: how far the whole project has got), a press on it stopping the download */}
+      <View class="mt-auto">
+        <ProgressButton
+          label={tr('cloud.open_copy')}
+          icon="download"
+          running={opening() === c.id}
+          value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)}
+          status={cloudJob(c.id) ? onBar(cloudJob(c.id)!) : tr('cloud.opening', { size: bytes(c.size) })}
+          cancelLabel={tr('imports.stop', { name: c.title })}
+          disabled={!!opening()}
+          onPress={() => props.onOpen(c)}
+          onCancel={() => cloudJob(c.id) && stopJob(cloudJob(c.id)!.id)}
+          testID={`explore-open-${c.id}`}
+        />
+      </View>
     </View>
   );
 }
@@ -341,6 +320,7 @@ export function loadShelves() {
 export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
   const open = async (id: string, c?: ProjectCard) => {
     const w = here();
+    morphNext();
     opening.set(id);
     try {
       // a public project downloads as a job of the import module, its bar following the whole project's files
@@ -351,7 +331,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
     } catch (e) {
       w.run(() => tellError((e as Error).message, e));
     } finally {
-      w.run(() => opening.set(''));
+      w.run(() => (morphNext(), opening.set('')));
     }
   };
   const openMine = (p: OwnCard) => {
