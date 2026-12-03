@@ -112,7 +112,9 @@ export type Chat = {
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
 export type Target = { engine: EngineId; model?: string; provider?: string };
-export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project' };
+/** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
+ * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
+export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
 
 const ID = /^c[a-z0-9]{4,24}$/;
 /** The engines that run the API loop (api-chat.ts): their conversation is kept here, message for message. */
@@ -281,8 +283,9 @@ export class Chats {
             .map((n) => {
               const raw = fs.readFileSync(path.join(dir, n, 'SKILL.md'), 'utf8');
               const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
-              const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string };
-              return { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
+              const head = (m ? YAML.parse(m[1]) : {}) as { name?: string; description?: string; kind?: string };
+              const s: Skill = { name: head.name || n, description: head.description || '', body: (m ? m[2] : raw).trim(), source };
+              return head.kind === 'guide' ? { ...s, kind: 'guide' as const } : s;
             })
         : [];
     const own = read(path.join(this.project.dir, 'skills'), 'project');
@@ -590,6 +593,13 @@ export class Chats {
     return `<${tag} kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>`;
   }
 
+  /** The guides every project has (MOGA's, and the project's own): how to make a kind of film, one line each. */
+  private guidesNote(): string {
+    const guides = this.skills().filter((s) => s.kind === 'guide');
+    if (!guides.length) return '';
+    return `Guides. Before you build a new film or a new part of one, read the one or two guides that fit it, in one call (run lookup { ref: ["skill:<name>", …] }), and follow them. Skip them for an edit to what is there.\n${guides.map((g) => `- ${g.name}: ${g.description}`).join('\n')}`;
+  }
+
   /** What the agent is told about the product's codebases, when the project links any. */
   private codeNote(): string {
     const all = codebases(this.project.config);
@@ -610,6 +620,7 @@ export class Chats {
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. A <note> or <moment> brings the trail of what it points at (<trail>, or trail="none" when there is nothing to read): do not call trail for those elements. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
       `Asking. When a request to make something is a sentence or two and leaves open what would change the whole film (length, aspect, look, language, a voice or music) and the project, its taste and its references do not tell you, ask before you build: one question call (AskUserQuestion in Claude Code, ask_person otherwise) with up to four questions, each two to four options with the one you recommend first. Decide everything else yourself (palette, easing, layout, timing) and say what you chose. Do not ask when the request already says it, or about an edit to something that exists; when they skip, decide and go on.`,
+      this.guidesNote(),
       this.codeNote(),
     ];
     return parts.filter(Boolean).join('\n');

@@ -32,9 +32,9 @@ function packageJson(imports: Set<string>) {
       .split('/')
       .slice(0, spec.startsWith('@') ? 2 : 1)
       .join('/');
-  // what the bundle imports, and the fonts the stage page loads as files
+  // what the bundle imports, and the fonts and three.js (code layers import it) the stage page loads as files
   const names = new Set([...imports].filter((s) => !s.startsWith('node:')).map(pkgOf));
-  for (const d of Object.keys(root.dependencies)) if (d.startsWith('@fontsource/')) names.add(d);
+  for (const d of Object.keys(root.dependencies)) if (d.startsWith('@fontsource/') || d === 'three') names.add(d);
   // project components in TypeScript or JSX are bundled at run time (ops/components.ts loads it by name)
   names.add('esbuild');
   const dependencies: Record<string, string> = {};
