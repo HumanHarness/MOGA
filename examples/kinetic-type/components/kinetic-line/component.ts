@@ -18,6 +18,7 @@ import {
   SETTLE,
   accentRange,
   autoSize,
+  fitEm,
   baseCss,
   clamp,
   h,
@@ -108,7 +109,7 @@ export default class KineticLine extends HTMLElement {
     const effect = p.effect;
     this.dataset.align = p.align;
     set(this, 'fontSize', `${k}px`);
-    set(line, 'fontSize', `${autoSize(p.text, p.size)}em`);
+    set(line, 'fontSize', `${fitEm(p.text, autoSize(p.text, p.size), k, line, ctx.width)}em`);
 
     const cjk = isCjk(p.text);
     const n = units.length;
