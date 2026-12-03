@@ -35,6 +35,7 @@
         "core/i18n.ts",
         "ops/project.ts",
         "ops/components.ts",
+        "ops/component-build.ts",
         "ops/rel.ts",
         "ops/taste.ts",
         "ops/motion-presets.ts",
@@ -51,6 +52,7 @@
         "ops/ratings.ts",
         "ops/organize.ts",
         "ops/media-ids.ts",
+        "ops/placeholder.ts",
         "ops/history.ts",
         "ops/revert.ts",
         "core/sequence.ts",
@@ -260,7 +262,7 @@
       "fr": "Let a person watch, scrub, judge and talk about a video.",
       "dp": "DP7 Studio: a conversation and the asset library with a timeline on one side, the live stage on the other, where a person circles a region to quote or judge it. It calls only operations.",
       "level": 7,
-      "modules": ["app/src/", "studio/", "runtime/camera.html"],
+      "modules": ["studio/", "runtime/camera.html"],
       "dependsOn": ["DP1", "DP2", "DP6"]
     },
     {
@@ -282,7 +284,7 @@
   ],
   "tooling": {
     "$comment": "Not design parameters: they check or build the design, so they may read every level.",
-    "modules": ["scripts/", "test/", "app/vite.config.ts", "web/vite.config.ts"]
+    "modules": ["scripts/", "test/", "web/vite.config.ts"]
   },
   "bannedInFR": [
     "react",

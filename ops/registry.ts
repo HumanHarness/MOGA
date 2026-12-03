@@ -3,7 +3,7 @@
 // are all generated from this list, so nothing exists in the UI that an agent cannot do.
 // Every operation names the functional requirement it serves (`fr`, see design/axioms.json).
 import { revert as revertCommit } from './revert.ts';
-import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia } from './media-ids.ts';
+import { filePath, forget as forgetMedia, idOf, mediaTable, moved, MEDIA_REF, pathOf, resolveMedia, withPlaceholders } from './media-ids.ts';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,6 +12,9 @@ import { Ajv, type ErrorObject } from 'ajv';
 import { setRunner, type In, type Operation } from './operation.ts';
 import { PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
+import { ENGINE_OPERATIONS } from './registry/engines.ts';
+import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { MOTION_LIST, S, UNIT, type Unit, background, langSuffix, needTarget, oneOrMany, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
@@ -43,6 +46,7 @@ import {
   writeComponent,
   SOURCES as COMPONENT_SOURCES,
 } from './components.ts';
+import { previewDoc } from './component-build.ts';
 import { checkSiteUrl, listSites, removeSite, saveSite, siteName, sitesDir, type SiteCapture } from './sites.ts';
 import { findMedia, listMedia, listReferences, mediaKind, probeReference, referenceFile, referenceFrame, type Reference } from './references.ts';
 import { spawn, spawnSync } from 'node:child_process';
@@ -63,13 +67,10 @@ import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
 import { workingFolders, workingIn } from '../agent/chat.ts';
-import { ENGINES } from '../agent/engines.ts';
-import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
 import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
 import { propType, propsGuide, unknownProp } from '../core/props.ts';
 import { TRANSITIONS } from '../core/types.ts';
-import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
 import { matching } from './search-index.ts';
 import { textScore } from './search-text.ts';
@@ -80,6 +81,7 @@ import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
 
 export type { In, Operation } from './operation.ts';
+export { UIStream } from './registry/inputs.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -109,12 +111,6 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
 };
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.keys(LISTS)])];
-
-/** An element id, or a list of ids that move as one (a card and its label). */
-type Unit = string | string[];
-const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
-/** One object, or a list of them. */
-const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
 
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
@@ -235,95 +231,6 @@ function formatSize(i: { format?: string; orientation?: string; width?: number; 
   if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
   return { width, height };
 }
-const S = {
-  side: { type: 'integer', minimum: 16, maximum: 7680, description: 'Pixels; even' },
-  format: {
-    type: 'string',
-    enum: Object.keys(MG.FORMATS),
-    description:
-      'A named size: ' +
-      Object.entries(MG.FORMATS)
-        .map(([k, f]) => `${k} = ${f.label}`)
-        .join('; ') +
-      '. width / height given too win.',
-  },
-  orientation: { type: 'string', enum: ['landscape', 'portrait'], description: 'Turn the size so it is wider (landscape) or taller (portrait)' },
-  fps: { type: 'number', minimum: 1, maximum: 120, description: 'Frames per second, any from 1 to 120 (24, 25, 30, 50, 60 are common; 23.976 and 29.97 too)' },
-  name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
-  composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
-  asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
-  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
-  scores: {
-    type: 'object',
-    additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-    description: 'Scores from 1 to 5 on the dimensions the library defines (search kind dimension), e.g. { "可读性": 2, "节奏": 4 }',
-  },
-  phrases: {
-    type: 'array',
-    items: { type: 'string' },
-    description:
-      'Reusable feedback: phrase ids or texts (search kind phrase). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
-  },
-  theme: { type: 'string', enum: ['light', 'dark'] },
-  t: { type: 'number', minimum: 0, description: 'Time in seconds' },
-  time: {
-    type: ['number', 'string'],
-    minimum: 0,
-    pattern: '^\\s*\\d+(\\.\\d+)?\\s*[fbs]?\\s*$',
-    description: 'Seconds (2.5), frames ("75f") or beats ("4b", needs meta.bpm). Snapped to a whole frame.',
-  },
-  element: { type: 'string', description: 'An element or nested composition id: limit to its time' },
-  lang: {
-    type: 'string',
-    pattern: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
-    description: 'Language to show (e.g. en). Default: the source language the documents are written in; others come from locales/<lang>.json',
-  },
-  background: {
-    type: 'boolean',
-    default: false,
-    description: 'Return a job at once and render in the background (MCP and HTTP only); follow it with jobs, stop it with cancel',
-  },
-};
-const ENGINE = {
-  enum: ['api', 'claude', 'codex', 'deepseek'],
-  description:
-    'api: a model service on your own key (provider; the one set up with set_provider without it); claude: Claude Code on its login (a Claude subscription, or an API key); codex: Codex on its login (ChatGPT, or an API key); deepseek: DeepSeek on OpenCode Go',
-};
-const MODEL = { type: 'string', description: "The model to answer with from here on, an id list_agent_models gives (the engine's default without it)" };
-const PROVIDER = {
-  type: 'string',
-  description: 'The api engine: the model service to answer with (one with a key; list_agent_models); the one set_provider made active without it',
-};
-// The command line waits for every render: its process ends with the command.
-const background = (ctx: Context, i: In) => !!i.background && ctx.surface !== undefined && ctx.surface !== 'cli';
-/** An operation result the HTTP surface sends as an AI SDK UI message stream instead of JSON. */
-export class UIStream {
-  readonly stream: ReadableStream<UIMessageChunk>;
-  constructor(stream: ReadableStream<UIMessageChunk>) {
-    this.stream = stream;
-  }
-}
-const target = (i: In): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition }), ...(i.lang ? { lang: i.lang } : {}) });
-const langSuffix = (i: In) => (i.lang ? '-' + i.lang : '');
-const needTarget = (i: In) => {
-  if (!i.asset === !i.composition) throw new Error('give exactly one of composition or asset');
-};
-const rel = (ctx: Context, f: string) => relPath(ctx.project.dir, f);
-/** A stretch of the history: from..to, or one commit (from its parent to it). */
-const stretch = (ctx: Context, i: In): { from: string; to: string } => {
-  if (i.commit && !i.from) {
-    const c = history.get(ctx.project, i.commit);
-    if (!c.parent) throw new Error(`commit ${c.id} is where the history starts: nothing before it to compare`);
-    return { from: c.parent, to: c.id };
-  }
-  if (!i.from) throw new Error('give from (and to), or commit');
-  return { from: i.from, to: i.to ?? 'now' };
-};
-const range = (ctx: Context, i: In) => MG.frameRange(ctx.project.compiled(target(i)), { element: i.element, from: i.from, to: i.to });
-const toFrame = (ctx: Context, i: In, t: number | string) => {
-  const c = ctx.project.compiled(target(i));
-  return Math.min(c.frames - 1, Math.round(MG.toFrames(t, c.meta.fps, c.meta.bpm)));
-};
 
 const GRIDS = ['1x1', '2x1', '2x2', '3x2', '3x3'];
 /** n frames spread over from..to (both ends in), or its middle for one. */
@@ -726,16 +633,6 @@ const REMOVE = {
   example: ['remove_example', 'id'],
   rule: ['delete_lint_rule', 'id'],
 } as const;
-/** A layer's motion presets as set_motion takes them: a list, or null for its asset's. */
-const MOTION_LIST = {
-  type: ['array', 'null'],
-  items: {
-    type: 'object',
-    required: ['use'],
-    properties: { use: { type: 'string' }, at: S.time, by: { type: 'number' } },
-    additionalProperties: false,
-  },
-};
 /** An element of a document by its id (unique in a composition), to edit in place. */
 const elementOf = (doc: Doc, id: string): Layer => {
   const f = MG.findElement(doc, id);
@@ -1123,25 +1020,7 @@ export const OPERATIONS: Operation[] = [
         throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
       }
       const dur = i.dur ?? 2;
-      const anim =
-        i.anim ??
-        (schema['x-moga-source'] === 'project'
-          ? Object.entries(schema.properties)
-              .filter(([k, p]) => p['x-m3e-animatable'] && i.attrs?.[k] === undefined)
-              .map(([k, p]) => ({
-                prop: `attr:${k}`,
-                at: 0,
-                dur: dur * 0.8,
-                from: p.minimum ?? 0,
-                to: p.maximum ?? (typeof p.default === 'number' && p.default !== (p.minimum ?? 0) ? p.default : 1),
-                ease: { curve: 'outCubic', dur: dur * 0.8 },
-              }))
-          : []);
-      const doc = {
-        version: 2,
-        meta: { title: i.tag, width: 1280, height: 720, fps: 30, background: '{md.sys.color.surface}', duration: dur },
-        elements: [{ id: i.tag, type: 'component', props: { tag: i.tag, x: 640, y: 360, w: i.w ?? 480, h: i.h ?? 480, attrs: i.attrs ?? {} }, anim }],
-      } as Doc;
+      const doc = previewDoc(i.tag, schema, { dur, w: i.w, h: i.h, attrs: i.attrs, anim: i.anim, animate: schema['x-moga-source'] === 'project' });
       const lint = lintDoc(MG.compile(doc, ctx.project.tokens()), { components: ctx.project.components() }).filter((x) => x.rule.startsWith('component/'));
       if (lint.length) throw new Error(lint.map((x) => x.message).join('; '));
       const n = i.frames ?? 6;
@@ -4000,7 +3879,7 @@ export const OPERATIONS: Operation[] = [
         folders: searching
           ? []
           : sub.map((f) => ({ path: f, name: f.split('/').pop()!, items: rows.filter((r) => r.folder === f || r.folder.startsWith(f + '/')).length })),
-        items,
+        items: withPlaceholders(items, ctx.project.dir, ctx.outDir),
         counts: Object.fromEntries(KINDS.map((k) => [k, rows.filter((r) => r.kind === k && under(r.folder)).length])),
       };
     },
@@ -4317,354 +4196,9 @@ export const OPERATIONS: Operation[] = [
         });
     },
   },
-  {
-    name: 'list_engines',
-    fr: 'FR8',
-    description:
-      'Agents a conversation can run on, and whether each is ready here: api (the model service set up with set_provider), claude (Claude Code on your Claude subscription), codex (Codex on your ChatGPT subscription), deepseek (the newest DeepSeek on OpenCode Go).',
-    input: { type: 'object', properties: {} },
-    run: () => Object.values(ENGINES).map((e) => ({ id: e.id, label: e.label, ...e.available() })),
-  },
-  {
-    name: 'list_agent_models',
-    fr: 'FR8',
-    description:
-      "Every model a conversation can answer with, grouped by who serves it, as the composer's model menu lists them: Claude Code's and Codex's models as their logins list them, each group saying whether a subscription (its plan) or an API key pays for it; then each model service you have a key for (saved, or in its environment variable) with every model it offers, always on a key. A group that cannot answer here says why. Pick one with chat_send or new_chat: engine, model and (for a service) provider.",
-    input: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-        engine: { enum: ['api', 'claude', 'codex'], description: 'Only this engine' },
-      },
-    },
-    positional: ['q'],
-    run: async (_ctx, i) => {
-      const words = String(i.q ?? '')
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean);
-      const only = (ms: { id: string; name?: string }[]) =>
-        words.length ? ms.filter((m) => words.every((w) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : ms;
-      const agents = (['claude', 'codex'] as const)
-        .filter((id) => !i.engine || i.engine === id)
-        .map(async (id) => {
-          const e = ENGINES[id];
-          const ok = e.available();
-          const base = { engine: id, label: e.label };
-          if (!ok.ok) return { ...base, ok: false, detail: ok.detail, models: [] };
-          try {
-            const c = await e.catalog!();
-            return {
-              ...base,
-              ok: true,
-              detail: ok.detail,
-              ...(c.billing ? { billing: c.billing } : {}),
-              ...(c.plan ? { plan: c.plan } : {}),
-              models: only(c.models),
-            };
-          } catch (err) {
-            return { ...base, ok: false, detail: (err as Error).message, models: [] };
-          }
-        });
-      const s = readProviders();
-      const services = PROVIDERS.filter((p) => (!i.engine || i.engine === 'api') && hasKey(p, s) && (p.id !== 'custom' || s.url)).map(async (p) => {
-        const r = await listModelInfo(p, keyOf(p, s) ?? p.id, s).catch((err: Error) => ({ models: [], live: false, error: err.message }));
-        // a server on this computer that is not running has no models to offer
-        if (p.local && !r.live) return null;
-        const model = s.models[p.id] ?? p.models[0] ?? null;
-        const models = r.models.length ? r.models : model ? [{ id: model }] : [];
-        return {
-          engine: 'api' as const,
-          provider: p.id,
-          label: p.label,
-          ok: !('error' in r),
-          detail: 'error' in r ? r.error : p.label,
-          billing: 'key' as const,
-          // the service the api engine answers with when a conversation names none
-          ...(s.active === p.id ? { active: true } : {}),
-          live: r.live,
-          model,
-          models: only(models),
-        };
-      });
-      return { groups: (await Promise.all([...agents, ...services])).filter(Boolean) };
-    },
-  },
-  {
-    name: 'list_providers',
-    fr: 'FR8',
-    description:
-      'Model services the api engine can run on with your own key (DeepSeek, OpenCode Go, OpenRouter, Claude, OpenAI, Gemini, xAI, Groq, Mistral, Kimi, GLM, Qwen, SiliconFlow, Volcengine Ark, Together, Fireworks, Ollama and LM Studio on this computer, any OpenAI-compatible URL): each with whether a key is set (saved, or in its environment variable; never the key), its model, its suggested models and where to get a key; and the active one. list_models gives every model a service offers.',
-    input: { type: 'object', properties: {} },
-    run: () => {
-      const s = readProviders();
-      return {
-        active: s.active ?? null,
-        providers: PROVIDERS.map((p) => ({
-          id: p.id,
-          label: p.label,
-          keyUrl: p.keyUrl ?? null,
-          hasKey: hasKey(p, s),
-          keyFrom: s.keys[p.id] ? 'saved' : keyOf(p, s) ? 'env' : null,
-          ...(p.local ? { local: true } : {}),
-          ...(p.env ? { env: p.env } : {}),
-          model: s.models[p.id] ?? p.models[0] ?? null,
-          models: p.models,
-          ...(p.id === 'custom' ? { url: s.url ?? '' } : {}),
-        })),
-      };
-    },
-  },
-  {
-    name: 'set_provider',
-    writes: true,
-    idempotent: true,
-    fr: 'FR8',
-    description:
-      'Make a model service the one the api engine runs on, with your key, a model and (for custom) its OpenAI-compatible URL; kept in the MOGA home, not the project. With a key it first asks the service for its models, so a key it refuses is an error and nothing is saved. Answers the models the key can use.',
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'The API key; leave out to keep the one saved' },
-        model: { type: 'string' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1' },
-      },
-    },
-    run: async (_ctx, i) => {
-      const s = readProviders();
-      const p = providerOf(i.provider)!;
-      if (i.url !== undefined && p.id === 'custom') s.url = i.url;
-      const key = i.key?.trim() || keyOf(p, s);
-      const models = key || p.local ? (await listModelInfo(p, key, s)).models.map((m) => m.id) : p.models;
-      if (i.key?.trim()) s.keys[p.id] = i.key.trim();
-      if (i.model) s.models[p.id] = i.model;
-      else if (!s.models[p.id] || !models.includes(s.models[p.id]!)) s.models[p.id] = p.models.find((m) => models.includes(m)) ?? models[0];
-      s.active = p.id;
-      writeProviders(s);
-      return { provider: p.id, model: s.models[p.id] ?? null, models, ready: ENGINES.api.available().ok };
-    },
-  },
-  {
-    name: 'list_models',
-    fr: 'FR8',
-    description:
-      "Every model a model service offers, read from the service itself (OpenRouter's whole catalogue, OpenCode Go's, your OpenAI or Anthropic account's …), with its display name where the service gives one; models that do not chat (embeddings, speech, images) are left out. Uses the key given, else the saved one or its environment variable; a key the service refuses is an error. Without a key (or when the service has no list) it answers the suggested models with live: false.",
-    input: {
-      type: 'object',
-      required: ['provider'],
-      properties: {
-        provider: { enum: PROVIDERS.map((p) => p.id) },
-        key: { type: 'string', description: 'A key to try instead of the saved one; it is not saved' },
-        url: { type: 'string', description: 'For custom: the base URL, …/v1, instead of the saved one' },
-        q: { type: 'string', description: 'Only models whose id or name contains these words' },
-      },
-    },
-    positional: ['provider', 'q'],
-    run: async (_ctx, i) => {
-      const s = readProviders();
-      const p = providerOf(i.provider)!;
-      const r = await listModelInfo(p, i.key?.trim() || keyOf(p, s), i.url !== undefined && p.id === 'custom' ? { ...s, url: i.url } : s);
-      const words = (i.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-      const models = words.length ? r.models.filter((m) => words.every((w: string) => `${m.id} ${m.name ?? ''}`.toLowerCase().includes(w))) : r.models;
-      return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
-    },
-  },
+  ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
-  {
-    name: 'list_skills',
-    fr: 'FR8',
-    description:
-      'What "/name" in a chat message asks the agent to do: MOGA\'s skills (skills/) and the project\'s own (<project>/skills/), each with its name and description. A message names one as /name at its start.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => ctx.chats.skills().map(({ body: _b, ...s }) => s),
-  },
-  {
-    name: 'list_chats',
-    fr: 'FR8',
-    description:
-      'Conversations in this project, most recently active first, each with its message count, last activity, status (running while the agent answers) and the start of its last message.',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => ctx.chats.list(),
-  },
-  {
-    name: 'get_chat',
-    fr: 'FR8',
-    description: 'One conversation with its messages: quotes, mentions, the skill used, and the tools the agent called.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => ctx.chats.get(i.id),
-  },
-  {
-    name: 'new_chat',
-    fr: 'FR8',
-    description: 'Start a conversation with an agent, optionally about one composition.',
-    mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        engine: ENGINE,
-        model: MODEL,
-        provider: PROVIDER,
-        composition: S.composition,
-        title: { type: 'string' },
-        mode: {
-          enum: ['compose', 'edit'],
-          description:
-            'Experiment, for a small model (DeepSeek or a provider key): only get_composition, patch_composition and a cut edit_elements, with a short system prompt. compose lists the motion components (place them, key what they expose, time them); edit lists the media (shots, trims, cutaways, music, subtitles; no code, shapes or motion)',
-        },
-      },
-    },
-    run: (ctx, i) =>
-      ctx.chats.create(
-        {
-          engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'),
-          model: i.model,
-          provider: i.provider,
-          ...(i.mode ? { mode: i.mode } : {}),
-        },
-        i.composition,
-        i.title,
-      ),
-  },
-  {
-    name: 'chat_send',
-    fr: 'FR8',
-    unlocked: true,
-    description:
-      'Send a message in a conversation and let the agent answer. quotes point at an earlier message, a moment of a composition (t, optionally a circled region in composition pixels and the layers in it) or an example; refs are @-mentions (composition, asset, scene, track, layer, example, note, template, reference, media; a linked codebase by name, or a file in one as code "<codebase>/<path>"), and a ref with focus is the tab the person has open; skill invokes a /skill. With background the reply is returned at once and fills in as the agent works (follow it with get_chat).',
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['chat', 'text'],
-      properties: {
-        chat: { type: 'string' },
-        text: { type: 'string' },
-        skill: { type: 'string', pattern: '^[a-z0-9-]{1,64}$' },
-        engine: ENGINE,
-        model: MODEL,
-        provider: PROVIDER,
-        refs: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['kind', 'id'],
-            properties: {
-              kind: {
-                enum: [
-                  'composition',
-                  'scene',
-                  'track',
-                  'layer',
-                  'asset',
-                  'example',
-                  'template',
-                  'note',
-                  'reference',
-                  'media',
-                  'codebase',
-                  'code',
-                  'site',
-                  'token',
-                  'rule',
-                ],
-              },
-              id: { type: 'string' },
-              scene: { type: 'string' },
-              composition: { type: 'string', description: 'For a note: the composition it is on' },
-              label: { type: 'string' },
-              focus: { type: 'boolean', description: 'The tab the person had open when writing' },
-            },
-          },
-        },
-        quotes: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['kind'],
-            properties: {
-              kind: { enum: ['message', 'moment', 'example', 'note'] },
-              message: { type: 'string' },
-              excerpt: { type: 'string' },
-              composition: { type: 'string' },
-              t: S.t,
-              to: S.t,
-              region: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } },
-              layers: { type: 'array', items: { type: 'string' } },
-              id: { type: 'string' },
-            },
-          },
-        },
-        background: S.background,
-        stream: {
-          type: 'boolean',
-          description:
-            'Over HTTP: answer with the reply as it is made, as an AI SDK UI message stream (server-sent events: text parts, and a tool part per MOGA operation the agent runs). Elsewhere it is ignored.',
-        },
-      },
-    },
-    run: async (ctx, i) => {
-      const streaming = i.stream && ctx.surface === 'http';
-      const r = await ctx.chats.send({ ...i, background: streaming || background(ctx, i) } as Parameters<Context['chats']['send']>[0]);
-      if (streaming) return new UIStream(ctx.chats.stream(r.chat.id));
-      return { chat: r.chat.id, reply: r.reply };
-    },
-  },
-  {
-    name: 'stop_chat',
-    writes: true,
-    fr: 'FR8',
-    description: "Stop the agent's answer in a conversation.",
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => ctx.chats.stop(i.id),
-  },
-  {
-    name: 'answer_agent',
-    writes: true,
-    fr: 'FR8',
-    description:
-      'Answer what the agent asked in a conversation: before doing something your Claude Code or Codex settings do not allow by themselves (a command, an edit), allow or not; or, when it asked questions (the ask has questions), answers. The turn goes on once answered.',
-    input: {
-      type: 'object',
-      required: ['chat', 'ask', 'allow'],
-      properties: {
-        chat: { type: 'string' },
-        ask: { type: 'string', description: 'The id of the question (an ask event of chat_send).' },
-        allow: { type: 'boolean', description: 'For questions: true when answered, false to skip them all (the agent then decides for itself).' },
-        answers: {
-          type: 'object',
-          additionalProperties: { type: 'string' },
-          description:
-            "For questions: each question's text → the labels picked (several comma-separated) or the person's own words. A question left out was skipped.",
-        },
-      },
-    },
-    run: (ctx, i) => ctx.chats.answer(i.chat, i.ask, i.allow, i.allow ? i.answers : undefined),
-  },
-  {
-    name: 'rename_chat',
-    fr: 'FR8',
-    description: 'Give a conversation a new title.',
-    mutates: true,
-    input: { type: 'object', required: ['id', 'title'], properties: { id: { type: 'string' }, title: { type: 'string', minLength: 1 } } },
-    positional: ['id', 'title'],
-    run: (ctx, i) => ctx.chats.rename(i.id, i.title),
-  },
-  {
-    name: 'delete_chat',
-    destructive: true,
-    fr: 'FR8',
-    description: 'Delete a conversation.',
-    mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
-    positional: ['id'],
-    run: (ctx, i) => {
-      ctx.chats.remove(i.id);
-      return { removed: i.id };
-    },
-  },
+  ...CHAT_OPERATIONS,
   // ------------------------------------------------------------------ languages
   {
     name: 'list_strings',

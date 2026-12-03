@@ -7,10 +7,10 @@
 //   GET  /files/*                                 → the project's out/ folder
 //   GET  /plugins/<id>/*                          → a project plugin's panel page (list_plugins)
 //   GET  /library/examples/<id>.png | .mp4 | -strip.png → the frame, clip and strip an example was judged on
-//   GET  /*                                       → app/dist (Studio)
+//   GET  /*                                       → studio-web/ (the Studio, packaged for the browser: pnpm studio:web)
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RequestListener } from 'node:http';
+import type { RequestListener, ServerResponse } from 'node:http';
 import { REPO, type Project } from '../ops/project.ts';
 import type { Context } from '../ops/context.ts';
 import { UIStream, type registry as Registry } from '../ops/registry.ts';
@@ -40,8 +40,20 @@ export function withProjects(main: RequestListener, of: (id: string) => RequestL
   };
 }
 
+// The Studio's page, marked as served by this MOGA so the Studio calls the address it was opened at (studio/api.ts).
+// A checkout that has not built it says how to.
+function sendStudio(res: ServerResponse, dir: string) {
+  const f = path.join(dir, 'index.html');
+  if (!fs.existsSync(f))
+    return res
+      .writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      .end('The browser Studio is not built in this checkout: run `pnpm studio:web` (needs NSH), or open the desktop Studio (`pnpm studio`).');
+  const html = fs.readFileSync(f, 'utf8').replace('<head>', '<head>\n<script>globalThis.mogaServed = true</script>');
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(html);
+}
+
 export function createHandler(project: Project, { registry, ctx }: { registry?: typeof Registry; ctx?: Context } = {}): RequestListener {
-  const appDir = path.join(REPO, 'app/dist');
+  const appDir = path.join(REPO, 'studio-web');
   return async (req, res) => {
     const u = new URL(req.url || '/', 'http://x');
     // the desktop app (and its web build) calls this server from another origin; it listens on 127.0.0.1 only
@@ -123,9 +135,9 @@ export function createHandler(project: Project, { registry, ctx }: { registry?: 
         const f = path.join(ctx.outDir, path.normalize(decodeURIComponent(u.pathname.slice(7))));
         if (f.startsWith(ctx.outDir) && sendFile(res, f)) return;
       }
-      const f = path.join(appDir, u.pathname === '/' ? 'index.html' : path.normalize(u.pathname));
-      if (f.startsWith(appDir) && sendFile(res, f)) return;
-      if (sendFile(res, path.join(appDir, 'index.html'))) return; // SPA fallback
+      const f = path.join(appDir, path.normalize(u.pathname));
+      if (u.pathname !== '/' && f.startsWith(appDir + path.sep) && sendFile(res, f)) return;
+      if (u.pathname === '/' || u.pathname === '/index.html') return sendStudio(res, appDir);
       res.writeHead(404).end('not found');
     } catch (e) {
       json(res, 500, { ok: false, error: (e as Error).message, ref: logError('http.error', e, { data: { path: u.pathname } }) });

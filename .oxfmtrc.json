@@ -5,7 +5,6 @@
     "examples/**/golden/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
-    "app/dist/**",
     "out/**",
     "pnpm-lock.yaml",
     "docs/design.md",

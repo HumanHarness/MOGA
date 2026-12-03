@@ -10,6 +10,12 @@ import { compareVersions, dayOf, type Env } from '../hub/worker.ts';
 import { d1, r2, serve } from '../hub/local.ts';
 import { registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
+import { publish as hubPublish } from '../ops/hub.ts';
+import { placeholderOf } from '../ops/placeholder.ts';
+import { unzipSync, zipSync } from 'fflate';
+import { PNG } from 'pngjs';
+import { thumbHashToRGBA } from 'thumbhash';
+import { backfill, MISSING, type CoverRow, type VersionRow } from '../scripts/hub-placeholders.ts';
 import { tmpProject } from './helpers.ts';
 
 // WorkOS, as far as signing in goes: a code that is confirmed on the second ask, for whoever's code it is
@@ -357,6 +363,77 @@ test('a publisher chooses the cover on a card, keeps it across versions, and can
   assert.deepEqual(card.previews, {});
 });
 
+/** A w × h PNG filled with one colour. */
+function solidPng(w: number, h: number, rgb: [number, number, number]): Buffer {
+  const png = new PNG({ width: w, height: h });
+  for (let i = 0; i < w * h; i++) png.data.set([...rgb, 255], i * 4);
+  return PNG.sync.write(png);
+}
+
+test('a card carries a blurred placeholder for each cover, worked out when it is published', async () => {
+  const ctx = createContext(tmpProject());
+  writeTile(ctx.project.dir, 'Blur');
+  // the packed covers: a light one and a dark one, each gets its own placeholder
+  const packed = await run(ctx, 'pack_component', { tag: 'price-tag', version: '1.0.0', name: 'blur-tag', preview: false });
+  const entries = unzipSync(fs.readFileSync(packed.file));
+  entries['preview/light.png'] = solidPng(320, 180, [240, 240, 240]);
+  entries['preview/dark.png'] = solidPng(320, 180, [20, 20, 30]);
+  await hubPublish(zipSync(entries));
+  let [card] = (await run(user, 'hub_search', { query: 'blur-tag' })).packages;
+  assert.equal(card.placeholders.light, placeholderOf(entries['preview/light.png']));
+  assert.equal(card.placeholders.dark, placeholderOf(entries['preview/dark.png']));
+  // it decodes to the cover's shape (16:9) and colour
+  const light = thumbHashToRGBA(Buffer.from(card.placeholders.light, 'base64'));
+  assert.ok(Math.abs(light.w / light.h - 16 / 9) < 0.2, `${light.w}x${light.h}`);
+  assert.ok(light.rgba[0] > 200, String(light.rgba[0]));
+  assert.ok(thumbHashToRGBA(Buffer.from(card.placeholders.dark, 'base64')).rgba[0] < 60);
+
+  // a chosen cover brings its own placeholder for both themes; going back to the packed ones brings theirs back
+  const banner = path.join(ctx.project.dir, 'banner.png');
+  fs.writeFileSync(banner, solidPng(160, 90, [200, 30, 30]));
+  await run(ctx, 'hub_cover', { name: 'blur-tag', image: 'banner.png' });
+  [card] = (await run(user, 'hub_search', { query: 'blur-tag' })).packages;
+  assert.equal(card.placeholders.light, placeholderOf(fs.readFileSync(banner)));
+  assert.equal(card.placeholders.dark, card.placeholders.light);
+  await run(ctx, 'hub_cover', { name: 'blur-tag', reset: true });
+  card = await run(user, 'hub_info', { name: 'blur-tag' });
+  assert.equal(card.placeholders.light, placeholderOf(entries['preview/light.png']));
+
+  // what is not a placeholder is not kept
+  const cover = await fetch(`${base}/v1/packages/blur-tag/cover`, {
+    method: 'POST',
+    body: new Uint8Array(solidPng(16, 9, [1, 2, 3])) as unknown as BodyInit,
+    headers: { ...admin, 'x-moga-placeholder': '<script>' },
+  });
+  assert.equal(cover.status, 200);
+  [card] = (await run(user, 'hub_search', { query: 'blur-tag' })).packages;
+  assert.equal(card.placeholders, undefined);
+});
+
+test('the backfill gives packages published before placeholders theirs', async () => {
+  const ctx = createContext(tmpProject());
+  writeTile(ctx.project.dir, 'Old');
+  const packed = await run(ctx, 'pack_component', { tag: 'price-tag', version: '1.0.0', name: 'old-tag', preview: false });
+  const entries = unzipSync(fs.readFileSync(packed.file));
+  entries['preview/light.png'] = solidPng(64, 36, [250, 250, 250]);
+  // an older MOGA: no placeholders sent, with the package or the cover
+  const sent = await fetch(`${base}/v1/packages`, { method: 'POST', body: zipSync(entries) as unknown as BodyInit, headers: admin });
+  assert.equal(sent.status, 201);
+  const blue = solidPng(32, 18, [0, 90, 200]);
+  await fetch(`${base}/v1/packages/old-tag/cover`, { method: 'POST', body: new Uint8Array(blue) as unknown as BodyInit, headers: admin });
+  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders, undefined);
+
+  const versions = (await env.DB.prepare(MISSING.versions).all<VersionRow>()).results;
+  const covers = (await env.DB.prepare(MISSING.covers).all<CoverRow>()).results;
+  assert.ok(versions.some((v) => v.name === 'old-tag'));
+  for (const sql of await backfill(base, versions, covers)) await env.DB.prepare(sql).run();
+  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, placeholderOf(blue));
+  await run(ctx, 'hub_cover', { name: 'old-tag', reset: true });
+  assert.equal((await run(user, 'hub_info', { name: 'old-tag' })).placeholders.light, placeholderOf(entries['preview/light.png']));
+  // run again: nothing left to do for it
+  assert.ok(!(await env.DB.prepare(MISSING.versions).all<VersionRow>()).results.some((v) => v.name === 'old-tag'));
+});
+
 const admin = { authorization: 'Bearer secret' };
 /** Downloads recorded `back` days ago, as if they had happened then. */
 const downloadedOn = (name: string, back: number, count: number) =>
@@ -433,4 +510,43 @@ test('signed-in people keep favorites; a package taken off the Hub stays on the 
   } finally {
     process.env.MOGA_HUB_TOKEN = 'secret';
   }
+});
+
+test('a package has a live preview: the Hub builds each component as MOGA does and sets it alone in a document', async () => {
+  const kit = createContext(tmpProject());
+  const d = path.join(kit.project.dir, 'components', 'beat-dot');
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'ease.ts'), 'export const ease = (t: number): number => t * t;\n');
+  fs.writeFileSync(
+    path.join(d, 'component.tsx'),
+    "import { ease } from './ease.ts';\nexport default class extends HTMLElement {\n  renderAt(t: number, p: { size: number }) {\n    this.replaceChildren(<div style={`scale:${ease(t)}`}>{p.size}</div>);\n  }\n}\n",
+  );
+  fs.writeFileSync(
+    path.join(d, 'schema.json'),
+    JSON.stringify({
+      title: 'Beat dot',
+      description: 'A dot on the beat',
+      properties: { size: { type: 'number', default: 4, minimum: 1, maximum: 9, 'x-m3e-animatable': true } },
+    }),
+  );
+  const r = await run(kit, 'hub_publish', { tag: 'beat-dot', version: '1.0.0', preview: false });
+  const before = (await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports;
+  const res = await fetch(`${base}/v1/stage/${r.hash}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  const s = await res.json();
+  assert.equal(s.name, 'beat-dot');
+  const [item] = s.items;
+  assert.equal(item.title, 'Beat dot');
+  const c = item.doc.components['beat-dot'];
+  assert.match(c.code, /t \* t/, 'its own file is bundled in');
+  assert.match(c.code, /__mogaH\("div"/, 'JSX makes DOM elements, as on the desktop');
+  assert.doesNotMatch(c.code, /^import /m);
+  assert.deepEqual(c.props.size, { type: 'number', default: 4 });
+  assert.equal(item.doc.elements[0].props.tag, 'beat-dot');
+  assert.deepEqual([item.doc.elements[0].anim[0].from, item.doc.elements[0].anim[0].to], [1, 9], 'an animatable prop runs across its range');
+  assert.ok(s.tokens.md, 'the tokens a stage needs come with it');
+  assert.ok(bucket.keys().includes(`stage/1/${r.hash}.json`), 'built once, then kept');
+  assert.equal((await run(user, 'hub_search', { query: 'beat-dot' })).packages[0].imports, before, 'looking is not importing');
+  assert.equal((await fetch(`${base}/v1/stage/sha256-${'0'.repeat(64)}`)).status, 404);
 });

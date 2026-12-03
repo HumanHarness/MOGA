@@ -12,7 +12,6 @@
   "ignorePatterns": [
     ".agents/**",
     ".claude/**",
-    "app/dist/**",
     "examples/**/media/**",
     "examples/**/*.min.js",
     "web/dist/**",
