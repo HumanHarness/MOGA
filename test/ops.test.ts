@@ -578,17 +578,17 @@ test('a blur too faint to see is flagged for review', async () => {
 test('a press that morphs the shape back and forth is flagged (L-5)', async () => {
   const doc = await run('get_composition', { name: 'teaser' });
   const keep = structuredClone(doc);
-  const ask = doc.elements.find((s: any) => s.id === 'action').elements.find((l: any) => l.id === 'ask');
+  const card = doc.elements.find((s: any) => s.id === 'team').elements.find((l: any) => l.id === 'card1');
   const ease = '{md.sys.motion.spring.standard.spatial.fast}';
-  ask.anim = [
+  card.anim = [
     { prop: 'radius', from: 28, to: 12, at: 0.6, ease },
     { prop: 'radius', to: 28, at: 0.9, ease },
   ];
   try {
     await run('put_composition', { name: 'teaser', composition: doc });
     let r = await run('lint', { composition: 'teaser', render: false });
-    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.element === 'ask'));
-    ask.anim[1].at = 2;
+    assert.ok(r.issues.some((x: any) => x.rule === 'motion/shape-morph' && x.element === 'card1'));
+    card.anim[1].at = 2;
     await run('put_composition', { name: 'teaser', composition: doc });
     r = await run('lint', { composition: 'teaser', render: false });
     assert.ok(!r.issues.some((x: any) => x.rule === 'motion/shape-morph'));
@@ -954,4 +954,36 @@ test('patching a name that is no composition fails instead of making an empty on
     (await run('info', {})).compositions.map((c: any) => c.name),
     before,
   );
+});
+
+test('an edit that sets a prop the element type lacks fails and names the one it has', async () => {
+  await assert.rejects(
+    run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { fill: '#f00' } }] }),
+    /headline: text has no fill; use color/,
+  );
+  await assert.rejects(
+    run('edit_elements', { composition: 'teaser', elements: [{ element: 'card1', props: { color: '#f00' } }] }),
+    /card1: shape has no color; use fill/,
+  );
+  await assert.rejects(
+    run('edit_elements', {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'card1',
+          keyframes: {
+            width: [
+              { t: 0, v: 10 },
+              { t: 1, v: 20 },
+            ],
+          },
+        },
+      ],
+    }),
+    /card1: shape has no width; use w/,
+  );
+  await assert.rejects(run('edit_elements', { composition: 'teaser', elements: [{ element: 'team', props: { opacity: 0.5 } }] }), /a group has no props/);
+  // the type's own props, and char: keyframes on a split text, go through
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: '#111', letterSpacing: -0.02 } }] });
+  await run('edit_elements', { composition: 'teaser', elements: [{ element: 'headline', props: { color: null, letterSpacing: null } }] });
 });

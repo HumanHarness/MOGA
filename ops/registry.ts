@@ -76,7 +76,8 @@ import {
   tags as betaTags,
 } from './beta.ts';
 import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
-import type { Compiled, Doc, Layer, Note } from '../core/types.ts';
+import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
+import { propType, unknownProp } from '../core/props.ts';
 import { TRANSITIONS } from '../core/types.ts';
 import type { UIMessageChunk } from 'ai';
 import { collectText, type Where } from '../core/i18n.ts';
@@ -608,6 +609,46 @@ function keepClip(ctx: Context, e: Example) {
   void job.finally(() => clipping.delete(job));
 }
 
+// Each element by id, with the props and keyframed props it has.
+function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys: Set<string> }> {
+  const out = new Map<string, { l: Layer; group: boolean; keys: Set<string> }>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      const group = MG.isGroup(l);
+      out.set(l.id, { l, group, keys: new Set([...Object.keys(l.props ?? {}), ...(l.anim ?? []).flatMap((g) => (g.prop ? [g.prop] : []))]) });
+      if (group) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+  return out;
+}
+
+// A prop an element's type does not have is ignored when it paints, so an edit that adds one fails instead, naming the
+// prop the type has for it. Props an element had before the edit are left alone.
+function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
+  const before = propsById(was);
+  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
+  let schemas: ReturnType<Project['components']> | undefined;
+  const bad: string[] = [];
+  for (const [id, { l, group, keys }] of propsById(next)) {
+    const old = before.get(id)?.keys;
+    const added = [...keys].filter((k) => !old?.has(k));
+    const oldAttrs = Object.keys((before.get(id)?.l.props?.attrs as object) ?? {});
+    const addedAttrs = Object.keys((l.props?.attrs as object) ?? {}).filter((k) => !oldAttrs.includes(k));
+    if (!added.length && !addedAttrs.length) continue;
+    const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
+    const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
+    const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
+    const known = attrs?.length ? attrs : undefined;
+    for (const k of added) {
+      const why = unknownProp(t, k, known);
+      if (why) bad.push(`${id}: ${why}`);
+    }
+    if (known) for (const k of addedAttrs) if (!known.includes(k)) bad.push(`${id}: component ${tag} has no attr "${k}": its attrs are ${known.join(', ')}`);
+  }
+  if (bad.length) throw new Error(bad.join('\n'));
+}
+
 function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
   const have = ctx.project.list('compositions');
   // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
@@ -621,8 +662,10 @@ function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | voi
     );
   }
   const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
+  const was = MG.migrate(structuredClone(draft));
   const next = MG.migrate(fn(draft) || draft);
   next.version = MG.DOC_VERSION;
+  newPropsCheck(ctx, was, next);
   // element ids name an element anywhere in the composition, so two may not share one
   const ids = MG.elementIds(next);
   const twice = ids.find((x, k) => ids.indexOf(x) !== k);
