@@ -8,6 +8,7 @@
 // for the next launch.
 import { batch, Storage, untracked } from 'nsh';
 import { Window } from 'nsh/desktop';
+import proc, { run } from 'process';
 import { projectId, WEB } from './api';
 import { closeScope, newScope, scopes, type Win } from './scope';
 import { info, launching, loadChats, loadProject, switchProject } from './store';
@@ -16,6 +17,14 @@ import { loadPlugins } from './features/plugins';
 
 const KEY = 'moga.windows';
 let seq = 0;
+
+// macOS merges a new window into the first one's tab bar when the person's "Prefer tabs when opening documents" says
+// so (always, or while the window is full screen, the system's default). A project is a window of its own beside the
+// others, as VS Code's are, never a tab: MOGA's own preference says never (`manual`), which the system reads before
+// the person's global one. NSH has no window option for it, so it is written with `defaults`, as a terminal would.
+const BUNDLE_ID = 'app.moga.studio'; // studio/nsh.json "id"
+if (!WEB && proc.platform === 'macos')
+  void run('/bin/zsh', ['-c', 'defaults write "$1" AppleWindowTabbingMode -string manual', 'sh', BUNDLE_ID]).catch(() => undefined);
 
 /** The project a window works on ('' before the first window has read which). */
 export const projectOf = (s: Win) => projectId.of(s)() || info.of(s)()?.id || '';
