@@ -129,7 +129,8 @@ ENGINES.deepseek.turn = (i, on) => {
   const measured: Tools = {
     ...tools,
     async call(name, input) {
-      const r = await tools.call(name, input);
+      // a shell command waits for the person to allow it, and no one is here to: say so instead of hanging the turn
+      const r = name === 'bash' ? { ok: false, text: "No shell in this conversation: use MOGA's tools." } : await tools.call(name, input);
       calls.push({ tool: name, input, ok: r.ok });
       return r;
     },
