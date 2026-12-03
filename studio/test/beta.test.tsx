@@ -28,6 +28,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:beta-lock', { timeout: 30000 });
     await app.wait(600);
     await app.screenshot(out(`beta-lock-${colorScheme}`));
+    // the language is there before any code: someone who cannot read this one switches it here
+    await app.press('id:beta-lang');
+    await app.waitFor('text:English', { timeout: 3000 });
+    await app.wait(300);
+    await app.screenshot(out(`beta-lang-${colorScheme}`));
+    await app.keyboard.press('escape');
+    await app.waitUntil(() => !app.shows('text:English'), { timeout: 3000 });
 
     // a code never used, by an email that never applied: asked who they are first
     // typed as a person might: lower case, no dashes

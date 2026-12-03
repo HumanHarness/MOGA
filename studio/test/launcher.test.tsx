@@ -1,5 +1,5 @@
-// The start screen, on every launch: the first time, the language and how the window looks (the panels it starts with
-// are asked when a project first opens); then the
+// The start screen, on every launch: the language at its top (how the window looks and the panels it starts with are
+// asked when the first project opens); the
 // sample project (the onboarding's way in), a new project, a new project the AI makes, a project folder, and the
 // projects opened lately.
 import { expect, open, test } from 'nsh/test';
@@ -22,15 +22,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    // the first time, only the language and the look: the ways in wait until they are confirmed
-    await app.waitFor('id:launch-look', { timeout: 10000 });
-    for (const id of ['sample', 'new', 'ai']) expect(app.shows(`id:launch-${id}`)).toBe(false);
-    await app.wait(2500); // the launch's zoom
-    await app.screenshot(out(`launcher-look-${colorScheme}`));
-    await app.press('id:launch-look-done');
-    await app.waitUntil(() => !app.shows('id:launch-look'), { timeout: 3000 });
-    // then the ways in, and no API key until the AI is the way in
+    // even the first time, nothing to fill in: the language at the top, then the ways in, and no API key until the AI
+    // is the way in (the look and the layout are asked once a project opens)
+    await app.waitFor('id:launch-lang', { timeout: 10000 });
     for (const id of ['sample', 'new', 'ai', 'open']) expect(app.shows(`id:launch-${id}`)).toBe(true);
+    await app.wait(2500); // the launch's zoom
     expect(app.shows('id:launch-ask')).toBe(false);
     await app.wait(1000); // the scroll bar fades
     await app.screenshot(out(`launcher-${colorScheme}`));
@@ -46,9 +42,14 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`launcher-new-${colorScheme}`));
     await app.press('id:launch-go');
     await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
-    // the first project opened asks which way to work: chat only, chat and preview, or with the timeline
-    await app.waitFor('id:layout-dialog', { timeout: 10000 });
+    // the first project opened asks how the window looks, then which way to work: chat only, chat and preview, or
+    // with the timeline
+    await app.waitFor('id:setup-look', { timeout: 10000 });
     await app.wait(600);
+    await app.screenshot(out(`launcher-setup-look-${colorScheme}`));
+    await app.press('id:setup-next');
+    await app.waitFor('id:preset-simple', { timeout: 3000 });
+    await app.wait(400);
     await app.screenshot(out(`launcher-layout-${colorScheme}`));
     await app.press('id:preset-simple');
     await app.press('id:layout-go');
@@ -56,22 +57,25 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     expect(app.shows('id:timeline')).toBe(false);
     await app.screenshot(out(`launcher-simple-studio-${colorScheme}`));
-    // back to it from the rail's 全部工程: confirmed once, the look stays in Settings
+    // back to it from the rail's 全部工程, and into it again: answered once, the look and the layout stay in Settings
     await app.press('id:rail-home');
     await app.waitFor('id:launch-recent');
-    expect(app.shows('id:launch-look')).toBe(false);
   }, 90000);
 
-test('start screen: the appearance follows the pick', async () => {
+test('first project: the appearance follows the pick', async () => {
   const app = await open('../App.tsx', {
     locale: 'zh-CN',
     width: 1280,
     height: 800,
     colorScheme: 'light',
     network: 'live',
-    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1' },
+    storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
   });
-  await app.waitFor('id:launcher', { timeout: 20000 });
+  await app.waitFor('id:launch-new', { timeout: 20000 });
+  await app.press('id:launch-new');
+  await app.type('id:launch-field', `外观 ${Date.now() % 100000}`);
+  await app.press('id:launch-go');
+  await app.waitFor('id:setup-look', { timeout: 10000 });
   await app.press('label:深色');
   await app.wait(300);
   await app.screenshot(out('launcher-picked-dark'));

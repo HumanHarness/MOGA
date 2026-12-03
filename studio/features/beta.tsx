@@ -16,6 +16,7 @@ import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
+import { LanguagePick } from './setup';
 import { LinearProgress } from '../ui/progress';
 import { op, server, WEB } from '../api';
 import { uiLocale } from '../store';
@@ -599,6 +600,8 @@ export function BetaLock() {
                         : tr('beta.apply_body')}
                 </Text>
               </View>
+              {/* the language, for anyone who cannot read this one: here before a code is even asked */}
+              <LanguagePick testID="beta-lang" />
             </View>
             {starting() ? (
               engineBusy() ? (

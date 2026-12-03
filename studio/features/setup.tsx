@@ -1,5 +1,7 @@
 // The choices a person makes once and may change in Settings: the language the Studio speaks, light, dark or the
-// system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen asks them first; Settings shows the same controls.
+// system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen and the
+// invite-code screen offer the language; the rest is asked when the first project opens (LayoutDialog); Settings shows
+// the same controls.
 import { Image, signal, Storage, Text, View } from 'nsh';
 import chatLight from '../presets/chat-light.webp';
 import chatDark from '../presets/chat-dark.webp';
@@ -137,44 +139,78 @@ export function PresetPick() {
   );
 }
 
-/** The layout is asked the first time a project opens, not on the start screen: by then the person knows what they
- * came to make. `moga.setup` is `look` from the start screen's confirm until the layout is picked, then `done` (an
- * older Studio wrote `done` at once, and is not asked). */
-const layoutOpen = signal(false);
+/** How the window looks and which panels it starts with are asked the first time a project opens, not before: by then
+ * the person knows what they came to make. Two steps in one dialog: the look (light or dark, the colour), then the
+ * layout. `moga.setup` is `done` once answered (a Studio that asked on the start screen wrote it there, and is not asked
+ * again). */
+const setupOpen = signal(false);
+const step = signal<'look' | 'layout'>('look');
 let answered: (() => void) | null = null;
-/** Asks for the layout when it was never picked; resolves once it is (or right away). */
+/** Asks for the look and the layout when they were never picked; resolves once they are (or right away). */
 export async function askLayout() {
-  if ((await Storage.getItem('moga.setup').catch(() => 'done')) !== 'look') return;
-  layoutOpen.set(true);
+  if ((await Storage.getItem('moga.setup').catch(() => 'done')) === 'done') return;
+  step.set('look');
+  setupOpen.set(true);
   await new Promise<void>((r) => (answered = r));
 }
-function doneLayout() {
-  layoutOpen.set(false);
+function doneSetup() {
+  setupOpen.set(false);
   void Storage.setItem('moga.setup', 'done');
   answered?.();
   answered = null;
 }
+const LABEL = 'text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground';
 
 export function LayoutDialog() {
+  const look = () => step() === 'look';
   return (
     <Dialog
-      open={layoutOpen()}
-      // closed without a pick: the layout it opened with stays, and is not asked again
-      onOpenChange={({ open }) => !open && doneLayout()}
-      accessibilityLabel={tr('preset.ask_title')}
+      open={setupOpen()}
+      // closed without a pick: the look and the layout it opened with stay, and are not asked again
+      onOpenChange={({ open }) => !open && doneSetup()}
+      accessibilityLabel={look() ? tr('preset.look_title') : tr('preset.ask_title')}
       style={dialogBox(720)}
       class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
       backdropClass="absolute inset-0 bg-scrim/40"
       testID="layout-dialog"
     >
       <View class="gap-(--space-1)">
-        <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('preset.ask_title')}</Text>
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('preset.ask_body')}</Text>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-muted-foreground">{look() ? '1 / 2' : '2 / 2'}</Text>
+        <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">
+          {look() ? tr('preset.look_title') : tr('preset.ask_title')}
+        </Text>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">
+          {look() ? tr('preset.look_body') : tr('preset.ask_body')}
+        </Text>
       </View>
-      <PresetPick />
-      <View class="flex-row justify-end">
-        <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneLayout())} testID="layout-go" />
-      </View>
+      <If when={look()}>
+        <View class="gap-(--space-4)" testID="setup-look">
+          <View class="flex-row items-center gap-(--space-3)">
+            <Text class={`flex-1 ${LABEL}`}>{tr('settings.ui_lang')}</Text>
+            <LanguagePick testID="setup-lang" />
+          </View>
+          <View class="flex-row items-center gap-(--space-3)">
+            <Text class={`flex-1 ${LABEL}`}>{tr('settings.mode')}</Text>
+            <AppearancePick />
+          </View>
+          <View class="gap-(--space-2)">
+            <Text class={LABEL}>{tr('settings.seed')}</Text>
+            <SeedPick />
+          </View>
+          <View class="flex-row justify-end">
+            <Button label={tr('preset.next')} icon="chevron-right" onPress={() => step.set('layout')} testID="setup-next" />
+          </View>
+        </View>
+      </If>
+      <If when={!look()}>
+        <View class="gap-(--space-4)">
+          <PresetPick />
+          <View class="flex-row justify-between">
+            <Button label={tr('preset.back')} icon="chevron-left" variant="text" onPress={() => step.set('look')} testID="setup-back" />
+            <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneSetup())} testID="layout-go" />
+          </View>
+        </View>
+      </If>
     </Dialog>
   );
 }
