@@ -13,7 +13,7 @@ import { ScrollBar } from '../ui/scrub';
 import { IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { LOOK } from '../ui/labels';
-import { compositionIcon, trackLabel } from './labels';
+import { iconOfTrack, trackLabel } from './labels';
 import { op, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
 import { composition, listedAsNote, playhead, refresh, selection, timeline, duration, type ElementPick, tellError } from '../store';
@@ -49,15 +49,6 @@ import { NoteDetail, showResolved, waiting } from './timeline-note';
 
 export { NoteDetail, waiting };
 
-const TYPE_ICON: Record<string, IconName> = {
-  text: 'type',
-  image: 'image',
-  rect: 'rectangle-horizontal',
-  shape: 'shapes',
-  component: 'component',
-  video: 'video',
-  audio: 'mic',
-};
 // a track takes its kind's colour label (or, nesting a composition, that composition's): its bars filled with the
 // label's container, its icons in the label's ink (ui/labels.ts)
 type TimelineTrack = Timeline['tracks'][number];
@@ -65,7 +56,6 @@ const lookOf = (t: TimelineTrack) => {
   const l = trackLabel(t);
   return l ? LOOK[l] : undefined;
 };
-const iconOfTrack = (t: TimelineTrack): IconName => (t.composition ? compositionIcon(t.composition) : (TYPE_ICON[t.type] ?? 'box'));
 
 // ---- the bar above the lanes: its title, a word about the current frame, and zoom
 /** The note open on the timeline (kept with the feedback state, so what links to a note can open it). */
