@@ -25,4 +25,16 @@ for (const lang of ['zh-CN', 'en'] as const)
       // a key is needed before Connect does anything
       expect(app.enabled('id:chat-setup-connect')).toBe(false);
       await app.screenshot(out(`chat-setup-${lang}-${colorScheme}`));
+      // the models by maker on the left, as Tobs' model menu: GPT's, each saying the service it comes through
+      await app.press('id:chat-setup-provider');
+      await app.waitFor('id:chat-setup-families', { timeout: 3000 });
+      await app.screenshot(out(`chat-setup-picker-all-${lang}-${colorScheme}`));
+      await app.press('id:chat-setup-family-openai');
+      await app.wait(300);
+      await app.screenshot(out(`chat-setup-picker-gpt-${lang}-${colorScheme}`));
+      await app.press('text:gpt-5.5 >> nth=0');
+      await app.wait(300);
+      expect(app.shows('id:chat-setup-families')).toBe(false);
+      expect(app.texts().some((t) => t.startsWith('gpt-5.5 · '))).toBe(true);
+      await app.screenshot(out(`chat-setup-picked-${lang}-${colorScheme}`));
     }, 60000);

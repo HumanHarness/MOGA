@@ -3,12 +3,13 @@
 // The model list is the service's own, all of it (list_models), read as soon as there is a key to read it with: a
 // combo box that typing narrows and the arrows and Return pick from.
 // The same panel on the desktop and on the web; the onboarding guide points at its testIDs.
-import { batch, effect, openUrl, signal, Text, untracked, View } from 'nsh';
+import { batch, computed, effect, openUrl, signal, Text, untracked, View } from 'nsh';
+import { Button as Press, Command, Popover, type CommandItem } from 'nsh/base';
 import { Picker } from '../ui/select';
 import { Combo } from '../ui/combo';
 import { TextField } from '../ui/field';
 import { Button } from '../ui/button';
-import { brandOf, providerBrand } from '../ui/brand';
+import { BrandIcon, brandOf, brandTitle, providerBrand, type Brand } from '../ui/brand';
 import { op, WEB } from '../api';
 import { Icon } from '../ui/icon';
 import { engines, loadAgentModels } from '../store';
@@ -192,6 +193,163 @@ export function ProviderSettings() {
   );
 }
 
+/** A model a service offers, as the setup lists it: the model (none for a service that lists its own, such as one on
+ * this computer), the service it comes through, and the maker it is grouped under. */
+type Offer = { provider: string; service: string; model: string | null; brand: Brand | undefined };
+const SEP = '\u0001';
+const OTHER = 'other';
+const ALL = 'all';
+/** A model's name without the maker's prefix a service puts on it (openai/gpt-5.5 is gpt-5.5). */
+const bareModel = (m: string) => m.split('/').at(-1) ?? m;
+
+/**
+ * The model to start with and the service it comes through, picked as Tobs' model menu picks one: the makers down the
+ * left (all of them, DeepSeek, Claude, GPT, Gemini, ... and the services on this computer or of one's own), the models
+ * of the one chosen on the right, each saying which service it comes through. Typing narrows them; Return takes one.
+ */
+function OfferPicker(props: { provider: string; model: string | null; onPick: (provider: string, model: string | null) => void }) {
+  const open = signal(false);
+  const query = signal('');
+  const family = signal<string>(ALL);
+  const offers = computed<Offer[]>(() =>
+    (providers()?.providers ?? []).flatMap((p): Offer[] =>
+      p.models.length
+        ? p.models.map((m) => ({ provider: p.id, service: p.label, model: m, brand: brandOf({ model: m, provider: p.id }) }))
+        : [{ provider: p.id, service: p.label, model: null, brand: undefined }],
+    ),
+  );
+  const keyOf = (o: Offer) => (o.model === null ? OTHER : (o.brand ?? OTHER));
+  // the makers in the order the services list them, the services with no list of their own last
+  const families = computed(() => {
+    const seen: string[] = [];
+    for (const o of offers()) if (!seen.includes(keyOf(o))) seen.push(keyOf(o));
+    return [...seen.filter((k) => k !== OTHER), ...(seen.includes(OTHER) ? [OTHER] : [])];
+  });
+  const familyTitle = (k: string) => (k === OTHER ? tr('chat.setup.other') : brandTitle(k as Brand));
+  const rowId = (o: Offer) => [o.provider, o.model ?? ''].join(SEP);
+  const chosen = () => [props.provider, props.model ?? ''].join(SEP);
+  const rows = computed<CommandItem[]>(() =>
+    // one maker's models together (a header each), the order the services list them in kept within it
+    [...offers()]
+      .filter((o) => family() === ALL || keyOf(o) === family())
+      .sort((a, b) => families().indexOf(keyOf(a)) - families().indexOf(keyOf(b)))
+      .map((o) => ({
+        id: rowId(o),
+        label: o.model === null ? o.service : bareModel(o.model),
+        keywords: [o.service, o.model ?? '', familyTitle(keyOf(o))],
+        group: family() === ALL ? familyTitle(keyOf(o)) : null,
+        checked: rowId(o) === chosen(),
+      })),
+  );
+  const offerOf = (id: string) => offers().find((o) => rowId(o) === id);
+  const current = () => offers().find((o) => rowId(o) === chosen()) ?? offers().find((o) => o.provider === props.provider);
+  const take = (id: string) => {
+    const o = offerOf(id);
+    if (!o) return;
+    props.onPick(o.provider, o.model);
+    open.set(false);
+  };
+  return (
+    <Popover
+      class="min-w-0 shrink"
+      open={open()}
+      onOpenChange={({ open: o }) => {
+        open.set(o);
+        if (!o) query.set('');
+      }}
+      placement="bottom"
+      align="end"
+      offset={6}
+      margin={8}
+      popupClass="w-140 flex-row gap-(--space-2) rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+      trigger={
+        <View
+          class="h-9 min-w-0 shrink flex-row items-center gap-(--space-2) rounded-(--radius-full) pr-(--space-3) pl-(--space-3) hover:bg-accent"
+          accessibilityLabel={tr('chat.setup.service')}
+          testID="chat-setup-provider"
+        >
+          <BrandIcon brand={current()?.model ? current()!.brand : providerBrand(props.provider)} size={18} />
+          <Text class="min-w-0 shrink truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-foreground">
+            {current() ? (current()!.model ? `${bareModel(current()!.model!)} · ${current()!.service}` : current()!.service) : tr('chat.setup.pick')}
+          </Text>
+          <Icon name="chevron-down" size={16} tone="muted-foreground" />
+        </View>
+      }
+    >
+      {/* the makers, as Tobs' model menu lists its families */}
+      <View class="w-44 gap-(--space-1)" testID="chat-setup-families">
+        {[ALL, ...families()].map((k) => (
+          <Press
+            onPress={() => family.set(k)}
+            selected={family() === k}
+            class="group h-9 flex-row items-center gap-(--space-2) rounded-(--radius-sm) px-(--space-3) hover:bg-accent selected:bg-secondary-container"
+            accessibilityLabel={k === ALL ? tr('chat.setup.all') : familyTitle(k)}
+            testID={`chat-setup-family-${k}`}
+          >
+            {k === ALL ? (
+              <Icon name="layout-grid" size={16} tone="muted-foreground" />
+            ) : k === OTHER ? (
+              <Icon name="terminal" size={16} tone="muted-foreground" />
+            ) : (
+              <BrandIcon brand={k as Brand} size={16} />
+            )}
+            <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-selected:font-medium group-selected:text-on-secondary-container">
+              {k === ALL ? tr('chat.setup.all') : familyTitle(k)}
+            </Text>
+          </Press>
+        ))}
+      </View>
+      <View class="min-w-0 flex-1">
+        <Command
+          items={rows()}
+          query={query()}
+          onQueryChange={({ query: q }) => query.set(q)}
+          onSelect={({ id }) => take(id)}
+          onCancel={() => open.set(false)}
+          autoFocus
+          placeholder={tr('chat.setup.search')}
+          accessibilityLabel={tr('chat.setup.service')}
+          searchAccessibilityLabel={tr('chat.setup.search')}
+          testID="chat-setup-provider-menu"
+          searchBarClass="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-muted px-(--space-3) mb-(--space-2)"
+          searchPrefix={<Icon name="search" size={16} tone="muted-foreground" />}
+          searchClass="flex-1 h-10 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
+          listClass="max-h-96"
+          groupClass="px-(--space-3) pt-(--space-3) pb-(--space-1)"
+          separator={false}
+          itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container"
+          renderGroup={(h) => (
+            <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{h.heading}</Text>
+          )}
+          renderItem={(e) => {
+            const o = offerOf(e.id);
+            return (
+              <View class="flex-row items-center gap-(--space-3)">
+                <BrandIcon brand={o?.model ? o.brand : providerBrand(o?.provider)} size={18} />
+                <Text class="min-w-0 flex-1 truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-checked:font-semibold group-checked:text-primary">
+                  {e.label}
+                </Text>
+                {o?.model ? (
+                  <View class="flex-row items-center gap-(--space-1)">
+                    <BrandIcon brand={providerBrand(o.provider)} size={16} />
+                    <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{o.service}</Text>
+                  </View>
+                ) : null}
+                {e.checked ? <Icon name="check" size={18} tone="primary" /> : null}
+              </View>
+            );
+          }}
+          empty={
+            <Text class="px-(--space-3) py-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
+              {tr('providers.no_match')}
+            </Text>
+          }
+        />
+      </View>
+    </Popover>
+  );
+}
+
 /** A step of the composer's setup: its number in a small round badge, then what it asks. */
 function Step(props: { n: number; label: string }) {
   return (
@@ -211,7 +369,7 @@ function Step(props: { n: number; label: string }) {
  * outside the Studio is found again with 再检查一次. Gone as soon as something can answer.
  */
 export function KeySetup() {
-  const { key, url, status, busy, id, row, pick, save, empty, keyHint, items } = providerForm();
+  const { key, url, model, status, busy, id, row, pick, save, empty, keyHint } = providerForm();
   const rechecking = signal(false);
   void loadProviders();
   const recheck = async () => {
@@ -241,8 +399,17 @@ export function KeySetup() {
       </View>
       <View class="gap-(--space-2)">
         <View class="flex-row items-center justify-between gap-(--space-2)">
-          <Step n={1} label={tr('chat.setup.service')} />
-          <Picker items={items()} value={id()} onChange={pick} label={tr('settings.providers')} align="end" testID="chat-setup-provider" />
+          <View class="shrink-0">
+            <Step n={1} label={tr('chat.setup.service')} />
+          </View>
+          <OfferPicker
+            provider={id()}
+            model={model() ?? row()?.model ?? row()?.models[0] ?? null}
+            onPick={(p, m) => {
+              pick(p);
+              model.set(m);
+            }}
+          />
         </View>
         <If when={id() === 'custom'}>
           <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="chat-setup-url" />
