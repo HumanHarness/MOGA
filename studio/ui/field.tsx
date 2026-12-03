@@ -1,5 +1,5 @@
 // Text entry: an M3 filled text field look over nsh/base Input.
-import { View } from 'nsh';
+import { View, type PasteEvent } from 'nsh';
 import { Input } from 'nsh/base';
 import { Icon, type IconName } from './icon';
 import { spot } from './spot';
@@ -26,6 +26,9 @@ export function TextField(props: {
   onBlur?: () => void;
   /** Escape pressed in it. */
   onEscape?: () => void;
+  /** What was pasted into it (files too: a screenshot, a copied image); with pasteReport, the paste inserts no text. */
+  onPaste?: (e: PasteEvent) => void;
+  pasteReport?: boolean;
 }) {
   const input = (
     <Input
@@ -39,6 +42,8 @@ export function TextField(props: {
       autoFocus={props.autoFocus}
       selectTextOnFocus={props.selectTextOnFocus}
       onBlur={props.onBlur}
+      onPaste={props.onPaste}
+      pasteBehavior={props.pasteReport ? 'report' : undefined}
       onKeyPress={props.onEscape ? ({ key }) => key === 'Escape' && props.onEscape?.() : undefined}
       testID={props.testID}
       accessibilityLabel={props.label}

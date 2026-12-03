@@ -103,6 +103,29 @@ test('a bundle with no folder given goes to out/exports, and exporting again rep
   assert.ok(!fs.existsSync(path.join(b.bundle, 'stale.txt')));
 });
 
+test('a zipped bundle is one file that imports like the folder', async () => {
+  const a = await src('export_item', { kind: 'composition', name: 'teaser-slash', zip: true });
+  assert.equal(a.bundle, path.join(source.outDir, 'exports', 'teaser-slash.moga.zip'));
+  assert.ok(fs.statSync(a.bundle).isFile());
+  assert.equal(a.bytes, fs.statSync(a.bundle).size);
+  // exporting again replaces it in out/exports
+  await src('export_item', { kind: 'composition', name: 'teaser-slash', zip: true });
+  const dst = createContext((await src('new_project', { name: '从 zip 来' })).dir);
+  opened.push(dst);
+  const r: any = await registry.run('import_item', { bundle: a.bundle }, dst);
+  assert.equal(r.name, 'teaser-slash');
+  assert.equal(r.from.name, 'teaser-slash');
+  assert.ok(dst.project.list('assets').includes('title'));
+  // dropped on the library as bytes (the web version has no path to it), it comes in the same way
+  const web = createContext((await src('new_project', { name: '从网页拖进来' })).dir);
+  opened.push(web);
+  const data = fs.readFileSync(a.bundle).toString('base64');
+  const f: any = await registry.run('import_file', { name: 'teaser-slash.moga.zip', data }, web);
+  assert.deepEqual(f, { kind: 'composition', name: 'teaser-slash', path: 'compositions/teaser-slash.json' });
+  assert.ok(web.project.list('compositions').includes('teaser-slash'));
+  assert.ok(web.project.list('assets').includes('title'));
+});
+
 test('a bundle carries the media, translations, project tokens and motion presets a composition needs, and nothing more', async () => {
   // a composition that shows a picture, colours a layer with the project's own token, says something translated and
   // moves with a preset only this project's taste defines
