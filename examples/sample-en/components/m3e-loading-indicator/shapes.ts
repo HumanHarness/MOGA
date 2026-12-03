@@ -281,20 +281,37 @@ export function shapePoints(from: string, to = from, morph = 0): Point[] {
   return a.map(([x, y], i) => [x + (b[i]![0] - x) * morph, y + (b[i]![1] - y) * morph]);
 }
 
+/** How a shape fills a box that is not square: "scale" stretches the whole outline (a circle becomes an oval);
+ * "ends" keeps its two ends as they are and stretches only its middle (a circle becomes a pill-shaped bar, the logo a
+ * bar with scalloped ends), so a shape can grow into a line or a progress bar without going pointed. */
+export type Stretch = 'scale' | 'ends';
+
 /** An SVG path for a shape, or a morph between two, filling a w × h box, turned `rotate` degrees about its centre. */
-export function shapePath(from: string, to = from, morph = 0, w = 100, h = w, rotate = 0): string {
-  return pointsPath(shapePoints(from, to, morph), w, h, rotate);
+export function shapePath(from: string, to = from, morph = 0, w = 100, h = w, rotate = 0, stretch: Stretch = 'scale'): string {
+  return pointsPath(shapePoints(from, to, morph), w, h, rotate, stretch);
 }
 
 /** An SVG path through points in [-1, 1], filling a w × h box, turned `rotate` degrees about its centre. */
-export function pointsPath(points: Point[], w = 100, h = w, rotate = 0): string {
+export function pointsPath(points: Point[], w = 100, h = w, rotate = 0, stretch: Stretch = 'scale'): string {
   const a = (rotate * Math.PI) / 180,
     cos = Math.cos(a),
     sin = Math.sin(a);
+  // "ends": the outline at the size of the short side, its two halves pulled apart along the long side
+  const r = Math.min(w, h) / 2,
+    ends = stretch === 'ends' && w !== h,
+    gapX = ends ? Math.max(0, w / 2 - r) : 0,
+    gapY = ends ? Math.max(0, h / 2 - r) : 0;
+  // points within this much of the middle are spread across the gap, so the long sides stay straight
+  const side = (v: number): number => Math.max(-1, Math.min(1, v / 0.02));
+  const place = ([x, y]: Point): Point => {
+    const tx = x * cos - y * sin,
+      ty = x * sin + y * cos;
+    return ends ? [tx * r + side(tx) * gapX + w / 2, ty * r + side(ty) * gapY + h / 2] : [tx * (w / 2) + w / 2, ty * (h / 2) + h / 2];
+  };
   return (
     'M' +
     points
-      .map(([x, y]) => [(x * cos - y * sin) * (w / 2) + w / 2, (x * sin + y * cos) * (h / 2) + h / 2])
+      .map(place)
       .map(([x, y]) => `${x!.toFixed(2)} ${y!.toFixed(2)}`)
       .join('L') +
     'Z'
