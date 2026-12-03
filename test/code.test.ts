@@ -67,7 +67,7 @@ test('add_code adds a page from a file; lint names a network load and a page on 
   fs.writeFileSync(f, '<script type="module">import * as T from "https://cdn.example.com/three.js"; requestAnimationFrame(() => {});</script>');
   const r = await run('add_code', { composition: 'code', into: 'dots', id: 'spin', file: 'spin.html', w: 400, h: 300, x: 300, y: 900 });
   assert.deepEqual(r.box, { x: 300, y: 900, w: 400, h: 300 });
-  const issues = (await run('lint', { composition: 'code', render: false })).issues.filter((x: any) => x.layer === 'spin');
+  const issues = (await run('lint', { composition: 'code', render: false })).issues.filter((x: any) => x.element === 'spin');
   assert.deepEqual(issues.map((x: any) => x.rule).sort(), ['code/clock', 'code/network']);
   await assert.rejects(run('add_code', { composition: 'code', html: '<p>x</p>', file: 'spin.html' }), /one of the two/);
 });

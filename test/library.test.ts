@@ -77,13 +77,17 @@ test('every scope can be judged, and the snapshot keeps exactly what was judged'
   for (const [scope, extra] of [
     ['composition', {}],
     ['range', { from: 2, to: 6 }],
-    ['frame', { t: 6, region: { x: 700, y: 400, w: 500, h: 300 }, layers: ['cta'] }],
-    ['scene', { scene: 'team' }],
+    ['frame', { t: 6, region: { x: 700, y: 400, w: 500, h: 300 }, elements: ['cta'] }],
+    ['element', { element: 'team' }],
     ['track', { track: 'botCard' }],
+    ['element', { element: 'headline' }],
+    // the names it took before: a scene, and a layer named with its scene
+    ['scene', { scene: 'team' }],
     ['layer', { scene: 'intro', layer: 'headline' }],
   ] as const) {
     const e = await run('mark_example', { ...base, ...extra, verdict: 'good', scope, note: scope });
-    assert.equal(e.scope, scope);
+    // an element is kept as a layer of the composition
+    assert.equal(e.scope, ['element', 'scene'].includes(scope) ? 'layer' : scope);
     const full = await run('get_example', { id: e.id });
     assert.ok(full.snapshot, scope);
   }
@@ -112,7 +116,7 @@ test('a bad element that comes back unchanged fails lint; changing it clears the
   });
   const repeat = async () => (await run('lint', { composition: 'teaser', render: false })).issues.filter((x: any) => x.rule === 'example/repeat');
   assert.deepEqual(
-    (await repeat()).map((x: any) => [x.layer, x.example, x.severity]),
+    (await repeat()).map((x: any) => [x.element, x.example, x.severity]),
     [['cta', e.id, 'error']],
   );
   // the same element in another composition is caught too
@@ -206,17 +210,17 @@ test('every judgement has an address, and search finds things by words, path and
     tags: ['press'],
     still: false,
   });
-  await run('mark_example', { composition: 'teaser', scope: 'layer', scene: 'endcard', layer: 'logo', verdict: 'good', note: 'logo 落定干净', still: false });
+  await run('mark_example', { composition: 'teaser', scope: 'element', element: 'logo', verdict: 'good', note: 'logo 落定干净', still: false });
   const listed = await run('list_examples', {});
   assert.ok(listed.some((e: any) => e.address === 'teaser@6.2s#760,560,400,160'));
-  assert.ok(listed.some((e: any) => e.address === 'teaser/endcard/logo'));
+  assert.ok(listed.some((e: any) => e.address === 'teaser/logo'));
   const hits = await run('search', { q: 'cta 不好' });
   assert.equal(hits[0].id, bad.id);
   assert.ok(hits.every((h: any) => h.verdict === 'bad'));
   assert.equal((await run('search', { q: '@agent press' }))[0].id, bad.id);
   assert.deepEqual(
-    (await run('search', { q: 'teaser/endcard', kind: 'example' })).map((h: any) => h.address),
-    ['teaser/endcard/logo'],
+    (await run('search', { q: 'teaser/logo', kind: 'example' })).map((h: any) => h.address),
+    ['teaser/logo'],
   );
   assert.ok((await run('search', { q: 'button', kind: 'asset' })).some((h: any) => h.id === 'ctaButton'));
 });
@@ -295,17 +299,16 @@ test('part of an element is judged on both clocks: the film and the element itse
     to = +(p.start + 1).toFixed(3);
   const e = await run('mark_example', {
     verdict: 'bad',
-    scope: 'layer',
+    scope: 'element',
     composition: 'teaser',
-    scene: 'team',
-    layer: p.element,
+    element: p.element,
     from,
     to,
     note: '这半秒抖',
     still: false,
   });
   assert.deepEqual(e.local, { from: 0.5, to: 1 });
-  assert.match((await run('list_examples', {})).find((x: any) => x.id === e.id).address, new RegExp(`/team/${p.element}@`));
+  assert.match((await run('list_examples', {})).find((x: any) => x.id === e.id).address, new RegExp(`^teaser/${p.element}@`));
   await assert.rejects(
     run('mark_example', {
       verdict: 'bad',
@@ -320,39 +323,6 @@ test('part of an element is judged on both clocks: the film and the element itse
     }),
     /must lie inside/,
   );
-});
-
-test("a model's finding is agreed or disagreed with, good or bad; agreeing makes it an example, disagreeing tells the judge", async () => {
-  const bad = await run('add_note', { composition: 'teaser', t: 6, scene: 'action', layer: 'ask', text: '问题停得太久', verdict: 'bad', author: 'judge' });
-  const good = await run('add_note', {
-    composition: 'teaser',
-    t: 3,
-    scene: 'team',
-    layer: 'card1',
-    text: '卡片依次弹出很有节奏',
-    verdict: 'good',
-    author: 'judge',
-  });
-  const wrong = await run('add_note', { composition: 'teaser', t: 1, scene: 'intro', text: '标题太小', author: 'judge' });
-  const mine = await run('add_note', { composition: 'teaser', t: 2, text: '我自己的批注' });
-
-  const a = await run('answer_finding', { composition: 'teaser', id: bad.id, answer: 'agree', why: '后半秒是死的', still: false });
-  assert.equal(a.answer, 'agreed');
-  assert.equal(a.status, 'open'); // a bad one agreed with is work to do
-  // the finding is the example now: one record, the same id
-  assert.equal(a.example, bad.id);
-  const e = (await run('list_examples', {})).find((x: any) => x.id === a.example);
-  assert.deepEqual([e.verdict, e.scope, e.layer, e.author], ['bad', 'layer', 'ask', 'judge']);
-  assert.deepEqual([e.note, a.why], ['问题停得太久', '后半秒是死的']);
-
-  const g = await run('answer_finding', { composition: 'teaser', id: good.id, answer: 'agree', still: false });
-  assert.equal(g.status, 'resolved');
-  assert.equal((await run('list_examples', {})).find((x: any) => x.id === g.example).verdict, 'good');
-
-  const d = await run('answer_finding', { composition: 'teaser', id: wrong.id, answer: 'disagree', why: '这是故意的小标题' });
-  assert.deepEqual([d.answer, d.status, d.resolution, d.example], ['disagreed', 'resolved', 'disagreed: 这是故意的小标题', undefined]);
-
-  await assert.rejects(run('answer_finding', { composition: 'teaser', id: mine.id, answer: 'disagree' }), /not a model finding/);
 });
 
 test('deleting a resource takes what was made from it; marks on it stay watchable and list as gone, or go too', async () => {
@@ -439,7 +409,7 @@ test('show_in_studio points the Studio at a moment without changing the project'
   const s = await run('show_in_studio', { composition: 'teaser', t: 6.2, layer: 'cta' });
   assert.equal(s.t, 6.2);
   const file = JSON.parse(fs.readFileSync(path.join(ctx.project.dir, 'out', 'show.json'), 'utf8'));
-  assert.equal(file.layer, 'cta');
+  assert.equal(file.element, 'cta');
   await assert.rejects(run('show_in_studio', { composition: 'nope' }), /no composition/);
   await assert.rejects(run('show_in_studio', {}), /say what to show/);
   // or a walk-through of the Studio, played by itself for a recording

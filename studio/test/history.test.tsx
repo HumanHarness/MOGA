@@ -19,7 +19,6 @@ test('see what the agent changed and go back (light)', async () => {
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   await app.press('id:rail-history');
-  await app.press('id:history-filter-all');
   await app.waitFor('id:history', { timeout: 10000 });
   await app.press('text:结尾 logo 放大到 200，看得清');
   await app.waitFor('id:version-restore', { timeout: 5000 });
@@ -34,7 +33,6 @@ test('see what the agent changed and go back (light)', async () => {
   await app.wait(400);
   await app.screenshot(out('history-before-light'));
   await app.press('id:rail-history');
-  await app.press('id:history-filter-all');
   await app.waitFor('id:history', { timeout: 5000 });
   await app.wait(400);
   await app.screenshot(out('history-restored-light'));
@@ -52,9 +50,8 @@ test('the whole project and a named version (dark)', async () => {
   await app.waitFor('id:stage', { timeout: 15000 });
   await app.wait(800);
   await app.press('id:rail-history');
-  await app.press('id:history-filter-all');
   await app.waitFor('id:history', { timeout: 10000 });
-  await app.press('id:history-all');
+  await app.press('id:history-scope');
   await app.press('id:snapshot');
   await app.type('id:snapshot-name', '改完 logo');
   await app.press('id:snapshot-save');

@@ -15,9 +15,9 @@ import { ListCard } from '../ui/list';
 import { op, type Commit } from '../api';
 import { composition, error, loadVersions, mention, playhead, refresh, send, tell, timeline, versions } from '../store';
 import { Compose, FeedbackRow, items, type Item } from './comments';
-import { commitTitle, historyFilter, HistoryTools, Row, runsOf, shown, waitsFor, writingOn, type HistoryFilter } from './history';
+import { commitTitle, HistoryTools, Row, runsOf, shown, writingOn } from './history';
 import { Comparing } from './inbox';
-import { changes, clip, queue } from './review';
+import { changes, clip } from './review';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopedComputed } from '../scope';
 
@@ -62,15 +62,6 @@ const entries = scopedComputed((): Entry[] => {
   const alone: Entry[] = runsOf(steps.filter((c) => !taken.has(c.id))).map((run) => ({ kind: 'run' as const, key: `run-${run[0]!.id}`, run, at: lastAt(run) }));
   return [...threads, ...alone].sort((a, b) => b.at - a.at);
 });
-const listed = scopedComputed(() => {
-  const f = historyFilter();
-  if (f === 'changes') return runsOf(shown()).map((run): Entry => ({ kind: 'run', key: `run-${run[0]!.id}`, run, at: lastAt(run) }));
-  return entries().filter((e) =>
-    f === 'feedback' ? e.kind === 'thread' : f === 'waiting' ? (e.kind === 'thread' ? e.runs.flat() : e.run).some(waitsFor) : true,
-  );
-});
-
-const FILTERS: HistoryFilter[] = ['all', 'waiting', 'feedback', 'changes'];
 
 /** Feedback and the changes made for it, one card: the feedback first, then each step in order, newest first. */
 function Thread(props: { e: Extract<Entry, { kind: 'thread' }> }) {
@@ -108,8 +99,7 @@ async function sendFeedback() {
         t: u?.at ?? playhead(),
         text,
         about: on.id,
-        ...(u?.scene ? { scene: u.scene } : {}),
-        ...(u?.layer ? { layer: u.layer } : {}),
+        ...(u?.layer ? { element: u.layer } : {}),
       }).catch(() => null)
     : null;
   await w.run(async () => {
@@ -157,22 +147,14 @@ function FeedbackOnStep() {
 
 export function FeedbackHistoryPane() {
   void loadVersions();
-  const label = (f: HistoryFilter) => (f === 'waiting' ? tr('history.filter_waiting', { n: queue().length }) : tr(`history.filter_${f}`));
   const latest = () => versions()[0]?.id;
   return (
     <View class="flex-1">
       <Scroll class="flex-1" contentClass="gap-(--space-4) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
         <Compose />
         <Comparing />
-        <View class="gap-(--space-2)">
-          <View class="flex-row flex-wrap items-center gap-(--space-2)">
-            {FILTERS.map((f) => (
-              <Chip label={label(f)} selected={historyFilter() === f} onPress={() => historyFilter.set(f)} testID={`history-filter-${f}`} />
-            ))}
-          </View>
-          <HistoryTools />
-        </View>
-        {listed().map((e) =>
+        <HistoryTools />
+        {entries().map((e) =>
           e.kind === 'thread' ? (
             <Thread e={e} />
           ) : (
@@ -183,10 +165,8 @@ export function FeedbackHistoryPane() {
             </ListCard>
           ),
         )}
-        <If when={!listed().length}>
-          <If when={historyFilter() === 'waiting'} else={<Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />}>
-            <Empty icon="check-check" title={tr('review.all_done')} body={tr('inbox.empty_body')} />
-          </If>
+        <If when={!entries().length}>
+          <Empty icon="rotate-ccw-clock" title={tr('history.empty_title')} body={tr('history.empty_body')} />
         </If>
       </Scroll>
       <FeedbackOnStep />

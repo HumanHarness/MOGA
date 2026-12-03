@@ -25,6 +25,7 @@ export function r2(): R2 & { keys: () => string[] } {
   return {
     get: async (k) => (m.has(k) ? { arrayBuffer: async () => m.get(k)!.slice().buffer } : null),
     put: async (k, v) => void m.set(k, v),
+    delete: async (k) => void (Array.isArray(k) ? k : [k]).forEach((x) => m.delete(x)),
     keys: () => [...m.keys()],
   };
 }
@@ -49,4 +50,36 @@ export async function serve(env: Env, port = 0) {
   });
   await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
   return { server, pending, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+}
+
+/** A stand-in for WorkOS's device flow that confirms every code on the second ask, as `who`: sign-in without a browser,
+ * for `pnpm hub:local --sign-in-as <name>` and tests. */
+export async function fakeWorkos(who: { id: string; email: string; first_name: string; last_name?: string; profile_picture_url?: string }) {
+  const asked = new Map<string, number>();
+  let n = 0;
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const b = JSON.parse(body || '{}') as { device_code?: string };
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/user_management/authorize/device') {
+      const code = `dev-${++n}`;
+      return res.end(
+        JSON.stringify({
+          device_code: code,
+          user_code: `MOGA-${String(1000 + n).slice(-4)}`,
+          verification_uri: 'https://example.com/activate',
+          verification_uri_complete: `https://example.com/activate?code=${code}`,
+          interval: 1,
+          expires_in: 300,
+        }),
+      );
+    }
+    const k = (asked.get(b.device_code ?? '') ?? 0) + 1;
+    asked.set(b.device_code ?? '', k);
+    if (k < 2) return res.writeHead(400).end(JSON.stringify({ error: 'authorization_pending' }));
+    res.end(JSON.stringify({ user: who, access_token: 'x', refresh_token: 'y' }));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  return { server, url: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
 }

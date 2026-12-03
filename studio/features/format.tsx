@@ -102,12 +102,6 @@ export function openFormat(mode: 'new' | 'edit') {
   formatDialog.set(mode);
 }
 
-/** The open composition's format as a chip: 1920×1080 · 30 fps; pressing it changes it. */
-export function FormatChip() {
-  const tl = timeline;
-  return <Chip label={`${tl()?.width}×${tl()?.height} · ${tl()?.fps} fps`} onPress={() => openFormat('edit')} testID="format-chip" />;
-}
-
 export function FormatDialog() {
   const sides = computed(() => (shape() === 'custom' ? [Number(w()), Number(h())] : size().split('x').map(Number)));
   const rate = computed(() => Number(fps() === 'custom' ? ownFps() : fps()));

@@ -1,5 +1,5 @@
 // The library (DP1.8, DP1.2): what a person judged, and what can be reused.
-//   library/examples/<id>.json   one piece of feedback: a comment or a model's finding at a moment, or a judged example
+//   library/examples/<id>.json   one piece of feedback: a comment at a moment, or a judged example
 //                                (good: an exemplar to reuse; bad: a failure to never repeat). One record for all of
 //                                them: a comment can carry a verdict and scores, a mark can carry a thread and a status.
 //                                A mark keeps a snapshot of what it judged; a comment does not (it is placed by anchor).
@@ -19,7 +19,8 @@ import { relPath, toSlashes } from './rel.ts';
 
 export type Verdict = 'good' | 'bad';
 /** What a judgement is about, from the whole video down to one element. */
-export type Scope = 'composition' | 'range' | 'frame' | 'scene' | 'track' | 'layer' | 'asset' | 'reference';
+/** layer: one element, which may be a nested composition (judged whole). */
+export type Scope = 'composition' | 'range' | 'frame' | 'track' | 'layer' | 'asset' | 'reference';
 /** A circled part of the frame, in composition pixels (1920 × 1080 for 1080p), or a reference video's own pixels. */
 export type Region = { x: number; y: number; w: number; h: number };
 /** The files kept with an example: its frame, clip and strip, and the clip of each fix it was given. */
@@ -34,7 +35,6 @@ export type Example = {
   asset?: string;
   /** A reference video's path in the project (media/ref.mov); with from/to, t and region: which part of it. */
   reference?: string;
-  scene?: string;
   /** A track is every layer of a composition that shows the same asset (or the same inline layer id). */
   track?: string;
   layer?: string;
@@ -68,9 +68,9 @@ export type Example = {
    */
   clip?: string;
   strip?: string;
-  /** Exactly what was judged, as it was then: only a mark has one (a comment or a finding points at the live document). */
+  /** Exactly what was judged, as it was then: only a mark has one (a comment points at the live document). */
   snapshot?: unknown;
-  /** Fingerprint of the judged element (layer, scene, track or asset), used to catch it coming back. */
+  /** Fingerprint of the judged element (an element, a nested composition, a track or an asset), used to catch it coming back. */
   hash?: string;
   /** Bad: the rule that now catches it, and the reason it does. */
   guard?: { rule: string; how?: string };
@@ -78,16 +78,14 @@ export type Example = {
   address?: string;
   /** Good: what it became. */
   promoted?: { asset?: string; template?: string };
-  // ---- as a review note (a comment, or a model's finding): see Note in core/types.ts
+  // ---- as a review note (a comment): see Note in core/types.ts
   /** Open: something to do about it; resolved: done (a mark without one: a bad one is open until a rule guards it). */
   status?: 'open' | 'resolved';
   resolution?: string;
-  answer?: 'agreed' | 'disagreed';
-  why?: string;
   thread?: NoteReply[];
   review?: 'waiting' | 'accepted' | 'rejected';
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
-  anchor?: { offset: number; version: string };
+  anchor?: { offset: number; version: string; in?: string };
   attempts?: Attempt[];
 };
 /** A mark: feedback that keeps a snapshot of what it judged (a comment has none). */
@@ -105,6 +103,21 @@ export type Template = {
 };
 
 const readJSON = <T>(p: string): T => JSON.parse(fs.readFileSync(p, 'utf8'));
+
+/**
+ * A feedback record as this version keeps it. Records written before scenes were removed said `scene` (the nested
+ * composition a judgement was in, or with scope scene the one judged whole): element ids are unique in a composition,
+ * so the element alone names it, and a nested composition judged whole is scope layer.
+ */
+export function asExample(raw: Example & { scope: Scope | 'scene'; scene?: string }): Example {
+  const { scene, ...e } = raw;
+  if ((e.scope as string) === 'scene') return { ...e, scope: 'layer', layer: scene ?? 'main' };
+  // a comment said in a scene is on the clock of the nested composition the scene became
+  if (scene !== undefined && e.anchor && !e.layer && e.anchor.in === undefined) return { ...e, anchor: { ...e.anchor, in: scene } } as Example;
+  return e as Example;
+}
+/** True when a layer mark judged a whole nested composition (its snapshot holds the shot, not one element). */
+const wholeShot = (e: Pick<Example, 'scope' | 'snapshot'>) => e.scope === 'layer' && typeof (e.snapshot as { scene?: unknown })?.scene === 'object';
 const writeJSON = (p: string, v: unknown) => {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
@@ -127,13 +140,11 @@ const stable = (v: unknown): string =>
 const sec = (n: number) => `${+n.toFixed(2)}s`;
 /**
  * Where a judgement sits, as one path a person or an agent can type, search and sort by, like a file path:
- *   teaser · teaser/team · teaser/endcard/logo · teaser/@ctaButton · teaser@6.2s · teaser@5s-10s
+ *   teaser · teaser/team · teaser/logo · teaser/@ctaButton · teaser@6.2s · teaser@5s-10s
  *   asset:botCard · media/ref.mov@1.5s-3s · /Users/me/clips/a.mov@2s
  * A region adds #x,y,w,h.
  */
-export function addressOf(
-  e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'scene' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>,
-): string {
+export function addressOf(e: Pick<Example, 'scope' | 'composition' | 'asset' | 'reference' | 'track' | 'layer' | 't' | 'from' | 'to' | 'region'>): string {
   const when =
     e.t !== undefined && e.from === undefined
       ? `@${sec(e.t)}`
@@ -145,10 +156,8 @@ export function addressOf(
   if (e.scope === 'asset') return `asset:${e.asset}`;
   const c = e.composition ?? '';
   switch (e.scope) {
-    case 'scene':
-      return `${c}/${e.scene}`;
     case 'layer':
-      return `${c}/${e.scene}/${e.layer}${when}`;
+      return `${c}/${e.layer}${when}`;
     case 'track':
       return `${c}/@${e.track}`;
     case 'frame':
@@ -251,7 +260,7 @@ export class Library {
     return fs
       .readdirSync(d)
       .filter((n) => n.endsWith('.json'))
-      .map((n) => readJSON<Example>(path.join(d, n)))
+      .map((n) => asExample(readJSON<Example>(path.join(d, n))))
       .filter(
         (e) =>
           (f.all || isMark(e)) &&
@@ -269,7 +278,7 @@ export class Library {
   example(id: string): Example {
     const f = this.exampleFile(id);
     if (!fs.existsSync(f)) throw new Error(`example ${id} not found`);
-    return readJSON(f);
+    return asExample(readJSON(f));
   }
   save(e: Example): Example {
     writeJSON(this.exampleFile(e.id), e);
@@ -314,7 +323,9 @@ export class Library {
   }
 
   /** Make an example from a judgement: resolves the target, snapshots it and fingerprints the element. */
-  make(i: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'tags' | 'author'> & { tags?: string[]; author?: string }): Example {
+  make(input: Omit<Example, 'id' | 'createdAt' | 'snapshot' | 'hash' | 'tags' | 'author'> & { tags?: string[]; author?: string }): Example {
+    // scope scene and a scene field are the old way to name a nested composition
+    const i = asExample(input as Example) as typeof input;
     const assets = this.project.assets();
     const id = 'x' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
     const mentions = [...new Set([...(i.mentions ?? []), ...[...i.note.matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map((m) => m[1])])];
@@ -359,8 +370,10 @@ export class Library {
         const { notes: _n, ...rest } = doc;
         return { ...base, snapshot: { ...rest, assets: used(all) } };
       }
-      case 'scene': {
-        const g = groupById(i.scene);
+      case 'layer': {
+        if (!(i.layer && (i.layer === 'main' || (i.layer !== '' && !!MG.groupOf(c, i.layer))))) return judgeElement();
+        // a nested composition judged whole: the shot as it was
+        const g = groupById(i.layer);
         const sc = scene(g);
         return {
           ...base,
@@ -374,58 +387,56 @@ export class Library {
         const to = i.scope === 'frame' ? from : (i.to ?? MG.duration(c));
         if (to < from) throw new Error('to must not be before from');
         const live = MG.shots(c).filter((s) => s.end > from && s.start <= to);
-        const at = i.scope === 'frame' ? MG.groupAtTime(c, from) : undefined;
-        const scene = i.scene ?? (at?.id || undefined);
-        const scs = live.map((scene_) => shotScene(doc, c, scene_));
+        const scs = live.map((g) => shotScene(doc, c, g));
         return {
           ...base,
-          ...(scene ? { scene } : {}),
           snapshot: { meta: doc.meta, from, to, scenes: scs, assets: used(scs.flatMap((s) => s.layers || [])) },
         };
       }
-      case 'layer': {
-        const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
-        const l = kl && all.find((x) => x.id === kl.id);
-        if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
-        const g = shotOf(c, kl.id)!;
-        const sc = scene(g);
-        // part of the element's time: keep it on the film's clock and on the element's own
-        let local: { from: number; to: number } | undefined;
-        if (i.from !== undefined) {
-          const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
-          const start = kl.start + Math.min(first, 0);
-          const to = i.to ?? i.from;
-          if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
-            throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
-          local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
-        }
-        return {
-          ...base,
-          ...(g.id ? { scene: g.id } : {}),
-          ...(local ? { local } : {}),
-          track: trackOf(l),
-          snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
-          hash: fingerprint(layerLook(l, assets)),
-        };
+      case 'track':
+        return judgeTrack();
+    }
+    function judgeElement(): Example {
+      const kl = i.layer ? MG.layerOf(c, i.layer) : undefined;
+      const l = kl && all.find((x) => x.id === kl.id);
+      if (!kl || !l) throw new Error(`element "${i.layer}" not found in ${i.composition}`);
+      const g = shotOf(c, kl.id)!;
+      const sc = scene(g);
+      // part of the element's time: keep it on the film's clock and on the element's own
+      let local: { from: number; to: number } | undefined;
+      if (i.from !== undefined) {
+        const first = kl.anim.length ? Math.min(...kl.anim.map((a) => a.at)) : 0;
+        const start = kl.start + Math.min(first, 0);
+        const to = i.to ?? i.from;
+        if (i.from < start - 1e-3 || to > kl.end + 1e-3 || to < i.from)
+          throw new Error(`from/to (${i.from}–${to} s) must lie inside ${l.id} (${+start.toFixed(3)}–${+kl.end.toFixed(3)} s)`);
+        local = { from: +(i.from - start).toFixed(3), to: +(to - start).toFixed(3) };
       }
-      case 'track': {
-        if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
-        const parts = MG.layersOf(c)
-          .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
-          .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
-        if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
-        const ls = parts.map((p) => p.layer);
-        return {
-          ...base,
-          snapshot: {
-            meta: doc.meta,
-            track: i.track,
-            parts: parts.map((p) => ({ scene: p.scene.id, start: p.scene.start, end: p.scene.end, layer: p.layer })),
-            assets: used(ls),
-          },
-          hash: fingerprint(ls.map((l) => layerLook(l, assets))),
-        };
-      }
+      return {
+        ...base,
+        ...(local ? { local } : {}),
+        track: trackOf(l),
+        snapshot: { meta: doc.meta, scene: sc.id, layer: l, context: sc, assets: used(sc.layers || []) },
+        hash: fingerprint(layerLook(l, assets)),
+      };
+    }
+    function judgeTrack(): Example {
+      if (!i.track) throw new Error('scope track needs track (an asset name, or an element id)');
+      const parts = MG.layersOf(c)
+        .filter((k) => trackOf(all.find((x) => x.id === k.id)!) === i.track)
+        .map((k) => ({ scene: scene(shotOf(c, k.id)!), layer: all.find((x) => x.id === k.id)! }));
+      if (!parts.length) throw new Error(`no element in ${i.composition} is on track "${i.track}"`);
+      const ls = parts.map((p) => p.layer);
+      return {
+        ...base,
+        snapshot: {
+          meta: doc.meta,
+          track: i.track,
+          parts: parts.map((p) => ({ scene: p.scene.id, start: p.scene.start, end: p.scene.end, layer: p.layer })),
+          assets: used(ls),
+        },
+        hash: fingerprint(ls.map((l) => layerLook(l, assets))),
+      };
     }
   }
 
@@ -456,7 +467,7 @@ export class Library {
     const desc = description || e.note;
     const s = e.snapshot as any;
     if (e.scope === 'asset') throw new Error(`example ${e.id} is already the asset "${e.asset}"`);
-    if (e.scope === 'layer') {
+    if (e.scope === 'layer' && !wholeShot(e)) {
       const l: Layer = s.layer;
       const from = l.use ? (s.assets[l.use] as Asset) : undefined;
       const type = l.type ?? from?.type;
@@ -482,7 +493,7 @@ export class Library {
       kind = 'composition';
       const doc = MG.migrate(s as Doc);
       scenes = shotScenes(doc, MG.compile(doc, this.project.tokens()));
-    } else if (e.scope === 'scene') {
+    } else if (wholeShot(e)) {
       kind = 'clip';
       scenes = [shift(s.scene, s.scene.start)];
     } else if (e.scope === 'range' || e.scope === 'frame') {
@@ -564,29 +575,30 @@ export function applyTemplate(doc: Doc, t: Template, at: number, fps: number): D
 }
 
 /** Where a bad example's element shows up again in a document: same fingerprint, unchanged. */
-export function repeats(doc: Doc, assets: Record<string, Asset>, bad: Example[]): { example: Example; scene?: string; layer?: string }[] {
+export function repeats(doc: Doc, assets: Record<string, Asset>, bad: Example[]): { example: Example; layer?: string }[] {
   const byHash = new Map(bad.filter((e) => e.hash).map((e) => [e.hash!, e]));
   if (!byHash.size) return [];
-  const out: { example: Example; scene?: string; layer?: string }[] = [];
+  const out: { example: Example; layer?: string }[] = [];
   const seen = new Set<string>();
-  const hit = (h: string, scene?: string, layer?: string) => {
+  // layer: the element it is, or the nested composition (or "main", the composition itself) that came back whole
+  const hit = (h: string, layer?: string) => {
     const e = byHash.get(h);
-    if (!e || seen.has(e.id + scene + layer)) return;
-    seen.add(e.id + scene + layer);
-    out.push({ example: e, scene, layer });
+    if (!e || seen.has(e.id + layer)) return;
+    seen.add(e.id + layer);
+    out.push({ example: e, ...(layer !== undefined ? { layer } : {}) });
   };
   const tracks = new Map<string, Layer[]>();
-  const walk = (ls: Layer[], scene?: string) => {
+  const walk = (ls: Layer[], group?: string) => {
     const own = ls.filter((l) => !MG.isGroup(l));
-    if (scene !== undefined) hit(fingerprint(own.map((l) => layerLook(l, assets))), scene);
+    if (group !== undefined) hit(fingerprint(own.map((l) => layerLook(l, assets))), group);
     for (const l of ls) {
       if (MG.isGroup(l)) {
         walk(l.elements!, l.id);
         continue;
       }
-      hit(fingerprint(layerLook(l, assets)), scene, l.id);
+      hit(fingerprint(layerLook(l, assets)), l.id);
       tracks.set(trackOf(l), [...(tracks.get(trackOf(l)) || []), l]);
-      if (l.use && assets[l.use]) hit(fingerprint(assets[l.use]), scene, l.id);
+      if (l.use && assets[l.use]) hit(fingerprint(assets[l.use]), l.id);
     }
   };
   const d = MG.migrate(doc);
@@ -603,7 +615,7 @@ export function regressionDoc(e: Example): Doc | null {
   const first = (scs: Scene[]) => scs.map((x, k) => (k === 0 && x.transition ? (({ transition: _t, ...r }) => r)(x) : x));
   let scenes: Scene[];
   if (e.scope === 'composition') return MG.migrate({ ...s, notes: [] });
-  if (e.scope === 'scene') scenes = [shift(s.scene, s.scene.start)];
+  if (wholeShot(e)) scenes = [shift(s.scene, s.scene.start)];
   else if (e.scope === 'layer') scenes = [shift(s.context, s.context.start)];
   else if (e.scope === 'range' || e.scope === 'frame') scenes = (s.scenes as Scene[]).map((x) => shift(x, (s.scenes as Scene[])[0].start as number));
   else {

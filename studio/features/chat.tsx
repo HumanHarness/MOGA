@@ -1,10 +1,11 @@
 // The conversation: messages with what they quote and the tools the agent used, and a composer that takes quotes,
 // @-mentions and /skills the way Tobs' composer does (the query after @ or / opens a list; picking one makes a chip).
-import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type JSX, type ScrollRef, type ViewRef } from 'nsh';
+import { batch, cleanup, computed, effect, Image, keymap, Scroll, signal, Text, untracked, Video, View, type ScrollRef, type Signal, type ViewRef } from 'nsh';
 import { Button as Press, command, RichEditor, setSuggestionOpen, TextView } from 'nsh/base';
 import { Button, IconButton } from '../ui/button';
 import { spot } from '../ui/spot';
 import { Chip } from '../ui/chip';
+import { space } from '../ui/shape';
 import { TextField } from '../ui/field';
 import { Dot, Empty } from '../ui/surface';
 import { Icon, type IconName } from '../ui/icon';
@@ -38,7 +39,6 @@ import {
   references,
   media,
   mention,
-  dragging,
   newChat,
   openChat,
   quote,
@@ -52,12 +52,12 @@ import {
   listedAsNote,
   sendKey,
   replySteps,
-  type ReplySteps,
 } from '../store';
 
 // replies taken back with 回到这条之前: the version to return to if that is undone
 const undo = scoped<Record<string, string>>({});
 import { quoteLabel } from './describe';
+import { aboutOf, Calls, iconOf, toolName, type Call } from './calls';
 import { ApprovalPicker, TurnChanges } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, clock, draftEditor, sends, wordsOf, keyOf, lookOf, REF_ICON, span, syncChips, type Draft } from './draft';
@@ -70,14 +70,6 @@ import { bind, here, perScope, scoped } from '../scope';
 const ENGINE_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', deepseek: 'DeepSeek' };
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
-/** A tool by its name in the Studio's language (studio/locales/tool.yml): a MOGA operation, or an agent's own file and
- * shell tools; one with no name there (another MCP server's) shows as it is called. */
-const toolName = (name: string) => {
-  const key = `tool.${name.replace(/^mcp__moga__/, '')}`;
-  const said = tr(key);
-  return said.endsWith(key) ? name : said;
-};
-
 /** A chat's name; a new one is named on the server in Chinese (or not at all), so it shows in the language of the Studio. */
 const titleOf = (t?: string) => (!t || t === '新对话' ? tr('chat.new') : t);
 
@@ -222,29 +214,16 @@ function QuoteCard(props: { q: Quote; mine: boolean }) {
 }
 
 // a reply's Markdown at the conversation's size: body text, small headings, compact lists and code
+// a reply's words, its thoughts and what it said along the way: one type role, body-medium
+const ANSWER = 'text-(length:--type-body-medium) leading-(--type-body-medium-line) tracking-(--type-body-medium-tracking)';
 const MD = {
-  paragraph: 'text-(length:--type-body-medium) leading-(--type-body-medium-line)',
-  heading: 'mt-(--space-3) text-(length:--type-body-medium) leading-(--type-body-medium-line) font-semibold',
+  paragraph: ANSWER,
+  heading: `mt-(--space-3) ${ANSWER} font-semibold`,
   list: 'gap-(--space-1)',
   code: 'rounded-(--radius-sm) bg-surface-container-high px-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line)',
   codeBlock: 'rounded-(--radius) text-(length:--type-body-small) leading-(--type-body-small-line)',
 };
-// what a reply said along the way, inside its work card: a size down from the answer
-const MD_STEP = {
-  ...MD,
-  paragraph: 'text-(length:--type-body-small) leading-(--type-body-small-line)',
-  heading: MD.heading.replace(/body-medium/g, 'body-small'),
-};
-
-// what a call was about, to tell one call from the next: the first of these its input names
-const ABOUT = ['composition', 'asset', 'name', 'layer', 'reference', 'file_path', 'path', 'command', 'pattern', 'query', 'q', 'url'];
-const aboutOf = (input: unknown) => {
-  const i = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
-  const k = ABOUT.find((x) => typeof i[x] === 'string' && i[x]);
-  return k ? String(i[k]) : '';
-};
-
-type Step = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; calls: NonNullable<Message['tools']> };
+type Step = { kind: 'text'; text: string } | { kind: 'thinking'; text: string } | { kind: 'tools'; calls: Call[] };
 /** A reply in the order it happened: its text cut where each thought and tool call came, calls that came together
  * kept together, one row each (a reply saved before calls knew their place lists them after the text). */
 export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thinking: NonNullable<Message['thinking']> = []): Step[] {
@@ -271,21 +250,8 @@ export function stepsOf(text: string, tools: NonNullable<Message['tools']>, thin
   return steps;
 }
 
-/** A row of a reply's steps in two columns: a small icon (or the same space left empty), then what it says, so every
- * step's words start on one edge. */
-function StepRow(props: { icon?: IconName; tone?: 'muted-foreground' | 'destructive'; children?: JSX.Element; testID?: string }) {
-  return (
-    <View class="flex-row items-start gap-(--space-3)" testID={props.testID}>
-      <View class="h-(--type-body-small-line) w-(--space-5) items-center justify-center">
-        {props.icon ? <Icon name={props.icon} size={14} tone={props.tone ?? 'muted-foreground'} /> : null}
-      </View>
-      <View class="flex-1 gap-(--space-1)">{props.children}</View>
-    </View>
-  );
-}
-
-/** What the model thought: a few lines, all of it on a press. */
-function Thought(props: { text: string }) {
+/** What the model thought, set like the answer in a quieter ink: a few lines, all of it on a press. */
+function Thought(props: { text: string; running: boolean }) {
   const open = signal(false);
   return (
     <Press
@@ -294,11 +260,9 @@ function Thought(props: { text: string }) {
       class="rounded-(--radius-sm) active:opacity-80"
       testID="thinking"
     >
-      <StepRow icon="sparkles">
-        <Text class={`text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground ${open() ? '' : 'line-clamp-3'}`}>
-          {props.text}
-        </Text>
-      </StepRow>
+      <If when={open()} else={<Text class={`line-clamp-3 ${ANSWER} text-muted-foreground`}>{props.text.replace(/\s+/g, ' ')}</Text>}>
+        <TextView markdown={props.text} options={{ streaming: props.running }} class={`${ANSWER} text-muted-foreground`} classes={MD} />
+      </If>
     </Press>
   );
 }
@@ -314,47 +278,18 @@ export function statsOf(u: NonNullable<Message['usage']>) {
   return parts.join(' · ');
 }
 
-/** Tools called one after another, each on its own row in the order they ran: its name, what it was about, and a
- * failed one in the error tone. */
-function Tools(props: { calls: NonNullable<Message['tools']> }) {
+/** What a reply did along the way, in order: each thought, its tool calls (a row each, or grouped, as Settings says),
+ * and what it said between them, all in the answer's type. */
+function StepList(props: { m: Message; steps: Step[]; running: boolean }) {
   return (
-    <View class="gap-(--space-2)" testID="tool-calls">
-      {props.calls.map((c) => (
-        <StepRow icon={c.ok === false ? 'x' : 'wrench'} tone={c.ok === false ? 'destructive' : 'muted-foreground'} testID="tool-call">
-          <View class="flex-row items-center gap-(--space-2)">
-            <Text
-              class={`text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${c.ok === false ? 'text-destructive' : 'text-muted-foreground'}`}
-            >
-              {toolName(c.name)}
-            </Text>
-            <If when={aboutOf(c.input)}>
-              <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{aboutOf(c.input)}</Text>
-            </If>
-          </View>
-        </StepRow>
-      ))}
-    </View>
-  );
-}
-
-/** What a reply did along the way, in order: each thought, each tool call, and what it said between them. */
-function StepList(props: { steps: Step[]; running: boolean }) {
-  return (
-    <View class="gap-(--space-2)" testID="reply-steps">
+    <View class="gap-(--space-3)" testID="reply-steps">
       {props.steps.map((step) =>
         step.kind === 'tools' ? (
-          <Tools calls={step.calls} />
+          <Calls calls={step.calls} m={props.m} grouped={replySteps() === 'groups'} />
         ) : step.kind === 'thinking' ? (
-          <Thought text={step.text} />
+          <Thought text={step.text} running={props.running} />
         ) : (
-          <StepRow>
-            <TextView
-              markdown={step.text}
-              options={{ streaming: props.running }}
-              class="text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground"
-              classes={MD_STEP}
-            />
-          </StepRow>
+          <TextView markdown={step.text} options={{ streaming: props.running }} class={`${ANSWER} text-foreground`} classes={MD} />
         ),
       )}
     </View>
@@ -367,10 +302,10 @@ function nowDoing(steps: Step[]): string {
   if (!last) return tr('chat.answering');
   if (last.kind === 'thinking') return tr('chat.thought');
   const c = last.calls[last.calls.length - 1]!;
-  return [toolName(c.name), aboutOf(c.input)].filter(Boolean).join(' · ');
+  return [toolName(c.name), aboutOf(c)].filter(Boolean).join(' · ');
 }
 
-/** How long a reply took and how many tools it called, for the line its work folds into. */
+/** How long a reply took and how many tools it called, for the line over its work. */
 function workSummary(m: Message, steps: Step[]): string {
   const calls = steps.reduce((n, s) => n + (s.kind === 'tools' ? s.calls.length : 0), 0);
   return [calls ? tr('chat.work_tools', { n: calls }) : '', m.usage?.ms ? tr('chat.took', { n: (m.usage.ms / 1000).toFixed(1) }) : '']
@@ -378,100 +313,66 @@ function workSummary(m: Message, steps: Step[]): string {
     .join(' · ');
 }
 
-/** The work of a reply in a card of its own: open while the reply runs, folded to its header once it is done. */
-function WorkCard(props: { m: Message; steps: Step[] }) {
-  const open = signal(false);
-  const running = () => props.m.status === 'running';
-  return (
-    <View class="rounded-(--radius-lg) bg-surface-container" testID="reply-work">
-      <Press
-        onPress={() => open.set(!open())}
-        accessibilityLabel={running() || open() ? tr('chat.work_less') : tr('chat.work_more')}
-        class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) px-(--space-4) py-(--space-3) hover:bg-surface-container-high"
-        testID="reply-work-toggle"
-      >
-        <View class="w-(--space-5) items-center justify-center">
-          {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
-        </View>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-foreground">
-          {running() ? tr('chat.work_running') : tr('chat.work_done')}
-        </Text>
-        <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">
-          {running() ? nowDoing(props.steps) : workSummary(props.m, props.steps)}
-        </Text>
-        <Icon name={running() || open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
-      </Press>
-      <If when={running() || open()}>
-        <View class="px-(--space-4) pb-(--space-4)">
-          <StepList steps={props.steps} running={running()} />
-        </View>
-      </If>
-    </View>
-  );
-}
-
-/** The work of a reply folded into one line above the answer: the step it is on while it runs, what it took once it
- * is done; pressed, the thoughts and tool calls in order. */
-function WorkLine(props: { m: Message; steps: Step[] }) {
-  const open = signal(false);
+/** The work of a reply above its answer: a line that says the step it is on (or, once done, what it took), then the
+ * thoughts and calls in order; the line folds them away. */
+function Work(props: { m: Message; steps: Step[] }) {
+  const folded = signal(false);
   const running = () => props.m.status === 'running';
   return (
     <View class="gap-(--space-2)" testID="reply-work">
       <Press
-        onPress={() => open.set(!open())}
-        accessibilityLabel={open() ? tr('chat.work_less') : tr('chat.work_more')}
-        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-2) pr-(--space-3) hover:bg-accent"
+        onPress={() => folded.set(!folded())}
+        accessibilityLabel={folded() ? tr('chat.work_more') : tr('chat.work_less')}
+        class="flex-row items-center gap-(--space-2) self-start rounded-(--radius-sm) py-(--space-1) pr-(--space-3) hover:bg-surface-container"
         testID="reply-work-toggle"
       >
         <View class="w-(--space-5) items-center justify-center">
           {running() ? <Dot tone="primary" /> : <Icon name="circle-check" size={14} tone="muted-foreground" />}
         </View>
-        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">
+        <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) tracking-(--type-label-medium-tracking) font-medium text-muted-foreground">
           {running() ? nowDoing(props.steps) : [tr('chat.work_done'), workSummary(props.m, props.steps)].filter(Boolean).join(' · ')}
         </Text>
-        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+        <Icon name={folded() ? 'chevron-right' : 'chevron-down'} size={16} tone="muted-foreground" />
       </Press>
-      <If when={open()}>
-        <View class="rounded-(--radius) bg-surface-container px-(--space-4) py-(--space-3)">
-          <StepList steps={props.steps.filter((s) => s.kind !== 'text')} running={running()} />
-        </View>
+      <If when={!folded()}>
+        <StepList m={props.m} steps={props.steps} running={running()} />
       </If>
     </View>
   );
 }
 
-/** A reply cut into its work and its answer, as `how` folds it: the card keeps what was said along the way and leaves
- * out only the answer at the end (none while it runs); the line leaves out everything it said. */
-function partsOf(m: Message, how: ReplySteps) {
+/** A reply cut into its work and its answer: the work keeps what was said along the way and leaves out only the
+ * answer at the end (none while it runs). */
+function partsOf(m: Message) {
   const steps = stepsOf(m.text, m.tools ?? [], m.thinking);
   const texts = steps.filter((s) => s.kind === 'text');
   if (!steps.some((s) => s.kind !== 'text')) return { work: [] as Step[], answer: texts };
-  if (how === 'line') return { work: steps.filter((s) => s.kind !== 'text'), answer: texts };
   const last = steps[steps.length - 1];
   const answer: Step[] = m.status !== 'running' && last?.kind === 'text' ? [last] : [];
-  return { work: steps.filter((s) => !answer.includes(s)), answer };
+  // the call a running reply is on shows that it runs
+  const work = steps.filter((s) => !answer.includes(s));
+  const lastWork = work[work.length - 1];
+  if (m.status === 'running' && lastWork?.kind === 'tools') {
+    const calls = lastWork.calls;
+    calls[calls.length - 1] = { ...calls[calls.length - 1]!, running: true };
+  }
+  return { work, answer };
 }
 
-/** A reply on the page's ground at the panel's full width, its work folded the way Settings says. */
+/** A reply on the page's ground at the panel's full width: its work, then the answer. */
 function Reply(props: { m: Message }) {
   const m = props.m;
   return (
     <View class="gap-(--space-4)">
-      {partsOf(m, replySteps()).work.length ? (
-        replySteps() === 'card' ? (
-          <WorkCard m={m} steps={partsOf(m, 'card').work} />
-        ) : (
-          <WorkLine m={m} steps={partsOf(m, 'line').work} />
-        )
-      ) : null}
+      {partsOf(m).work.length ? <Work m={m} steps={partsOf(m).work} /> : null}
       <If when={m.status === 'running' && !m.text && !m.tools?.length && !m.thinking?.length}>
-        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('chat.thinking')}</Text>
+        <Text class={`${ANSWER} text-muted-foreground`}>{tr('chat.thinking')}</Text>
       </If>
-      {partsOf(m, replySteps()).answer.map((step, k, all) => (
+      {partsOf(m).answer.map((step, k, all) => (
         <TextView
           markdown={step.kind === 'text' ? step.text : ''}
           options={{ streaming: m.status === 'running' && k === all.length - 1 }}
-          class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground"
+          class={`${ANSWER} text-foreground`}
           classes={MD}
         />
       ))}
@@ -490,16 +391,27 @@ function Asked(props: { a: NonNullable<Message['asks']>[number]; running: boolea
     await op('answer_agent', { chat: c.id, ask: a.id, allow }).catch((e: Error) => w.run(() => tell(e.message)));
   };
   const open = a.allow === undefined && props.running;
+  // set like a tool call's row (features/calls.tsx): the tool's icon and name, then what it asks; while it waits, on a
+  // tonal card with the two answers
   return (
-    <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container p-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
-      <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-on-secondary-container">
-        {open ? tr('chat.ask') : a.allow ? tr('chat.allowed') : tr('chat.denied')}
-      </Text>
-      <Text class="font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground" testID="ask-title">
+    <View class={`gap-(--space-2) rounded-(--radius) ${open ? 'bg-secondary-container px-(--space-2) py-(--space-3)' : ''}`} testID={`ask-${a.id}`}>
+      <View class={`flex-row items-center gap-(--space-3) ${open ? 'px-(--space-2)' : ''}`}>
+        <View class="w-(--space-5) items-center justify-center">
+          <Icon name={iconOf(a.tool)} size={16} tone={open ? 'on-secondary-container' : 'muted-foreground'} />
+        </View>
+        <Text class={`${ANSWER} shrink-0 font-medium ${open ? 'text-on-secondary-container' : 'text-foreground'}`}>{toolName(a.tool)}</Text>
+        <Text class={`${ANSWER} min-w-0 flex-1 truncate ${open ? 'text-on-secondary-container' : a.allow ? 'text-muted-foreground' : 'text-destructive'}`}>
+          {open ? tr('chat.ask') : a.allow ? tr('chat.allowed') : tr('chat.denied')}
+        </Text>
+      </View>
+      <Text
+        class={`${open ? 'ml-(--space-9)' : 'ml-(--space-8)'} font-mono text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground`}
+        testID="ask-title"
+      >
         {a.title ?? a.tool}
       </Text>
       <If when={open}>
-        <View class="flex-row gap-(--space-2)">
+        <View class="ml-(--space-9) flex-row gap-(--space-2)">
           <Button label={tr('chat.allow')} icon="check" size="sm" onPress={() => void answer(true)} testID="ask-allow" />
           <Button label={tr('chat.deny')} icon="x" variant="text" size="sm" onPress={() => void answer(false)} testID="ask-deny" />
         </View>
@@ -714,7 +626,7 @@ function mentionOptions(query: string): Option[] {
         detail: tr('chat.scene_detail', { span: `${sc.start.toFixed(1)}–${sc.end.toFixed(1)} s` }),
         group: tr('chat.g.now'),
         icon: 'film',
-        search: '场景 scene',
+        search: '合成 composition',
         ref: { kind: 'scene', id: sc.id, label: sc.id },
       });
     for (const track of tl.tracks)
@@ -758,7 +670,7 @@ function mentionOptions(query: string): Option[] {
   for (const n of (tl?.notes ?? []).filter((x) => x.status === 'open' && listedAsNote(x)))
     out.push({
       key: 'note:' + n.id,
-      label: whereOf(n.scene, n.layer),
+      label: whereOf(n.scene, n.layers?.length ? n.layers.join(' ') : (n.layer ?? n.track)),
       detail: n.text,
       file: { name: tl?.composition ?? '', icon: 'clapperboard', time: span(n.t, n.to) },
       search: `${tl?.composition ?? ''}@${+n.t.toFixed(2)}s ${n.layer ?? ''} 批注`,
@@ -1125,13 +1037,6 @@ function Composer() {
     const before = ed.textBetween(Math.max(0, end - 1), end);
     ed.insertContent((before && !/\s/.test(before) ? ' ' : '') + sign);
   };
-  // a library row or mark dragged here and let go becomes a reference, the same one @ makes
-  const drop = () => {
-    const r = dragging();
-    if (!r) return;
-    mention(r);
-    dragging.set(null);
-  };
   // files pasted or dropped here come into the project, and each goes along as a reference to what it became
   const bring = async (got: Promise<Imported[]>) => {
     const w = here();
@@ -1140,7 +1045,10 @@ function Composer() {
       if (all.length) asking.set(null);
       for (const x of all) {
         if (x.kind === 'skill') skill.set(x.name);
-        else mention(refOfImport(x));
+        else {
+          const ref = refOfImport(x);
+          if (ref) mention(ref);
+        }
       }
     });
   };
@@ -1150,7 +1058,6 @@ function Composer() {
   return (
     <View
       class="gap-(--space-3) p-(--space-4)"
-      onMouseUp={drop}
       onFileDragEnter={() => over.set(true)}
       onFileDragLeave={() => over.set(false)}
       onFileDrop={(e) => {
@@ -1159,10 +1066,8 @@ function Composer() {
       }}
       testID="composer-area"
     >
-      <If when={dragging() || over()}>
-        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">
-          {over() ? tr('chat.drop_import') : tr('chat.drop_ref', { name: dragging()?.label ?? dragging()?.id ?? '' })}
-        </Text>
+      <If when={over()}>
+        <Text class="text-(length:--type-label-medium) leading-(--type-label-medium-line) text-on-primary-container">{tr('chat.drop_import')}</Text>
       </If>
       {/* a starter that needs the person's own files: a place to let them go, or to pick them; each comes into the
           project's media and goes along as a chip, as a drop anywhere on the composer does */}
@@ -1246,7 +1151,7 @@ function Composer() {
       {/* one rounded box is the field: the open tab and the skill, the words with their chips, then @, /, the model and send */}
       <View
         ref={spot('composer-box')}
-        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${dragging() || over() ? 'bg-primary-container' : 'bg-muted'}`}
+        class={`gap-(--space-1) rounded-(--radius-lg) p-(--space-2) ${over() ? 'bg-primary-container' : 'bg-muted'}`}
         onLayout={bind((e) => boxWidth.set(e.bounds.size.width))}
         testID="composer-box"
       >
@@ -1395,10 +1300,26 @@ function Previews(props: { drafts: Draft[] }) {
 
 /** How near the end (pt) still counts as at the end: a reply that grows while you are there keeps it in sight. */
 const AT_END = 48;
+/** How tall the fade is where the list comes out from under the header (Tobs' message panel). */
+const FADE = space('space-6');
+/** How tall the fade is up from the pane's bottom edge, under the floating composer's lower part. */
+const BOTTOM_FADE = space('space-10');
+
+/** The mask of a list `h` tall, as Tobs' message panel's: a layer between the list and the composer floating over it,
+ * fading the list out up from the pane's bottom edge (so the words still show past the composer's top and sides as
+ * they scroll under it) and in under the header at the top. */
+const fade = (h: number) =>
+  `linear-gradient(to bottom, transparent 0px, black ${Math.min(FADE, h / 5)}px, black ${Math.max(0, h - BOTTOM_FADE)}px, transparent ${h}px)`;
+
+/** What the list and the composer floating over its end share: how far up from the pane's bottom the composer reaches,
+ * and whether you have scrolled away from the end (回到底部 shows, and takes you back with `toEnd`). */
+type Pane = { overlay: Signal<number>; away: Signal<boolean>; toEnd: () => void };
 
 /** The conversation, kept at its end while you are there: a reply streaming in scrolls along with it. Scroll up to
- * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again). */
-function Messages() {
+ * read back and it stays where you put it, with 回到底部 just above the composer to go back down (and follow again).
+ * The list runs on under the composer, which floats over its end as Tobs' does: its last message stops above the
+ * composer, and scrolled up the words pass behind it, fading out only toward the pane's bottom edge. */
+function Messages(props: { pane: Pane }) {
   let box: ScrollRef | undefined;
   const y = signal(0);
   const view = signal(0);
@@ -1409,61 +1330,81 @@ function Messages() {
     follow.set(true);
     box?.scrollTo({ y: end(), animated: false });
   };
+  props.pane.toEnd = toEnd;
+  effect(() => props.pane.away.set(!follow() && end() - y() >= AT_END));
+  cleanup(() => props.pane.away.set(false));
   // another conversation opens at its end
   effect(() => {
     if (chat()?.id) untracked(() => follow.set(true));
   });
-  // while following, every change of size (a new message, a reply growing) goes to the end
+  // while following, every change of size (a new message, a reply growing, the composer growing) goes to the end
   effect(() => {
     const to = end();
     if (untracked(follow) && view()) box?.scrollTo({ y: to, animated: false });
   });
   return (
-    <View class="flex-1">
-      <Scroll
-        class="flex-1"
-        testID="messages"
-        ref={(r) => (box = r)}
-        scrollEventThrottle={50}
-        onScroll={bind((e) => {
-          y.set(e.offset.y);
-          follow.set(end() - e.offset.y < AT_END);
-        })}
-        onLayout={bind((e) => view.set(e.bounds.size.height))}
+    <Scroll
+      class="flex-1"
+      style={{ maskImage: fade(view()) }}
+      testID="messages"
+      ref={(r) => (box = r)}
+      scrollEventThrottle={50}
+      onScroll={bind((e) => {
+        y.set(e.offset.y);
+        follow.set(end() - e.offset.y < AT_END);
+      })}
+      onLayout={bind((e) => view.set(e.bounds.size.height))}
+    >
+      <View
+        class="gap-(--space-5) px-(--space-5) pt-(--space-5)"
+        style={{ paddingBottom: FADE + props.pane.overlay() }}
+        onLayout={bind((e) => content.set(e.bounds.size.height))}
       >
-        <View class="gap-(--space-5) p-(--space-5)" onLayout={bind((e) => content.set(e.bounds.size.height))}>
-          {(chat()?.messages ?? []).map((m) => (
-            <Bubble m={m} />
-          ))}
-        </View>
-      </Scroll>
-      <If when={!follow() && end() - y() >= AT_END}>
-        {/* a row of its own between the list and the composer, on the right, a gap apart from the composer */}
-        <View class="flex-row justify-end px-(--space-5) pt-(--space-2) pb-(--space-2)">
-          <Button label={tr('chat.to_end')} icon="chevron-down" variant="tonal" size="sm" onPress={toEnd} testID="to-end" />
-        </View>
-      </If>
-    </View>
+        {(chat()?.messages ?? []).map((m) => (
+          <Bubble m={m} />
+        ))}
+      </View>
+    </Scroll>
   );
 }
 
 export function ChatPane() {
+  const pane: Pane = { overlay: signal(0), away: signal(false), toEnd: () => {} };
+  const emptyHeight = signal(0);
   return (
     <View class="flex-1">
       <Header />
       <If when={!sessionsOpen()} else={<Sessions />}>
-        <If
-          when={chat()?.messages.length}
-          else={
-            <Scroll class="flex-1" contentClass="gap-(--space-5) px-(--space-5) pb-(--space-5)" testID="chat-empty">
-              <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
-              <Starters />
-            </Scroll>
-          }
-        >
-          <Messages />
-        </If>
-        <Composer />
+        <View class="flex-1">
+          <If
+            when={chat()?.messages.length}
+            else={
+              <Scroll
+                class="flex-1"
+                style={{ maskImage: fade(emptyHeight()) }}
+                contentClass="gap-(--space-5) px-(--space-5)"
+                contentStyle={{ paddingBottom: FADE + pane.overlay() }}
+                onLayout={bind((e) => emptyHeight.set(e.bounds.size.height))}
+                testID="chat-empty"
+              >
+                <Empty icon="message-square" title={tr('chat.empty')} body={tr('chat.empty_body')} />
+                <Starters />
+              </Scroll>
+            }
+          >
+            <Messages pane={pane} />
+          </If>
+          {/* the composer floats over the list's end; 回到底部 floats just above it on the right, a round tonal icon
+              button (M3 Expressive) over the list, as Tobs' jump button does */}
+          <If when={pane.away()}>
+            <View class="absolute right-(--space-5)" style={{ bottom: pane.overlay() + space('space-3') }}>
+              <IconButton icon="chevron-down" label={tr('chat.to_end')} variant="tonal" onPress={() => pane.toEnd()} testID="to-end" />
+            </View>
+          </If>
+          <View class="absolute inset-x-0 bottom-0" onLayout={bind((e) => pane.overlay.set(e.bounds.size.height))}>
+            <Composer />
+          </View>
+        </View>
       </If>
     </View>
   );

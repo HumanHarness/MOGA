@@ -8,8 +8,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { registry } from '../ops/registry.ts';
 import { REPO, tmpProject } from './helpers.ts';
+import { REPLACED, STUDIO_ONLY } from '../agent/toolset.ts';
 
-test('MCP exposes every operation with its schema', async () => {
+test('MCP lists one tool per job: every operation but the Studio-only ones and those another covers, with its schema and what it does to the world', async () => {
   const client = new Client({ name: 'moga-test', version: '0' });
   await client.connect(
     new StdioClientTransport({
@@ -20,7 +21,24 @@ test('MCP exposes every operation with its schema', async () => {
   );
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ['use_project', ...registry.operations.map((o) => o.name)].sort());
+    assert.deepEqual(
+      tools.map((t) => t.name).sort(),
+      ['use_project', ...registry.operations.filter((o) => !STUDIO_ONLY.has(o.name) && !(o.name in REPLACED)).map((o) => o.name)].sort(),
+    );
+    const hints = (name: string) => tools.find((t) => t.name === name)!.annotations;
+    assert.deepEqual(hints('get_composition'), { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    // writes outside the history (a job, a file in out/) is not read-only either
+    assert.equal(hints('cancel')!.readOnlyHint, false);
+    assert.equal(hints('export_item')!.readOnlyHint, false);
+    assert.deepEqual(hints('remove'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
+    assert.equal(hints('set_props')!.idempotentHint, true);
+    assert.equal(hints('hub_import')!.openWorldHint, true);
+    assert.equal(hints('search')!.readOnlyHint, true);
+    // one that another covers still runs when named
+    assert.equal((await client.callTool({ name: 'list_compositions', arguments: {} })).isError, undefined);
+    // the person's own operations are not reachable by name either
+    const studio = await client.callTool({ name: 'review_change', arguments: {} });
+    assert.equal(studio.isError, true);
     const lint = await client.callTool({ name: 'lint', arguments: { composition: 'teaser', render: false } });
     assert.equal(JSON.parse((lint.content as { text: string }[])[0].text).errors, 0);
     const bad = await client.callTool({ name: 'get_asset', arguments: { name: 'missing' } });

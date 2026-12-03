@@ -1,0 +1,215 @@
+// Media by id (DP1): a file brought into the project gets a short id that documents name it by ("media:coffee"), as an
+// After Effects project names its footage: the file can be renamed or filed elsewhere and every reference still holds.
+// library/media.json { "<id>": { path, bytes, hash } }: path is relative to the project (media/…) or absolute for a
+// video linked where it is. The stage, renders and bundles see the file's current path (resolveMedia); a document
+// read with an old path (/media/x.webp) gets the file's id (mediaIds), written by its next edit. A file moved outside
+// MOGA is found again by its size and hash under media/ (a linked video that moved is relinked: relink_reference).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { relPath } from './rel.ts';
+
+export type MediaEntry = { path: string; bytes: number; hash: string };
+type Table = Record<string, MediaEntry>;
+
+/** "media:<id>": a file by its id. */
+export const MEDIA_REF = /^media:([\p{L}\p{N}_-]{1,48})$/u;
+/** An id alone (not a path). */
+export const MEDIA_ID = /^[\p{L}\p{N}_-]{1,48}$/u;
+const tableFile = (dir: string) => path.join(dir, 'library', 'media.json');
+// read once per change of the file: a stage doc is resolved on every frame request
+const cache = new Map<string, { mtime: number; table: Table }>();
+
+export function mediaTable(dir: string): Table {
+  const f = tableFile(dir);
+  const st = fs.statSync(f, { throwIfNoEntry: false });
+  if (!st) return {};
+  const hit = cache.get(f);
+  if (hit && hit.mtime === st.mtimeMs) return hit.table;
+  const table = JSON.parse(fs.readFileSync(f, 'utf8')) as Table;
+  cache.set(f, { mtime: st.mtimeMs, table });
+  return table;
+}
+function save(dir: string, t: Table) {
+  const f = tableFile(dir);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify(Object.fromEntries(Object.entries(t).sort(([a], [b]) => a.localeCompare(b))), null, 2) + '\n');
+  cache.delete(f);
+}
+
+/** A file's fingerprint without reading all of a long video: its size and the first and last megabyte. */
+export function fingerprint(f: string): { bytes: number; hash: string } {
+  const bytes = fs.statSync(f).size;
+  const h = crypto.createHash('sha256');
+  const fd = fs.openSync(f, 'r');
+  try {
+    const n = Math.min(bytes, 1 << 20);
+    const buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, 0);
+    h.update(buf);
+    if (bytes > n) {
+      const m = Math.min(bytes - n, 1 << 20);
+      const tail = Buffer.alloc(m);
+      fs.readSync(fd, tail, 0, m, bytes - m);
+      h.update(tail);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return { bytes, hash: h.digest('hex').slice(0, 16) };
+}
+
+const abs = (dir: string, p: string) => (path.isAbsolute(p) ? p : path.join(dir, p));
+/** How a project names a file: media/… inside it, the absolute path outside. */
+function rel(dir: string, f: string): string {
+  // "/media/x" is how the stage asks for a project file (unless this computer has such a file, a disk mounted at
+  // /media); any other absolute path is a file on this computer
+  const disk = path.isAbsolute(f) && (!f.startsWith('/media/') || fs.existsSync(f));
+  const full = disk ? path.resolve(f) : path.resolve(dir, f.replace(/^\//, ''));
+  const r = relPath(dir, full);
+  return r.startsWith('..') || path.isAbsolute(r) ? full : r;
+}
+/** A readable id from a file name: its stem, lower case, spaces as -, kept short; -2, -3… when taken. */
+function newId(t: Table, f: string): string {
+  const stem =
+    path
+      .basename(f)
+      .replace(/\.[^.]+$/, '')
+      .normalize('NFC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40) || 'file';
+  if (!t[stem]) return stem;
+  for (let k = 2; ; k++) if (!t[`${stem}-${k}`]) return `${stem}-${k}`;
+}
+
+/** The id of the file at p (media/x.webp, /media/x.webp or an absolute path), given one if it has none; undefined
+ * when there is no such file. */
+export function idOf(dir: string, p: string): string | undefined {
+  const r = rel(dir, p);
+  const t = { ...mediaTable(dir) };
+  const had = Object.entries(t).find(([, e]) => e.path === r);
+  if (had) return had[0];
+  const f = abs(dir, r);
+  if (!fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return undefined;
+  const id = newId(t, r);
+  t[id] = { path: r, ...fingerprint(f) };
+  save(dir, t);
+  return id;
+}
+
+/** Where the file of an id is now: its recorded path, or (moved outside MOGA) the file under media/ or beside its old
+ * place with the same size and hash, recorded from then on. Undefined for an id the project does not have. */
+export function pathOf(dir: string, id: string): string | undefined {
+  const t = mediaTable(dir);
+  const e = t[id];
+  if (!e) return undefined;
+  if (fs.existsSync(abs(dir, e.path))) return e.path;
+  // a linked video that moved is listed (missing_references) and pointed at again (relink_reference), not looked for
+  if (path.isAbsolute(e.path)) return e.path;
+  const found = find(dir, e);
+  if (!found) return e.path;
+  save(dir, { ...t, [id]: { ...e, path: found } });
+  return found;
+}
+function find(dir: string, e: MediaEntry): string | undefined {
+  const roots = [path.join(dir, 'media'), path.dirname(abs(dir, e.path))];
+  let seen = 0;
+  const walk = (d: string, depth: number): string | undefined => {
+    let list: fs.Dirent[];
+    try {
+      list = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return undefined;
+    }
+    for (const x of list) {
+      if (x.name.startsWith('.') || ++seen > 20_000) continue;
+      const f = path.join(d, x.name);
+      if (x.isDirectory()) {
+        if (depth < 4) {
+          const r = walk(f, depth + 1);
+          if (r) return r;
+        }
+      } else if (fs.statSync(f).size === e.bytes && fingerprint(f).hash === e.hash) return rel(dir, f);
+    }
+    return undefined;
+  };
+  for (const r of roots) {
+    const hit = walk(r, 0);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** Where a file named either way is: "media:<id>" (or a bare id) as its current path, a path as it is (without the
+ * leading / the stage asks with). */
+export function filePath(dir: string, x: string): string {
+  const m = MEDIA_REF.exec(x) ?? (MEDIA_ID.test(x) ? [x, x] : null);
+  const at = m ? pathOf(dir, m[1]) : undefined;
+  return at ?? x.replace(/^\/(?=media\/)/, '');
+}
+
+/** Records that the file of an id now lives at `to` (after MOGA moved or renamed it). */
+export function moved(dir: string, id: string, to: string) {
+  const t = mediaTable(dir);
+  if (!t[id]) throw new Error(`no media "${id}"`);
+  save(dir, { ...t, [id]: { ...t[id], path: rel(dir, to) } });
+}
+
+/** Drops an id (one given to a file that turned out to be another id's). */
+export function forget(dir: string, id: string) {
+  const { [id]: _gone, ...t } = mediaTable(dir);
+  save(dir, t);
+}
+
+/** A value with every "media:<id>" string as the file's current path: /media/… (as the stage asks the server), or
+ * the absolute path of a linked video. An id the project does not have is left as it is (lint names it). */
+export function resolveMedia<T>(dir: string, v: T): T {
+  if (!Object.keys(mediaTable(dir)).length) return v;
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') {
+      const m = MEDIA_REF.exec(x);
+      if (!m) return x;
+      const p = pathOf(dir, m[1]);
+      return p === undefined ? x : path.isAbsolute(p) ? p : '/' + p;
+    }
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    return x;
+  };
+  return walk(v) as T;
+}
+
+/** A document read from disk with each path to a file the project has (/media/x.webp, media/x.webp, a linked video's
+ * absolute path) as "media:<id>". Only a whole string that is such a path: code layers' pages keep theirs. */
+export function mediaIds<T>(dir: string, v: T, linked: string[] = []): T {
+  let changed = false;
+  const walk = (x: unknown, key = ''): unknown => {
+    if (typeof x === 'string') {
+      if (key === 'html') return x;
+      const inside = /^\/?media\/[^\0]+$/.test(x) && !x.includes('..');
+      const outside = path.isAbsolute(x) && linked.includes(path.resolve(x));
+      if (!inside && !outside) return x;
+      const id = idOf(dir, x);
+      if (!id) return x;
+      changed = true;
+      return `media:${id}`;
+    }
+    if (Array.isArray(x)) return x.map((y) => walk(y));
+    if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y, k)]));
+    return x;
+  };
+  const out = walk(v) as T;
+  return changed ? out : v;
+}
+
+/** The ids a value names ("media:<id>" strings). */
+export function idsIn(v: unknown, out = new Set<string>()): Set<string> {
+  if (typeof v === 'string') {
+    const m = MEDIA_REF.exec(v);
+    if (m) out.add(m[1]);
+  } else if (Array.isArray(v)) v.forEach((x) => idsIn(x, out));
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => idsIn(x, out));
+  return out;
+}

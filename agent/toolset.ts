@@ -9,18 +9,7 @@
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = [
-  'get_composition',
-  'layers_at',
-  'trail',
-  'set_props',
-  'set_motion',
-  'patch_composition',
-  'still',
-  'list_assets',
-  'list_motion',
-  'list_tokens',
-];
+export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search', 'describe'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -33,18 +22,38 @@ export const APP_ONLY = new Set(
     'set_note_status review_note rate_example list_dimensions set_dimension remove_dimension list_phrases set_phrase'
   ).split(' '),
 );
-/** Operations another one already covers for an agent: browse lists every kind, lookup opens any ref, remove deletes
- * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
- * names one, but load_tools does not list them. */
+/** What only the person does, in the Studio or on the command line: their beta pass, analytics, prices and model keys,
+ * the Studio's own conversations with its agents, and their verdicts on what an agent did. No agent gets these, not
+ * even one connected from outside over MCP: an agent does not judge its own work or sign the person in. */
+export const STUDIO_ONLY = new Set(
+  (
+    'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics track ' +
+    'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage ' +
+    'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
+    'review_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
+    // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
+    // translations: another language is its own composition, laid out for it
+    'list_strings put_strings ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean'
+  ).split(' '),
+);
+/** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
+ * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
+ * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
-  list_compositions: 'browse',
-  list_references: 'browse',
-  list_media: 'browse',
-  list_codebases: 'browse',
-  list_sites: 'browse',
-  list_templates: 'browse',
-  list_examples: 'browse',
-  list_styles: 'taste',
+  still: 'look',
+  preview: 'look',
+  sheet: 'look',
+  reference_frame: 'look',
+  ...Object.fromEntries(
+    (
+      'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
+      'list_dimensions list_phrases list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
+      'list_plugins list_skills list_projects list_features hub_search hub_outdated'
+    )
+      .split(' ')
+      .map((n) => [n, 'search']),
+  ),
   get_asset: 'lookup',
   get_template: 'lookup',
   get_example: 'lookup',
@@ -63,12 +72,71 @@ const FILE = new Set(['read', 'write', 'edit', 'ls', 'find', 'grep', 'bash']);
 const CODE = /<(mention|looking-at) kind="(code|code-folder|codebase)"|lint\/[\w-]+\.ts|check_lint_rule|kind="code"/;
 export const LOAD = 'load_tools';
 
-/** One line on what an operation does: its first sentence, cut short. */
-export function gist(description = ''): string {
-  const s = description.replace(/\s+/g, ' ').trim();
-  const end = s.search(/[.;](\s|$)/);
-  const first = end > 0 ? s.slice(0, end) : s;
-  return first.length > 44 ? first.slice(0, 41).replace(/\s+\S*$/, '') + '…' : first;
+/** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
+ * says what it is about (an operation in none is listed under Other). */
+export const AREAS: [string, string[]][] = [
+  [
+    'Make and change',
+    [
+      'new_composition',
+      'put_composition',
+      'put_asset',
+      'set_format',
+      'nest_composition',
+      'add_code',
+      'add_sound',
+      'move_element',
+      'set_keyframe',
+      'stagger_layers',
+      'use_template',
+    ],
+  ],
+  ['Components', ['new_component', 'put_component', 'preview_component']],
+  ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
+  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'timeline', 'compare']],
+  ['Versions', ['history', 'diff', 'changes', 'show', 'snapshot', 'restore', 'undo', 'redo']],
+  [
+    'Files, references, library',
+    [
+      'import_file',
+      'link_reference',
+      'relink_reference',
+      'move_media',
+      'rename',
+      'add_site',
+      'link_codebase',
+      'lookup',
+      'remove',
+      'make_folder',
+      'move_to_folder',
+      'rename_folder',
+      'import_item',
+      'export_item',
+      'update_original',
+      'clean',
+      'show_in_studio',
+    ],
+  ],
+  ['Output and languages', ['render', 'pin', 'list_strings', 'put_strings']],
+  ['Files on disk', ['write', 'edit', 'ls', 'find', 'grep', 'bash']],
+  ['Packages and MOGA Hub', ['pack_component', 'pack_folder', 'folder_bundle', 'import_package', 'read_picture']],
+];
+
+/** The names, by area; hub_ operations go with the packages. */
+function catalog(names: string[]): string {
+  const left = new Set(names);
+  const lines = AREAS.map(([area, ns]) => {
+    const here = ns.filter((n) => left.delete(n));
+    if (area.includes('Hub'))
+      for (const n of left)
+        if (n.startsWith('hub_')) {
+          here.push(n);
+          left.delete(n);
+        }
+    return here.length ? `${area}: ${here.join(', ')}` : '';
+  }).filter(Boolean);
+  if (left.size) lines.push(`Other: ${[...left].join(', ')}`);
+  return lines.join('; ');
 }
 
 export const RUN = 'run';
@@ -91,12 +159,24 @@ export function lean(v: unknown, key = ''): unknown {
       out[k] = Object.fromEntries(Object.entries(x as Record<string, unknown>).map(([p, y]) => [p, lean(y, p)]));
     else out[k] = lean(x);
   }
-  // a batch (layers: [{ …same fields }]) names the fields the single form already describes instead of repeating them
+  // a batch (elements: [{ …same fields }]) names the fields the single form already describes instead of repeating them
   const props = out.properties as Record<string, Record<string, any>> | undefined;
-  const each = props?.layers?.items?.properties as Record<string, unknown> | undefined;
+  const each = props?.elements?.items?.properties as Record<string, unknown> | undefined;
   if (props && each)
     for (const [f, y] of Object.entries(each))
       if (f in props && JSON.stringify(props[f]) === JSON.stringify(y) && JSON.stringify(y).length > 40) each[f] = { description: `as ${f} above` };
+  // fields alike (from and to as t) say so instead of repeating the first one's description
+  if (props) {
+    const first = new Map<string, string>();
+    for (const [f, y] of Object.entries(props)) {
+      const d = y?.description;
+      if (typeof d !== 'string' || d.length < 40) continue;
+      const same = JSON.stringify({ ...y, description: '' });
+      const had = first.get(d + same);
+      if (had) props[f] = { ...y, description: `as ${had}` };
+      else first.set(d + same, f);
+    }
+  }
   return out;
 }
 
@@ -123,15 +203,13 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     const code = CODE.test(prompt);
     for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
-    for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+    for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
   // written from the full list, so the text is the same whatever was sent
   const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
   const loader = {
     name: LOAD,
-    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others: ${rest
-      .map((n) => `${n} (${gist(byName.get(n)!.description)})`)
-      .join('; ')}.`,
+    description: `Read the input schemas of more of MOGA's operations, then call them with ${RUN}. The others, by area: ${catalog(rest)}.`,
     parameters: {
       type: 'object',
       required: ['names'],
@@ -140,7 +218,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   };
   const runner = {
     name: RUN,
-    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. browse { kind }, remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When you know its input (e.g. remove { kind, id }, undo {}) call it directly; otherwise read its schema with ${LOAD} first (a wrong input answers with the schema).`,
     parameters: {
       type: 'object',
       required: ['name', 'input'],

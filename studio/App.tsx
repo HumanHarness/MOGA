@@ -19,8 +19,10 @@ import { IconButton } from './ui/button';
 import { SPRING } from './ui/motion';
 import mark from './art/moga-mark.svg';
 import { ChatPane } from './features/chat';
-import { AssetsPane } from './features/assets';
+import { AssetsPane, LibraryViewSwitch } from './features/assets';
 import { FeedbackHistoryPane } from './features/feedback-history';
+import { HistoryCounts } from './features/inbox';
+import { queue } from './features/review';
 import { PreviewPane } from './features/preview';
 import { TimelinePanel } from './features/timeline';
 import { SettingsScreen, settingsOpen } from './features/settings';
@@ -54,6 +56,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
 import { GuideLayer } from './features/guide';
@@ -61,6 +64,7 @@ import { GuideLayer } from './features/guide';
 import './features/panel-guides';
 import { Palette } from './features/palette';
 import { Launcher } from './features/launcher';
+import { openLinked } from './features/projects';
 import { Splash, splashReady } from './features/splash';
 import { ensureEngine } from './features/engine';
 import { t as tr } from 'nsh/i18n';
@@ -86,6 +90,7 @@ onScope(() => {
     place: 'side',
     order: 20,
     render: () => <AssetsPane />,
+    actions: () => <LibraryViewSwitch />,
   });
   registerPanel({
     id: 'history',
@@ -96,6 +101,8 @@ onScope(() => {
     place: 'side',
     order: 25,
     render: () => <FeedbackHistoryPane />,
+    actions: () => <HistoryCounts />,
+    badge: () => queue().length,
   });
   registerPanel({
     id: EXPORTS,
@@ -155,7 +162,14 @@ function Shown(props: { s: Stack; id: string }) {
   return (
     <InPanel.Provider value={p.id}>
       <Panel testID={`panel-${p.id}`}>
-        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id} />
+        <PanelHeader icon={p.icon} title={p.title} handle={p.id} stack={tabsOf(props.s)} front={p.id}>
+          {p.actions ? (
+            <>
+              <View class="flex-1" />
+              {p.actions()}
+            </>
+          ) : null}
+        </PanelHeader>
         <PanelBody>{p.render()}</PanelBody>
       </Panel>
     </InPanel.Provider>
@@ -345,6 +359,8 @@ async function start(first: Win) {
       await loadProject();
       await Promise.all([loadChats(), loadPlugins()]);
     });
+  // a link from the site's samples (?open=) goes straight into that project, past the start screen
+  if (await first.run(openLinked)) first.run(() => launching.set(false));
   // what is new since the version last seen, over the start screen
   showWhatsNew();
   // then, once on this computer, whether anonymous usage analytics may be sent
@@ -390,6 +406,7 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <AccountDialogs />
       </If>
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
@@ -489,6 +506,7 @@ function FloatingPanel(props: { id: string; s: Win }) {
           <Panel testID={`panel-${p.id}`}>
             <PanelHeader icon={p.icon} title={p.title} handle={p.id}>
               <View class="flex-1" />
+              {p.actions?.()}
               <IconButton icon="panels-top-left" label={tr('layout.dock_back')} size="sm" onPress={() => dockBack(props.id)} testID={`dock-${p.id}`} />
             </PanelHeader>
             <PanelBody>{p.render()}</PanelBody>

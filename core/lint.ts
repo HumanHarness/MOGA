@@ -22,7 +22,7 @@ type Where = { layer?: string; t?: number };
 // Every rule has an id, a severity and a fix hint, so an agent can act on the report without a human.
 export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'token/unresolved': { sev: 'error', doc: 'A {token} reference does not exist in the token set.' },
-  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 kit drive it.' },
+  'token/raw-color': { sev: 'warn', doc: 'Colour literal instead of a design token. Use {md.sys.color.*} so themes and the M3 scheme drive it.' },
   'token/theme-object': {
     sev: 'error',
     doc: 'A value written as { light, dark }: the stage reads one string and drops it. Light and dark come from a token (its dark value), so use a {token} ref.',
@@ -57,6 +57,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'continuity/early-transition': {
     sev: 'warn',
     doc: 'The transition out of a group starts while its last entrance is still landing (less than 0.4 s after it settles), so the cut shows up before the shot has been seen.',
+  },
+  'continuity/handoff': {
+    sev: 'error',
+    doc: 'Something new comes in on top of something that is still leaving: its box covers part of a layer that is fading out, and both can be seen. Let the old one go first, or bring the new one in elsewhere.',
   },
   'copy/product-name': {
     sev: 'error',
@@ -107,7 +111,8 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
   'layout/overflow': { sev: 'error', doc: 'Text overflows its box.' },
   'a11y/contrast': { sev: 'warn', doc: 'Text contrast against what is behind it is below 4.5:1.' },
   'i18n/missing': { sev: 'warn', doc: 'A readable string has no translation in the language being checked; it falls back to the source language.' },
-  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the component kit does not have.' },
+  'component/unknown': { sev: 'error', doc: 'A component layer names a tag the project has no component for (components/<tag>/).' },
+  'media/unknown': { sev: 'error', doc: 'An element names a file by an id ("media:<id>") the project does not have, so it shows nothing.' },
   'component/build': {
     sev: 'error',
     doc: "A project component's source does not build (TypeScript, JSX or an import it cannot find), so its layers draw nothing.",
@@ -618,7 +623,7 @@ export function lintDoc(
           add(
             'component/unknown',
             L,
-            `<${tag}> is not in the component kit`,
+            `<${tag}> is not one of the project's components`,
             `Use one of ${Object.keys(opts.components).slice(0, 6).join(', ')}… (list_components).`,
           );
         else

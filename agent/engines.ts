@@ -441,11 +441,13 @@ export function mcpTools(i: TurnInput): Tools {
     list: () => mcp.start(),
     async call(name, input) {
       const r = await mcp.request('tools/call', { name, arguments: input });
-      const text = (r.content ?? [])
-        .filter((c: Record<string, any>) => c.type === 'text')
-        .map((c: Record<string, any>) => c.text)
+      const parts = (r.content ?? []) as Record<string, any>[];
+      const text = parts
+        .filter((c) => c.type === 'text')
+        .map((c) => c.text)
         .join('\n');
-      return { ok: !r.isError, text };
+      const images = parts.filter((c) => c.type === 'image').map((c) => ({ mimeType: String(c.mimeType), data: String(c.data) }));
+      return { ok: !r.isError, text, ...(images.length ? { images } : {}) };
     },
     close: () => mcp.close(),
   };

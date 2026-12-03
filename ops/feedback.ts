@@ -1,7 +1,8 @@
-// Feedback, one record for all of it (library/examples/<id>.json, library.ts Example): a person's comment, a model's
-// finding, a good or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, the
-// judge, verification, the conversation. A note's text is the record's `note`; its time is `t` (or from..to).
-import { isMark, Library, type Example } from './library.ts';
+// Feedback, one record for all of it (library/examples/<id>.json, library.ts Example): a person's comment or a good
+// or bad mark. Read as review notes (core/types.ts Note) by what works on notes: the trail, verification, the
+// conversation. A note's text is the record's `note`; its time is `t` (or from..to).
+import { isMark, Library, trackOf, type Example } from './library.ts';
+import { docLayers, groupOf, layerLive, layersOf, migrate } from '../core/core.ts';
 import type { Project } from './project.ts';
 import type { Note } from '../core/types.ts';
 
@@ -19,14 +20,13 @@ export function asNote(e: Example): Note & { mark?: boolean } {
     author: e.author,
     status: statusOf(e),
     ...(e.resolution ? { resolution: e.resolution } : {}),
-    ...(e.scene ? { scene: e.scene } : {}),
     ...(e.layer ? { layer: e.layer } : {}),
+    ...(e.layers?.length ? { layers: e.layers } : {}),
+    ...(e.track ? { track: e.track } : {}),
     ...(e.verdict ? { verdict: e.verdict } : {}),
     ...(e.tags?.length ? { tags: e.tags } : {}),
     ...(e.refines ? { refines: e.refines } : {}),
     ...(e.about ? { about: e.about } : {}),
-    ...(e.answer ? { answer: e.answer } : {}),
-    ...(e.why ? { why: e.why } : {}),
     ...(e.thread ? { thread: e.thread } : {}),
     ...(e.review ? { review: e.review } : {}),
     ...(e.keep ? { keep: e.keep } : {}),
@@ -57,4 +57,36 @@ export function onFeedback(p: Project, composition: string, id: string, fn: (e: 
   fn(e);
   lib.save(e);
   return asNote(e);
+}
+
+/** A track's elements, by id: every element of the composition showing that asset, or the inline element of that id. */
+export function trackElements(p: Project, composition: string, track: string): string[] {
+  return docLayers(migrate(p.get('compositions', composition)))
+    .map((x) => x.layer)
+    .filter((l) => trackOf(l) === track)
+    .map((l) => l.id);
+}
+
+/**
+ * The elements a note or a pointed moment is about, by id: the ones picked (an element, several, a track's), else
+ * every element on screen at its moment or at any time in its stretch. picked says which.
+ */
+export function elementsAbout(
+  p: Project,
+  composition: string,
+  at: { t: number; to?: number; layer?: string; layers?: string[]; track?: string },
+): { ids: string[]; picked: boolean } {
+  const named = [...new Set([...(at.layer ? [at.layer] : []), ...(at.layers ?? []), ...(at.track ? trackElements(p, composition, at.track) : [])])];
+  if (named.length) return { ids: named, picked: true };
+  const c = p.compiled({ composition });
+  const fps = c.meta.fps ?? 30;
+  const to = at.to !== undefined && at.to > at.t ? at.to : undefined;
+  const ids = layersOf(c)
+    .filter((l) => {
+      if (to === undefined) return layerLive(l, groupOf(c, l.group)!, at.t);
+      // on whole frames: a stretch picked on the ruler ends where the next nested composition starts (5.333 is 160f)
+      return l.startFrame < Math.round(to * fps) && l.endFrame > Math.round(at.t * fps);
+    })
+    .map((l) => l.id);
+  return { ids, picked: false };
 }

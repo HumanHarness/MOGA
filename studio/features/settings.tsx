@@ -2,7 +2,8 @@
 // (they stay as they were behind it): its sections down the left, the chosen one's page on the right. Appearance and
 // the colour scheme, the language the preview shows, system notifications, the agent new conversations start with, shortcuts, rating
 // dimensions, project folders and the server, which panels exist (MOGA's own and the project's plugins), and diagnostics:
-// the latest errors with their references and the log packed for a report; and about MOGA: its code on GitHub and the
+// the latest errors with their references and the log packed for a report; the MOGA Hub account (its name and picture,
+// and the packages it published); and about MOGA: its code on GitHub and the
 // open-source projects it is built on.
 import { effect, keymap, Scroll, signal, Storage, Text, View, type JSX } from 'nsh';
 import { Segmented } from '../ui/tabs';
@@ -51,6 +52,7 @@ import { CREDIT_COUNT, Credits, GitHubRow } from './about';
 import { SocialPage, SocialStack } from './social';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, scopeEffect } from '../scope';
+import { AccountPage } from './account';
 
 /** One shortcut: what it does and its keys; pressing the keys lets the person type others. */
 function KeyRow(props: { a: Action; editing: boolean; onEdit: (on: boolean) => void }) {
@@ -260,6 +262,7 @@ export const settingsOpen = scoped(false);
 export type Section =
   | 'appearance'
   | 'general'
+  | 'account'
   | 'notifications'
   | 'agent'
   | 'usage'
@@ -274,6 +277,7 @@ export type Section =
 const SECTION_ICONS: [Section, IconName][] = [
   ['appearance', 'palette'],
   ['general', 'sliders-horizontal'],
+  ['account', 'user'],
   ['notifications', 'bell'],
   ['agent', 'bot'],
   ['usage', 'chart-column-stacked'],
@@ -329,6 +333,8 @@ function Page(props: { id: Section }) {
           </Row>
         </>
       );
+    case 'account':
+      return <AccountPage Row={Row} />;
     case 'general':
       return (
         <>
@@ -414,8 +420,8 @@ function Page(props: { id: Section }) {
             <Segmented
               value={replySteps()}
               items={[
-                { value: 'card', label: tr('settings.reply_steps_card') },
-                { value: 'line', label: tr('settings.reply_steps_line') },
+                { value: 'list', label: tr('settings.reply_steps_list') },
+                { value: 'groups', label: tr('settings.reply_steps_groups') },
               ]}
               onChange={(v) => saveSettings({ steps: v })}
               testID="settings-reply-steps"

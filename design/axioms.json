@@ -36,9 +36,9 @@
         "ops/components.ts",
         "ops/rel.ts",
         "ops/taste.ts",
+        "ops/motion-presets.ts",
         "tokens/",
         "styles/",
-        "vendor/m3e-kit/",
         "ops/library.ts",
         "ops/feedback.ts",
         "ops/references.ts",
@@ -48,17 +48,20 @@
         "ops/site-style.ts",
         "ops/ratings.ts",
         "ops/organize.ts",
+        "ops/media-ids.ts",
         "ops/history.ts",
         "ops/trail.ts",
         "ops/projects.ts",
         "ops/exchange.ts",
         "ops/packages.ts",
+        "ops/bundles.ts",
         "ops/package-format.ts",
         "ops/hub.ts",
         "ops/review.ts",
         "ops/search-text.ts",
         "ops/search-index.ts",
-        "ops/memo.ts"
+        "ops/memo.ts",
+        "ops/descriptions.ts"
       ],
       "dependsOn": [],
       "children": [
@@ -75,7 +78,7 @@
         {
           "id": "FR1.3",
           "fr": "Share colours, shapes and motion feel with the product.",
-          "dp": "DP1.3 Design tokens, including spring tokens, and the m3e-kit components with their prop schemas, beside the project's own components (an element written for the project, with its props schema, used the same way); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use."
+          "dp": "DP1.3 Design tokens, including spring tokens, and the project's own components (an element written for the project or imported as a package, M3 Expressive's among them, with its props schema); the product's own codebases, linked where they are, whose components and tokens the agent reads; and websites captured as pictures and the design values they use."
         },
         {
           "id": "FR1.4",
@@ -106,6 +109,11 @@
           "id": "FR1.9",
           "fr": "Let a person keep or take back each part of a change on its own, after seeing it before and after.",
           "dp": "DP1.9 Change review: a change grouped by the element it touched (layer, scene, composition settings, asset, file), each kept, or put back to its value before in the files as they are now, with the person's decision kept; any version can be painted on the stage."
+        },
+        {
+          "id": "FR1.10",
+          "fr": "Find a picture, clip, sound or part by what it shows, without looking at it again.",
+          "dp": "DP1.10 Descriptions: words and timed marks an agent writes once it has seen a media file, component, motion preset, asset or composition, kept by ref with a fingerprint of what they describe (stale when it changes) and searched with the rest."
         }
       ]
     },
@@ -164,16 +172,11 @@
     {
       "id": "FR5",
       "fr": "Tell whether a project is ready for a person, and catch unintended visual change.",
-      "dp": "DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report; a model judge that leaves timed notes.",
+      "dp": "DP5 Verification: rules (built in, the taste's, and the project's own written as code over the document and its painted frames) over every composition and asset in both themes, golden frames, one report.",
       "level": 5,
-      "modules": ["ops/verify.ts", "ops/judge.ts", "ops/compare.ts", "ops/code-rules.ts"],
+      "modules": ["ops/verify.ts", "ops/compare.ts", "ops/code-rules.ts"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP10"],
       "children": [
-        {
-          "id": "FR5.1",
-          "fr": "Have a model review the stills before a person does.",
-          "dp": "DP5.1 The judge: contact sheets, storyboard, rules and the project's examples to a vision model, timed notes back."
-        },
         {
           "id": "FR5.2",
           "fr": "Never let a failure a person pointed out come back unnoticed.",

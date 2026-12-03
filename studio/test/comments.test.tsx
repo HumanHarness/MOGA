@@ -1,5 +1,5 @@
-// 反馈与历史: every comment, finding and good / bad mark, each heading the changes made for it, and the changes made for
-// no feedback, in one list; chips narrow it to feedback, changes, or what waits for a look. A row opens its comment on
+// 反馈与历史: every comment and good / bad mark, each heading the changes made for it, and the changes made for
+// no feedback, in one list; the header's icon switches between this tab's changes and the whole project's. A row opens its comment on
 // the timeline.
 import { expect, open, test } from 'nsh/test';
 
@@ -21,18 +21,15 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.waitFor('id:stage-ready', { timeout: 20000 });
     await app.press('id:rail-history');
     await app.waitFor('id:history');
-    await app.waitFor('id:history >> label:AI 评审：结尾 logo 太小，看不清');
+    await app.waitFor('id:history >> label:批注：标题停太久，最后半秒画面是死的，提前接下一个动作');
     await app.screenshot(out(`feedback-history-${colorScheme}`));
-    // only feedback: the threads, each with the changes made for it
-    await app.press('id:history-filter-feedback');
+    // one list, no filters: feedback heads the changes made for it; the header's icon lists the whole project's changes too
+    expect(app.shows('id:history >> label:批注：标题出现太慢')).toBe(true);
+    await app.press('id:history-scope');
     await app.wait(300);
     expect(app.shows('id:history >> label:批注：标题出现太慢')).toBe(true);
     await app.screenshot(out(`feedback-history-threads-${colorScheme}`));
-    // only changes: the history as it was, no feedback rows
-    await app.press('id:history-filter-changes');
-    await app.wait(300);
-    expect(app.shows('id:history >> label:批注：标题出现太慢')).toBe(false);
-    await app.press('id:history-filter-all');
+    await app.press('id:history-scope');
     // a row opens its comment where it was said
     await app.press('id:history >> label:批注：标题出现太慢');
     await app.waitFor('id:note-focus', { timeout: 5000 });

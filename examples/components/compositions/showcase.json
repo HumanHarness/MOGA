@@ -44,8 +44,7 @@
             "attrs": {
               "label": "Videos rendered this week",
               "target": 12480,
-              "start": 0.5,
-              "shape": "sunny"
+              "start": 0.5
             }
           }
         },
@@ -62,10 +61,77 @@
               "label": "Frames exact",
               "target": 100,
               "unit": "%",
-              "start": 0.65,
-              "shape": "flower"
+              "start": 0.65
             }
           }
+        },
+        {
+          "id": "badge",
+          "type": "component",
+          "on": "tile",
+          "props": {
+            "tag": "expressive-shape",
+            "x": 942,
+            "y": 438,
+            "w": 120,
+            "h": 120,
+            "attrs": {
+              "shapes": ["cookie-9", "sunny"],
+              "turn": 90,
+              "scale": 0,
+              "color": "{md.sys.color.tertiary}"
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:scale",
+              "at": 0.867,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 1.4,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        },
+        {
+          "id": "badge2",
+          "type": "component",
+          "on": "tile2",
+          "props": {
+            "tag": "expressive-shape",
+            "x": 1602,
+            "y": 438,
+            "w": 120,
+            "h": 120,
+            "attrs": {
+              "shapes": ["cookie-9", "flower"],
+              "turn": 90,
+              "scale": 0,
+              "color": "{md.sys.color.tertiary}"
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:scale",
+              "at": 1.0,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.fast}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 1.567,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
         }
       ]
     },
@@ -199,18 +265,78 @@
       },
       "layers": [
         {
-          "id": "beat",
+          "id": "shape",
           "type": "component",
           "props": {
-            "tag": "shape-beat",
+            "tag": "expressive-shape",
             "x": 960,
-            "y": 540,
-            "w": 1400,
-            "h": 700,
+            "y": 440,
+            "w": 360,
+            "h": 360,
             "attrs": {
-              "start": 0.6,
-              "beat": 0.55
+              "shapes": ["cookie-9", "soft-burst", "clover-8", "flower", "gem", "sunny"],
+              "turn": 90,
+              "scale": 0
             }
+          },
+          "anim": [
+            {
+              "prop": "attr:scale",
+              "at": 0.367,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 0.6,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 1.167,
+              "from": 1,
+              "to": 2,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 1.7,
+              "from": 2,
+              "to": 3,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 2.267,
+              "from": 3,
+              "to": 4,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            },
+            {
+              "prop": "attr:step",
+              "at": 2.8,
+              "from": 4,
+              "to": 5,
+              "ease": "{md.sys.motion.spring.expressive.spatial.default}"
+            }
+          ]
+        },
+        {
+          "id": "caption",
+          "type": "text",
+          "props": {
+            "text": "Any shape your agent can write",
+            "x": 960,
+            "y": 800,
+            "fontSize": 56,
+            "color": "{md.sys.color.on-surface}"
+          },
+          "typing": {
+            "at": 0.9,
+            "cps": 18
           }
         }
       ]

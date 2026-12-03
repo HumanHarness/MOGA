@@ -1,5 +1,5 @@
 // A MOGA project on disk:
-//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over the kit's>",
+//   moga.json                 { name, lang?: source language (default zh), tokens?: "<path to extra DTCG tokens, merged over MOGA's>",
 //                               forbiddenNames?: placeholder or other brands' names that must never appear (lint copy/product-name),
 //                               references?: videos linked where they already are on disk (not copied), see references.ts
 //                               codebases?: the product's source folders, linked the same way, see codebases.ts }
@@ -10,8 +10,8 @@
 //   compositions/<name>.json  timeline: { meta, scenes[] }, layers reference assets with "use"
 //   library/examples/<id>.json  feedback: comments, findings and marks, one record each (library.ts); a composition's
 //                             notes[] (where comments used to live) move there when it is read or written
-//   components/<tag>/         the project's own components: component.js + schema.json (components.ts)
-// Component layers use the m3e-kit custom elements vendored in vendor/m3e-kit, or the project's own.
+//   components/<tag>/         the project's own components: component.js + schema.json (components.ts); M3 Expressive's
+//                             own (m3e-button, m3e-shape…) come into a project the same way, as packages
 import fs from 'node:fs';
 import path from 'node:path';
 import * as MG from '../core/core.ts';
@@ -20,6 +20,7 @@ import { listSites, sitesTokens } from './sites.ts';
 import { readTaste, styleFiles, type Taste } from './taste.ts';
 import { fileMemo } from './memo.ts';
 import { projectSchemas, stageComponents } from './components.ts';
+import { mediaIds, resolveMedia } from './media-ids.ts';
 import type { Asset, Compiled, Components, Doc, Note, TokenTree } from '../core/types.ts';
 
 export { MG };
@@ -56,8 +57,7 @@ function walk(dir: string, out: string[] = []): string[] {
     else out.push(path.join(dir, n.name));
   return out;
 }
-const KIT_TOKENS = path.join(REPO, 'vendor/m3e-kit/tokens.json');
-const KIT_SCHEMAS = path.join(REPO, 'vendor/m3e-kit/schemas.json');
+const KIT_TOKENS = path.join(REPO, 'tokens/m3e.json');
 const VIDEO_TOKENS = path.join(REPO, 'tokens/tokens.json');
 const memo = fileMemo<any>();
 
@@ -70,7 +70,7 @@ const checkName = (n: string, kind: string) => {
 export function recordOfNote(composition: string, n: Note): Record<string, unknown> {
   const made = /^n[a-z0-9]+$/.test(n.id) ? parseInt(n.id.slice(1), 36) : NaN;
   const at = n.thread?.[0]?.at ?? (Number.isFinite(made) && made > 1e12 ? new Date(made).toISOString() : new Date().toISOString());
-  const { text, t, to, tags, example: _e, ...rest } = n;
+  const { text, t, to, tags, example: _e, ...rest } = n as Note & { example?: string };
   return {
     ...rest,
     scope: to !== undefined ? 'range' : 'frame',
@@ -149,11 +149,11 @@ export class Project {
   /** Every file a composition's stage doc can be made from: the design values, the documents, the translations and
    * the project's own components. A compiled composition is kept while none of them changes. */
   inputs(): string[] {
-    return [...this.tokenFiles(), KIT_SCHEMAS, ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d)))];
+    return [...this.tokenFiles(), ...['compositions', 'assets', 'locales', 'components'].flatMap((d) => walk(path.join(this.dir, d)))];
   }
   /** The design values, merged; kept until one of their files changes (shared: never change it in place). */
   tokens(): TokenTree {
-    // m3e-kit's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
+    // M3 Expressive's tokens, MOGA's video additions, the kept sites' colours ({site.<name>.*}), the project's own
     // (moga.json "tokens"), then the style's and TASTE.md's
     return memo(
       'tokens:' + this.dir,
@@ -171,22 +171,22 @@ export class Project {
     const scheme = { ...(t.seed ? { seed: t.seed } : {}), ...(t.variant ? { variant: t.variant } : {}) };
     return { ...doc, meta: { ...scheme, ...doc.meta }, motion: { ...t.motion, ...doc.motion } };
   }
-  // the components a layer can use: m3e-kit's custom elements and their prop schemas (scripts/sync-m3e.ts), then the
-  // project's own (components/<tag>/)
+  // the components a layer can use: the project's own (components/<tag>/), M3 Expressive's among them once imported
   components(): Components {
     return memo(
       'components:' + this.dir,
-      () => [KIT_SCHEMAS, ...walk(path.join(this.dir, 'components'))],
-      () => ({
-        ...readJSON(KIT_SCHEMAS),
-        ...projectSchemas(this.dir),
-      }),
+      () => walk(path.join(this.dir, 'components')),
+      () => projectSchemas(this.dir),
     );
   }
   /** The project's own components a stage doc uses, carried in it so the stage can load them wherever it runs. */
   withStageComponents(doc: Doc): Doc {
     const components = stageComponents(this.dir, doc);
     return components ? { ...doc, components } : doc;
+  }
+  /** A doc as the stage takes it: the project components it uses carried in it, its files by their current paths. */
+  withStage(doc: Doc): Doc {
+    return resolveMedia(this.dir, this.withStageComponents(doc));
   }
   file(kind: Kind, name: string): string {
     checkName(name, kind === 'assets' ? 'asset' : 'composition');
@@ -210,6 +210,10 @@ export class Project {
     let v = readJSON(f);
     // a version 1 composition (scenes) is read as elements and groups; it is written as version 2 by the next edit
     if (kind === 'compositions') v = MG.migrate(v);
+    // a file named by its path is named by its id (media-ids.ts), written so at once: the path stops holding when the
+    // file moves
+    const named = mediaIds(this.dir, v, this.config.references ?? []);
+    if (named !== v) writeJSON(f, (v = named));
     if (kind === 'compositions' && 'notes' in v) {
       const doc = this.absorbNotes(name, v);
       // the file is rewritten only when it held notes to move (an empty list is left for the next save to drop)
@@ -223,17 +227,19 @@ export class Project {
   private missing(kind: Kind, name: string): string {
     const what = kind === 'assets' ? 'asset' : 'composition';
     const there = this.list(kind);
-    const holder =
-      kind === 'compositions'
-        ? there.find((c) => {
-            try {
-              return !!MG.findElement(MG.migrate(readJSON(this.file(kind, c))), name);
-            } catch {
-              return false;
-            }
-          })
-        : undefined;
+    const holder = kind === 'compositions' ? this.holderOf(name) : undefined;
     return `${what} "${name}" not found${holder ? `; "${name}" is an element of composition "${holder}" (pass composition "${holder}", element "${name}")` : ''}. ${there.length ? `The ${kind}: ${there.slice(0, 20).join(', ')}${there.length > 20 ? ', …' : ''}` : `The project has no ${kind}`}`;
+  }
+  /** The composition that has an element with this id (none when it is a composition itself, or in none). */
+  holderOf(id: string): string | undefined {
+    if (this.list('compositions').includes(id)) return undefined;
+    return this.list('compositions').find((c) => {
+      try {
+        return !!MG.findElement(MG.migrate(readJSON(this.file('compositions', c))), id);
+      } catch {
+        return false;
+      }
+    });
   }
   put<T>(kind: Kind, name: string, value: T): T {
     const v = kind === 'compositions' && value && typeof value === 'object' && 'notes' in value ? (this.absorbNotes(name, value as Doc) as T) : value;
@@ -297,7 +303,8 @@ export class Project {
   }
   /** The stage doc of a composition and the assets as given (an older version of them, from the history). */
   stageDocOf(doc: Doc, assets: Record<string, Asset>, lang?: string, self?: string): Doc {
-    return this.withStageComponents(
+    // the stage loads files by their paths now: media ids resolved
+    return this.withStage(
       this.withPrecomps(
         this.localize(this.withTaste({ ...doc, meta: this.withFonts(doc.meta), assets: { ...assets, ...doc.assets } }), lang),
         assets,
@@ -313,7 +320,7 @@ export class Project {
   }
   // An asset previewed alone: one scene, centred, long enough for its entrance to settle.
   assetDoc(name: string, lang?: string, a?: Asset): Doc {
-    return this.withStageComponents(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
+    return this.withStage(this.withPrecomps(this.localize(this.assetDocSource(name, a), lang), this.assets(), lang));
   }
   /**
    * The compositions a stage doc nests (composition layers, at any depth), each as its own stage doc in the same
@@ -368,13 +375,26 @@ export class Project {
 }
 
 // RFC 6902 subset (add, replace, remove, test) so agents can make surgical edits. In a list, a step may name an item by
-// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what layers_at answers.
+// its id instead of its index (/elements/team/elements/card1/props/x): what a person points at, and what elements_at answers.
+// An element's id alone finds it at any depth (/elements/card1/props/x), as every other tool finds it.
 export type PatchOp = { op: 'add' | 'replace' | 'remove' | 'test'; path: string; value?: unknown };
 const idOf = (v: unknown) => (v && typeof v === 'object' && typeof (v as { id?: unknown }).id === 'string' ? (v as { id: string }).id : undefined);
 /** A path step in a list: its index, or the index of the item with that id; -1 when there is none. */
 function step(list: unknown[], k: string): number {
   if (/^\d+$/.test(k)) return Number(k);
   return list.findIndex((v) => idOf(v) === k);
+}
+/** The list of elements, at any depth below this one, that holds the element with that id (ids are unique in a
+ * composition, so /elements/headline/props/y finds headline inside the composition nested around it). */
+function holding(list: unknown[], id: string): unknown[] | undefined {
+  for (const v of list) {
+    const inner = v && typeof v === 'object' ? (v as { elements?: unknown }).elements : undefined;
+    if (!Array.isArray(inner)) continue;
+    if (inner.some((x) => idOf(x) === id)) return inner;
+    const deeper = holding(inner, id);
+    if (deeper) return deeper;
+  }
+  return undefined;
 }
 /** Why a step of a patch path is not there, with what is. */
 function missing(path: string, at: string[], k: string, parent: unknown): Error {
@@ -396,11 +416,15 @@ export function applyPatch<T>(doc: T, ops: PatchOp[]): T {
     let parent: any = out;
     const at: string[] = [];
     for (const k of keys) {
+      // an element named by id where it is nested deeper than the path says
+      if (Array.isArray(parent) && at.at(-1) === 'elements' && step(parent, k) < 0 && !/^\d+$/.test(k)) parent = holding(parent, k) ?? parent;
       const key = Array.isArray(parent) ? step(parent, k) : k;
       if (parent?.[key] === undefined) throw missing(op.path, at, k, parent);
       parent = parent[key];
       at.push(k);
     }
+    if (Array.isArray(parent) && at.at(-1) === 'elements' && last !== '-' && !/^\d+$/.test(last) && step(parent, last) < 0)
+      parent = holding(parent, last) ?? parent;
     const idx: any = Array.isArray(parent) ? (last === '-' ? parent.length : step(parent, last)) : last;
     if (Array.isArray(parent) && idx < 0) throw missing(op.path, at, last, parent);
     if (op.op === 'add') {

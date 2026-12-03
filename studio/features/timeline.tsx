@@ -6,7 +6,7 @@
 //                    the pointer, so the ends land on the frames where the problem starts and stops
 //   an element       tap: pick it and seek there; drag inside it: part of its time, kept on its own clock and the film's
 // Times snap to frames.
-import { computed, Scroll, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
+import { computed, Scroll, Storage, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
 import { Button as Press, Slider } from 'nsh/base';
 import { Button, Hint, IconButton } from '../ui/button';
@@ -15,7 +15,6 @@ import { TextField } from '../ui/field';
 import { op, type Example, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
 import {
-  answerFinding,
   composition,
   listedAsNote,
   phrases,
@@ -45,9 +44,7 @@ import {
   noteFocused,
   openLayer,
   pickComposition,
-  pickFrame,
   pickLayer,
-  pickScene,
   pickTrack,
   quoteSelection,
   secondPress,
@@ -58,6 +55,7 @@ import {
   toggleHidden,
   toggleLayer,
   picksOf,
+  pickMany,
   toggleSolo,
   writing,
 } from './feedback';
@@ -118,26 +116,8 @@ function Bar() {
       <PanelHeader icon="panel-bottom" title={tr('panel.timeline')} handle="timeline">
         {/* the open tabs sit here while the timeline is shown (features/tabs.tsx) */}
         <If when={tabsInTimeline()} else={<View class="flex-1" />}>
-          <OpenTabs />
+          <OpenTabs add={false} />
         </If>
-        {/* the header speaks about the frame at the playhead; a selection carries its own card with these */}
-        <If when={composition() && !selection() && !writing()}>
-          <Button label={tr('common.quote')} icon="quote" variant="text" size="sm" onPress={() => quoteSelection(null)} testID="quote-selection" />
-          <Button
-            label={tr('common.comment')}
-            icon="message-square-plus"
-            variant="text"
-            size="sm"
-            onPress={() => {
-              pickFrame();
-              writing.set('note');
-            }}
-            testID="comment"
-          />
-        </If>
-        <View class="w-2" />
-        <IconButton icon="zoom-out" label={tr('timeline.zoom_out')} size="sm" onPress={() => zoomTo(zoom() / 1.5)} disabled={zoom() <= 1} testID="zoom-out" />
-        <IconButton icon="zoom-in" label={tr('timeline.zoom_in')} size="sm" onPress={() => zoomTo(zoom() * 1.5)} testID="zoom-in" />
       </PanelHeader>
     </View>
   );
@@ -147,13 +127,12 @@ const LANE = 28 + 4; // h-7 and the gap under it
 const showResolved = scoped(false);
 /**
  * A picked note opened in its row of the feedback panel (the row already says who, when and what): its thread, the
- * person's verdict on a fix, a follow-up, and for a model's finding, whether the person agrees.
+ * person's verdict on a fix, a follow-up.
  */
 export function NoteDetail() {
   const tl = timeline;
   const note = computed(() => tl()?.notes.find((n) => n.id === focused()) ?? null);
   const small = 'text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground';
-  const judge = () => note()!.author === 'judge';
   return (
     <If when={note()}>
       <View class="gap-(--space-2)" testID="note-focus">
@@ -162,7 +141,7 @@ export function NoteDetail() {
             {tr('timeline.note_changed', { n: note()!.changed })}
           </Text>
         </If>
-        <If when={note()!.resolution && !note()!.answer && !note()!.thread?.length}>
+        <If when={note()!.resolution && !note()!.thread?.length}>
           <Text class={small}>{tr('timeline.resolution', { text: note()!.resolution })}</Text>
         </If>
         {/* the thread: each fix with the change it made, each follow-up */}
@@ -193,7 +172,7 @@ export function NoteDetail() {
           </Scroll>
         </If>
         {/* the person's verdict on a fix: kept when accepted, open again with what is still wrong when not */}
-        <If when={!judge() && note()!.review === 'waiting' && !following()}>
+        <If when={note()!.review === 'waiting' && !following()}>
           <View class="flex-row items-center gap-(--space-2)">
             <Text class={`flex-1 ${small}`}>{tr('timeline.agent_says_fixed')}</Text>
             <Button
@@ -212,7 +191,7 @@ export function NoteDetail() {
             {note()!.keep?.length ? tr('timeline.accepted_kept', { n: note()!.keep!.length }) : tr('timeline.accepted')}
           </Text>
         </If>
-        <If when={!judge() && (following() || note()!.status === 'open')}>
+        <If when={following() || note()!.status === 'open'}>
           <View class="flex-row items-center gap-(--space-2)">
             <View class="flex-1">
               <TextField
@@ -243,42 +222,8 @@ export function NoteDetail() {
             </View>
           </If>
         </If>
-        <If when={note()!.answer}>
-          <Text class={small} testID="finding-answer">
-            {`${
-              note()!.answer === 'agreed' ? (note()!.verdict === 'good' ? tr('timeline.agreed_good') : tr('timeline.agreed_bad')) : tr('timeline.disagreed')
-            }${note()!.why ? ` · ${note()!.why}` : ''}`}
-          </Text>
-        </If>
-        {/* a model's finding is its view of the moment, good or bad: the person agrees or not, and either is taste */}
-        <If when={judge() && !note()!.answer}>
-          <If when={answering()}>
-            <View class="flex-row items-center gap-(--space-2)">
-              <View class="flex-1">
-                <TextField
-                  value={why()}
-                  onChange={why.set}
-                  onSubmit={() => answer(note())}
-                  autoFocus
-                  label={answering() === 'agree' ? tr('timeline.agree_because') : tr('timeline.disagree_because')}
-                  placeholder={tr('timeline.optional')}
-                  testID="finding-why"
-                />
-              </View>
-              <Button label={tr('common.ok')} icon="check" size="sm" onPress={() => answer(note())} testID="finding-submit" />
-              <IconButton icon="x" label={tr('common.cancel')} size="sm" onPress={() => answering.set(null)} />
-            </View>
-          </If>
-          <If when={!answering()}>
-            <View class="flex-row items-center gap-(--space-2)">
-              <Text class={`flex-1 ${small}`}>{note()!.verdict === 'good' ? tr('timeline.ai_thinks_good') : tr('timeline.ai_thinks_bad')}</Text>
-              <Button label={tr('timeline.agree')} icon="check" variant="tonal" size="sm" onPress={() => answering.set('agree')} testID="finding-agree" />
-              <Button label={tr('timeline.disagree')} icon="x" variant="tonal" size="sm" onPress={() => answering.set('disagree')} testID="finding-disagree" />
-            </View>
-          </If>
-        </If>
         {/* a person's own feedback: they say when it is handled, and can take that back */}
-        <If when={!judge() && note()!.status === 'open'}>
+        <If when={note()!.status === 'open'}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.resolve')}
@@ -290,7 +235,7 @@ export function NoteDetail() {
             />
           </View>
         </If>
-        <If when={!judge() && note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
+        <If when={note()!.status === 'resolved' && !(note()!.mark && note()!.verdict === 'good')}>
           <View class="flex-row justify-end">
             <Button
               label={tr('comments.reopen')}
@@ -345,26 +290,6 @@ async function follow(n: Note | null) {
   w.run(() => {
     following.set(false);
     followUp.set('');
-  });
-}
-
-// ---- answering a model's finding
-const answering = scoped<'agree' | 'disagree' | null>(null);
-const why = scoped('');
-// an answer half given belongs to the finding it was started on
-scopeEffect(() => {
-  focused();
-  answering.set(null);
-  why.set('');
-});
-async function answer(n: Note | null) {
-  const a = answering();
-  if (!n || !a) return;
-  const w = here();
-  await answerFinding(n.id, a, why());
-  w.run(() => {
-    answering.set(null);
-    why.set('');
   });
 }
 
@@ -555,7 +480,11 @@ function brushMove(e: At, fromEdge = false) {
     const touched: ElementPick[] =
       lo < 0
         ? []
-        : tl.tracks.slice(lo, hi + 1).flatMap((x) => x.parts.filter((p) => p.start < to && p.end > from).map((p) => ({ scene: p.scene, layer: p.layer })));
+        : shownRows()
+            .slice(lo, hi + 1)
+            .flatMap(partsOf)
+            .filter((p) => p.start < to && p.end > from)
+            .map((p) => ({ scene: p.scene, layer: p.layer }));
     const picks = [...b.before];
     for (const k of touched) if (!picks.some((x) => x.scene === k.scene && x.layer === k.layer)) picks.push(k);
     const layers = [...new Set(picks.map((k) => k.layer))];
@@ -589,8 +518,8 @@ function brushEnd() {
 /** A track row the brushed stretch takes layers from: its band is stronger than on the rows it only passes. */
 const brushed = (track?: number) => {
   const s = selection();
-  const t = track === undefined ? undefined : timeline()?.tracks[track];
-  return !!t && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && t.parts.some((p) => s.layers!.includes(p.layer));
+  const r = track === undefined ? undefined : shownRows()[track];
+  return !!r && (s?.scope === 'range' || (s?.scope === 'frame' && !!s.region)) && !!s.layers?.length && partsOf(r).some((p) => s.layers!.includes(p.layer));
 };
 
 function Lane(props: {
@@ -693,8 +622,6 @@ function Ruler(props: { pps: number; d: number; tl: Timeline }) {
           ) : null}
         </>
       ))}
-      {/* chapters: the scenes as named bands along the top of the ruler */}
-      <Chapters tl={props.tl} pps={props.pps} />
       <View
         class="absolute top-0 h-2.5 w-2.5 rounded-b-(--radius-sm) bg-destructive"
         style={{ left: playhead() * props.pps - HEAD / 2, pointerEvents: 'none' }}
@@ -731,51 +658,10 @@ function Handle(props: { end: 'from' | 'to' }) {
   );
 }
 
-/** The scenes as chapters on the ruler: a named band each, with the good / bad marks on the whole scene as counts.
- * A press picks the scene (to say something about it, or @ it); its cuts move by asking the agent. */
-function Chapters(props: { tl: Timeline; pps: number }) {
-  const said = (id: string): FeedItem[] =>
-    props.tl.examples.filter((e) => e.scope === 'scene' && e.scene === id).map((e) => ({ key: `example-${e.id}`, t: 0, example: e }));
-  return (
-    <>
-      {props.tl.scenes.map((s) => (
-        <Press
-          ref={spot(`scene-${s.id}`, () => () => {
-            seek(s.start);
-            pickScene(s.id);
-          })}
-          onPress={() => {
-            seek(s.start);
-            pickScene(s.id);
-          }}
-          selected={same(selection(), { scope: 'scene', scene: s.id })}
-          class="absolute top-(--space-1) h-5 flex-row items-center gap-(--space-2) overflow-hidden group rounded-(--radius-full) bg-surface-container-high px-(--space-3) hover:bg-surface-container-highest selected:bg-primary"
-          style={{ left: s.start * props.pps + 1, width: Math.max(8, (s.end - s.start) * props.pps - 2) }}
-          accessibilityLabel={tr('pick.scene', { name: s.id })}
-          testID={`scene-${s.id}`}
-        >
-          <Text class="flex-1 truncate text-(length:--type-label-small) leading-(--type-label-small-line) font-medium text-foreground group-selected:text-primary-foreground">
-            {s.id}
-          </Text>
-          {counts(said(s.id)).map((c) => (
-            <View class="flex-row items-center gap-(--space-1)" testID={`scene-${c.kind}-${s.id}`}>
-              <Icon name={KIND_ICON[c.kind]} size={16} tone={c.kind === 'good' ? 'good-strong' : c.kind === 'bad' ? 'destructive' : 'muted-foreground'} />
-              <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground group-selected:text-primary-foreground">
-                {c.n}
-              </Text>
-            </View>
-          ))}
-        </Press>
-      ))}
-    </>
-  );
-}
-
-/** A model finding waiting for an answer says which way it leans (good or bad); answered and resolved ones go quiet. */
-export const waiting = (n: Note) => n.status === 'open' && !(n.author === 'judge' && n.answer);
-const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : n.author !== 'judge' ? 'bg-primary-container' : n.verdict === 'good' ? 'bg-good' : 'bg-bad');
-const ink = (n: Note): Tone =>
-  !waiting(n) ? 'muted-foreground' : n.author !== 'judge' ? 'on-primary-container' : n.verdict === 'good' ? 'good-foreground' : 'bad-foreground';
+/** An open note stands out; resolved ones go quiet. */
+export const waiting = (n: Note) => n.status === 'open';
+const tint = (n: Note) => (!waiting(n) ? 'bg-muted opacity-60' : 'bg-primary-container');
+const ink = (n: Note): Tone => (!waiting(n) ? 'muted-foreground' : 'on-primary-container');
 const INK_TEXT: Partial<Record<Tone, string>> = {
   'muted-foreground': 'text-muted-foreground',
   'on-primary-container': 'text-on-primary-container',
@@ -786,8 +672,8 @@ const INK_TEXT: Partial<Record<Tone, string>> = {
 /**
  * Feedback on the timeline is what was said about a stretch of time: a moment or a stretch of the film. What was said
  * about one element sits on that element's block on its track, and about a scene on the scene, as a document's comments
- * sit beside their words. The icon says what it is (a comment, a finding, a thumb) and who said it (sparkles: the
- * model); the colour says which way it leans. The lane is always one row, drawn on the same clock as the ruler and the
+ * sit beside their words. The icon says what it is (a comment or a thumb); the colour says which
+ * way it leans. The lane is always one row, drawn on the same clock as the ruler and the
  * tracks. Level of detail, as on a map: a chip sits at its start and reaches as far as its stretch, or the next chip;
  * chips that would touch gather into one chip with their counts, and zooming in parts them. Pressing a gathered chip
  * lists what is in it, to pick one (and offers to zoom in when that would part them).
@@ -809,13 +695,13 @@ function cluster(items: FeedItem[], pps: number) {
   }
   return groups;
 }
-type Kind = 'judge' | 'comment' | 'good' | 'bad';
-const KIND_ICON: Record<Kind, IconName> = { judge: 'sparkles', comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
-const kindOf = (it: FeedItem): Kind => (it.note ? (it.note.author === 'judge' ? 'judge' : 'comment') : it.example!.verdict === 'good' ? 'good' : 'bad');
+type Kind = 'comment' | 'good' | 'bad';
+const KIND_ICON: Record<Kind, IconName> = { comment: 'message-square', good: 'thumbs-up', bad: 'thumbs-down' };
+const kindOf = (it: FeedItem): Kind => (it.note ? 'comment' : it.example!.verdict === 'good' ? 'good' : 'bad');
 const counts = (items: FeedItem[]) => {
   const c = new Map<Kind, number>();
   for (const it of items) c.set(kindOf(it), (c.get(kindOf(it)) ?? 0) + 1);
-  return (['bad', 'judge', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
+  return (['bad', 'comment', 'good'] as Kind[]).filter((k) => c.has(k)).map((k) => ({ kind: k, n: c.get(k)! }));
 };
 /** Several things said at once, as one chip: what kinds and how many. Pressing it frames them. */
 function Cluster(props: { items: FeedItem[]; from: number; to: number; class: string; style: Record<string, number>; testID: string; onPress?: () => void }) {
@@ -837,7 +723,7 @@ function Cluster(props: { items: FeedItem[]; from: number; to: number; class: st
     </Press>
   );
 }
-/** One thing said: a comment or finding opens its card; a good / bad mark seeks to where it is. */
+/** One thing said: a comment opens its card; a good / bad mark seeks to where it is. */
 function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record<string, number> }) {
   const n = props.it.note;
   if (n) {
@@ -852,10 +738,10 @@ function FeedChip(props: { it: FeedItem; w: number; class: string; style: Record
         selected={focused() === n.id}
         class={`flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) px-(--space-1) ${tint(n)} selected:opacity-100 ${props.class}`}
         style={props.style}
-        accessibilityLabel={tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })}
+        accessibilityLabel={tr('timeline.note_label', { who: tr('common.comment'), text: n.text })}
         testID={`note-${n.id}`}
       >
-        <Icon name={n.author === 'judge' ? 'sparkles' : n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
+        <Icon name={n.changed ? 'rotate-ccw-clock' : open ? 'message-square' : 'check'} size={16} tone={ink(n)} />
         {props.w > 60 ? <Text class={`truncate text-(length:--type-label-small) leading-(--type-label-small-line) ${INK_TEXT[ink(n)]}`}>{n.text}</Text> : null}
       </Press>
     );
@@ -919,7 +805,7 @@ function Feedback(props: { items: FeedItem[]; pps: number }) {
     </Lane>
   );
 }
-/** What a gathered chip holds, as a list under it: pick one to open it (a comment, a finding) or go to it (a mark). */
+/** What a gathered chip holds, as a list under it: pick one to open it (a comment) or go to it (a mark). */
 function Chooser() {
   const c = chooser;
   const W = 320;
@@ -948,16 +834,12 @@ function Chooser() {
               class="flex-row items-center gap-(--space-3) rounded-(--radius) px-(--space-3) py-(--space-2) hover:bg-accent"
               accessibilityLabel={
                 n
-                  ? tr('timeline.note_label', { who: n.author === 'judge' ? tr('common.ai_review') : tr('common.comment'), text: n.text })
+                  ? tr('timeline.note_label', { who: tr('common.comment'), text: n.text })
                   : tr('timeline.note_label', { who: k === 'good' ? tr('common.good_example') : tr('common.bad_example'), text: it.example!.note })
               }
               testID={`choose-${it.key}`}
             >
-              <Icon
-                name={KIND_ICON[k]}
-                size={16}
-                tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : k === 'judge' ? 'muted-foreground' : 'on-primary-container'}
-              />
+              <Icon name={KIND_ICON[k]} size={16} tone={k === 'good' ? 'good-strong' : k === 'bad' ? 'destructive' : 'on-primary-container'} />
               <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-foreground">
                 {n ? n.text : it.example!.note}
               </Text>
@@ -1118,6 +1000,154 @@ function ClipActions(props: { p: Block; wide: boolean }) {
   );
 }
 
+// ---- groups: one row per composition nested in this one (a group), closed until opened; open, a row per element in
+// it under it, as tall as the group's. Elements outside every group have rows of their own at the top.
+type Row =
+  | { kind: 'group'; id: string; start: number; end: number; parts: Block[]; open: boolean }
+  | { kind: 'track'; t: Timeline['tracks'][number]; group: string };
+/** The groups shown open (ids), or every one (`*`: `moga.timeline.open` = `*` opens them all, as the tests do). */
+const openGroups = scoped<ReadonlySet<string> | '*'>(new Set<string>());
+const firstWin = here();
+void Storage.getItem('moga.timeline.open')
+  .catch(() => null)
+  .then((v) => v === '*' && openGroups.of(firstWin).set('*'));
+const isOpen = (g: string) => {
+  const o = openGroups();
+  return o === '*' || o.has(g);
+};
+export function toggleGroup(g: string) {
+  const o = openGroups();
+  const all = new Set(o === '*' ? (timeline()?.scenes ?? []).map((s) => s.id) : o);
+  if (all.has(g)) all.delete(g);
+  else all.add(g);
+  openGroups.set(all);
+}
+const openGroup = (g: string) => !isOpen(g) && toggleGroup(g);
+export function rowsOf(tl: Timeline, open: (g: string) => boolean): Row[] {
+  const groups = tl.scenes.filter((s) => s.id !== '');
+  const ids = new Set(groups.map((g) => g.id));
+  const inGroup = (g: string) =>
+    tl.tracks.map((t) => ({ ...t, parts: t.parts.filter((p) => p.scene === g && !(g === '' && ids.has(p.layer))) })).filter((t) => t.parts.length);
+  const out: Row[] = inGroup('').map((t) => ({ kind: 'track', t, group: '' }));
+  for (const g of groups) {
+    const ts = inGroup(g.id);
+    out.push({ kind: 'group', id: g.id, start: g.start, end: g.end, parts: ts.flatMap((t) => t.parts), open: open(g.id) });
+    if (open(g.id)) for (const t of ts) out.push({ kind: 'track', t, group: g.id });
+  }
+  return out;
+}
+const partsOf = (r: Row) => (r.kind === 'group' ? r.parts : r.t.parts);
+/** The rows drawn now, in order: what a brush across rows takes elements from. */
+const shownRows = scopedComputed(() => {
+  const t = timeline();
+  return t ? rowsOf(t, isOpen) : [];
+});
+// what is picked from the preview (or anywhere) opens its group, so the timeline shows it
+scopeEffect(() => {
+  const ps = picksOf(selection());
+  untracked(() => ps.forEach((k) => k.scene && openGroup(k.scene)));
+});
+
+/** A group's row: one block from its start to its end, its name after the button that opens it. A tap on the block adds
+ * all its elements to what is picked (or, all picked, takes them out); a brush across it takes those it touches. */
+function GroupLane(props: { row: Extract<Row, { kind: 'group' }>; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
+  const g = props.row;
+  const picks = () => g.parts.map((p) => ({ scene: p.scene, layer: p.layer }));
+  const n = () => g.parts.filter((p) => picked(p)).length;
+  const tap = () => {
+    const before = picksOf(selection());
+    const has = (k: ElementPick) => before.some((x) => x.scene === k.scene && x.layer === k.layer);
+    const all = picks().every(has);
+    pickMany(all ? before.filter((k) => !picks().some((x) => x.scene === k.scene && x.layer === k.layer)) : [...before, ...picks().filter((k) => !has(k))]);
+    seek(g.start);
+  };
+  let at = { x: 0, moved: false };
+  const items = () => g.parts.flatMap(props.said);
+  // a narrow block keeps its button, then its count, and drops the name first
+  const w = () => (g.end - g.start) * props.pps;
+  return (
+    <Lane row={ROW.track} testID={`group-${g.id}`} track={props.index}>
+      <View
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => {
+          at = { x: e.pageX, moved: false };
+          brushStart(e, g.start + e.locationX / props.pps, props.index);
+        }}
+        onResponderMove={(e) => {
+          if (Math.abs(e.pageX - at.x) >= 3) at.moved = true;
+          brushMove(e);
+        }}
+        onResponderRelease={() => {
+          if (at.moved) return brushEnd();
+          drawn().brush = null;
+          tap();
+        }}
+        onResponderTerminate={brushEnd}
+        class={`absolute top-(--space-2) bottom-(--space-2) flex-row items-center gap-(--space-2) overflow-hidden rounded-(--radius-sm) pl-(--space-1) pr-(--space-3) ${
+          n() === 0 ? 'bg-secondary-container' : n() === g.parts.length ? 'bg-primary' : 'bg-primary/30'
+        }`}
+        style={{ left: g.start * props.pps + 1, width: Math.max(6, (g.end - g.start) * props.pps - 2) }}
+        accessibilityLabel={tr('timeline.group', { name: g.id, n: g.parts.length })}
+        testID={`group-block-${g.id}`}
+      >
+        <If when={n() === g.parts.length && n() > 0}>
+          <View class="absolute right-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+        </If>
+        {/* the button claims the press before the block does: it opens or closes the group, and picks nothing */}
+        <View onStartShouldSetResponder={() => true}>
+          <Press
+            onPress={() => toggleGroup(g.id)}
+            class="h-6 w-6 items-center justify-center rounded-(--radius-xs) hover:bg-on-secondary-container/10"
+            accessibilityLabel={g.open ? tr('timeline.close_group', { name: g.id }) : tr('timeline.open_group', { name: g.id })}
+            testID={`group-toggle-${g.id}`}
+          >
+            <Icon
+              name={g.open ? 'chevron-down' : 'chevron-right'}
+              size={16}
+              tone={n() === g.parts.length && n() > 0 ? 'primary-foreground' : 'muted-foreground'}
+            />
+          </Press>
+        </View>
+        <If when={w() >= 96}>
+          <Text
+            class={`flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) font-medium ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
+          >
+            {g.id}
+          </Text>
+        </If>
+        <If when={!g.open && items().length > 0 && w() >= 96}>
+          <ClipFeedback items={items()} p={{ ...g.parts[0]!, start: g.start, end: g.end }} pps={props.pps} />
+        </If>
+        <If when={w() >= 56}>
+          <Text
+            class={`tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) ${n() === g.parts.length && n() > 0 ? 'text-primary-foreground' : 'text-on-secondary-container'}`}
+            testID={`group-count-${g.id}`}
+          >
+            {n() ? `${n()}/${g.parts.length}` : `${g.parts.length}`}
+          </Text>
+        </If>
+      </View>
+    </Lane>
+  );
+}
+
+/** A group's name in the header column, after the button that opens it: as tall as its row. */
+function GroupHeader(props: { row: Extract<Row, { kind: 'group' }> }) {
+  return (
+    <Press
+      onPress={() => toggleGroup(props.row.id)}
+      class={`${ROW.track} mb-(--space-1) flex-row items-center gap-(--space-2) pl-(--space-2) pr-(--space-4) hover:bg-accent`}
+      accessibilityLabel={props.row.open ? tr('timeline.close_group', { name: props.row.id }) : tr('timeline.open_group', { name: props.row.id })}
+      testID={`group-header-${props.row.id}`}
+    >
+      <Icon name={props.row.open ? 'chevron-down' : 'chevron-right'} size={16} tone="muted-foreground" />
+      <Icon name="layers" size={16} tone="muted-foreground" />
+      <Text class="flex-1 truncate text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-foreground">{props.row.id}</Text>
+      <Text class="tabular-nums text-(length:--type-label-small) leading-(--type-label-small-line) text-muted-foreground">{`${props.row.parts.length}`}</Text>
+    </Press>
+  );
+}
+
 function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number; index: number; said: (p: Block) => FeedItem[] }) {
   const t = props.t;
   // a track the preview does not show now (hidden, or others soloed) is drawn faint
@@ -1147,7 +1177,7 @@ function Track(props: { tl: Timeline; t: Timeline['tracks'][number]; pps: number
           >
             {/* picked: said for the checks (test/region-span.test.tsx), as the stage says it is ready */}
             <If when={picked(p)}>
-              <View class="absolute left-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
+              <View class="absolute right-0 top-0 h-px w-px" style={{ pointerEvents: 'none' }} testID="picked" />
             </If>
             {/* the part of its time that is selected */}
             <If when={partial(p)}>
@@ -1245,7 +1275,7 @@ async function moveTrack(track: string, to: string) {
   await w.run(refresh);
 }
 
-function TrackHeader(props: { track: string; icon: IconName }) {
+function TrackHeader(props: { track: string; icon: IconName; inGroup?: boolean }) {
   const off = () => hiddenTracks().includes(props.track);
   const alone = () => soloTracks().includes(props.track);
   return (
@@ -1253,7 +1283,7 @@ function TrackHeader(props: { track: string; icon: IconName }) {
       <Press
         onPress={() => pickTrack(props.track)}
         selected={same(selection(), { scope: 'track', track: props.track })}
-        class="h-full flex-1 flex-row items-center gap-(--space-2) pl-(--space-4) hover:bg-accent selected:bg-secondary-container"
+        class={`h-full flex-1 flex-row items-center gap-(--space-2) ${props.inGroup ? 'pl-(--space-7)' : 'pl-(--space-4)'} hover:bg-accent selected:bg-secondary-container`}
         accessibilityLabel={props.track}
         testID={`track-header-${props.track}`}
       >
@@ -1297,19 +1327,15 @@ export function TimelinePanel() {
   const d = computed(() => duration() || 1);
   // the window's left edge stays inside the video as the zoom changes
   const maxLeft = computed(() => Math.max(0, d() - d() / zoom()));
-  // all feedback in one lane: comments and findings (notes) and good / bad marks (examples). Like a document's
+  // all feedback in one lane: comments (notes) and good / bad marks (examples). Like a document's
   // comments, settled people's notes leave the lane unless asked for; waiting ones stay until reviewed
   const notes = computed(() => (tl()?.notes ?? []).filter((n) => !n.lost && listedAsNote(n)));
-  // a mark that is listed as a note (an agreed finding) is not listed again as an example
-  const marks = computed(() => {
-    const said = new Set((tl()?.notes ?? []).filter((n) => n.mark && listedAsNote(n)).map((n) => n.id));
-    return (tl()?.examples ?? []).filter((e) => !said.has(e.id) && (showResolved() || e.status !== 'resolved'));
-  });
-  const live = (n: Note) => n.status === 'open' || n.review === 'waiting' || n.author === 'judge';
+  const marks = computed(() => (tl()?.examples ?? []).filter((e) => showResolved() || e.status !== 'resolved'));
+  const live = (n: Note) => n.status === 'open' || n.review === 'waiting';
   const settled = computed(
     () => notes().filter((n) => !live(n)).length + (tl()?.examples ?? []).filter((e) => e.status === 'resolved' && !notes().some((n) => n.id === e.id)).length,
   );
-  const waitingCount = computed(() => notes().filter((n) => n.status === 'open' && !(n.author === 'judge' && n.answer)).length);
+  const waitingCount = computed(() => notes().filter(waiting).length);
   const feed = computed<FeedItem[]>(() => {
     const t = tl();
     if (!t) return [];
@@ -1395,14 +1421,18 @@ export function TimelinePanel() {
           >
             <View class="flex-row" onLayout={bind((e) => (drawn().tracksView.content = e.bounds.size.height))}>
               <View class={`${HEADER} mr-(--space-1) bg-surface-container`}>
-                {tl()!.tracks.map((t) => (
-                  <TrackHeader track={t.track} icon={TYPE_ICON[t.type] ?? 'box'} />
-                ))}
+                {shownRows().map((r) =>
+                  r.kind === 'group' ? <GroupHeader row={r} /> : <TrackHeader track={r.t.track} icon={TYPE_ICON[r.t.type] ?? 'box'} inGroup={!!r.group} />,
+                )}
               </View>
               <View class="flex-1">
-                {tl()!.tracks.map((t, i) => (
-                  <Track tl={tl()!} t={t} pps={pps()} index={i} said={(p) => said().get(p) ?? []} />
-                ))}
+                {shownRows().map((r, i) =>
+                  r.kind === 'group' ? (
+                    <GroupLane row={r} pps={pps()} index={i} said={(p) => said().get(p) ?? []} />
+                  ) : (
+                    <Track tl={tl()!} t={r.t} pps={pps()} index={i} said={(p) => said().get(p) ?? []} />
+                  ),
+                )}
               </View>
             </View>
           </Scroll>

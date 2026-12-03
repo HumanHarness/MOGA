@@ -61,7 +61,8 @@ export const TRANSITIONS: Record<TransitionType, string> = {
  * An element of type composition with `elements` instead is a group: an inline composition at the outer one's size and
  * frame rate, with its own time window, camera, background and the transition that brings it in.
  */
-export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'component' | 'shape' | 'composition' | 'code' | 'html';
+/** rect: the old name of a shape with no path, read as one. */
+export type LayerType = 'text' | 'rect' | 'image' | 'video' | 'audio' | 'component' | 'shape' | 'composition' | 'code' | 'html';
 
 /** Layout checks a layer opts out of, each with the reason a reviewer reads (e.g. "the sheet slides over the list"). */
 /** Rules a layer opts out of, each with the reason a reviewer reads. together: it enters with another layer on purpose (both say so), e.g. mirrored cards of one stagger wave. */
@@ -161,32 +162,27 @@ export type Note = {
   author: string;
   status: 'open' | 'resolved';
   resolution?: string;
-  scene?: string;
+  /** The element it is about (a nested composition: all of it); none: the moment, or the stretch t..to. */
   layer?: string;
+  /** The elements it is about when it is about several (picked together, or inside a circled region). */
+  layers?: string[];
+  /** A track: every element showing the same asset (or the same inline element id). */
+  track?: string;
   verdict?: 'good' | 'bad';
   tags?: string[];
   /** The vaguer note or example this one makes precise. */
   refines?: string;
   /** The change (commit) it is about: feedback written on a step of the history, which went to the agent. */
   about?: string;
-  /**
-   * A person's answer to a model's finding (author "judge", verdict good or bad): agreed, it becomes an example with
-   * the model's verdict (example) and, if bad, stays open to fix; disagreed, the model's view was wrong, the note is
-   * resolved and the judge is told next time.
-   */
-  answer?: 'agreed' | 'disagreed';
-  /** Why the person agreed or disagreed. */
-  why?: string;
-  /** The example an agreed finding became. */
-  example?: string;
   /** The conversation on the note: the agent's fixes (with the change each made) and the person's follow-ups. */
   thread?: NoteReply[];
   /** The person's verdict on the last fix: waiting for it, accepted, or rejected (the note is open again). */
   review?: 'waiting' | 'accepted' | 'rejected';
   /** What an accepted fix set, each with the value the person rejected: an agent may not set it back. */
   keep?: { path: string; rejected: unknown; accepted: unknown }[];
-  /** Where it was said: its offset into its scene, and the version (commit) it was said about. */
-  anchor?: { offset: number; version: string };
+  /** Where it was said: its offset into the composition on screen, and the version (commit) it was said about. */
+  /** Where it sits: seconds into its element (or, said about no element, into the composition it was said in: `in`, "" the top one), and the version it was said about. */
+  anchor?: { offset: number; version: string; in?: string };
   /** Every change an agent made for it, and what the person made of each: the one kept is what fixed it. */
   attempts?: Attempt[];
   mark?: boolean;
@@ -250,13 +246,16 @@ export type Meta = {
   variant?: string;
   /** Set on a copy taken from another project (ops/exchange.ts). */
   from?: Origin;
-  /** Sound under the picture (music, a voice-over, effects), mixed in when a video is rendered. */
+  /**
+   * The sound track, as the render mixes it: every audio element, placed on the composition's clock. Set when the
+   * composition is compiled, never written (a document that still has it is read with it turned into audio elements).
+   */
   sounds?: Sound[];
   /** Stylesheets of @font-face rules the stage loads (the kept sites' fonts, /sites/<name>/fonts.css); set by the project, not written. */
   fonts?: string[];
 };
 /**
- * A sound clip on the video's timeline: src under media/ (or a linked absolute path), at = video seconds it starts,
+ * A sound clip on the video's timeline, as compiled from an audio element: src under media/ (or a linked absolute path), at = video seconds it starts,
  * in = seconds into the file, dur = how long it plays (default: to its end), volume (1 = as recorded), fadeIn and
  * fadeOut in seconds. A video layer's own sound is not used; add its file here to hear it.
  */
@@ -361,7 +360,7 @@ export type EaseSpec =
 export type Severity = 'error' | 'warn' | 'review';
 export type Issue = { rule: string; severity: Severity; message: string; fix: string; layer?: string; t?: number; [k: string]: unknown };
 
-/** JSON Schema of a component's props, as m3e-kit publishes it (vendor/m3e-kit/schemas.json); a project's own components use the same form. */
+/** JSON Schema of a component's props (components/<tag>/schema.json). */
 export type PropSchema = {
   type: 'number' | 'string' | 'boolean' | 'array';
   description?: string;
@@ -380,7 +379,7 @@ export type ComponentSchema = {
   title: string;
   description: string;
   properties: Record<string, PropSchema>;
-  /** project: one of the project's own (components/<tag>/); absent for the kit's. */
+  /** project: one of the project's own (components/<tag>/). */
   'x-moga-source'?: 'project';
 };
 export type Components = Record<string, ComponentSchema>;

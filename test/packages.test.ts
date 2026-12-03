@@ -53,12 +53,23 @@ test('import_package copies it in, records it, and leaves the same content alone
   const cfg = JSON.parse(fs.readFileSync(path.join(to.project.dir, 'moga.json'), 'utf8'));
   assert.deepEqual(cfg.packages['score-tile'], { name: '@acme/score-tile', version: '1.0.0', hash: r.hash });
   assert.ok(cfg.name, 'the rest of moga.json is kept');
-  const [s] = await run(to, 'list_packages', {});
+  const s = (await run(to, 'list_packages', {})).find((x: any) => x.tag === 'score-tile');
   assert.equal(s.modified, false);
   const listed = (await run(to, 'list_components', {})).find((c: any) => c.tag === 'score-tile');
   assert.deepEqual(listed.package, { name: '@acme/score-tile', version: '1.0.0', modified: false });
   const again = await run(to, 'import_package', { path: file });
   assert.equal(again.already, true);
+});
+
+test('a .mogapkg dropped or picked in Studio comes in through import_file as import_package brings it', async () => {
+  const file = path.join(from.outDir, 'packages', 'acme-score-tile-1.0.0.mogapkg');
+  const web = createContext(tmpProject());
+  const data = fs.readFileSync(file).toString('base64');
+  const r = await run(web, 'import_file', { name: 'acme-score-tile-1.0.0.mogapkg', data });
+  assert.deepEqual(r, { kind: 'component', name: 'score-tile', path: 'components/score-tile' });
+  assert.ok(fs.existsSync(path.join(web.project.dir, 'components/score-tile/pad.js')));
+  const again = await run(web, 'import_file', { name: 'acme-score-tile-1.0.0.mogapkg', data });
+  assert.equal(again.name, 'score-tile', 'the same package again is the one already there');
 });
 
 test('a new version replaces an unchanged copy; a changed copy is kept unless asked', async () => {
@@ -129,4 +140,28 @@ test('import_package takes a web address', async () => {
   } finally {
     server.close();
   }
+});
+
+test('the timeline names the project component a component layer draws, and none for a tag the project lacks', async () => {
+  writeSource(from.project.dir, 'Score');
+  const doc = {
+    version: 1,
+    meta: { width: 1920, height: 1080, fps: 30 },
+    scenes: [
+      {
+        id: 'a',
+        start: 0,
+        end: 2,
+        layers: [
+          { id: 'tile', type: 'component', props: { tag: 'score-tile', x: 0, y: 0, w: 400, h: 200 } },
+          { id: 'chip', type: 'component', props: { tag: 'x-missing', x: 0, y: 300, w: 200, h: 60 } },
+        ],
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(from.project.dir, 'compositions', 'tiles.json'), JSON.stringify(doc));
+  const t = await run(from, 'timeline', { composition: 'tiles' });
+  const by = Object.fromEntries(t.tracks.map((x: any) => [x.track, x]));
+  assert.equal(by.tile.component, 'score-tile');
+  assert.equal(by.chip.component, undefined);
 });

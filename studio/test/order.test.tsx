@@ -19,6 +19,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
+    // only the intro open: other nested compositions have tracks by the same names
+    await app.press('id:group-toggle-intro');
     await app.waitFor('id:order-title');
     // to the bottom first: its row is the lowest of the intro's
     await app.press('id:order-title');

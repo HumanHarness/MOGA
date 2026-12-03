@@ -4,21 +4,28 @@
 // ({ project, name, version }), so a library can say what was taken from where, and what of its own others use.
 //   bundle  <dir>/<name>.moga/  moga-bundle.json { kind, name, from }, compositions/ or assets/, assets/, media/,
 //           locales/<lang>.json (the translations of its strings), tokens.json (the project tokens it names),
-//           TASTE.md (the motion presets it names that MOGA's default style lacks)
-// What travels with an item: the assets its layers use, the media files it points at, the translations of its
-// readable strings and the project tokens it names ({brand.*}, {site.<name>.*}, a taste's own) that the kit does not
+//           TASTE.md (the motion presets it names that MOGA's default style lacks), components/<tag>/ (the project's
+//           components its layers draw)
+// What travels with an item: the assets its layers use, the components they draw (components/<tag>/, with its package
+// record when it came from one; one already here stays as it is), the media files it points at, the translations of its
+// readable strings and the project tokens it names ({brand.*}, {site.<name>.*}, a taste's own) that MOGA does not
 // define, and the motion presets its taste defines (carried in a copied composition's own motion map). Translations
 // and tokens already here win; what is missing is added.
 // An asset of the same name that is already here and the same is shared; one that differs is copied under a new
 // name (<name>-2, …) and the copied layers point at it, so nothing of this project changes by importing.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { unzipSync, zipSync } from 'fflate';
 import { idOf, listProjects } from './projects.ts';
 import { Project as ProjectClass } from './project.ts';
 import { head } from './history.ts';
 import { MG, REPO, type Project } from './project.ts';
 import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
+import { componentsDir } from './components.ts';
+import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
+import { resolveMedia } from './media-ids.ts';
 import type { Asset, Doc, MotionPreset, Origin, TokenTree } from '../core/types.ts';
 
 export type Kind = 'compositions' | 'assets';
@@ -28,6 +35,8 @@ export type ImportResult = {
   from: Origin;
   /** Assets copied in (renamed: [from, to]), and the ones that were here already and the same. */
   assets: { copied: string[]; renamed: [string, string][]; shared: string[] };
+  /** The project components its layers draw that were copied in (components/<tag>/). */
+  components: string[];
   media: string[];
   /** Translations added here, per language (one already here is kept). */
   strings: Record<string, number>;
@@ -51,6 +60,30 @@ export function assetsUsed(doc: Doc): string[] {
   for (const { layer: l } of MG.docLayers(doc)) if (l.use) out.add(l.use);
   return [...out];
 }
+/** The tags of the project's own components that any layer in a document draws. */
+export function componentsUsed(p: Project, v: unknown, out = new Set<string>()): string[] {
+  const walk = (x: unknown) => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === 'object') {
+      const o = x as { type?: unknown; props?: { tag?: unknown } };
+      if (o.type === 'component' && typeof o.props?.tag === 'string') out.add(o.props.tag);
+      Object.values(x).forEach(walk);
+    }
+  };
+  walk(v);
+  return [...out].filter((t) => fs.existsSync(path.join(componentsDir(p.dir), t))).sort();
+}
+/** Copies components/<tag>/ from one project to another, with its package record, unless one is there already. */
+function copyComponent(src: Project, dst: Project, tag: string): 'copied' | 'same' | 'differs' {
+  const a = path.join(componentsDir(src.dir), tag),
+    b = path.join(componentsDir(dst.dir), tag);
+  if (fs.existsSync(b)) return folderHash(src.dir, tag) === folderHash(dst.dir, tag) ? 'same' : 'differs';
+  fs.cpSync(a, b, { recursive: true });
+  const rec = records(src)[tag];
+  if (rec) setRecord(dst, tag, rec);
+  return 'copied';
+}
+
 /** Paths under media/ that any string in a document points at (`/media/x.webp` as layers write it, or `media/x.webp`). */
 export function mediaIn(v: unknown, out = new Set<string>()): Set<string> {
   if (typeof v === 'string') {
@@ -69,7 +102,12 @@ function free(p: Project, kind: Kind, name: string): string {
 }
 
 /** The item with the assets it uses, as one doc: what its strings and token names are read from. */
+/** The item with every asset it uses, its files named by path (media ids are the project's own: another project gives
+ * the files its own ids when it reads them). */
 function itemDoc(p: Project, kind: Kind, name: string): Doc {
+  return resolveMedia(p.dir, wholeOf(p, kind, name));
+}
+function wholeOf(p: Project, kind: Kind, name: string): Doc {
   if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, elements: [] } as unknown as Doc;
   const doc = p.get('compositions', name);
   const assets = Object.fromEntries(
@@ -105,11 +143,11 @@ const setAt = (tree: TokenTree, ref: string, v: unknown) => {
   for (const k of ks.slice(0, -1)) n = n[k] && typeof n[k] === 'object' ? n[k] : (n[k] = {});
   n[ks.at(-1)!] = v;
 };
-/** Every token MOGA itself defines (m3e-kit's and video's): these never travel. */
+/** Every token MOGA itself defines (M3 Expressive's and video's): these never travel. */
 const kitTokens = () =>
   MG.flattenTokens(
     MG.mergeTokens(
-      JSON.parse(fs.readFileSync(path.join(REPO, 'vendor/m3e-kit/tokens.json'), 'utf8')),
+      JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/m3e.json'), 'utf8')),
       JSON.parse(fs.readFileSync(path.join(REPO, 'tokens/tokens.json'), 'utf8')),
     ),
   );
@@ -175,6 +213,7 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
     name: '',
     from,
     assets: { copied: [], renamed: [], shared: [] },
+    components: [],
     media: [],
     strings: {},
     presets: [],
@@ -207,17 +246,23 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
   result.presets = Object.keys(bring);
   if (result.presets.length) whole.motion = { ...bring, ...whole.motion };
   if (kind === 'compositions') {
-    const doc = structuredClone(src.get('compositions', name));
+    const doc = resolveMedia(src.dir, structuredClone(src.get('compositions', name)));
     if (result.presets.length) doc.motion = { ...bring, ...doc.motion };
     for (const { layer: l } of MG.docLayers(doc, false)) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
     // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
   } else {
-    const a = src.get('assets', name);
+    const a = resolveMedia(src.dir, src.get('assets', name));
     dst.put('assets', target, { ...a, from });
     for (const n of result.presets)
       result.warnings.push(`动效预设「${n}」这个工程${dst.taste().motion[n] ? '的定义不同' : '没有'}：要它动得和原来一样，把它加进 TASTE.md 的 motion.presets`);
+  }
+  // the components its layers draw: one of the same tag here already stays (it may be this project's own version)
+  for (const tag of componentsUsed(src, whole)) {
+    const r = copyComponent(src, dst, tag);
+    if (r === 'copied') result.components.push(tag);
+    else if (r === 'differs') result.warnings.push(`组件 <${tag}> 这个工程里已有一个不同的版本，保留了这里的：画面可能和原来不一样`);
   }
   // the media of the item and of every asset it uses (shared ones too: their files may not be here)
   result.media = [...mediaIn(whole)];
@@ -263,14 +308,29 @@ export function exportBundle(
   kind: Kind,
   name: string,
   dir: string,
-): { bundle: string; files: number; media: string[]; languages: string[]; presets: string[]; tokens: string[]; missing?: string[] } {
+): {
+  bundle: string;
+  files: number;
+  components: string[];
+  media: string[];
+  languages: string[];
+  presets: string[];
+  tokens: string[];
+  missing?: string[];
+} {
   const out = path.resolve(dir, `${name}.moga`);
   if (fs.existsSync(out)) throw new Error(`${out} exists already`);
   const doc = p.get(kind as 'compositions', name) as Doc | Asset;
   const from: Origin = { project: idOf(p.dir), projectName: p.name, name, version: head(p)?.id };
-  const files: [string, string][] = [[p.file(kind, name), path.join(out, kind, `${name}.json`)]];
+  const files: [string, string][] = [];
+  // the documents are written with their files' paths: the bundle is read as a small project of its own
+  const docs: [string, unknown][] = [[path.join(out, kind, `${name}.json`), doc]];
   if (kind === 'compositions')
-    for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) files.push([p.file('assets', a), path.join(out, 'assets', `${a}.json`)]);
+    for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) docs.push([path.join(out, 'assets', `${a}.json`), p.get('assets', a)]);
+  for (const [f, v] of docs) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(resolveMedia(p.dir, v), null, 2) + '\n');
+  }
   const whole = itemDoc(p, kind, name);
   const missing: string[] = [];
   for (const m of mediaIn(whole))
@@ -280,6 +340,9 @@ export function exportBundle(
     fs.mkdirSync(path.dirname(b), { recursive: true });
     fs.copyFileSync(a, b);
   }
+  const components = componentsUsed(p, whole);
+  for (const tag of components) fs.cpSync(path.join(componentsDir(p.dir), tag), path.join(out, 'components', tag), { recursive: true });
+  const packages = Object.fromEntries(Object.entries(records(p)).filter(([t]) => components.includes(t)));
   const write = (f: string, v: unknown) => {
     fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
     fs.writeFileSync(path.join(out, f), JSON.stringify(v, null, 2) + '\n');
@@ -299,11 +362,17 @@ export function exportBundle(
   const hasTokens = flatRefs(tokens).length > 0;
   if (hasTokens) write('tokens.json', tokens);
   // a bundle reads as a small project, so importing one is copying from a project
-  write('moga.json', { name: p.name, lang: p.sourceLang, ...(hasTokens ? { tokens: 'tokens.json' } : {}) });
+  write('moga.json', {
+    name: p.name,
+    lang: p.sourceLang,
+    ...(hasTokens ? { tokens: 'tokens.json' } : {}),
+    ...(Object.keys(packages).length ? { packages } : {}),
+  });
   write('moga-bundle.json', { kind, name, from });
   return {
     bundle: out,
-    files: files.length,
+    files: files.length + docs.length,
+    components,
     media: [...mediaIn(whole)].filter((m) => !missing.includes(m)),
     languages: Object.keys(strings),
     presets: Object.keys(presets),
@@ -390,6 +459,41 @@ export function readBundle(dir: string): { kind: Kind | 'taste'; name: string; f
   const f = path.join(dir, 'moga-bundle.json');
   if (!fs.existsSync(f)) throw new Error(`${dir} is not a MOGA bundle (no moga-bundle.json; export_item makes one)`);
   return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+
+/** A bundle folder as one .zip file, the folder itself at its top (<name>.moga/…), for where a folder can't go: a
+ * browser's download, an email. import_item reads it back (unzipBundle). */
+export function zipBundle(dir: string): Uint8Array {
+  const top = path.basename(dir);
+  const files: Record<string, Uint8Array> = {};
+  const walk = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (e.isFile()) files[[top, ...path.relative(dir, f).split(path.sep)].join('/')] = new Uint8Array(fs.readFileSync(f));
+    }
+  };
+  walk(dir);
+  return zipSync(files, { level: 6, mtime: new Date(1980, 0, 2) });
+}
+
+/** A zipped bundle (zipBundle) unpacked into a new folder `root` under the system's temp folder; `dir` is the bundle
+ * in it, for readBundle and copyInto. The caller removes `root` when done. */
+export function unzipBundle(file: string): { root: string; dir: string } {
+  const files = unzipSync(new Uint8Array(fs.readFileSync(file)));
+  for (const rel of Object.keys(files))
+    if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`${file} is not a MOGA bundle: it writes outside its folder (${rel})`);
+  fs.mkdirSync(os.tmpdir(), { recursive: true });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moga-bundle-'));
+  for (const [rel, data] of Object.entries(files)) {
+    if (rel.endsWith('/')) continue;
+    const f = path.join(root, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  }
+  // the bundle is the folder at the top that holds moga-bundle.json (or the zip's root, zipped without one)
+  const top = fs.readdirSync(root).find((d) => fs.existsSync(path.join(root, d, 'moga-bundle.json')));
+  return { root, dir: top ? path.join(root, top) : root };
 }
 
 /** The other projects this computer remembers (whose folders are still there). */

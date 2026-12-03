@@ -1,5 +1,5 @@
 // A new composition with its size and frame rate, changing the format of the open one, and undoing that with the keys.
-import { expect, open, test } from 'nsh/test';
+import { open, test } from 'nsh/test';
 
 // the Studio in Chinese: on the web target the browser's language would win
 const ZH = JSON.stringify({ ui: 'zh-CN' });
@@ -17,33 +17,38 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off', 'moga.library-view': 'list' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
-    // change the open film to 60 fps; the frame count follows
-    await app.press('id:format-chip');
+    // change the open film to 60 fps from its tab's menu; the frame count follows
+    await app.rightClick('id:tab-composition-teaser');
+    await app.press('text:画幅和帧率');
     await app.waitFor('id:format-dialog');
     await app.press('id:segment-60');
     await app.screenshot(out(`format-edit-${colorScheme}`));
     await app.press('id:format-save');
-    await app.waitFor('text:1920×1080 · 60 fps', { timeout: 5000 });
+    await app.waitFor('id:format-dialog', { timeout: 5000, state: 'gone' });
     await app.press('id:clock-unit');
     await app.type('id:clock', '120');
     await app.submit('id:clock');
     await app.waitUntil(() => app.value('id:clock') === '120', { timeout: 3000 });
     await app.press('id:clock-unit');
     await app.waitUntil(() => app.value('id:clock') === '0:02.00', { timeout: 3000 });
-    // undo takes it back to 30 fps, redo to 60 again
+    // undo takes it back to 30 fps, redo to 60 again: the same 2 s is 60 frames, then 120
+    const frames = async (n: number) => {
+      await app.press('id:clock-unit');
+      await app.waitUntil(() => app.value('id:clock') === String(n), { timeout: 5000 });
+      await app.press('id:clock-unit');
+    };
     await app.keyboard.press('mod+z');
-    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
+    await frames(60);
     await app.waitUntil(() => app.texts().some((t) => t.startsWith('撤回：')), { timeout: 3000 });
     await app.screenshot(out(`undo-${colorScheme}`));
     await app.keyboard.press('mod+shift+z');
-    await app.waitFor('text:1920×1080 · 60 fps', { timeout: 5000 });
+    await frames(120);
     await app.keyboard.press('mod+z');
-    await app.waitFor('text:1920×1080 · 30 fps', { timeout: 5000 });
+    await frames(60);
 
     // a new vertical composition at 25 fps opens in its own tab
-    await app.press('id:open-tab');
-    await app.press('text:新建合成…');
+    await app.press('id:rail-library');
+    await app.press('id:new-composition');
     await app.waitFor('id:format-name');
     await app.type('id:format-name', `vert-${colorScheme}`);
     // 9:16 for short video, then its 2K size; a custom size swaps sides; back to 9:16 1080p at 25 fps
@@ -60,8 +65,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:segment-25');
     await app.screenshot(out(`format-new-${colorScheme}`));
     await app.press('id:format-save');
-    await app.waitFor('text:1080×1920 · 25 fps', { timeout: 10000 });
-    expect(app.shows(`label:合成 vert-${colorScheme}`)).toBe(true);
+    await app.waitFor(`label:合成 vert-${colorScheme}`, { timeout: 10000 });
     await app.wait(800);
     await app.screenshot(out(`format-vertical-${colorScheme}`));
   }, 120000);

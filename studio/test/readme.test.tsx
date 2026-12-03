@@ -7,6 +7,7 @@
 // only the Studio's words change.
 // Pictures land in out/readme/<feature>-<lang>-<scheme>.png; copy the ones the README shows to docs/readme/studio/.
 import { open, test, type App } from 'nsh/test';
+import { pickFilter } from './place';
 import manifest from '../nsh.json';
 
 const LANGS = {
@@ -15,9 +16,10 @@ const LANGS = {
     ui: 'en',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI review: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comment: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Asset · ctaButton',
     composition: 'Composition Tobs teaser',
+    format: 'Size and frame rate',
     feedback: 'Squashes its shape when pressed',
     version: 'End logo up to 260, readable now',
     reason: 'Too big, it covers the tagline under it',
@@ -29,9 +31,10 @@ const LANGS = {
     ui: 'zh-CN',
     preview: null,
     chat: '这里按钮按下的时候形状来回变形，看着很晃',
-    judge: 'AI 评审：标题停太久，最后半秒画面是死的，提前接下一个动作',
+    note: '批注：标题停太久，最后半秒画面是死的，提前接下一个动作',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
+    format: '画幅和帧率',
     feedback: '按下时形状来回变形',
     version: '结尾 logo 放大到 260，看得清',
     reason: '太大了，压住了下面的标语',
@@ -44,9 +47,10 @@ const LANGS = {
     ui: 'ja',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI レビュー：The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'コメント：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: 'コンポジション Tobs teaser',
+    format: '画面サイズとフレームレート',
     feedback: '押すと形がぐにゃっと変わる',
     version: 'End logo up to 260, readable now',
     reason: '大きすぎて下のキャッチコピーを隠している',
@@ -58,9 +62,10 @@ const LANGS = {
     ui: 'zh-Hant',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI 評審：The title holds too long and the last half second is dead; start the next move earlier',
+    note: '批註：The title holds too long and the last half second is dead; start the next move earlier',
     asset: '素材 · ctaButton',
     composition: '合成 Tobs teaser',
+    format: '畫幅和幀率',
     feedback: '按下時形狀來回變形',
     version: 'End logo up to 260, readable now',
     reason: '太大了，壓住了下面的標語',
@@ -72,9 +77,10 @@ const LANGS = {
     ui: 'ko',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'AI 리뷰: The title holds too long and the last half second is dead; start the next move earlier',
+    note: '코멘트: The title holds too long and the last half second is dead; start the next move earlier',
     asset: '소재 · ctaButton',
     composition: '컴포지션 Tobs teaser',
+    format: '화면 크기와 프레임 레이트',
     feedback: '누르면 모양이 찌그러진다',
     version: 'End logo up to 260, readable now',
     reason: '너무 커서 아래 문구를 가린다',
@@ -86,9 +92,10 @@ const LANGS = {
     ui: 'es',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revisión de IA: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comentario: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Recurso · ctaButton',
     composition: 'Composición Tobs teaser',
+    format: 'Tamaño y fotogramas por segundo',
     feedback: 'Se deforma al pulsarlo',
     version: 'End logo up to 260, readable now',
     reason: 'Demasiado grande, tapa el eslogan de abajo',
@@ -100,9 +107,10 @@ const LANGS = {
     ui: 'de',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'KI-Prüfung: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Kommentar: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Medium · ctaButton',
     composition: 'Komposition Tobs teaser',
+    format: 'Größe und Bildrate',
     feedback: 'Verformt sich beim Drücken',
     version: 'End logo up to 260, readable now',
     reason: 'Zu groß, verdeckt den Slogan darunter',
@@ -114,9 +122,10 @@ const LANGS = {
     ui: 'fr',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revue IA : The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Commentaire : The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Média · ctaButton',
     composition: 'Composition Tobs teaser',
+    format: "Taille et fréquence d'images",
     feedback: 'Se déforme quand on appuie',
     version: 'End logo up to 260, readable now',
     reason: 'Trop grand, il cache le slogan dessous',
@@ -128,9 +137,10 @@ const LANGS = {
     ui: 'pt-BR',
     preview: 'en',
     chat: 'The button wobbles when it is pressed here; it looks shaky',
-    judge: 'Revisão de IA: The title holds too long and the last half second is dead; start the next move earlier',
+    note: 'Comentário: The title holds too long and the last half second is dead; start the next move earlier',
     asset: 'Mídia · ctaButton',
     composition: 'Composição Tobs teaser',
+    format: 'Tamanho e taxa de quadros',
     feedback: 'Deforma quando é pressionado',
     version: 'End logo up to 260, readable now',
     reason: 'Grande demais, cobre o slogan embaixo',
@@ -148,6 +158,7 @@ const start = async (lang: Lang, colorScheme: 'light' | 'dark', storage: Record<
     colorScheme,
     network: 'live',
     storage: {
+      'moga.timeline.open': '*',
       'moga.ask-analytics': 'off',
       'moga.server': L.server,
       'moga.onboarded': '1',
@@ -262,8 +273,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
       async () => {
         const app = await start(lang, scheme);
         await openChat(app, lang);
-        // a scene on the timeline, then an element picked on the preview inside it, then judged
-        await app.press('id:scene-action');
+        // a group on the timeline, then an element picked on the preview inside it, then judged
+        await app.drag('id:group-block-action', { x: 0 });
         await app.wait(800);
         await app.drag('id:inspector', { x: 0 });
         await shot(app, 'pick', lang, scheme, 1500);
@@ -278,7 +289,7 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         // the comments on a stretch gather on their lane; one opens on the frame
         await app.press(`label:${L.deselect}`);
         await app.press('id:feed-cluster-2.20');
-        await app.press(`label:${L.judge}`);
+        await app.press(`label:${L.note}`);
         await shot(app, 'comments-timeline', lang, scheme, 1500);
 
         // a region circled on the frame
@@ -287,15 +298,17 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press(`label:${L.deselect}`);
 
         // one asset on its own tab, next to the composition
-        await app.press('id:open-tab');
-        await app.press(`text:${L.asset}`);
+        await app.keyboard.press('mod+k');
+        await app.type('id:palette-input', 'ctaButton');
+        await app.press('id:palette-row-asset:ctaButton');
         await app.waitFor('id:tab-asset-ctaButton', { timeout: 10000 });
         await app.drag('id:inspector', { x: 0 });
         await shot(app, 'asset-tab', lang, scheme, 1500);
         await app.press(`label:${L.composition}`);
 
-        // the frame size and rate
-        await app.press('id:format-chip');
+        // the frame size and rate, from the composition tab's menu
+        await app.rightClick('id:tab-composition-teaser');
+        await app.press(`text:${L.format}`);
         await app.waitFor('id:format-dialog');
         await shot(app, 'format', lang, scheme, 500);
       },
@@ -310,8 +323,8 @@ for (const lang of ['en', 'zh', 'ja', 'zh-Hant', 'ko', 'es', 'de', 'fr', 'pt'] a
         await app.press('id:rail-library');
         await app.waitFor('id:browser', { timeout: 10000 });
         await shot(app, 'library', lang, scheme, 800);
-        await app.press('id:kind-asset');
-        await app.press('id:media-video');
+        await pickFilter(app, 'kind-asset');
+        await pickFilter(app, 'media-video');
         await shot(app, 'library-media', lang, scheme, 800);
 
         await app.press('id:rail-history');

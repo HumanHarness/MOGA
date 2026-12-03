@@ -98,14 +98,7 @@ export type Job = {
 type Encoder = ChildProcessWithoutNullStreams & { finished: Promise<{ code: number | null; stderr: string }> };
 
 const CACHE_VERSION = 2;
-const STAGE_FILES = [
-  'runtime/stage.html',
-  'runtime/runtime.ts',
-  'runtime/protocol.ts',
-  'core/core.ts',
-  'vendor/m3e-kit/m3e-elements.js',
-  'vendor/m3e-kit/m3e-elements.css',
-];
+const STAGE_FILES = ['runtime/stage.html', 'runtime/runtime.ts', 'runtime/protocol.ts', 'core/core.ts', 'runtime/m3e.css'];
 let stageHash: string | undefined;
 const stageCodeHash = () =>
   (stageHash ??= crypto
@@ -893,6 +886,52 @@ export function contactSheet(files: Still[], out: string, cols = 4): string {
       out,
     ]);
   let r = tile(true);
+  if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
+  if (r.status) throw new Error(r.stderr.toString());
+  return out;
+}
+
+/** A PNG's width and height, from its header. */
+function pngSize(file: string): { w: number; h: number } {
+  const b = fs.readFileSync(file).subarray(16, 24);
+  return { w: b.readUInt32BE(0), h: b.readUInt32BE(4) };
+}
+/** What `look` returns: frames tiled cols × rows into one JPEG whose longer side is maxEdge, each with a band under it
+ * that names its time and frame (as a video call names each person under their picture: nothing drawn over the frame).
+ * One frame alone is that frame, scaled, without a band (its time is in the answer). */
+export function lookSheet(files: Still[], out: string, o: { cols: number; rows: number; maxEdge: number }): string {
+  const one = files.length === 1;
+  const cols = one ? 1 : o.cols,
+    rows = one ? 1 : o.rows;
+  const { w, h } = pngSize(files[0].file);
+  const band = one ? 0 : 0.14;
+  const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
+  // tiles a few pixels apart, so two frames of the same background do not run into one
+  const gap = one ? 0 : 4;
+  const cw = even((o.maxEdge - gap * Math.max(cols - 1, rows - 1)) / Math.max(cols, ((rows * h) / w) * (1 + band)));
+  const ch = even((cw * h) / w);
+  const bh = one ? 0 : even(Math.max(20, ch * band));
+  const font = Math.round(bh * 0.55);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const cells = cols * rows;
+  const inputs = files.flatMap((f) => ['-i', f.file]);
+  const filter = (labels: boolean) => {
+    const tiles = files.map((f, k) => {
+      const caption = `${f.t.toFixed(2)}s  f${f.frame}`;
+      return `[${k}:v]scale=${cw}:${ch}${bh ? `,pad=${cw}:${ch + bh}:0:0:color=0x1c1b1f` : ''}${
+        bh && labels ? `,drawtext=text='${caption}':x=(w-text_w)/2:y=${ch}+(${bh}-text_h)/2:fontsize=${font}:fontcolor=0xe6e1e5` : ''
+      }[v${k}]`;
+    });
+    if (one) return tiles[0].replace(/\[v0\]$/, '');
+    const pad = Array.from({ length: cells - files.length }, (_, k) => `color=c=0x1c1b1f:s=${cw}x${ch + bh}:d=1[p${k}]`);
+    const all = files.map((_, k) => `[v${k}]`).join('') + pad.map((_, k) => `[p${k}]`).join('');
+    const layout = Array.from({ length: cells }, (_, k) => `${(k % cols) * (cw + gap)}_${Math.floor(k / cols) * (ch + bh + gap)}`).join('|');
+    return [...tiles, ...pad, `${all}xstack=inputs=${cells}:layout=${layout}:fill=0x1c1b1f`].join(';');
+  };
+  const tile = (labels: boolean) =>
+    spawnSync(ffmpeg(), ['-y', '-v', 'error', ...inputs, '-filter_complex', filter(labels), '-frames:v', '1', '-q:v', '4', out]);
+  let r = tile(true);
+  // an ffmpeg built without freetype has no drawtext: the grid is then made without the captions
   if (r.status && r.stderr.toString().includes('drawtext')) r = tile(false);
   if (r.status) throw new Error(r.stderr.toString());
   return out;

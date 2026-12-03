@@ -3,10 +3,10 @@
 //
 //   colour   each layer's own colour (a text's color, a shape's fill) in OKLCH: lightness 0–1, chroma 0–~0.37, hue
 //            in degrees and as a family name; how far it is from the brand's key colours (ΔE in OKLab × 100); a
-//            text's contrast against what is painted behind it. Per scene: the background, how many hue families
+//            text's contrast against what is painted behind it. Per composition: the background, how many hue families
 //            are in play, the strongest chroma.
 //   layout   each layer's box at rest in 1080p pixels: how close it comes to the frame's edge, to its nearest
-//            neighbour, and to the nearest line it could align to. Per scene: how much of the frame is filled, how
+//            neighbour, and to the nearest line it could align to. Per composition: how much of the frame is filled, how
 //            far the visual weight sits from the centre, and the step between the headline and the next text size.
 //
 // Text boxes are estimated from the text (CJK one em a character, Latin about half), so they are close, not exact;
@@ -94,7 +94,7 @@ export function contrastRatio(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05);
 }
 
-// ---------------------------------------------------------------- what a layer and a scene paint
+// ---------------------------------------------------------------- what an element and a composition paint
 
 const color = (v: unknown, c: Compiled): string | undefined => {
   const x = resolve(v, c.tokens, c.meta.theme);
@@ -103,7 +103,7 @@ const color = (v: unknown, c: Compiled): string | undefined => {
 /** The colour a layer is seen as: a text's colour, a shape's or box's fill (a stroke when it has no fill). */
 export function layerColor(c: Compiled, l: CompiledLayer): string | undefined {
   if (l.type === 'text') return color(l.props.color, c);
-  if (l.type === 'rect' || l.type === 'shape') return color(l.props.fill, c) ?? color(l.props.stroke, c);
+  if (l.type === 'shape') return color(l.props.fill, c) ?? color(l.props.stroke, c);
   return undefined;
 }
 export function sceneBackground(c: Compiled, s: CompiledGroup): string | undefined {
@@ -153,14 +153,14 @@ const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y <
 const contains = (a: Box, b: Box) => a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
 const gapBetween = (a: Box, b: Box) => Math.hypot(Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w)), Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h)));
 
-/** The colour painted right behind a layer: the topmost box below it that covers its centre, else the scene's background. */
+/** The colour painted right behind a layer: the topmost box below it that covers its centre, else its composition's background. */
 export function behind(c: Compiled, s: CompiledGroup, l: CompiledLayer, boxes: Box[]): string | undefined {
   const me = boxes.find((b) => b.layer === l);
   const i = s.layers.indexOf(l);
   const z = (x: CompiledLayer) => Number(x.props.z) || 0;
   const under = s.layers
     .map((x, k) => ({ x, k }))
-    .filter(({ x, k }) => x !== l && (z(x) < z(l) || (z(x) === z(l) && k < i)) && (x.type === 'rect' || x.type === 'shape'))
+    .filter(({ x, k }) => x !== l && (z(x) < z(l) || (z(x) === z(l) && k < i)) && x.type === 'shape')
     .sort((a, b) => z(b.x) - z(a.x) || b.k - a.k);
   for (const { x } of under) {
     const b = boxes.find((bx) => bx.layer === x);
@@ -175,11 +175,11 @@ export function behind(c: Compiled, s: CompiledGroup, l: CompiledLayer, boxes: B
 
 const round = (v: number, d = 3) => +v.toFixed(d);
 
-type SceneDesign = { boxes: Box[]; scene: Record<string, number | string> };
-const cache = new WeakMap<CompiledGroup, SceneDesign>();
+type CompositionDesign = { boxes: Box[]; composition: Record<string, number | string> };
+const cache = new WeakMap<CompiledGroup, CompositionDesign>();
 
-/** Colour and layout features of a scene, and the boxes its layers' features are measured against. */
-export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
+/** Colour and layout features of a composition, and the boxes its elements' features are measured against. */
+export function compositionDesign(c: Compiled, s: CompiledGroup): CompositionDesign {
   const hit = cache.get(s);
   if (hit) return hit;
   const px = c.meta.height / 1080;
@@ -188,14 +188,14 @@ export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
   const bg = sceneBackground(c, s);
   if (bg) {
     const o = oklch(bg);
-    f['scene.bgLightness'] = round(o.l);
-    f['scene.bgChroma'] = round(o.c);
+    f['composition.bgLightness'] = round(o.l);
+    f['composition.bgChroma'] = round(o.c);
   }
   const colors = s.layers.map((l) => layerColor(c, l)).filter((x): x is string => !!x);
   const all = [...(bg ? [bg] : []), ...colors].map(oklch);
   if (colors.length) {
-    f['scene.hues'] = new Set(all.map(hueFamily).filter((x) => x !== 'neutral')).size;
-    f['scene.chromaMax'] = round(Math.max(...all.map((o) => o.c)));
+    f['composition.hues'] = new Set(all.map(hueFamily).filter((x) => x !== 'neutral')).size;
+    f['composition.chromaMax'] = round(Math.max(...all.map((o) => o.c)));
   }
   // what the frame shows: the share of a coarse grid any box covers, and where the weight of it sits
   const W = c.meta.width,
@@ -224,9 +224,9 @@ export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
         mx += weight * cx;
         my += weight * cy;
       }
-    f['scene.fill'] = round(filled / (GX * GY));
-    if (mass > 0) f['scene.balance'] = round(Math.hypot(mx / mass - W / 2, my / mass - H / 2) / Math.hypot(W / 2, H / 2));
-    f['scene.margin'] = round(Math.min(...boxes.map((b) => Math.min(b.x, b.y, W - b.x - b.w, H - b.y - b.h))) / px, 1);
+    f['composition.fill'] = round(filled / (GX * GY));
+    if (mass > 0) f['composition.balance'] = round(Math.hypot(mx / mass - W / 2, my / mass - H / 2) / Math.hypot(W / 2, H / 2));
+    f['composition.margin'] = round(Math.min(...boxes.map((b) => Math.min(b.x, b.y, W - b.x - b.w, H - b.y - b.h))) / px, 1);
   }
   const sizes = [
     ...new Set(
@@ -236,9 +236,9 @@ export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
         .filter((v) => v > 0),
     ),
   ].sort((a, b) => b - a);
-  if (sizes.length) f['scene.typeSizes'] = sizes.length;
-  if (sizes.length >= 2) f['scene.typeRatio'] = round(sizes[0] / sizes[1], 2);
-  const out = { boxes, scene: f };
+  if (sizes.length) f['composition.typeSizes'] = sizes.length;
+  if (sizes.length >= 2) f['composition.typeRatio'] = round(sizes[0] / sizes[1], 2);
+  const out = { boxes, composition: f };
   cache.set(s, out);
   return out;
 }
@@ -247,7 +247,7 @@ export function sceneDesign(c: Compiled, s: CompiledGroup): SceneDesign {
 export function layerDesign(c: Compiled, s: CompiledGroup, l: CompiledLayer): Record<string, number | string> {
   const f: Record<string, number | string> = {};
   const px = c.meta.height / 1080;
-  const { boxes } = sceneDesign(c, s);
+  const { boxes } = compositionDesign(c, s);
   const col = layerColor(c, l);
   if (col) {
     const o = oklch(col);

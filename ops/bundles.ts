@@ -1,0 +1,239 @@
+// Bundles (FR1.2): a library folder's components, skills and rules packed into one package, so a set of things made
+// to work together (a component kit with the skill that teaches it and the rules that keep it honest) travels as one.
+// The format is in package-format.ts (kind "bundle"). Packing takes what is filed in the folder and every folder below:
+// project components, the project's own skills, its code rules (lint/<id>.ts) and the rules written in its TASTE.md.
+// Anything else filed there (compositions, media, MOGA's own skills, rules its style brings) is left out and said so.
+// Importing puts each item where it lives (components/<tag>/, skills/<name>/, lint/<id>.ts, a rule in TASTE.md), files
+// them in a library folder of the bundle's, and records the bundle in moga.json "bundles":
+//   { "<name>": { name, version, hash, url?, folder, items: { "<kind>:<name>": "<hash of that item as imported>" } } }
+// Every item is checked before anything is written. One already here and the same is left; one that came from this
+// bundle and was not changed since is updated; anything else under that name is the project's own and stops the
+// import unless replace. Imported copies are the project's own: a new version or a deleted package changes nothing.
+import fs from 'node:fs';
+import path from 'node:path';
+import { zipSync } from 'fflate';
+import type { TasteRule } from '../core/types.ts';
+import { componentsDir, moduleCode } from './components.ts';
+import { folderPath, itemsIn, moveTo, type Item } from './organize.ts';
+import { buildsAlone, folderFiles, hashesOf } from './packages.ts';
+import {
+  BUNDLE_PREFIX,
+  checkFileType,
+  checkTag,
+  contentHash,
+  MANIFEST,
+  MAX_BYTES,
+  MAX_FILES,
+  NAME,
+  PREVIEW,
+  PREVIEWS,
+  readAny,
+  RULE_ID,
+  SKILL_NAME,
+  VERSION,
+  type BundleKind,
+  type BundleManifest,
+} from './package-format.ts';
+import type { Project } from './project.ts';
+import { codeRuleDir, ownTasteRule, putTasteRule } from './taste.ts';
+
+export type BundleRecord = { name: string; version: string; hash: string; url?: string; folder: string; items: Record<string, string> };
+type Files = Record<string, Uint8Array>;
+const keyOf = (i: { kind: string; name: string }) => `${i.kind}:${i.name}`;
+
+/** An item's files as they are in the project now, by the path each takes in a bundle (empty: it is not here). */
+export function itemFiles(dir: string, i: { kind: BundleKind; name: string }): Files {
+  const under = (base: string, at: string): Files =>
+    fs.existsSync(at) ? Object.fromEntries(Object.entries(folderFiles(at)).map(([rel, b]) => [`${base}/${rel}`, b])) : {};
+  if (i.kind === 'component') return under(`components/${i.name}`, path.join(componentsDir(dir), i.name));
+  if (i.kind === 'skill') return under(`skills/${i.name}`, path.join(dir, 'skills', i.name));
+  const code = path.join(codeRuleDir({ dir }), `${i.name}.ts`);
+  if (fs.existsSync(code)) return { [`lint/${i.name}.ts`]: new Uint8Array(fs.readFileSync(code)) };
+  const rule = ownTasteRule(dir, i.name);
+  return rule ? { [`taste/${i.name}.json`]: new TextEncoder().encode(JSON.stringify(rule, null, 2) + '\n') } : {};
+}
+const hashOf = (files: Files) => (Object.keys(files).length ? contentHash(hashesOf(files)) : null);
+
+export type Skipped = { kind: string; name: string; why: string };
+
+/** What a folder would bundle, and what it leaves out with why. */
+export function folderContents(p: Project, folder: string): { items: { kind: BundleKind; name: string }[]; skipped: Skipped[] } {
+  const items: { kind: BundleKind; name: string }[] = [];
+  const skipped: Skipped[] = [];
+  for (const i of itemsIn(p, folder).sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
+    if (i.kind === 'component' || i.kind === 'skill' || i.kind === 'rule') {
+      const it = { kind: i.kind, name: i.name };
+      if (Object.keys(itemFiles(p.dir, it)).length) items.push(it);
+      else
+        skipped.push({
+          ...it,
+          why: i.kind === 'skill' ? "MOGA's own skill: every project has it" : i.kind === 'rule' ? 'it comes with the style, not this project' : 'it is gone',
+        });
+    } else skipped.push({ kind: i.kind, name: i.name, why: 'a bundle carries components, skills and rules' });
+  }
+  return { items, skipped };
+}
+
+export type BundleOptions = { name?: string; version: string; title?: string; description?: string; license?: string; previews?: Files };
+
+/** Packs a library folder into one bundle (its bytes, manifest and what it left out), checked as an import checks it. */
+export function packFolder(p: Project, folder: string, o: BundleOptions): { bytes: Uint8Array; manifest: BundleManifest; skipped: Skipped[] } {
+  const at = folderPath(folder);
+  if (!at) throw new Error('name the folder to bundle');
+  const last = at.split('/').at(-1)!;
+  const name = o.name ?? last.toLowerCase();
+  if (!NAME.test(name))
+    throw new Error(`invalid package name "${name}": give name (lowercase letters, digits and -, with an optional @scope/), e.g. motion-kit`);
+  if (!VERSION.test(o.version || '')) throw new Error(`invalid version "${o.version}": use major.minor.patch, e.g. 1.0.0`);
+  const { items, skipped } = folderContents(p, at);
+  if (!items.length) throw new Error(`folder "${at}" holds no components, skills or rules of this project's to bundle`);
+  const files: Files = {};
+  for (const i of items) {
+    const f = itemFiles(p.dir, i);
+    if (i.kind === 'component') buildsAlone(i.name, Object.fromEntries(Object.entries(f).map(([k, b]) => [k.slice(`components/${i.name}/`.length), b])));
+    if (i.kind === 'skill' && !f[`skills/${i.name}/SKILL.md`]) throw new Error(`skill ${i.name}: no SKILL.md`);
+    Object.assign(files, f);
+  }
+  for (const rel of Object.keys(files)) checkFileType(rel);
+  const size = Object.values(files).reduce((n, b) => n + b.length, 0);
+  if (Object.keys(files).length > MAX_FILES) throw new Error(`${Object.keys(files).length} files; a package holds at most ${MAX_FILES}`);
+  if (size > MAX_BYTES) throw new Error(`${(size / 1048576).toFixed(1)} MB; a package holds at most ${MAX_BYTES / 1048576} MB`);
+  const hashes = hashesOf(files);
+  const manifest: BundleManifest = {
+    format: 1,
+    kind: 'bundle',
+    name,
+    version: o.version,
+    title: o.title ?? last,
+    description: o.description ?? '',
+    license: o.license ?? 'MIT',
+    folder: at,
+    items,
+    files: hashes,
+    hash: contentHash(hashes),
+  };
+  const entries: Files = { [MANIFEST]: new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n') };
+  for (const rel of Object.keys(files).sort()) entries[BUNDLE_PREFIX + rel] = files[rel];
+  for (const [n, b] of Object.entries(o.previews ?? {})) {
+    if (!PREVIEWS.includes(n)) throw new Error(`unknown preview ${n}: give ${PREVIEWS.join(' and ')}`);
+    entries[PREVIEW + n] = b;
+  }
+  return { bytes: zipSync(entries, { level: 6, mtime: new Date(1980, 0, 2) }), manifest, skipped };
+}
+
+/** The bundles recorded in moga.json, by name. */
+export const bundleRecords = (p: Project): Record<string, BundleRecord> =>
+  ((p.config as { bundles?: Record<string, BundleRecord> }).bundles ?? {}) as Record<string, BundleRecord>;
+
+function setBundleRecord(p: Project, rec: BundleRecord): void {
+  const file = path.join(p.dir, 'moga.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const all = { ...json.bundles, [rec.name]: rec };
+  json.bundles = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)));
+  fs.writeFileSync(file, JSON.stringify(json, null, 2) + '\n');
+  (p.config as { bundles?: unknown }).bundles = json.bundles;
+}
+
+export type BundleStatus = BundleRecord & { modified: boolean; missing: string[] };
+
+/** Every imported bundle, and whether any of its items was changed here since (modified) or is gone (missing). */
+export function bundleStatus(p: Project): BundleStatus[] {
+  return Object.values(bundleRecords(p)).map((r) => {
+    const missing: string[] = [];
+    let modified = false;
+    for (const [k, h] of Object.entries(r.items)) {
+      const [kind, name] = [k.slice(0, k.indexOf(':')) as BundleKind, k.slice(k.indexOf(':') + 1)];
+      const now = hashOf(itemFiles(p.dir, { kind, name }));
+      if (now === null) missing.push(k);
+      else if (now !== h) modified = true;
+    }
+    return { ...r, modified, missing };
+  });
+}
+
+export type BundleImport = {
+  name: string;
+  version: string;
+  hash: string;
+  folder: string;
+  /** Items written for the first time, updated from an earlier version of this bundle, overwritten (replace), or already the same. */
+  added: string[];
+  updated: string[];
+  replaced: string[];
+  already: string[];
+};
+
+/** Imports a bundle: every item checked first, then each put where it lives and filed in the bundle's folder. */
+export function importBundle(p: Project, bytes: Uint8Array, o: { replace?: boolean; url?: string; folder?: string } = {}): BundleImport {
+  const { manifest: m, files } = readAny(bytes);
+  if (m.kind !== 'bundle') throw new Error('this package is one component; import it with import_package');
+  const rec = bundleRecords(p)[m.name];
+  const out: BundleImport = { name: m.name, version: m.version, hash: m.hash, folder: '', added: [], updated: [], replaced: [], already: [] };
+  const plan: {
+    item: { kind: BundleKind; name: string };
+    files: Files;
+    hash: string;
+    state: keyof Omit<BundleImport, 'name' | 'version' | 'hash' | 'folder'>;
+  }[] = [];
+  const conflicts: string[] = [];
+  for (const item of m.items) {
+    const mine = Object.fromEntries(Object.entries(files).filter(([rel]) => belongs(rel, item)));
+    const hash = contentHash(hashesOf(mine));
+    const now = hashOf(itemFiles(p.dir, item));
+    const k = keyOf(item);
+    if (item.kind === 'component') {
+      checkTag(item.name);
+      buildsAlone(item.name, Object.fromEntries(Object.entries(mine).map(([rel, b]) => [rel.slice(`components/${item.name}/`.length), b])));
+    }
+    if (item.kind === 'skill' && !SKILL_NAME.test(item.name)) throw new Error(`invalid skill name ${item.name}`);
+    if (item.kind === 'rule' && !RULE_ID.test(item.name)) throw new Error(`invalid rule id ${item.name}`);
+    const state = now === null ? 'added' : now === hash ? 'already' : rec?.items[k] === now ? 'updated' : o.replace ? 'replaced' : null;
+    if (!state) conflicts.push(k);
+    else plan.push({ item, files: mine, hash, state });
+  }
+  if (conflicts.length)
+    throw new Error(
+      `already here and the project's own (or changed since it was imported): ${conflicts.join(', ')}. Import with replace: true to overwrite them`,
+    );
+  for (const x of plan) {
+    out[x.state].push(keyOf(x.item));
+    if (x.state === 'already') continue;
+    write(p, x.item, x.files);
+  }
+  for (const x of plan) if (x.item.kind === 'component') moduleCode(p.dir, x.item.name);
+  const folder = folderPath(o.folder ?? m.folder);
+  if (folder) moveTo(p, m.items as Item[], folder);
+  out.folder = folder;
+  setBundleRecord(p, {
+    name: m.name,
+    version: m.version,
+    hash: m.hash,
+    ...(o.url ? { url: o.url } : {}),
+    folder,
+    items: Object.fromEntries(plan.map((x) => [keyOf(x.item), x.hash])),
+  });
+  return out;
+}
+
+const belongs = (rel: string, i: { kind: BundleKind; name: string }) =>
+  i.kind === 'component'
+    ? rel.startsWith(`components/${i.name}/`)
+    : i.kind === 'skill'
+      ? rel.startsWith(`skills/${i.name}/`)
+      : rel === `lint/${i.name}.ts` || rel === `taste/${i.name}.json`;
+
+function write(p: Project, i: { kind: BundleKind; name: string }, files: Files): void {
+  if (i.kind === 'rule' && files[`taste/${i.name}.json`]) {
+    const rule = JSON.parse(new TextDecoder().decode(files[`taste/${i.name}.json`])) as TasteRule;
+    if (rule?.id !== i.name) throw new Error(`taste/${i.name}.json is not the rule ${i.name}`);
+    fs.rmSync(path.join(codeRuleDir(p), `${i.name}.ts`), { force: true });
+    putTasteRule(p.dir, rule);
+    return;
+  }
+  if (i.kind !== 'rule') fs.rmSync(path.join(p.dir, i.kind === 'component' ? 'components' : 'skills', i.name), { recursive: true, force: true });
+  for (const [rel, b] of Object.entries(files)) {
+    const f = path.join(p.dir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, b);
+  }
+}

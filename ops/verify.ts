@@ -1,6 +1,7 @@
 // Verification (DP5): run the rules against a target and compare frames with goldens.
 // Data rules come from core/lint.ts; render rules from runtime/inspect.ts, injected into a stage page
 // so the stage itself never carries lint code.
+import { idsIn } from './media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { lintDoc, pressAt, RULES, type Issue } from '../core/lint.ts';
@@ -24,7 +25,10 @@ export type CheckResult = { target: Target; errors: number; warnings: number; re
 const target = (i: Pick1): Target => ({ ...(i.asset ? { asset: i.asset } : { composition: i.composition || '' }), ...(i.lang ? { lang: i.lang } : {}) });
 const rel = (ctx: VerifyContext, f: string) => relPath(ctx.project.dir, f);
 
-export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme): Promise<Issue[]> {
+// frames after a layer starts where continuity/handoff looks: its first moments, while what was there may still be going
+const HANDOFF_FRAMES = [2, 6, 12, 20, 30];
+
+export async function inspect(renderer: Renderer, tg: Target, times: number[], theme: Theme, handoffs = false): Promise<Issue[]> {
   const p = await renderer.page(tg, theme);
   try {
     // a module next to runtime.ts, so it shares the stage's core instance
@@ -32,6 +36,14 @@ export async function inspect(renderer: Renderer, tg: Target, times: number[], t
     await p.waitForFunction(() => typeof window.MOGA.inspect === 'function');
     const out: Issue[] = [];
     for (const t of times) out.push(...(await p.evaluate((t) => window.MOGA.inspect!(t), t)));
+    // where something new comes in (a layer starts, at any depth): is what it lands on still on its way out?
+    if (handoffs) {
+      const fps = await p.evaluate(() => window.MOGA.compiled.meta.fps);
+      const starts = await p.evaluate(() => window.MOGA.starts!());
+      const dur = await p.evaluate(() => window.MOGA.compiled.frames / window.MOGA.compiled.meta.fps);
+      const at = [...new Set(starts.flatMap((s) => HANDOFF_FRAMES.map((f) => +(s + f / fps).toFixed(3))))].filter((t) => t > 0 && t < dur);
+      for (const t of at) out.push(...(await p.evaluate(([t, dt]) => window.MOGA.handoff!(t, dt), [t, 2 / fps] as const)));
+    }
     p.errors.forEach((m) => out.push({ rule: 'runtime/error', severity: 'error', message: m, fix: 'Fix the script error in the runtime or component.' }));
     return out;
   } finally {
@@ -130,6 +142,16 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
         layer: l.id,
       });
   }
+  // a file named by an id the project does not have (resolveMedia leaves it as it is)
+  for (const l of layersOf(c))
+    for (const id of idsIn(l.props))
+      issues.push({
+        rule: 'media/unknown',
+        severity: RULES['media/unknown'].sev,
+        message: `media:${id} is not a file of this project`,
+        fix: 'Name a file search kind media lists (its address), or import_file it first.',
+        layer: l.id,
+      });
   // the person's own rules, from TASTE.md
   issues.push(...checkRules(c, taste.rules));
   // and the rules it wrote as code (lint/<id>.ts): data ones always, ones that read pixels when rendering
@@ -161,7 +183,8 @@ export async function check(ctx: VerifyContext, i: Pick1 & { render?: boolean })
       }
     const seen = new Set(issues.map((x) => x.rule + x.layer));
     for (const theme of ['light', 'dark'] as const)
-      for (const x of await inspect(ctx.renderer, target(i), ts, theme)) {
+      // the handoff between layers is the same in either theme: looked at once
+      for (const x of await inspect(ctx.renderer, target(i), ts, theme, theme === 'light')) {
         const k = x.rule + x.layer;
         if (!seen.has(k)) {
           seen.add(k);
@@ -271,10 +294,9 @@ function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
   const bad = new Library(ctx.project).examples({ verdict: 'bad' });
   if (!bad.length) return [];
   const assets = ctx.project.assets();
-  const issue = (e: Example, scene?: string, layer?: string): Issue => ({
+  const issue = (e: Example, layer?: string): Issue => ({
     rule: 'example/repeat',
     severity: RULES['example/repeat'].sev,
-    ...(scene ? { scene } : {}),
     ...(layer ? { layer } : {}),
     example: e.id,
     message: `${e.scope === 'asset' ? `asset ${e.asset}` : e.scope} is unchanged from bad example ${e.id}: ${e.note}`,
@@ -285,7 +307,7 @@ function badExamples(ctx: VerifyContext, i: Pick1): Issue[] {
     return bad.filter((e) => e.scope === 'asset' && e.hash === h).map((e) => issue(e));
   }
   const doc = ctx.project.get('compositions', i.composition || '');
-  return repeats(doc, assets, bad).map((r) => issue(r.example, r.scene, r.layer));
+  return repeats(doc, assets, bad).map((r) => issue(r.example, r.layer));
 }
 
 export type GuardProof = { example: string; rule: string; caught: boolean; issues: Issue[] };

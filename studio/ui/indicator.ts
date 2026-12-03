@@ -2,7 +2,7 @@
 // is at a given moment. The MOGA mark (ui/logo.tsx) draws it on a canvas; the web page's loading tile
 // (web/src/boot-tile.ts) draws it on an SVG path before the Studio has loaded. Both read the same clock, so the
 // Studio's launch mark takes over from the page's tile on the very shape and angle the tile was showing.
-// The shapes are m3e-kit's own (scripts: rendered by m3e-shape), 120 points each from the top, so they morph point to
+// The shapes are M3 Expressive's (packages/m3e/m3e-shape), 120 points each from the top, so they morph point to
 // point. No imports but the shapes: the page's tile runs this before anything else has loaded.
 import shapes from '../art/m3e-shapes.json';
 

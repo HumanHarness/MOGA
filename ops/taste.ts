@@ -47,7 +47,7 @@ export type Taste = {
   rules: TasteRule[];
   /** Where each rule (by id) is written: the style package it extends, or the project's TASTE.md. */
   ruleFrom: Record<string, 'style' | 'project'>;
-  /** What the style and the project are going for, in words. The judge reads these. */
+  /** What the style and the project are going for, in words. */
   prose: { style: string; project: string };
   diagnostics: string[];
 };
@@ -177,12 +177,14 @@ function limits(base: MotionLimits, raw: unknown, where: string, diag: string[],
 }
 
 const SEVERITIES = ['error', 'warn', 'review'];
-const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'component', 'shape', 'composition', 'code', 'html'];
+const LAYER_TYPES = ['text', 'rect', 'image', 'video', 'audio', 'component', 'shape', 'composition', 'code', 'html'];
 /** One taste rule from YAML, or the reason it is not one. */
 export function checkRule(r: any): TasteRule | string {
   if (!r || typeof r !== 'object') return 'not a map';
   if (typeof r.id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(r.id)) return 'id: lowercase letters, digits and -';
   if (typeof r.feature !== 'string' || !r.feature) return 'feature: a feature name (distill lists them)';
+  // scene.* is the old name of composition.* (what a whole composition, or one nested in it, measures)
+  if (r.feature.startsWith('scene.')) r = { ...r, feature: 'composition.' + r.feature.slice(6) };
   const n = (k: string) => r[k] === undefined || num(r[k], () => true);
   const names = (k: string) => r[k] === undefined || (Array.isArray(r[k]) && r[k].every((x: unknown) => typeof x === 'string'));
   if (!n('max') || !n('min')) return 'max/min: numbers';
@@ -190,6 +192,8 @@ export function checkRule(r: any): TasteRule | string {
   if (r.max === undefined && r.min === undefined && !r.not && !r.only) return 'needs max, min, not or only';
   if (r.severity !== undefined && !SEVERITIES.includes(r.severity)) return `severity: ${SEVERITIES.join(', ')}`;
   if (r.where?.type !== undefined && !LAYER_TYPES.includes(r.where.type)) return `where.type: ${LAYER_TYPES.join(', ')}`;
+  // rect is the old name of a shape with no path
+  if (r.where?.type === 'rect') r = { ...r, where: { ...r.where, type: 'shape' } };
   return {
     id: r.id,
     feature: r.feature,
@@ -442,4 +446,30 @@ export function describeRules(p: { dir: string }): { id: string; file: string; d
       const m = /description\s*:\s*(['"`])((?:\\.|(?!\1).)*)\1/.exec(fs.readFileSync(file, 'utf8'));
       return { id: n.slice(0, -3), file, description: m ? m[2] : '' };
     });
+}
+
+// ---------------------------------------------------------------- one rule of the project's own TASTE.md (bundles)
+const frontOf = (text: string) => /^---\r?\n([\s\S]*?)\r?\n---(\r?\n?[\s\S]*)$/.exec(text);
+
+/** A rule written in this project's TASTE.md (not one its style brings), as written. */
+export function ownTasteRule(projectDir: string, id: string): TasteRule | undefined {
+  const file = path.join(projectDir, 'TASTE.md');
+  if (!fs.existsSync(file)) return undefined;
+  const m = frontOf(fs.readFileSync(file, 'utf8'));
+  const rules = ((m ? parseYaml(m[1]) : null)?.rules ?? []) as TasteRule[];
+  return Array.isArray(rules) ? rules.find((r) => r?.id === id) : undefined;
+}
+
+/** Writes a rule into TASTE.md: replaces the one with its id, or adds it at the end; the rest of the file is kept. */
+export function putTasteRule(projectDir: string, rule: TasteRule): void {
+  const file = path.join(projectDir, 'TASTE.md');
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '---\n\n---\n';
+  const m = frontOf(text);
+  const doc = parseDocument(m ? m[1] : '');
+  const list = ((doc.toJS() || {}).rules ?? []) as TasteRule[];
+  const k = list.findIndex((r) => r?.id === rule.id);
+  const next = k >= 0 ? list.map((r, j) => (j === k ? rule : r)) : [...list, rule];
+  doc.set('rules', doc.createNode(next, { flow: false }));
+  const rest = m ? m[2] : '\n' + text;
+  fs.writeFileSync(file, `---\n${String(doc).trimEnd()}\n---${rest}`);
 }

@@ -21,17 +21,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage-ready', { timeout: 20000 });
-    // what the conversation changed without saying how sure (medium) is kept by itself under the default threshold
-    await app.waitFor('text:2 处待看', { timeout: 30000 });
-    // the low-confidence changes wait: the chip in the preview's toolbar opens the panel on them
+    // under the default threshold only what the agent was sure of keeps itself: the two low-confidence changes wait
+    // what waits is counted in the 反馈与历史 panel's header
+    if (!app.shows('id:history')) await app.press('id:rail-history');
     await app.waitFor('id:review-chip', { timeout: 15000 });
     await app.press('id:review-chip');
     await app.waitFor('id:history', { timeout: 5000 });
     await app.wait(1200);
     expect(app.shows('id:history >> text:结尾 logo 放大到 260，看得清')).toBe(true);
+    // the head of the panel: comment, quote, good or bad on the frame at the playhead, one press each
+    expect(app.shows('id:feedback-comment')).toBe(true);
+    expect(app.shows('id:feedback-quote')).toBe(true);
     await app.screenshot(out(`fh-waiting-${colorScheme}`));
     // a step opens before and after; how to look at the two is at the head of the panel, not beside the picture
     await app.press('id:history >> text:结尾 logo 放大到 260，看得清');
+    // one list, newest first: the step opens where it sits, further down
+    await app.scroll('id:history', 400);
     await app.waitFor('id:version-compare', { timeout: 5000 });
     await app.press('id:version-compare');
     await app.waitFor('id:review-current', { timeout: 10000 });
@@ -50,7 +55,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.press('id:approval-pick');
     await app.wait(400);
     await app.screenshot(out(`fh-threshold-${colorScheme}`));
-    await app.press('text:中高置信自动接受');
+    await app.press('text:高置信自动接受');
   }, 180000);
 
   test(`a tag picked on the feedback card is primary (${colorScheme})`, async () => {
@@ -63,9 +68,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.launcher': 'off' },
     });
     await app.waitFor('id:stage', { timeout: 15000 });
-    // apart from the ones offered, a tag picked is in the primary colour
-    await app.drag('id:inspector', { x: 260, y: 140 });
+    // 好 at the head of the panel opens the card on the frame at the playhead, judged good
+    if (!app.shows('id:history')) await app.press('id:rail-history');
+    await app.waitFor('id:feedback-good', { timeout: 10000 });
+    await app.press('id:feedback-good');
     await app.waitFor('id:feedback-draft', { timeout: 5000 });
+    // apart from the ones offered, a tag picked is in the primary colour
     await app.press('id:create-open');
     await app.type('id:create-input', '弹性动效');
     await app.press('id:create-submit');
