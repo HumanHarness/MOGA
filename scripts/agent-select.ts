@@ -12,6 +12,8 @@ import { toolset, LOAD, RUN } from '../agent/toolset.ts';
 import { DEEPSEEK } from '../agent/engines.ts';
 const CASES: [string, string[]][] = [
   ['把这个合成改成竖屏 9:16', ['set_format']],
+  ['把这个合成做成有纵深的 3D 空间，卡片从远处飞到镜头前，带景深模糊', ['edit_elements', 'set_props']],
+  ['焦点从标题慢慢拉到 hero 卡片上', ['edit_elements']],
   ['给视频加一段背景音乐，用 media/music.mp3', ['add_sound']],
   ['撤销刚才的修改', ['undo']],
   ['导出成 mp4 视频', ['render']],

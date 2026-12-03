@@ -185,6 +185,11 @@ export type Layer = {
   background?: string;
   /** A group's camera. */
   camera?: Camera;
+  /** A nested composition's space (inline, or a composition element naming another composition: core/collapse.ts):
+   * "shared" puts its elements into the space of the composition it is in (one depth order, that composition's camera),
+   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. Default
+   * "flat": it is a frame of its own, one flat card in the outer space. */
+  space?: 'flat' | 'shared';
   /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */
   label?: Label;
   icon?: CompositionIcon;
@@ -212,7 +217,11 @@ export type PathStop = { at: Time; x: number; y: number };
 export type Typing = { at?: Time; cps?: number };
 /**
  * A composition's or a group's camera. x, y: the world point at the centre of the frame (default: the frame centre); zoom (1);
- * focus: the z that is sharp; aperture: px of blur per unit of z away from focus (0: everything sharp).
+ * focus: the z that is sharp, or "@<element>" to follow that element's z; aperture: blur (0: everything sharp).
+ * lens (px, default 0): with a lens the composition is a depth space (core/depth.ts): every element is drawn in
+ * perspective at its z (px, 0 = life size, larger = nearer, as in CSS), scale lens / (lens + camera z − z), nearer over farther,
+ * and aperture is the blur of something infinitely far, growing as a lens blurs. Lowering the camera's z pushes it in.
+ * Without a lens (0) the camera is flat: it pans and zooms, z orders (higher on top) and blurs by aperture px per unit away from focus.
  * Keyframed like a layer (anim, motion).
  */
 export type Camera = { props?: Props; anim?: Segment[]; motion?: MotionUse[] };
@@ -464,6 +473,8 @@ export type CompiledGroup = {
   background?: string;
   /** Its camera as a layer with id "@camera" (type rect, never painted); absent when it has none. */
   camera?: CompiledLayer;
+  /** Its elements share the space of the group it is in (Layer.space). */
+  shared?: boolean;
   layers: CompiledLayer[];
   children: { group?: string; layer?: string }[];
 };

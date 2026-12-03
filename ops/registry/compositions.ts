@@ -5,7 +5,7 @@ import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GRADE_OPERATIONS } from './grade.ts';
-import { elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
+import { CAMERA, cameraEdit, elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
 import type { Doc, Layer } from '../../core/types.ts';
@@ -427,6 +427,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return mutateComposition(ctx, i.composition, (d) => {
         for (const x of each) {
           const l = elementOf(d, x.element);
+          if (CAMERA.test(x.element)) cameraEdit(x, d);
           l.props = { ...l.props, ...x.props };
         }
       });
