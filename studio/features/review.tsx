@@ -7,7 +7,7 @@
 import { computed, effect, signal, Text, View } from 'nsh';
 import { Picker } from '../ui/select';
 import { Button as Press } from 'nsh/base';
-import { Button, IconButton } from '../ui/button';
+import { Button, IconButton, SplitButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon, type IconName, type Tone } from '../ui/icon';
@@ -99,9 +99,10 @@ export type CompareTarget = {
 };
 /** The element the compare tab looks at (solo it, or see it in the whole frame). */
 export const focused = scoped<string | null>(null);
-/** The compare tab looks at the whole step: every element it changed at once, the before side the whole old version
- * (unchanged parts too, at its own length) and the after side the whole new one. Off, it looks at one element. */
-export const whole = scoped(false);
+/** The compare tab looks at the whole step while no element is pressed in its list: every element it changed at once,
+ * the before side the whole old version (unchanged parts too, at its own length) and the after side the whole new one.
+ * An element pressed, it looks at that one; pressed again, back to the whole. */
+export const whole = scopedComputed(() => !focused());
 /** Where a step's changes lie on each side: from the first changed stretch's start to the last one's end. */
 export function changedSpan(units: Unit[], side: 'before' | 'after') {
   const places = units.map((u) => u[side]).filter((p): p is NonNullable<Unit['before']> => !!p);
@@ -147,9 +148,8 @@ export function openCompare(c: CompareTarget) {
   // this (openCompare can run in an effect, and the panel's first render must not be read untracked or in that effect)
   queueMicrotask(bind(() => openSide('history')));
   if (replace) closeTab(was);
-  focused.set(u?.id ?? null);
   // an element given: that one, before and after; a whole step (from the history, or a batch): all of it at once
-  whole.set(!u);
+  focused.set(u?.id ?? null);
   rejecting.set(false);
   if (u?.at !== undefined) {
     playing.set(false);
@@ -228,7 +228,6 @@ function advanced(from: string, to: string) {
   if (left.length) {
     const u = left[0]!;
     focused.set(u.id);
-    whole.set(false);
     rejecting.set(false);
     playing.set(false);
     playhead.set(momentOf(u));
@@ -391,7 +390,7 @@ export function ApprovalPicker() {
 
 /** Values the person is tuning on the element looked at, by path: the after side of the compare paints them, and
  * keeping the element keeps them (the agent hears what it set and what the person set instead). */
-export const tuning = scoped<{ unit: string; values: Record<string, number> } | null>(null);
+export const tuning = scoped<{ unit: string; values: Record<string, unknown> } | null>(null);
 scopeEffect(() => {
   // another element looked at: what was tuned on the last one is let go
   focused();
@@ -425,14 +424,32 @@ export function Verdict(props: { from: string; to: string; u: Unit; title: strin
     <If
       when={props.labelled}
       else={
-        <View class="flex-row items-center">
-          <If when={canAgree()}>
-            <IconButton icon="check" label={tr('review.agree_to', { name: unitName(props.u) })} size="sm" onPress={agree} testID={id('accept')} />
-          </If>
-          <If when={canDisagree()}>
-            <IconButton icon="x" label={tr('review.disagree_to', { name: unitName(props.u) })} size="sm" onPress={disagree} testID={id('reject')} />
-          </If>
-        </View>
+        // waiting: keep it or not, one green and red pair; kept already, only a quiet way to take it back
+        <If
+          when={canAgree()}
+          else={
+            <If when={canDisagree()}>
+              <IconButton icon="x" label={tr('review.disagree_to', { name: unitName(props.u) })} size="sm" onPress={disagree} testID={id('reject')} />
+            </If>
+          }
+        >
+          <SplitButton
+            items={[
+              { icon: 'check', label: tr('review.agree_to', { name: unitName(props.u) }), tone: 'good', onPress: agree, testID: id('accept') },
+              ...(canDisagree()
+                ? [
+                    {
+                      icon: 'x' as const,
+                      label: tr('review.disagree_to', { name: unitName(props.u) }),
+                      tone: 'bad' as const,
+                      onPress: disagree,
+                      testID: id('reject'),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </If>
       }
     >
       <View class="flex-row items-center gap-(--space-2)">

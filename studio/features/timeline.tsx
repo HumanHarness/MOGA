@@ -8,7 +8,8 @@
 // Times snap to frames.
 import { computed, Scroll, Storage, Text, untracked, View, type JSX, type PinchEvent, type ScrollRef, type WheelEvent } from 'nsh';
 import { Panel, PanelHeader } from '../ui/panel';
-import { Button as Press, Slider } from 'nsh/base';
+import { Button as Press } from 'nsh/base';
+import { ScrollBar } from '../ui/scrub';
 import { Button, Hint, IconButton } from '../ui/button';
 import { Icon, type IconName, type Tone } from '../ui/icon';
 import { TextField } from '../ui/field';
@@ -1438,17 +1439,11 @@ export function TimelinePanel() {
           </Scroll>
           <If when={zoom() > 1}>
             <View class="h-6 flex-row items-center pr-(--space-4)" style={{ paddingLeft: HEAD_W }}>
-              <Slider
+              <ScrollBar
                 value={Math.min(left(), maxLeft())}
-                min={0}
                 max={Math.max(maxLeft(), 0.01)}
-                step={1 / 30}
-                onChange={({ value }) => left.set(value as number)}
-                accessibilityLabel={tr('timeline.position')}
-                class="h-5 flex-1 justify-center"
-                trackClass="h-1 rounded-(--radius-full) bg-muted"
-                rangeClass="rounded-(--radius-full) bg-transparent"
-                thumbClass="h-2 w-12 rounded-(--radius-full) bg-outline"
+                onChange={(v) => left.set(v)}
+                label={tr('timeline.position')}
                 testID="timeline-scroll"
               />
             </View>

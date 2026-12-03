@@ -116,6 +116,9 @@ import pencilLine from '../icons/pencil-line.svg';
 import terminal from '../icons/terminal.svg';
 import fileText from '../icons/file-text.svg';
 import listChecks from '../icons/list-checks.svg';
+import pipette from '../icons/pipette.svg';
+import captions from '../icons/captions.svg';
+import captionsOff from '../icons/captions-off.svg';
 import messageCircleQuestionMark from '../icons/message-circle-question-mark.svg';
 import circle from '../icons/circle.svg';
 import squareCheck from '../icons/square-check.svg';
@@ -236,6 +239,9 @@ export const ICONS = {
   terminal: terminal,
   'file-text': fileText,
   'list-checks': listChecks,
+  pipette,
+  captions: captions,
+  'captions-off': captionsOff,
   'message-circle-question-mark': messageCircleQuestionMark,
   circle: circle,
   'square-check': squareCheck,

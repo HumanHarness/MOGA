@@ -31,7 +31,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`inbox-${colorScheme}`));
     // Claude Code's batch over MCP: its step opens before and after, then its first element, the panel still beside it
     await app.press('id:history >> text:标题往上挪一点，给副标题留气口');
-    await app.press('id:version-compare');
     await app.waitFor('id:review-current', { timeout: 10000 });
     await app.press('id:review-unit-c:teaser/intro/headline');
     await app.waitFor('id:compare', { timeout: 10000 });

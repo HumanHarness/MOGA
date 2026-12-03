@@ -8,9 +8,9 @@ import { Icon, type IconName } from './icon';
 import { spot } from './spot';
 import { Button, Hint } from './button';
 
-/** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon, shown before
- * its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
-export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName };
+/** A choice; a model or a provider carries its maker's mark (`brand`), any other choice may carry an icon or a colour
+ * (`swatch`, a colour token's), shown before its title in the list and on the button. `short` is what the button says for it (the list says `title`). */
+export type PickerItem = { value: string; title: string; short?: string; disabled?: boolean; brand?: Brand; icon?: IconName; swatch?: string };
 
 export function Picker(props: {
   items: PickerItem[];
@@ -44,8 +44,15 @@ export function Picker(props: {
   const chosen = () => props.items.find((i) => i.value === props.value);
   const title = () => chosen()?.short ?? chosen()?.title ?? props.placeholder ?? '';
   const branded = () => props.items.some((i) => i.brand);
-  const marked = () => branded() || props.items.some((i) => i.icon);
-  const mark = (i?: PickerItem) => (i?.icon && !i.brand ? <Icon name={i.icon} size={18} tone="muted-foreground" /> : <BrandIcon brand={i?.brand} size={18} />);
+  const marked = () => branded() || props.items.some((i) => i.icon || i.swatch);
+  const mark = (i?: PickerItem) =>
+    i?.swatch ? (
+      <View class="h-4 w-4 shrink-0 rounded-(--radius-xs)" style={{ backgroundColor: i.swatch }} />
+    ) : i?.icon && !i.brand ? (
+      <Icon name={i.icon} size={18} tone="muted-foreground" />
+    ) : (
+      <BrandIcon brand={i?.brand} size={18} />
+    );
   return (
     <Select
       items={props.items}

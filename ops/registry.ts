@@ -58,6 +58,7 @@ import * as packages from './packages.ts';
 import * as bundles from './bundles.ts';
 import { readAny } from './package-format.ts';
 import * as hub from './hub.ts';
+import { systemFonts } from './fonts.ts';
 import { Project as ProjectDir } from './project.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
@@ -819,6 +820,14 @@ export const OPERATIONS: Operation[] = [
     },
   },
   {
+    name: 'list_fonts',
+    fr: 'FR1',
+    description:
+      "List the font families installed on this machine, for a text layer's font (props.font takes a family name as well as sans, serif, mono or flex). A system font draws here, in the Studio and in renders made on this machine; another machine without it falls back to sans.",
+    input: { type: 'object', properties: {} },
+    run: async () => ({ bundled: ['sans', 'serif', 'mono', 'flex'], system: await systemFonts() }),
+  },
+  {
     name: 'list_tokens',
     fr: 'FR1',
     description:
@@ -829,21 +838,29 @@ export const OPERATIONS: Operation[] = [
         type: { type: 'string', description: 'Filter by $type, e.g. color, spring, dimension' },
         seed: { type: 'string', description: 'Colour seed, e.g. classic-blue, mist-purple, forest-green, warm-amber (default classic-blue)' },
         variant: { type: 'string', description: 'Scheme variant: tonal-spot, vibrant, expressive, fidelity (default tonal-spot)' },
+        composition: {
+          type: 'string',
+          description: "The scheme of this composition (its meta.seed, meta.variant and the taste's): value is then the colour in its theme (meta.theme)",
+        },
       },
     },
     positional: ['type'],
-    run: (ctx, i) =>
-      Object.entries(MG.flattenTokens(ctx.project.tokens(), { seed: i.seed, variant: i.variant }))
+    run: (ctx, i) => {
+      const meta = i.composition ? ctx.project.stageDoc(i.composition).meta : undefined;
+      const scheme = { seed: i.seed ?? meta?.seed, variant: i.variant ?? meta?.variant };
+      const dark = meta?.theme === 'dark';
+      return Object.entries(MG.flattenTokens(ctx.project.tokens(), scheme))
         .filter(([, v]) => !i.type || v.type === i.type)
         .map(([k, v]) => ({
           ref: `{${k}}`,
           type: v.type,
-          value: v.value,
+          value: dark && v.dark !== undefined ? v.dark : v.value,
           dark: v.dark,
           ...(v.type === 'spring'
             ? { settle: MG.settleTime(v.value.stiffness, v.value.damping), feel: MG.springFeel(v.value.stiffness, v.value.damping) }
             : {}),
-        })),
+        }));
+    },
   },
   {
     name: 'list_components',
@@ -6007,6 +6024,41 @@ export const OPERATIONS: Operation[] = [
       },
     },
     run: (ctx, i) => review.batches(ctx.project, { limit: i.limit ?? 20, pending: !i.all }),
+  },
+  {
+    name: 'edit_change',
+    fr: 'FR1',
+    description:
+      "Go on changing what an element of a change set, after it was kept: values (each a path inside a field the unit changed, /elements/logo/props/fontSize or a keyframe's /elements/intro/camera/anim/0/to, and its new value) are written into the files as they are now, as one commit of its own after the history, which stays as it was. A value set back to what it was before the change takes back just that detail. The element must still be there.",
+    mutates: true,
+    keepsHistory: true,
+    input: {
+      type: 'object',
+      required: ['values'],
+      properties: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        commit: { type: 'string' },
+        values: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'object', required: ['unit', 'path', 'value'], properties: { unit: { type: 'string' }, path: { type: 'string' }, value: {} } },
+        },
+        message: { type: 'string' },
+      },
+    },
+    run: async (ctx, i) => {
+      const r = stretch(ctx, i);
+      const all = review.changes(ctx.project, r.from, r.to);
+      const values = i.values as { unit: string; path: string; value: unknown }[];
+      const names = all.units.filter((u) => values.some((v) => v.unit === u.id)).map(review.label);
+      const changed = await history.around(
+        ctx.project,
+        { ...commitOf(ctx, 'edit_change', i), message: i.message || `接着改 ${names.join('、') || values.map((v) => v.unit).join('、')}` },
+        () => review.tune(ctx.project, all.from, all.to, values),
+      );
+      return { changed };
+    },
   },
   {
     name: 'review_change',
