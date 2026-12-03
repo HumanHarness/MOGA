@@ -94,12 +94,14 @@ test('a message with a circled moment, a mention and /mark reaches the model as 
   );
   const prompt = first.body.messages[1].content;
   assert.match(prompt, /<skill name="mark">/);
-  // the composition comes as an index of what is in it now, with the assets and token values it uses
+  // the composition comes as a tree of what is in it now, front to back as an editor's timeline shows it, each line
+  // with when it shows on the composition's clock; then the assets and token values it uses
   assert.match(
     prompt,
-    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  intro \(composition\) \/elements\/0 0–2\.667s[^\n]*\n    kicker \(shape\) \/elements\/0\/elements\/0 /,
+    /<composition-now name="teaser" size="1920x1080" fps="30"[^>]*>\n  \(front to back[^\n]*\n  endcard \(composition\) \/elements\/3 8–10\.667s[^\n]*\n    url \(subtitle\) \/elements\/3\/elements\/1 8–10\.667s /,
   );
-  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
+  assert.match(prompt, /\n    kicker \(shape\) \/elements\/0\/elements\/0 0–2\.667s [^\n]*\n<\/composition-now>/);
+  assert.match(prompt, /\n    cta \(ctaButton\) \/elements\/2\/elements\/1 5\.333–8s \{"y":620\} motion:pop@0\.5,press@1\.4\n/);
   assert.match(prompt, /<assets-used>\n[\s\S]*ctaButton \(component\): /);
   assert.match(prompt, /<tokens-used>\n[\s\S]*\{video\.type\.display-large\} 112\n/);
   // a pointed moment says where it is and brings each pointed layer as it is now, with its patch path and asset

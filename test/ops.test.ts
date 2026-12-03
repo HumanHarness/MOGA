@@ -853,3 +853,41 @@ test('geometry: a box in the frame as center, corners, the ninth it sits in and 
   assert.equal(geometry({ x: 860, y: 490, w: 200, h: 100 }, 1920, 1080).place, 'center');
   assert.equal(geometry({ x: 860, y: 10, w: 200, h: 100 }, 1920, 1080).place, 'top');
 });
+
+test('edit_elements: props, times, presets, keyframes and order of several elements in one change', async () => {
+  const c = createContext(tmpProject());
+  const r = (await registry.run(
+    'edit_elements',
+    {
+      composition: 'teaser',
+      elements: [
+        {
+          element: 'card1',
+          props: { x: 500, fill: null },
+          start: 0.2,
+          keyframes: {
+            opacity: [
+              { t: 0, v: 0 },
+              { t: 0.4, v: 1, ease: 'outCubic' },
+            ],
+          },
+        },
+        { element: 'card2', motion: [{ use: 'fade', at: 0.3 }], order: 'front' },
+      ],
+      message: 'cards',
+    },
+    c,
+  )) as any;
+  const [one, two] = r.elements;
+  assert.equal(one.props.x, 500);
+  assert.equal(one.props.fill, undefined);
+  assert.equal(one.start, 0.2);
+  assert.deepEqual(one.anim, [{ prop: 'opacity', from: 0, to: 1, at: 0, dur: 0.4, ease: 'outCubic' }]);
+  assert.deepEqual(two.motion, [{ use: 'fade', at: 0.3 }]);
+  const team = MG.findElement(c.project.get('compositions', 'teaser'), 'card2')!;
+  assert.equal(team.index, team.list.length - 1);
+  // null clears a prop's keyframes; one change is one commit
+  const cleared = (await registry.run('edit_elements', { composition: 'teaser', elements: [{ element: 'card1', keyframes: { opacity: null } }] }, c)) as any;
+  assert.equal(cleared.elements[0].anim, undefined);
+  await assert.rejects(registry.run('edit_elements', { composition: 'teaser' }, c), /give elements/);
+});

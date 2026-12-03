@@ -294,6 +294,32 @@ test('timeline at a time says where each element sits: center, corners, place in
   assert.equal(alone.element.element.id, 'card3');
 });
 
+test('edit_elements aligns and distributes by the boxes on screen, as Figma does', async () => {
+  await run('edit_elements', { composition: 'teaser', align: { elements: ['card1', 'card2', 'card3'], edge: 'top', to: 'frame' } });
+  // each card moves with its label, as one
+  const cx = (b: any) => b.x + b.w / 2;
+  const before = await run('timeline', { composition: 'teaser', t: 4 });
+  const off = (at: any, n: number) => cx(at.elements.find((e: any) => e.element === `label${n}`).box) - cx(at.elements.find((e: any) => e.element === `card${n}`).box);
+  await run('edit_elements', {
+    composition: 'teaser',
+    distribute: [{ elements: [['card1', 'label1'], ['card2', 'label2'], ['card3', 'label3']], axis: 'horizontal', gap: 40 }],
+  });
+  const at = await run('timeline', { composition: 'teaser', t: 4 });
+  const box = (id: string) => at.elements.find((e: any) => e.element === id).box;
+  for (const n of [2, 3]) assert.ok(Math.abs(off(at, n) - off(before, n)) <= 2, `label${n} moved with card${n}`);
+  assert.deepEqual(
+    ['card1', 'card2', 'card3'].map((id) => Math.abs(box(id).y) <= 2),
+    [true, true, true],
+  );
+  assert.ok(Math.abs(box('card2').x - (box('card1').x + box('card1').w + 40)) <= 2);
+  assert.ok(Math.abs(box('card3').x - (box('card2').x + box('card2').w + 40)) <= 2);
+  // to a corner, inside the title-safe area
+  await run('edit_elements', { composition: 'teaser', align: [{ elements: [['card3', 'label3']], edge: 'right', to: 'safe' }, { elements: [['card3', 'label3']], edge: 'top', to: 'safe' }] });
+  const corner = (await run('timeline', { composition: 'teaser', t: 4 })).elements.find((e: any) => e.element === 'card3').box;
+  assert.ok(Math.abs(corner.x + corner.w - 1824) <= 2 && Math.abs(corner.y - 54) <= 2, JSON.stringify(corner));
+  await assert.rejects(run('edit_elements', { composition: 'teaser', t: 0.5, align: { elements: ['card1'], edge: 'left' } }), /not on screen/);
+});
+
 test('elements_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
   const two = await run('elements_at', { composition: 'teaser', t: [1, '80f'] });
   assert.deepEqual(

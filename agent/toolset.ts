@@ -9,7 +9,7 @@
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'timeline', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search', 'describe'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'edit_elements', 'patch_composition', 'look', 'search', 'describe'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -42,6 +42,11 @@ export const STUDIO_ONLY = new Set(
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   elements_at: 'timeline',
+  set_props: 'edit_elements',
+  set_motion: 'edit_elements',
+  set_keyframe: 'edit_elements',
+  move_element: 'edit_elements',
+  stagger_layers: 'edit_elements',
   still: 'look',
   preview: 'look',
   sheet: 'look',

@@ -48,6 +48,18 @@ const TASKS: Task[] = [
       { composition: 'teaser', element: 'card3', prop: 'y', max: 360 },
     ],
   },
+  {
+    text: 'teaser 第二幕的三张卡片 card1、card2、card3 顶边对齐到画面最上方',
+    doc: ['card1', 'card2', 'card3'].map((element) => ({ composition: 'teaser', element, prop: 'y', min: 240, max: 280 })),
+  },
+  {
+    text: '把 teaser 第二幕的三张卡片 card1、card2、card3 水平等距排开，卡片之间留 40 像素，card1 不动',
+    doc: [
+      { composition: 'teaser', element: 'card1', prop: 'x', min: 477, max: 483 },
+      { composition: 'teaser', element: 'card2', prop: 'x', min: 937, max: 943 },
+      { composition: 'teaser', element: 'card3', prop: 'x', min: 1397, max: 1403 },
+    ],
+  },
 ];
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, only: { type: 'string' } } });

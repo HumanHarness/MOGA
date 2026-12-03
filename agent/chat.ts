@@ -19,7 +19,7 @@ import { boundOf, describeRules } from '../ops/taste.ts';
 import { createUIMessageStream, type UIMessageChunk } from 'ai';
 import { recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
-import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, migrate, toFrames } from '../core/core.ts';
+import { docLayers, findElement, flattenTokens, groupAtTime, isGroup, layersOf, migrate, toFrames } from '../core/core.ts';
 import type { Doc, Layer, Time } from '../core/types.ts';
 
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
@@ -310,7 +310,7 @@ export class Chats {
         parts.push(
           brief
             ? `<moment ${attrs}${q.layers?.length ? ` elements="${q.layers.join(', ')}"` : ''}/>`
-            : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? []),
+            : this.pointed('moment', attrs, q.composition, q.t, q.layers ?? [], '', q.to),
         );
       } else if (q.kind === 'note') {
         const n = notesOf(this.project, q.composition).find((x) => x.id === q.id);
@@ -361,12 +361,25 @@ export class Chats {
       const lines = [
         `<composition-now name="${name}" size="${m.width}x${m.height}" fps="${fps}"${m.theme ? ` theme="${m.theme}"` : ''}${m.seed ? ` seed="${m.seed}"` : ''}${m.background ? ` background="${m.background}"` : ''}>`,
       ];
-      // each element on one line, a nested composition with its time and the elements it holds under it
+      // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
+      // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
+      // top, unlike the array, where the last is drawn on top; the path is its place in the array)
+      lines.push('  (front to back: the first line of each level is drawn on top; times in seconds on this composition\'s clock; x and y are an element\'s centre)');
+      const span = new Map<string, string>();
+      try {
+        const c = this.project.compiled({ composition: name });
+        const fix = (v: number) => +v.toFixed(3);
+        for (const g of c.groups) if (g.id) span.set(g.id, `${fix(g.start)}–${fix(g.end)}s`);
+        for (const l of layersOf(c)) span.set(l.id, `${fix(l.start)}–${fix(l.end)}s`);
+      } catch {
+        // a composition that does not compile still gets its index, with the times it states
+      }
       const walk = (els: Layer[], base: string, depth: number) =>
-        els.forEach((l, li) => {
+        [...els.entries()].reverse().forEach(([li, l]) => {
           const pad = '  '.repeat(depth + 1);
           const at = `${base}/${li}`;
-          const when = l.start !== undefined || l.end !== undefined ? ` ${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
+          const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
+          const when = span.get(l.id) ?? stated ? ` ${span.get(l.id) ?? stated}` : '';
           if (isGroup(l)) {
             const tr = l.transition as { type?: string; dur?: number } | undefined;
             lines.push(
@@ -462,7 +475,7 @@ export class Chats {
   /** A moment or note with where it is in the document: the nested composition on screen then and, for each element
    * the person pointed at, the element as it is now and its JSON Patch path, so the agent can change it without
    * reading the whole composition. Without elements, the ids of the elements on screen there. */
-  private pointed(tag: string, attrs: string, composition: string, t: number, layers: string[], text = ''): string {
+  private pointed(tag: string, attrs: string, composition: string, t: number, layers: string[], text = '', to?: number): string {
     let where = '';
     let body = '';
     try {
@@ -472,7 +485,9 @@ export class Chats {
       if (g.id) where = ` in="${g.id}" time-in-it="${(t - g.start).toFixed(3)}"`;
       const found = this.layerBlocks(doc, layers);
       body = found.map((b) => '\n  ' + b).join('');
-      if (!layers.length) where += ` elements-here="${g.layers.map((l) => l.id).join(', ')}"`;
+      // over a stretch, every element that shows at some point in it, front to back as the index lists them
+      const here = to !== undefined && to > t ? layersOf(c).filter((l) => l.start < to && l.end > t) : g.layers;
+      if (!layers.length) where += ` elements-here="${[...here].reverse().map((l) => l.id).join(', ')}"`;
       else if (found.length < layers.length) where += ` elements="${layers.join(', ')}"`;
     } catch {
       if (layers.length) where = ` elements="${layers.join(', ')}"`;
@@ -632,8 +647,8 @@ export class Chats {
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
-1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element (id, asset, patch path, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
-2. Change it. Props of one or several elements: set_props (elements: [...] for several, in one call; it sets props an element takes from its asset too). Motion: set_motion (elements: [...] for several). Anything else (adding, removing, moving, keyframes): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
+1. Find it. <composition-now> indexes the composition as it is now: the compositions nested in it with their times (each is an element of this composition: pass composition = this one, element = its id), one line per element as a tree, front to back (id, asset, patch path, when it shows, text, own props, motion, keyed props, open feedback), then <assets-used> and <tokens-used> values. Trust it, and read a part in full only for what it leaves out (get_composition { name, element }: keyframes, long props; timeline { composition, t }: what is on screen at a time, each element with its box, center, corners and place in the frame, at a list of times, or over a stretch with t and to, such as a transition). <moment>, <note> and <mention> tags say where the person pointed, with each pointed layer in full. <motion-presets> and <color-roles> list what you can pick from: call search (kind preset or token) only for a preset's steps or another kind of token. Do not call search, taste or features unless the request needs them. To find a picture, clip, sound or component by what it shows, search with words first: one someone looked at before says what it shows (and what happens when, for a clip), and <media-used> says it for those in the composition; look only at what is not described yet, then describe it in the same step as your next call (spans for a clip), so no one looks at it again. Call reads that do not depend on each other together, in one step.
+2. Change it. One edit_elements call for every element you change: props (it sets props an element takes from its asset too), start and end, motion presets, keyframes, order; align and distribute line elements up instead of computing pixels. Anything else (adding, removing, transitions): patch_composition, every change in one call; something new reuses an asset judged good (search kind asset). When your turn ends, lint renders what you changed (overflow, overlap, safe area) and sends back any errors: fix them; no separate lint call.
 3. Check. Lint is the check. Do not check again with timeline or look unless the person asked about placement or the change moved something lint cannot see. Then reply in the person's language in a line or two: what you changed, and at which moment.`,
       `Feedback. When the index shows feedback on what you change (feedback:N), read the trail first (every note's thread, each earlier fix and whether it was accepted); with none, skip it. Build on it: do not undo an accepted fix or bring back what the person moved away from (an edit that does gets a reminder in its result); when they ask for an older value or version, set it or restore. When a change answers a note or mark, pass feedback: [its id] on every operation that makes it. Pass confidence on every change: high when the person asked for exactly this or you measured it, medium when you inferred it from the taste, a rule or earlier feedback, low when you are guessing or change something they did not mention. Changes below the person's threshold wait for them, so say it honestly rather than high by habit. Never resolve feedback yourself. When the person says something is good or bad, record it with mark_example (scope and region exactly as pointed) before changing anything. Leave basis out of most edits. Only when a ref a tool answer gave you (a rule:, feedback: or commit: from search, lookup or the trail, or taste) shaped the change, pass basis: [those refs]; a made-up ref fails the edit. Search for them only when the request is about taste or earlier feedback.`,
       `Vague taste ("颜色有点土", "太挤了") can be measured: search kind feature with their words, ask which feature they mean (offer the two or three likeliest), make two or three variants that change only it, record their choice with pick_variant; after a few picks offer distill's top proposal as a rule in their words, and accept_rule only when they agree. A standard one bound cannot say is code: write lint/<id>.ts, then check_lint_rule { id }.`,
