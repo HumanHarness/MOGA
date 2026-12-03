@@ -169,7 +169,7 @@ export function FeedbackHistoryPane() {
           <InlineCompare />
         </View>
       </If>
-      <Scroll class="flex-1" contentClass="gap-(--space-4) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
+      <Scroll class="flex-1" contentClass="gap-(--space-2) px-(--space-4) pt-(--space-1) pb-(--space-6)" testID="history">
         <Compose />
         <Comparing />
         <HistoryTools />
