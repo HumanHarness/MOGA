@@ -473,15 +473,20 @@ export async function markExample(sel: Selection, verdict: 'good' | 'bad', note:
 }
 
 /** A comment on a moment, or on a stretch from t to `to`, optionally about one layer. */
-export async function addNote(at: { t: number; to?: number; scene?: string; layer?: string }, text: string, rating: Rating = {}) {
+export async function addNote(
+  at: { t: number; to?: number; scene?: string; layer?: string; layers?: string[]; track?: string },
+  text: string,
+  rating: Rating = {},
+) {
   const w = here();
   const on = composition();
   const n = await op<Note>('add_note', {
     composition: composition(),
     t: +at.t.toFixed(3),
     ...(at.to !== undefined ? { to: +at.to.toFixed(3) } : {}),
-    ...(at.scene ? { scene: at.scene } : {}),
-    ...(at.layer ? { layer: at.layer } : {}),
+    ...(at.layer ? { element: at.layer } : {}),
+    ...(at.layers?.length ? { elements: at.layers } : {}),
+    ...(at.track ? { track: at.track } : {}),
     text,
     ...(rating.scores && Object.keys(rating.scores).length ? { scores: rating.scores } : {}),
     ...(rating.phrases?.length ? { phrases: rating.phrases } : {}),

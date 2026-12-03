@@ -91,6 +91,10 @@ export type Note = {
   resolution?: string;
   scene?: string;
   layer?: string;
+  /** The elements it is about when it is about several (picked together, or inside a circled region). */
+  layers?: string[];
+  /** A track picked: every element showing the same asset. */
+  track?: string;
   /** What a note says of the moment: bad or good. */
   verdict?: 'good' | 'bad';
   /** A good or bad mark (it is also in the examples, with its snapshot): the same record, listed once. */

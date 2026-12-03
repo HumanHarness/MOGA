@@ -754,18 +754,20 @@ test('add_sound puts an imported file under the video and refuses one that is no
   fs.writeFileSync(path.join(ctx.project.dir, 'media/bgm.mp3'), '');
   try {
     const r = await run('add_sound', { composition: 'teaser', src: '/media/bgm.mp3', at: 0.5, fadeOut: 1 });
-    assert.deepEqual(r.element, { id: 'bgm', type: 'audio', start: 0.5, props: { src: 'media/bgm.mp3', fadeOut: 1 } });
+    // the file is named by its id, which holds wherever it is moved
+    assert.deepEqual(r.element, { id: 'bgm', type: 'audio', start: 0.5, props: { src: 'media:bgm', fadeOut: 1 } });
     // a second one of the same file gets its own id, and plays for dur
-    const again = await run('add_sound', { composition: 'teaser', src: 'media/bgm.mp3', dur: 2 });
-    assert.deepEqual(again.element, { id: 'bgm-2', type: 'audio', end: 2, props: { src: 'media/bgm.mp3' } });
+    const again = await run('add_sound', { composition: 'teaser', src: 'media:bgm', dur: 2 });
+    assert.deepEqual(again.element, { id: 'bgm-2', type: 'audio', end: 2, props: { src: 'media:bgm' } });
     // both heard: on the composition's clock, each to its end
     const { compile } = await import('../core/core.ts');
-    const c = compile(await run('get_composition', { name: 'teaser' }), ctx.project.tokens());
+    const c = compile(ctx.project.stageDoc('teaser'), ctx.project.tokens());
     assert.deepEqual(c.meta.sounds, [
-      { src: 'media/bgm.mp3', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
-      { src: 'media/bgm.mp3', at: 0, dur: 2 },
+      { src: '/media/bgm.mp3', at: 0.5, dur: c.frames / c.meta.fps - 0.5, fadeOut: 1 },
+      { src: '/media/bgm.mp3', at: 0, dur: 2 },
     ]);
     await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media/none.mp3' }), /import_file/);
+    await assert.rejects(run('add_sound', { composition: 'teaser', src: 'media:none' }), /not a file of this project/);
   } finally {
     await run('put_composition', { name: 'teaser', composition: keep });
   }

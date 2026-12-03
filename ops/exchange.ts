@@ -25,6 +25,7 @@ import { mergeTaste, readTaste, type TasteMerge } from './taste.ts';
 import { componentsDir } from './components.ts';
 import { folderHash, records, setRecord } from './packages.ts';
 import { collectText } from '../core/i18n.ts';
+import { resolveMedia } from './media-ids.ts';
 import type { Asset, Doc, MotionPreset, Origin, TokenTree } from '../core/types.ts';
 
 export type Kind = 'compositions' | 'assets';
@@ -101,7 +102,12 @@ function free(p: Project, kind: Kind, name: string): string {
 }
 
 /** The item with the assets it uses, as one doc: what its strings and token names are read from. */
+/** The item with every asset it uses, its files named by path (media ids are the project's own: another project gives
+ * the files its own ids when it reads them). */
 function itemDoc(p: Project, kind: Kind, name: string): Doc {
+  return resolveMedia(p.dir, wholeOf(p, kind, name));
+}
+function wholeOf(p: Project, kind: Kind, name: string): Doc {
   if (kind === 'assets') return { assets: { [name]: p.get('assets', name) }, elements: [] } as unknown as Doc;
   const doc = p.get('compositions', name);
   const assets = Object.fromEntries(
@@ -240,14 +246,14 @@ export function copyInto(src: Project, dst: Project, kind: Kind, name: string, o
   result.presets = Object.keys(bring);
   if (result.presets.length) whole.motion = { ...bring, ...whole.motion };
   if (kind === 'compositions') {
-    const doc = structuredClone(src.get('compositions', name));
+    const doc = resolveMedia(src.dir, structuredClone(src.get('compositions', name)));
     if (result.presets.length) doc.motion = { ...bring, ...doc.motion };
     for (const { layer: l } of MG.docLayers(doc, false)) if (l.use && rename.has(l.use)) l.use = rename.get(l.use);
     // its notes are a conversation about the original (the original project's library), not about this copy
     doc.meta = { ...doc.meta, from };
     dst.put('compositions', target, doc);
   } else {
-    const a = src.get('assets', name);
+    const a = resolveMedia(src.dir, src.get('assets', name));
     dst.put('assets', target, { ...a, from });
     for (const n of result.presets)
       result.warnings.push(`动效预设「${n}」这个工程${dst.taste().motion[n] ? '的定义不同' : '没有'}：要它动得和原来一样，把它加进 TASTE.md 的 motion.presets`);
@@ -316,9 +322,15 @@ export function exportBundle(
   if (fs.existsSync(out)) throw new Error(`${out} exists already`);
   const doc = p.get(kind as 'compositions', name) as Doc | Asset;
   const from: Origin = { project: idOf(p.dir), projectName: p.name, name, version: head(p)?.id };
-  const files: [string, string][] = [[p.file(kind, name), path.join(out, kind, `${name}.json`)]];
+  const files: [string, string][] = [];
+  // the documents are written with their files' paths: the bundle is read as a small project of its own
+  const docs: [string, unknown][] = [[path.join(out, kind, `${name}.json`), doc]];
   if (kind === 'compositions')
-    for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) files.push([p.file('assets', a), path.join(out, 'assets', `${a}.json`)]);
+    for (const a of assetsUsed(doc as Doc)) if (p.list('assets').includes(a)) docs.push([path.join(out, 'assets', `${a}.json`), p.get('assets', a)]);
+  for (const [f, v] of docs) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(resolveMedia(p.dir, v), null, 2) + '\n');
+  }
   const whole = itemDoc(p, kind, name);
   const missing: string[] = [];
   for (const m of mediaIn(whole))
@@ -359,7 +371,7 @@ export function exportBundle(
   write('moga-bundle.json', { kind, name, from });
   return {
     bundle: out,
-    files: files.length,
+    files: files.length + docs.length,
     components,
     media: [...mediaIn(whole)].filter((m) => !missing.includes(m)),
     languages: Object.keys(strings),
