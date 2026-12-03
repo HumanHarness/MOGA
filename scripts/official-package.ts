@@ -58,6 +58,15 @@ export const PACKS: Record<string, Pack> = {
     description:
       "Numbers and charts that move: bars growing one after another, a line drawing itself with a marker reading its tip, a ring filling to a share, a number whose digits spin like slot reels, a before-and-after dumbbell, and a waffle of cells filling in. Each counts to its value as the mark that carries it lands, in the scheme's own colours, with the guide that teaches an agent to pick the chart and time it.",
   },
+  callouts: {
+    dir: 'examples/callouts',
+    shared: 'note.ts',
+    folder: 'callouts',
+    name: '@moga/callouts',
+    title: 'Callouts',
+    description:
+      "The moments an explainer is built from: a chapter card whose number hits hard, a line whose key words are marked by hand (highlight, underline, circle or strike), a note with a hand-drawn arrow to its target, steps that light up one by one, and a hub with spokes drawing out to what connects to it. In the scheme's own colours, with the guide that teaches an agent to time them against the voice.",
+  },
 };
 
 const REPO = path.resolve(import.meta.dirname, '..');

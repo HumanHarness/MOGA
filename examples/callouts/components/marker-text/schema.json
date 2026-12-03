@@ -1,0 +1,48 @@
+{
+  "title": "Marker text",
+  "description": "A line of text, then a hand marks the words that matter one after another: a highlighter sweeps behind them, a pen underlines them, loops a circle round them or strikes them through, wobbling like a hand. Place it over the whole frame.",
+  "properties": {
+    "text": { "type": "string", "description": "The line, a sentence at most", "default": "Edit once, ship everywhere", "x-m3e-text": true },
+    "marks": {
+      "type": "string",
+      "description": "The words to mark, in the order they appear, separated by commas (\"once, everywhere\")",
+      "default": "once, everywhere",
+      "x-m3e-text": true
+    },
+    "style": {
+      "type": "string",
+      "description": "highlight: a band sweeps behind; underline: a pen stroke under; circle: a loop round; strike: a line through",
+      "enum": ["highlight", "underline", "circle", "strike"],
+      "default": "highlight"
+    },
+    "size": {
+      "type": "number",
+      "description": "Type size in px at 1080p (0: from the length, 150 for a few words down to 72)",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 240
+    },
+    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
+    "start": { "type": "number", "description": "Seconds into the element the line rises in", "default": 0.2, "minimum": 0 },
+    "gap": { "type": "number", "description": "Seconds between one mark and the next", "default": 0.6, "minimum": 0.2, "maximum": 3 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays settled before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Leave at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: the line is what the eye is on; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  },
+  "x-moga-preview": {
+    "attrs": { "text": "Edit once, ship everywhere", "marks": "once, everywhere", "style": "highlight" },
+    "dur": 3.5
+  }
+}
