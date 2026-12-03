@@ -92,6 +92,7 @@ import { relPath } from './rel.ts';
 import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+import { CODE_PARAMS, codeProps } from './code-params.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -477,27 +478,6 @@ function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'de
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 const clipping = new Set<Promise<void>>();
 /** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
-/** A code element's values declared for a person to tune: by the name its page reads (MOGA_CODE.params.<name>). */
-const CODE_PARAMS = {
-  type: 'object',
-  description:
-    'The values the page reads, declared by name: what a person tunes them with in the Studio. Each: type (number, color, boolean, text or choice), label (the name a person sees, in their language, e.g. "镜头角度"), and for a number min, max, step and unit (°, px, s, %), for a choice its options; default is the value it starts at (set as the "param:<name>" prop). E.g. { "angle": { "type": "number", "label": "镜头角度", "min": 0, "max": 360, "unit": "°", "default": 30 } }',
-  additionalProperties: {
-    type: 'object',
-    properties: {
-      type: { enum: ['number', 'color', 'boolean', 'text', 'choice'] },
-      label: { type: 'string' },
-      min: { type: 'number' },
-      max: { type: 'number' },
-      step: { type: 'number', exclusiveMinimum: 0 },
-      unit: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' } },
-      default: {},
-    },
-    required: ['type'],
-  },
-} as const;
-
 export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
 
 /** The seconds a mark covers on its own clock, or undefined for a single frame. */
@@ -1900,12 +1880,7 @@ export const OPERATIONS: Operation[] = [
       const html = i.html ?? fs.readFileSync(path.resolve(ctx.project.dir, i.file), 'utf8');
       const meta = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? 'code';
-      const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
-      for (const k of ['start', 'seed', 'radius', 'params']) if (i[k] !== undefined) props[k] = i[k];
-      // each value declared starts at its default, as a param:<name> prop a keyframe can move
-      for (const [name, d] of Object.entries((i.params ?? {}) as Record<string, { default?: unknown }>))
-        if (d.default !== undefined) props[`param:${name}`] = d.default;
-      if (i.drive && i.drive !== 'auto') props.drive = i.drive;
+      const props = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height, ...codeProps(i) };
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);
         listOf(d, i.into).push({ id, type: 'code', props: props as Layer['props'] });

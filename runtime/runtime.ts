@@ -176,9 +176,6 @@ type Theme = 'light' | 'dark';
   /** A code element's "param:<name>" props at this time, by name: what its page reads (MOGA_CODE.params). */
   function params(p: Record<string, unknown>): Record<string, unknown> {
     const out: Record<string, unknown> = {};
-    // a value declared and never set reads as its default
-    const declared = (p.params ?? {}) as Record<string, { default?: unknown }>;
-    for (const k in declared) if (declared[k]?.default !== undefined) out[k] = declared[k]!.default;
     for (const k in p) if (k.startsWith('param:')) out[k.slice(6)] = p[k];
     return out;
   }

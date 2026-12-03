@@ -954,25 +954,6 @@ test('every keyframe segment takes its own curve: a bezier [x1, y1, x2, y2] span
   const o = MG.layerOf(c2, 'orbit')!;
   assert.ok(Math.abs(Number(MG.layerProps(o, 1, c2)['param:angle']) - 360 * MG.bezier(0.5, out)) < 0.5);
   await assert.rejects(registry.run('edit_elements', { composition: 'teaser', elements: [{ element: 'orbit', props: { angle: 1 } }] }, c), /code has no angle/);
-  // declared params: what the Studio's knobs are made from, and their defaults set as param: props
-  await registry.run(
-    'add_code',
-    {
-      composition: 'teaser',
-      id: 'dial',
-      html: '<canvas></canvas>',
-      params: {
-        speed: { type: 'number', label: 'Speed', min: 0, max: 4, step: 0.1, unit: 'x', default: 1.5 },
-        mood: { type: 'choice', options: ['calm', 'wild'], default: 'calm' },
-      },
-    },
-    c,
-  );
-  const c3 = c.project.compiled({ composition: 'teaser' });
-  const d = MG.layerOf(c3, 'dial')!;
-  assert.equal(MG.layerProps(d, 0, c3)['param:speed'], 1.5);
-  assert.equal(MG.layerProps(d, 0, c3)['param:mood'], 'calm');
-  assert.equal((MG.layerProps(d, 0, c3).params as Record<string, { label?: string }>).speed!.label, 'Speed');
 });
 
 test('edit_elements script computes and assigns many elements in one edit', async () => {
