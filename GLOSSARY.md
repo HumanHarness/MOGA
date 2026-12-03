@@ -80,6 +80,22 @@ _Avoid_: animation preset, effect
 A value an element's prop moves to at a time, by hand rather than by a motion preset.
 _Avoid_: anim segment
 
+**Ease**:
+How a keyframe moves into its value: a spring, a speed curve, a named curve or linear. Every keyframe has its own, so each stretch between two keyframes can move differently, whatever the prop (a position, a code element's param, an audio element's volume).
+_Avoid_: timing function, interpolation
+
+**Speed curve**:
+An ease drawn as a cubic bezier `[x1, y1, x2, y2]`, as video editors draw one: time across, the value up, two handles. On a keyframe it spans the time from the keyframe before.
+_Avoid_: bezier handles, easing graph
+
+**Volume curve**:
+An audio element's volume keyframed over its time (a duck under a voice, a swell), each stretch on its own ease.
+_Avoid_: envelope, automation
+
+**Param**:
+A number a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases.
+_Avoid_: uniform, variable
+
 **Token**:
 A named design value (a colour, a corner, a spring, a type size) that elements use instead of a raw value.
 _Avoid_: variable, constant

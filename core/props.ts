@@ -39,8 +39,9 @@ export const TYPE_PROPS: Record<PropType, readonly string[]> = {
   component: ['tag', 'attrs', 'seed'],
 };
 
-/** Prefixed props: a split text's units move on char:<prop>, a component's attrs are attr:<name>. */
-const PREFIXED: Partial<Record<PropType, string>> = { text: 'char:', component: 'attr:' };
+/** Prefixed props: a split text's units move on char:<prop>, a component's attrs are attr:<name>, a code element's
+ * numbers for its page are param:<name>. */
+const PREFIXED: Partial<Record<PropType, string>> = { text: 'char:', component: 'attr:', code: 'param:' };
 
 /** A word a model reaches for, and the prop the type has for it. */
 const HINTS: Record<string, string> = {
@@ -123,8 +124,9 @@ export function propsGuide(): string {
   const own = (t: PropType) => TYPE_PROPS[t].join(', ');
   return [
     `every element: ${COMMON_PROPS.join(', ')} (x, y: its centre)`,
-    ...(['text', 'shape', 'image', 'video', 'composition', 'code', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
-    `audio (no picture, none of the above): ${own('audio')}`,
+    ...(['text', 'shape', 'image', 'video', 'composition', 'html'] as const).map((t) => `${t === 'shape' ? 'shape (rect)' : t}: ${own(t)}`),
+    `code: ${own('code')}; values for its page as "param:<name>" (keyframe them for a curve the page reads)`,
+    `audio (no picture, none of the above): ${own('audio')}; keyframes on volume make its level curve (a duck under a voice, a swell), eased like any keyframe`,
     `component: ${own('component')}; its attrs in attrs{} (list_components tag), keyframed as "attr:<name>"`,
     'a group (a composition with elements): none of its own',
   ].join('; ');

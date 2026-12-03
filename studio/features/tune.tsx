@@ -27,6 +27,7 @@ import { NewToken, tokenTab, type TokenKind } from './tokens';
 import { ColorValue } from '../ui/color';
 import { Combo } from '../ui/combo';
 import { NumberField, Slider, TextValue } from '../ui/scrub';
+import { CurveEditor, type Bezier } from '../ui/curve';
 import { Switch } from '../ui/switch';
 import { Button, IconButton } from '../ui/button';
 import { op, type Unit } from '../api';
@@ -295,6 +296,28 @@ export function Tune(props: { u: Unit; edit?: { from: string; to: string; onDone
     );
   };
   const row = (g: Group, k: Knob, i: number) => {
+    // a keyframe's speed curve (ease: { bezier: [x1, y1, x2, y2] }): its four numbers are one curve, drawn and dragged
+    const curve = k.path.match(/^(.*\/ease\/bezier)\/([0-3])$/);
+    const four = curve ? [0, 1, 2, 3].map((n) => g.knobs.find((o) => o.path === `${curve[1]}/${n}`)) : [];
+    if (curve && four.every((o) => o?.kind === 'number')) {
+      if (curve[2] !== '0') return null;
+      const ks = four as Knob[];
+      return (
+        <View class="flex-row items-start gap-(--space-2)">
+          {label(tr('review.tune_curve'), [])}
+          <View class="min-w-0 flex-1">
+            <CurveEditor
+              value={ks.map((o) => value(o) as number) as Bezier}
+              onChange={(p) => p.forEach((v, n) => set(ks[n]!, v))}
+              label={tr('review.tune_label', { name: tr('review.tune_curve') })}
+              changed={ks.some(tuned)}
+              testID={`tune-curve-${curve[1]}`}
+            />
+          </View>
+          {reset(ks)}
+        </View>
+      );
+    }
     // x and y read as one place: one row, two fields; the second is drawn with the first
     const pair = k.key === 'x' ? g.knobs.find((o) => o.key === 'y' && o.kind === 'place') : undefined;
     if (k.key === 'y' && g.knobs.some((o, j) => j < i && o.key === 'x' && o.kind === 'place')) return null;
