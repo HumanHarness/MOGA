@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "examples/**/golden/**",
     "examples/**/media/**",
+    "examples/**/*.min.js",
     "out/**",
     "pnpm-lock.yaml",
     "docs/design.md",

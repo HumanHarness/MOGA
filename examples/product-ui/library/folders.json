@@ -1,0 +1,14 @@
+{
+  "folders": ["product-ui"],
+  "items": {
+    "component:browser-frame": "product-ui",
+    "component:callout-note": "product-ui",
+    "component:cursor-click": "product-ui",
+    "component:device-3d": "product-ui",
+    "component:laptop-frame": "product-ui",
+    "component:phone-frame": "product-ui",
+    "component:spot-light": "product-ui",
+    "component:toast-note": "product-ui",
+    "skill:product-ui": "product-ui"
+  }
+}
