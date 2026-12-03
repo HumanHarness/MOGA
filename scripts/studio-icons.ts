@@ -160,6 +160,12 @@ export const ICONS = [
   'arrow-up-narrow-wide',
   'arrow-down-wide-narrow',
   'grip-vertical',
+  // the product site's (trymoga.app) icons, which it copies from here so both draw the same marks
+  'arrow-right',
+  'arrow-down',
+  'gauge',
+  'languages',
+  'trending-up',
 ];
 const out = path.join(REPO, 'studio/icons');
 fs.mkdirSync(out, { recursive: true });

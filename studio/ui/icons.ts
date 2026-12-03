@@ -151,6 +151,11 @@ import calendarClock from '../icons/calendar-clock.svg';
 import arrowUpNarrowWide from '../icons/arrow-up-narrow-wide.svg';
 import arrowDownWideNarrow from '../icons/arrow-down-wide-narrow.svg';
 import gripVertical from '../icons/grip-vertical.svg';
+import arrowRight from '../icons/arrow-right.svg';
+import arrowDown from '../icons/arrow-down.svg';
+import gauge from '../icons/gauge.svg';
+import languages from '../icons/languages.svg';
+import trendingUp from '../icons/trending-up.svg';
 
 export const ICONS = {
   rocket: rocket,
@@ -305,5 +310,10 @@ export const ICONS = {
   'arrow-up-narrow-wide': arrowUpNarrowWide,
   'arrow-down-wide-narrow': arrowDownWideNarrow,
   'grip-vertical': gripVertical,
+  'arrow-right': arrowRight,
+  'arrow-down': arrowDown,
+  gauge: gauge,
+  languages: languages,
+  'trending-up': trendingUp,
 };
 export type IconName = keyof typeof ICONS;

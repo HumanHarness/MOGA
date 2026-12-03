@@ -34,6 +34,10 @@ export const TILE_RADIUS = 0.25;
 export const MARK_SHARE = MARK;
 /** The start screen's tile, once it is laid out (launcher.tsx). */
 export const homeLogo = signal<ViewRef | null>(null);
+/** How far the start screen is scrolled (launcher.tsx): a glide follows its tile when the page moves under it. */
+export const homeScroll = signal(0);
+/** Close enough to the start screen's tile to hand over to it: px off, and px moved in the last frame. */
+const LANDED = 0.5;
 
 const loaded = signal(false);
 /** The project (or its absence) has loaded: the launch can end. */
@@ -61,6 +65,9 @@ export function Splash() {
   const tile = createMotion();
   const ground = createMotion();
   let tileRef: ViewRef | null = null;
+  /** Where the start screen was scrolled when the glide measured its tile: the tile in flight moves with the page. */
+  let scrolledFrom = 0;
+  const following = computed(() => (phase() === 'glide' ? scrolledFrom - homeScroll() : 0));
   void word.play({ keyframes: { opacity: [0, 1], translateY: [10, 0] }, spring: SPRING.spatial, delay: 250 });
   const timers: ReturnType<typeof setTimeout>[] = [];
   cleanup(() => timers.forEach(clearTimeout));
@@ -81,13 +88,29 @@ export function Splash() {
     if (!a || !b || !b.bounds.size.width) return phase.set('zoom');
     const center = (m: NonNullable<typeof a>) => ({ x: m.pagePosition.x + m.bounds.size.width / 2, y: m.pagePosition.y + m.bounds.size.height / 2 });
     const [p, q] = [center(a), center(b)];
+    const [dx, dy, ds] = [q.x - p.x, q.y - p.y, b.bounds.size.width / a.bounds.size.width];
+    scrolledFrom = untracked(homeScroll);
     phase.set('glide');
     void ground.play({ keyframes: { opacity: [1, 0] }, duration: 420, easing: 'easeOut', delay: 80 });
-    await tile.play({
-      keyframes: { translateX: [0, q.x - p.x], translateY: [0, q.y - p.y], scale: [1, b.bounds.size.width / a.bounds.size.width] },
-      spring: SPRING.spatialSlow,
-    });
+    const flight = tile.play({ keyframes: { translateX: [0, dx], translateY: [0, dy], scale: [1, ds] }, spring: SPRING.spatialSlow });
+    // the spring takes about another second to come to rest after the tile is on its place, to well under a pixel; the
+    // start screen's tile takes over the moment the one in flight lands, so a page scrolled at once takes it along
+    await Promise.race([flight, landed(dx, dy, ds).catch(() => flight)]);
     phase.set('done');
+  }
+  /** Resolves on the first frame the tile is on its target and no longer moving: within LANDED of it, and moved less
+   * than that since the frame before (a spring that overshoots passes through its target fast on the way). */
+  async function landed(dx: number, dy: number, ds: number) {
+    let last: number[] | null = null;
+    for (;;) {
+      await new Promise(requestAnimationFrame);
+      if (phase() !== 'glide') return;
+      const [x, y, s] = await Promise.all([tile.translateX.getValue(), tile.translateY.getValue(), tile.scale.getValue()]);
+      const near = Math.abs(x - dx) < LANDED && Math.abs(y - dy) < LANDED && Math.abs(s - ds) * TILE < LANDED;
+      const still = last && Math.abs(x - last[0]!) < LANDED && Math.abs(y - last[1]!) < LANDED;
+      if (near && still) return;
+      last = [x, y];
+    }
   }
   effect(() => {
     if (phase() !== 'zoom') return;
@@ -110,8 +133,9 @@ export function Splash() {
         {/* the tile and its mark stay mounted from loading to the zoom: the mark morphs back from wherever it is */}
         <View class="flex-1" style={{ opacity: zooming() ? 0 : 1 }}>
           <View class="absolute inset-0 bg-background" style={ground.style} />
-          {/* the tile in the very middle, where the zoom starts from; the wordmark under it */}
-          <View class="absolute inset-0 items-center justify-center">
+          {/* the tile in the very middle, where the zoom starts from; the wordmark under it. Gliding, it moves with the
+              start screen when that is scrolled under it, so it lands where the tile it lands on is now */}
+          <View class="absolute inset-0 items-center justify-center" style={{ transform: [{ translateY: following() }] }}>
             <View
               ref={(r: ViewRef) => (tileRef = r)}
               class="items-center justify-center bg-primary-container"

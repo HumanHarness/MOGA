@@ -24,7 +24,6 @@ import { addToReply, recordUsage } from '../ops/usage.ts';
 import { log, logError, withScope } from '../core/log.ts';
 import { findElement, groupAtTime, layersOf, migrate } from '../core/core.ts';
 import type { Doc, Layer } from '../core/types.ts';
-
 /** How often a silent turn's stream says it is still alive (a test may shorten it). */
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
@@ -36,6 +35,7 @@ import { Held, type Later } from './held.ts';
 import { lateAnswer, questionMs, recommended } from './ask.ts';
 export { checkClaims } from './claims.ts';
 import { compositionNow, pickLists } from './composition-index.ts';
+import { projectNow } from './project-now.ts';
 import { startWorking, stopWorking } from './working.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
@@ -421,9 +421,9 @@ export class Chats {
     }
     for (const r of m.refs ?? [])
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
-    // the composition the person is on, as it is now, so a turn starts editing instead of reading it
+    // the composition the person is on, as it is now, so a turn starts editing instead of reading it; on none, the project
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : ''));
+    if (!brief) parts.push(on ? (now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && !c.mode && !c.orchestrator ? '\n' + this.catalog() : '')) : projectNow(this.project));
     // an orchestrator sees its open assignments on every message, to send a follow-up to the one it follows, and what
     // the person said to any of them directly since its last turn (told then, never waking it by itself)
     if (!brief && c.orchestrator) parts.push(this.assign.openAssignments(c.id), this.assign.relay(c));
