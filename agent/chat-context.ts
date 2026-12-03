@@ -3,7 +3,6 @@
 // cost so far from the usage ledger, an orchestrator's assignments included.
 import { APPEND_ONLY, COMPACT_AT, type Chats, type Target } from './chat.ts';
 import { contextUsage, tallyMessages, tallyTranscript, type ContextUsage, type SessionCost } from './context-usage.ts';
-import { DEEPSEEK } from './engines.ts';
 import { modeOf, type ChatMode } from './modes.ts';
 import { chatCost } from '../ops/usage.ts';
 
@@ -16,7 +15,7 @@ export function chatContext(chats: Chats, id: string | undefined, tools: (sent?:
   const api = APPEND_ONLY.has(engine);
   const replies = (c?.messages ?? []).filter((m) => m.role === 'agent');
   const last = [...replies].reverse().find((m) => m.context?.tokens);
-  const model = c?.model ?? to?.model ?? replies.at(-1)?.model ?? (engine === 'deepseek' ? DEEPSEEK.model : engine === 'api' ? undefined : engine);
+  const model = c?.model ?? to?.model ?? replies.at(-1)?.model ?? (engine === 'api' ? undefined : engine);
   const x = c && api ? chats.context(c.id) : undefined;
   const mode = modeOf(c?.mode ?? to?.mode);
   const tally = x

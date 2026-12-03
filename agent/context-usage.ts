@@ -191,7 +191,8 @@ export function tallyMessages(
 export function windowOf(model = ''): { window: number; from: 'model' | 'guess' } {
   const m = model.toLowerCase();
   if (/\[1m\]|-1m\b/.test(m)) return { window: 1_000_000, from: 'model' };
-  if (/deepseek-v4/.test(m)) return { window: 1_000_000, from: 'model' };
+  // the deepseek engine named alone answers with its default, a DeepSeek V4
+  if (/^deepseek$|deepseek-v4/.test(m)) return { window: 1_000_000, from: 'model' };
   if (/deepseek/.test(m)) return { window: 128_000, from: 'model' };
   if (/claude|opus|sonnet|haiku|fable/.test(m)) return { window: 200_000, from: 'model' };
   if (/gpt-5|codex/.test(m)) return { window: 400_000, from: 'model' };
