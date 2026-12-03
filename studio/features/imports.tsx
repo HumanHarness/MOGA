@@ -14,7 +14,7 @@ import { LinearProgress } from '../ui/progress';
 import { op, type Ref } from '../api';
 import { base64 } from '../file-url';
 import { here, scoped, type Win } from '../scope';
-import { tell } from '../store';
+import { tellError } from '../error-notice';
 
 /** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
 export type Imported = {
@@ -340,7 +340,7 @@ export function importFromHub(c: { name: string; title: string }) {
     () => true,
     (e: Error & { cancelled?: boolean }) => {
       // stopped says nothing; a failure says why (its card's bar is gone)
-      if (!e.cancelled) w.run(() => tell(e.message));
+      if (!e.cancelled) w.run(() => tellError(e.message, e));
       return false;
     },
   );

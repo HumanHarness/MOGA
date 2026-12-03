@@ -16,7 +16,7 @@ import { LOOK } from '../ui/labels';
 import { compositionIcon, trackLabel } from './labels';
 import { op, type Note, type Timeline } from '../api';
 import { Picker } from '../ui/select';
-import { composition, listedAsNote, playhead, refresh, selection, tell, timeline, duration, type ElementPick } from '../store';
+import { composition, listedAsNote, playhead, refresh, selection, timeline, duration, type ElementPick, tellError } from '../store';
 import { comparing } from './compare';
 import { whole } from './review';
 import { OpenTabs, tabsInTimeline } from './tabs';
@@ -213,7 +213,7 @@ async function renamePart() {
   try {
     await op('edit_elements', { composition: c, elements: [{ element: p.layer, name: name && name !== p.layer ? name : null }] });
   } catch (e) {
-    w.run(() => tell(tr('timeline.rename_error', { why: (e as Error).message })));
+    w.run(() => tellError(tr('timeline.rename_error', { why: (e as Error).message }), e));
   }
   await w.run(refresh);
 }

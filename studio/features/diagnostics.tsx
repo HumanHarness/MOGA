@@ -8,7 +8,8 @@ import { Icon } from '../ui/icon';
 import { op, WEB } from '../api';
 import { clientLog, withRef, type ClientEntry } from '../log';
 import { installed } from './update';
-import { download, reveal } from './export';
+import { reveal } from './export';
+import { saveFile } from './save-file';
 import { t as tr } from 'nsh/i18n';
 import { Segmented } from '../ui/tabs';
 import { analytics, loadAnalytics, setAnalytics, track } from './consent';
@@ -16,7 +17,7 @@ import { DoctorChecks, loadDoctor } from './doctor';
 
 const SMALL = 'text-(length:--type-body-small) leading-(--type-body-small-line)';
 type Entry = Pick<ClientEntry, 't' | 'ev' | 'ref' | 'msg'> & { src?: string };
-type Exported = { path: string; url?: string; counts: { entries: number; errors: number } };
+type Exported = { path: string; url?: string; content?: string; counts: { entries: number; errors: number } };
 
 const errors = signal<Entry[]>([]);
 const problem = signal('');
@@ -38,16 +39,25 @@ async function load() {
 }
 
 /** Packs the log (all of it, or one error's call or turn) and hands the file over: shown in its folder on the desktop,
- * downloaded on the web. */
+ * downloaded on the web (its contents come back with it, so it works with no project open). Says what it saved. */
+export async function packLog(ref?: string): Promise<string> {
+  const r = await op<Exported>('export_logs', {
+    ...(ref ? { ref } : {}),
+    entries: clientLog(),
+    ...(installed() ? { version: installed()!.version } : {}),
+    ...(WEB ? { inline: true } : {}),
+  });
+  const name = r.path.split(/[\\/]/).pop()!;
+  if (WEB) saveFile(name, new Blob([r.content ?? ''], { type: 'application/json' }));
+  else await reveal(r.path);
+  track('logs_exported', { scope: ref ? 'error' : 'all' });
+  return tr('diagnostics.saved', { name, n: r.counts.entries });
+}
+
 async function exportLog(ref?: string) {
   busy.set(ref ?? 'all');
   try {
-    const r = await op<Exported>('export_logs', { ...(ref ? { ref } : {}), entries: clientLog(), ...(installed() ? { version: installed()!.version } : {}) });
-    const name = r.path.split(/[\\/]/).pop()!;
-    if (WEB) await download(r.path, name);
-    else await reveal(r.path);
-    track('logs_exported', { scope: ref ? 'error' : 'all' });
-    saved.set(tr('diagnostics.saved', { name, n: r.counts.entries }));
+    saved.set(await packLog(ref));
   } catch (e) {
     problem.set(withRef(e));
   } finally {
