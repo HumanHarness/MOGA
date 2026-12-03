@@ -1,6 +1,6 @@
 // Descriptions (DP1.10): an agent says once what a picture, clip, component, preset or composition shows; search and
+// lookup find it by those words, look returns it, and a change to what it describes makes it stale.
 // It reads pictures and clips (ffmpeg, ffprobe), so it runs with the render tests, before a push.
-// lookup find it by those words, look returns it, and a change to what it describes spans it stale.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
