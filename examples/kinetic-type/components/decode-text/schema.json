@@ -1,0 +1,39 @@
+{
+  "title": "Decode text",
+  "description": "A line that resolves out of scrambled glyphs: characters start scrambling on a wave, cycle through glyphs, then lock on their real letter with a flash of the primary colour. The line never jitters (each character keeps its real width). It holds for its reading time and scrambles back out. Place it over the whole frame.",
+  "properties": {
+    "text": { "type": "string", "description": "The line it decodes into", "default": "ACCESS GRANTED", "x-m3e-text": true },
+    "glyphs": {
+      "type": "string",
+      "description": "What the scramble cycles through (auto: Latin letters and digits, or CJK characters for a Chinese line)",
+      "enum": ["auto", "latin", "digits", "symbols", "cjk"],
+      "default": "auto"
+    },
+    "order": {
+      "type": "string",
+      "description": "Which characters lock first: in reading order, from the centre out, or shuffled",
+      "enum": ["left", "center", "random"],
+      "default": "left"
+    },
+    "font": { "type": "string", "description": "mono: a readout; sans: the film's own type", "enum": ["mono", "sans"], "default": "mono" },
+    "size": { "type": "number", "description": "Type size in px at 1080p (0: from the length)", "default": 0, "minimum": 0, "maximum": 320 },
+    "align": { "type": "string", "description": "Centred, or set on the left of the title-safe area", "enum": ["center", "left"], "default": "center" },
+    "start": { "type": "number", "description": "Seconds into the element the scramble starts", "default": 0.2, "minimum": 0 },
+    "dur": { "type": "number", "description": "Seconds from the first scramble to the last character locking", "default": 1.2, "minimum": 0.3, "maximum": 6 },
+    "hold": {
+      "type": "number",
+      "description": "Seconds it stays decoded before it leaves (0: it leaves so it is gone at the element's end)",
+      "default": 0,
+      "minimum": 0
+    },
+    "exit": { "type": "boolean", "description": "Scramble back out at the end of the hold (false: stay to the element's end)", "default": true },
+    "focus": {
+      "type": "number",
+      "description": "1: fully present; keyframe toward 0.3 to push it back (dimmer, softer, smaller)",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}
