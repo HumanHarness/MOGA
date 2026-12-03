@@ -22,6 +22,7 @@ export type Kind =
   | 'codebase'
   | 'code'
   | 'site'
+  | 'document'
   | 'token'
   | 'template'
   | 'skill'
@@ -146,6 +147,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
   codebase: 'folder-code',
   code: 'file-code',
   site: 'globe',
+  document: 'file-text',
   token: 'swatch-book',
   template: 'layout-template',
   skill: 'slash',
@@ -205,7 +207,7 @@ export function hideDemoRows() {
 /** The demo rows that this view would list: at the top level of this project, matching the search and the kinds. */
 export const demoShown = () => {
   const q = query().trim().toLowerCase();
-  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k]));
+  const ks = kinds().flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k]));
   return scope() !== 'here' || folder() ? [] : demo().filter((r) => (!q || r.title.toLowerCase().includes(q)) && (!ks.length || ks.includes(r.kind)));
 };
 /** Everything listed: the guide's demo rows first, then the project's. */
@@ -241,6 +243,8 @@ export const DETAIL_WORDS: [RegExp, (...m: string[]) => string][] = [
   [/^素材/, () => tr('chat.asset')],
   [/^模板/, () => tr('library.detail.template')],
   [/^网站/, () => tr('library.detail.site')],
+  [/^文档 · (\w+) · (\d+) 页/, (_, f, n) => tr('library.detail.document_pages', { f, n })],
+  [/^文档/, () => tr('library.detail.document')],
   [/^Token · (\w+)/, (_, t) => `Token · ${tr(`tokens.type_${t}` as 'tokens.type_color')}`],
 ];
 export function localDetail(detail: string) {
@@ -255,7 +259,8 @@ export const parentOf = (path: string) => (path.includes('/') ? path.slice(0, pa
 export const renaming = scoped<string | null>(null);
 export const newName = scoped('');
 /** The order the library lists in: as the project keeps them (kind by kind), or by name, length, when made or when
- * last changed, ascending or descending. Kept for the next time, like the view. */
+ * last changed, ascending or descending. Kept for the next time, like the view. The direction stays as it was when
+ * what to sort by changes; pressing the same sort again flips it. */
 export type Sort = 'default' | 'name' | 'duration' | 'created' | 'modified';
 export type Order = 'asc' | 'desc';
 export const SORTS: { id: Sort; icon: IconName }[] = [
@@ -266,8 +271,6 @@ export const SORTS: { id: Sort; icon: IconName }[] = [
   { id: 'modified', icon: 'calendar-clock' },
 ];
 export const SORT_LABEL = (s: Sort) => tr(`library.sort.${s}`);
-/** Which way each order starts: names A→Z and lengths shortest first, times newest first. */
-export const firstOrder = (s: Sort): Order => (s === 'created' || s === 'modified' ? 'desc' : 'asc');
 export const sort = scoped<Sort>('default');
 export const order = scoped<Order>('asc');
 onScope(
@@ -278,7 +281,8 @@ onScope(
       if (o === 'asc' || o === 'desc') order.of(w).set(o);
     }),
 );
-export function setSort(s: Sort, o: Order = s === sort() ? order() : firstOrder(s)) {
+/** Sorts by s, keeping the direction picked before: a person who chose 降序 for names keeps it for durations. */
+export function setSort(s: Sort, o: Order = order()) {
   sort.set(s);
   order.set(o);
   void Storage.setItem('moga.library-sort', `${s}:${o}`);
@@ -306,7 +310,9 @@ export async function browse() {
     folder: folder(),
     scope: scope(),
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
-    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
+    kind: (kinds().length ? kinds() : SHOWN).flatMap((k) =>
+      k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site', 'document'] : [k],
+    ),
     ...(query().trim() ? { q: query().trim() } : {}),
     ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
@@ -335,3 +341,7 @@ export const setView = (v: View_) => {
   view.set(v);
   void Storage.setItem('moga.library-view', v);
 };
+/** A sort chip pressed: the one already on flips its direction; another takes over in the same direction. */
+export const pressSort = (s: Sort) => (s === sort() && s !== 'default' ? setSort(s, order() === 'asc' ? 'desc' : 'asc') : setSort(s));
+/** The icon a sort shows while it is on: which way it runs. */
+export const orderIcon = () => (order() === 'asc' ? ('arrow-up-narrow-wide' as const) : ('arrow-down-wide-narrow' as const));

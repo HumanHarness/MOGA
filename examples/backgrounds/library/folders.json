@@ -1,0 +1,11 @@
+{
+  "folders": ["backgrounds"],
+  "items": {
+    "component:dot-field": "backgrounds",
+    "component:film-grain": "backgrounds",
+    "component:halftone-dots": "backgrounds",
+    "component:light-sweep": "backgrounds",
+    "component:mesh-gradient": "backgrounds",
+    "skill:backgrounds": "backgrounds"
+  }
+}

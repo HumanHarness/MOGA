@@ -1,7 +1,7 @@
 // M3 chips: what a message points at (a moment, an example, a mention, a skill), a verdict, a filter. A chip never
 // grows past the line it is in: in a wrapping row a long one takes a line of its own, and its label wraps inside it
 // (plain wrapping: a line clamp makes the browser measure the label a little narrow, so a chip that fits wraps).
-import { Text, View, type JSX } from 'nsh';
+import { computed, Text, View, type JSX } from 'nsh';
 import { Button } from 'nsh/base';
 import { Icon, type IconName, type Tone } from './icon';
 import { spot } from './spot';
@@ -63,13 +63,16 @@ export function Chip(props: {
   testID?: string;
 }) {
   const tone = (): ChipTone => (props.selected ? 'primary' : (props.tone ?? 'neutral'));
-  const body = (
-    <View
-      class={`min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 gap-(--space-1) px-(--space-3) py-(--space-1)' : 'min-h-7 gap-(--space-2) px-(--space-3) py-(--space-1)'} ${BOX[tone()]}`}
-    >
-      {props.icon ? (
+  const gap = props.size === 'sm' ? 'gap-(--space-1)' : 'gap-(--space-2)';
+  const box = () =>
+    `min-w-0 max-w-full flex-row items-center rounded-(--radius-sm) ${props.size === 'sm' ? 'min-h-6 px-(--space-3) py-(--space-1)' : 'min-h-7 px-(--space-3) py-(--space-1)'} ${gap} ${BOX[tone()]}`;
+  // whether there is an icon, not which: a chip whose icon changes (a sort's direction) keeps its nodes
+  const hasIcon = computed(() => !!props.icon);
+  const content = (
+    <>
+      {hasIcon() ? (
         <View class="shrink-0">
-          <Icon name={props.icon} size={16} tone={tone() === 'neutral' && props.ink ? props.ink : ICON[tone()]} />
+          <Icon name={props.icon!} size={16} tone={tone() === 'neutral' && props.ink ? props.ink : ICON[tone()]} />
         </View>
       ) : props.mark ? (
         <View class="shrink-0">{props.mark}</View>
@@ -84,19 +87,42 @@ export function Chip(props: {
           {props.count}
         </Text>
       ) : null}
-      {props.onRemove ? (
-        <Button
-          onPress={props.onRemove}
-          accessibilityLabel={tr('common.remove', { name: props.label })}
-          class="h-5 w-5 shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent"
-        >
-          <View>
-            <Icon name="x" size={16} tone={ICON[tone()]} />
-          </View>
-        </Button>
-      ) : null}
+    </>
+  );
+  const remove = props.onRemove ? (
+    <Button
+      onPress={props.onRemove}
+      accessibilityLabel={tr('common.remove', { name: props.label })}
+      class="h-5 w-5 shrink-0 items-center justify-center rounded-(--radius-full) hover:bg-accent"
+    >
+      <View>
+        <Icon name="x" size={16} tone={ICON[tone()]} />
+      </View>
+    </Button>
+  ) : null;
+  const body = (
+    <View class={box()}>
+      {content}
+      {remove}
     </View>
   );
+  // pressed and removed both: the press covers the label, the × beside it is its own button (never one in another)
+  if (props.onPress && props.onRemove && !props.scrub)
+    return (
+      <View ref={spot(props.testID, () => props.onPress)} class={box()}>
+        <Button
+          onPress={props.onPress}
+          selected={props.selected}
+          testID={props.testID}
+          accessibilityLabel={props.hint ?? props.label}
+          tooltip={props.hint ? <Hint>{props.hint}</Hint> : undefined}
+          class={`min-w-0 flex-row items-center ${gap} rounded-(--radius-sm) p-(--space-0) active:opacity-80`}
+        >
+          {content}
+        </Button>
+        {remove}
+      </View>
+    );
   if (props.scrub && props.onPress) {
     const drag = scrubbing(
       () => props.scrub!,

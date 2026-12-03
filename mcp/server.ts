@@ -15,7 +15,7 @@ import { findProject } from '../ops/project.ts';
 import * as projects from '../ops/projects.ts';
 import { logError, type LoggedError } from '../core/log.ts';
 import { APP_ONLY, CORE, LOAD, REPLACED, RUN, STUDIO_ONLY, catalog } from '../agent/toolset.ts';
-import { MODE_TOOLS, modeFunction, modeInput, modeOf } from '../agent/modes.ts';
+import { MODE_TOOLS, modeFunction, modeOf } from '../agent/modes.ts';
 import type { Operation } from '../ops/registry.ts';
 import { compositionNow, pickLists } from '../agent/composition-index.ts';
 
@@ -182,7 +182,6 @@ export function createMcpServer(start: Context | null, by?: Context['by'], lintA
         };
       }
       if (mode && !MODE_TOOLS.includes(name)) throw new Error(`this conversation (${mode}) has only ${MODE_TOOLS.join(', ')}`);
-      if (mode) args = modeInput(name, args) as typeof args;
       if (STUDIO_ONLY.has(name)) throw new Error(`${name} is for the person, in the Studio or with the moga command line, not for an agent`);
       if (!ctx && !ANY_PROJECT.has(name)) throw new Error('no project picked yet: search kind project then use_project, or new_project to make one');
       // the project operations read no project of their own

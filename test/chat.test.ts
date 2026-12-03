@@ -423,7 +423,7 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
       const b = { name: 'set_props', ok: true };
       on({ kind: 'tool', call: b });
       on({ kind: 'text', text: 'fixed' });
-      const used = { provider: 'anthropic', model: 'stub', input: 20, output: 30, cacheRead: 100, cacheWrite: 0 };
+      const used = { provider: 'anthropic', model: 'claude-haiku-5-5', input: 20, output: 30, cacheRead: 100, cacheWrite: 0 };
       on({ kind: 'usage', usage: used, billing: 'subscription' });
       return { text: 'found it\n\nfixed', tools: [a, b] };
     },
@@ -457,6 +457,9 @@ test('a reply keeps its thoughts and tool calls where they came in the text, str
     assert.equal(saved.usage.input, 120);
     assert.equal(saved.usage.output, 30);
     assert.ok(saved.usage.ms >= 0, 'how long it took');
+    // at Haiku's official price: 20 in, 100 read from the cache, 30 out
+    assert.ok(Math.abs(saved.usage.cost - (20 * 0.1 + 100 * 0.01 + 30 * 0.5) / 1e6) < 1e-12, 'what it cost');
+    assert.equal(saved.usage.costSource, 'price');
   } finally {
     server.close();
     ENGINES.claude = real;

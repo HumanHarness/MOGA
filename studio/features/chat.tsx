@@ -35,8 +35,8 @@ import {
   typedOf,
 } from '../store';
 
-import { ApprovalPicker } from './review';
 import { ModelMenu } from './model-menu';
+import { ContextRing } from './context-ring';
 import { chipOf, chipsIn, draftEditor, recallKeys, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
 import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { imeGuard, sends } from '../ui/send-keys';
@@ -48,7 +48,7 @@ import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { Header, Sessions } from './chat-sessions';
 import { Bubble } from './chat-message';
-import { codeHits, codebases, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
+import { codeHits, codebases, documents, mentionOptions, rank, rules, sites, tabTitle, type CodeRow, type Option } from './chat-mentions';
 
 /** Below this composer width the model shows its maker's mark alone (Tobs' ICON_ONLY). */
 const MODEL_ICON_BELOW = 300;
@@ -248,6 +248,11 @@ function Composer() {
       const setSites = sites.set;
       void op<Codebase[]>('list_codebases').then(setCodebases, () => setCodebases([]));
       void op<{ name: string; url: string; title: string }[]>('list_sites').then(setSites, () => setSites([]));
+      const setDocuments = documents.set;
+      void op<{ items: { name: string; title: string }[] }>('browse', { kind: ['document'] }).then(
+        (r) => setDocuments(r.items),
+        () => setDocuments([]),
+      );
       const setRules = rules.set;
       void op<{ items: { name: string; detail: string }[] }>('browse', { kind: ['rule'] }).then(
         (r) => setRules(r.items),
@@ -568,7 +573,8 @@ function Composer() {
           <IconButton icon="at-sign" label={tr('chat.mention')} size="sm" onPress={() => insert('@')} testID="composer-at" />
           <IconButton icon="slash" label={tr('chat.use_skill')} size="sm" onPress={() => insert('/')} testID="composer-slash" />
           <View class="flex-1" />
-          <ApprovalPicker />
+          {/* how full the conversation's context is (and what it cost so far): pressed, what fills it */}
+          <ContextRing testID="context-ring" />
           {/* a long model name gives way (truncated) before the send button does; with no room, its mark alone */}
           <View class="min-w-0 shrink">
             <ModelMenu compact={boxWidth() < MODEL_ICON_BELOW} label={tr('chat.model')} testID="engine-pick" />

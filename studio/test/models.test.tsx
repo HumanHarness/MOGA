@@ -1,7 +1,7 @@
 // A model service's whole list in Settings, in the same two-pane picker as the composer's (makers on the left, their
 // models and the service each comes through on the right), picked by typing and the keys; and the composer's buttons:
 // the model is picked, in that picker, from every model there is (Claude Code's and Codex's by their logins, each keyed service's), says its short
-// name and folds to its mark when the chat panel is narrow; the approval choice is always its icon alone.
+// name and folds to its mark when the chat panel is narrow; there is no approval choice beside it (every change is kept).
 // nsh test --target web test/models.test.tsx, against a freshly seeded demo (node scripts/studio-seed.ts) served on
 // 8790 whose MOGA home has OpenRouter set up with a key (any text: its catalogue answers without one, and the api engine
 // only needs one to be ready): node cli/moga.ts set_provider --provider openrouter --key <key>.
@@ -53,7 +53,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   }, 60000);
 
 for (const colorScheme of ['light', 'dark'] as const)
-  test(`the composer's approval icon, and the model folding to its mark when narrow (${colorScheme})`, async () => {
+  test(`the composer's model, folding to its mark when narrow (${colorScheme})`, async () => {
     const app = await open('../App.tsx', {
       locale: 'zh-CN',
       width: 1440,
@@ -90,19 +90,8 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.wait(500);
     await app.screenshot(out(`composer-wide-${colorScheme}`));
     expect(app.texts().some((t) => /^v4\.1 flash$/i.test(t))).toBe(true);
-    // the approval choice: its icon alone, never its words
-    expect(app.shows('text:中高置信自动接受')).toBe(false);
-    expect(app.shows('id:approval-pick')).toBe(true);
-    // its menu names the four thresholds; 全部自动接受 shows a double check instead of the signal bars
-    await app.press('id:approval-pick');
-    await app.wait(300);
-    await app.screenshot(out(`composer-approval-menu-${colorScheme}`));
-    await app.press('text:全部自动接受');
-    await app.wait(300);
-    await app.screenshot(out(`composer-auto-${colorScheme}`));
-    await app.press('id:approval-pick');
-    await app.press('text:高置信自动接受');
-    await app.wait(300);
+    // no approval choice beside it: every change the agent makes is kept, and can be taken back
+    expect(app.shows('id:approval-pick')).toBe(false);
     // narrower: the model keeps its short name, then folds to its mark
     await app.drag('label:调整面板宽度', { x: -160 });
     await app.wait(500);

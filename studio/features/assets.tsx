@@ -10,7 +10,7 @@ import { Enter } from '../ui/motion';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
 import { base, op, fileUrl, outUrl, WEB, type Example } from '../api';
-import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention } from '../store';
+import { draftSkill, examples, mention, openTab, playing, refresh, tell, unmention, tellError } from '../store';
 import type { Ref } from '../api';
 import { isOpen, openSide, PREVIEW } from '../panels';
 import { sounding, toggleSound } from './listen';
@@ -88,6 +88,7 @@ const opens = (r: Row) =>
   r.kind !== 'template' &&
   r.kind !== 'codebase' &&
   r.kind !== 'site' &&
+  r.kind !== 'document' &&
   r.kind !== 'component' &&
   (r.kind !== 'media' || r.media === 'image' || r.media === 'audio');
 /** Opens a tab in the preview, and shows the preview if it was hidden or behind another panel's tab, so the press
@@ -129,7 +130,7 @@ async function importRow(r: Row) {
       tell(tr('library.copied_in', { title: r.title }));
     });
   } catch (e) {
-    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tell((e as Error).message));
+    if (!(e as { cancelled?: boolean }).cancelled) w.run(() => tellError((e as Error).message, e));
   } finally {
     w.run(() => importing.set(''));
   }
@@ -525,7 +526,7 @@ function Picked() {
   );
 }
 
-const pickFiles = () => void importPicked().catch((e: Error) => tell(tr('library.import_error', { why: e.message })));
+const pickFiles = () => void importPicked().catch((e: Error) => tellError(tr('library.import_error', { why: e.message }), e));
 /** The other ways in, from 添加素材's arrow: files, a folder (a codebase, a Git repository or a website) linked where
  * it is, or what another project has. */
 function addVia(v: string) {

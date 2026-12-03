@@ -31,7 +31,10 @@ export type TurnEvent =
   | { kind: 'ask'; ask: Ask }
   | { kind: 'answered'; id: string; allow: boolean; answers?: Answers }
   /** What one model call used, as soon as it is known (a turn stopped half-way has still spent it). */
-  | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' };
+  | { kind: 'usage'; usage: Usage; billing: 'key' | 'subscription' }
+  /** How much the model read on its latest request (every token of the conversation it was sent), and how much it can
+   * read at most when the engine says (Claude Code's and Codex's do): the conversation's context, as the ring shows it. */
+  | { kind: 'context'; tokens: number; window?: number };
 /** An API conversation as the model last read it (DP8): every message so far (the system prompt first, then each
  * turn's request, tool calls and answers) and the tools sent with them. A turn appends to it and sends it whole, so
  * the provider's prefix cache covers everything before the new message; it changes only when it is compacted. */

@@ -1,0 +1,377 @@
+{
+  "version": 2,
+  "meta": {
+    "title": "Backgrounds",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "theme": "light",
+    "background": "{md.sys.color.surface}"
+  },
+  "elements": [
+    {
+      "id": "mesh",
+      "type": "composition",
+      "start": 0.0,
+      "end": 4.5,
+      "elements": [
+        {
+          "id": "mesh-bg",
+          "type": "component",
+          "props": {
+            "tag": "mesh-gradient",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "tone": "soft",
+              "speed": 1.5
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:energy",
+              "at": 2.4,
+              "dur": 1.2,
+              "from": 0,
+              "to": 1,
+              "ease": "{md.sys.motion.spring.expressive.spatial.slow}"
+            }
+          ],
+          "bleed": true
+        },
+        {
+          "id": "mesh-t",
+          "type": "text",
+          "props": {
+            "text": "Calm, then a lift",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vivid",
+      "type": "composition",
+      "start": 4.5,
+      "end": 8.7,
+      "elements": [
+        {
+          "id": "vivid-bg",
+          "type": "component",
+          "props": {
+            "tag": "mesh-gradient",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "tone": "vivid",
+              "speed": 2
+            }
+          },
+          "bleed": true
+        },
+        {
+          "id": "vivid-t",
+          "type": "text",
+          "props": {
+            "text": "Launch day",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.5
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "dots",
+      "type": "composition",
+      "start": 8.7,
+      "end": 13.3,
+      "elements": [
+        {
+          "id": "dots-bg",
+          "type": "component",
+          "props": {
+            "tag": "dot-field",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "wave": "ripple",
+              "x": 0.5,
+              "y": 0.5,
+              "clear": 0.8,
+              "pulse": "1.2, 3"
+            }
+          },
+          "bleed": true
+        },
+        {
+          "id": "dots-t",
+          "type": "text",
+          "props": {
+            "text": "Every beat lands",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.6
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "clouds",
+      "type": "composition",
+      "start": 13.3,
+      "end": 17.3,
+      "elements": [
+        {
+          "id": "clouds-bg",
+          "type": "component",
+          "props": {
+            "tag": "dot-field",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "wave": "clouds",
+              "spacing": 28,
+              "speed": 2,
+              "clear": 0.8
+            }
+          },
+          "bleed": true
+        },
+        {
+          "id": "clouds-t",
+          "type": "text",
+          "props": {
+            "text": "Quiet texture",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.5
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "sweep",
+      "type": "composition",
+      "start": 17.3,
+      "end": 21.9,
+      "elements": [
+        {
+          "id": "sweep-bg",
+          "type": "component",
+          "props": {
+            "tag": "light-sweep",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "speed": 2,
+              "sweep": "1.4"
+            }
+          },
+          "bleed": true
+        },
+        {
+          "id": "sweep-t",
+          "type": "text",
+          "props": {
+            "text": "Catch the light",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 1.7
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "halftone",
+      "type": "composition",
+      "start": 21.9,
+      "end": 26.5,
+      "elements": [
+        {
+          "id": "ht-bg",
+          "type": "component",
+          "props": {
+            "tag": "halftone-dots",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "field": "clouds",
+              "speed": 2,
+              "clear": 1
+            }
+          },
+          "anim": [
+            {
+              "prop": "attr:level",
+              "at": 2.6,
+              "dur": 1.4,
+              "from": 0.5,
+              "to": 0.3,
+              "ease": "{md.sys.motion.spring.standard.spatial.slow}"
+            }
+          ],
+          "bleed": true
+        },
+        {
+          "id": "ht-t",
+          "type": "text",
+          "props": {
+            "text": "Printed, in motion",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.6
+            }
+          ]
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    },
+    {
+      "id": "film",
+      "type": "composition",
+      "start": 26.5,
+      "end": 31.1,
+      "elements": [
+        {
+          "id": "film-mesh",
+          "type": "component",
+          "props": {
+            "tag": "mesh-gradient",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "tone": "soft",
+              "speed": 2.5
+            }
+          },
+          "bleed": true
+        },
+        {
+          "id": "film-t",
+          "type": "text",
+          "props": {
+            "text": "Shot on film",
+            "x": 960,
+            "y": 540,
+            "fontSize": "{video.type.display-large}",
+            "color": "{md.sys.color.on-surface}",
+            "split": "word"
+          },
+          "motion": [
+            {
+              "use": "rise",
+              "at": 0.5
+            }
+          ]
+        },
+        {
+          "id": "film-grain",
+          "type": "component",
+          "props": {
+            "tag": "film-grain",
+            "x": 960,
+            "y": 540,
+            "w": 1920,
+            "h": 1080,
+            "attrs": {
+              "amount": 0.7,
+              "size": 2,
+              "vignette": 0.5
+            }
+          },
+          "bleed": true,
+          "allow": {
+            "overlap": "grain lies over the whole shot by design"
+          }
+        }
+      ],
+      "transition": {
+        "type": "fade",
+        "dur": 0.4
+      }
+    }
+  ]
+}

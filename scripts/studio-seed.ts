@@ -111,8 +111,6 @@ if (!process.argv.includes('--plain')) {
       name: 'teaser',
       composition: doc,
       message: L('换成实拍素材、纹理和光效，镜头慢推', 'Live footage, textures and glows instead of flat colour, with a slow push in'),
-      // what was asked for, so it stands under the default threshold (only high-confidence changes keep themselves)
-      confidence: 'high',
     },
     agent,
   );
@@ -152,8 +150,6 @@ await registry.run(
     patch: [{ op: 'replace', path: `/elements/${action}/elements/${cta}/motion/1`, value: { use: 'press', at: 1.4, scale: 0.96 } }],
     message: L('按下只缩放 0.96，圆角不变', 'Press only scales to 0.96; the corners stay'),
     feedback: [press.id],
-    // the person said exactly this: sure of it
-    confidence: 'high',
     // and what it followed: the rule against a morphing shape, the bad mark on this press, the project's taste
     basis: ['rule:motion/shape-morph', `feedback:${bad.id}`, 'taste'],
   },
@@ -167,8 +163,6 @@ await registry.run(
     props: { fontSize: 260 },
     message: L('结尾 logo 放大到 260，看得清', 'End logo up to 260, readable now'),
     feedback: [small.id],
-    // how much bigger is a guess: it waits for the person under any threshold but 'all'
-    confidence: 'low',
     basis: ['rule:text/too-small', 'rule:layout/collision', `feedback:${logoGood.id}`],
   },
   agent,
@@ -253,7 +247,6 @@ await registry.run(
     props: { y: 470 },
     message: L('标题往上挪一点，给副标题留气口', 'Headline up a little to give the subtitle room'),
     feedback: [tight.id],
-    confidence: 'low',
   },
   outsider,
 );

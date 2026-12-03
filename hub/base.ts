@@ -24,6 +24,9 @@ export type Env = {
   DB: D1;
   BLOBS: R2;
   RATE?: Limiter;
+  /** reads of content-addressed bytes (a chunk, a package blob), limited apart: opening one project fetches a chunk
+   * per file, more than RATE allows a minute */
+  READS?: Limiter;
   /** MOGA's own key: publishes as "moga" and may act on any package */
   HUB_ADMIN_TOKEN?: string;
   /** the WorkOS client (AuthKit) people sign in with */
@@ -41,7 +44,7 @@ export const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, content-type, x-moga-project, range, if-range, x-moga-placeholders, x-moga-placeholder',
   'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag',
+  'access-control-expose-headers': 'content-length, content-range, accept-ranges, etag, retry-after',
 };
 export const json = (v: unknown, status = 200, cache = 'public, max-age=30') =>
   new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, ...cors } });

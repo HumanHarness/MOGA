@@ -7,6 +7,7 @@
 //   commit:<id>             an earlier change in the history
 //   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
 //   token:<id>  component:<tag>  site:<name>  codebase:<name>
+//   document:<name>         a PDF, Word file or notes the person brought; document:<name>#p12 its page 12
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
 import { filePath } from './media-ids.ts';
@@ -25,6 +26,7 @@ import { descriptionOf } from './descriptions.ts';
 import * as tokens from './tokens.ts';
 import { listSites } from './sites.ts';
 import { codebases, summarize } from './codebases.ts';
+import { cardOf, getDocument, readDocument } from './documents.ts';
 
 export const REF_KINDS = [
   'rule',
@@ -42,6 +44,7 @@ export const REF_KINDS = [
   'component',
   'site',
   'codebase',
+  'document',
 ] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 /** A ref in a few words: enough to show it as a chip, or to choose whether to open it. */
@@ -205,6 +208,16 @@ export function describe(ctx: Context, ref: string): RefBrief {
       if (!c) throw new Error(`no codebase "${id}"`);
       return one({ title: id, summary: c.path });
     }
+    case 'document': {
+      // a page of it is cited as document:<name>#p<N>
+      const [name, page] = id.split('#p');
+      const d = getDocument(p.dir, name);
+      if (page !== undefined && (!d.pages || !(+page >= 1 && +page <= d.pages))) throw new Error(`${name} has no page ${page}`);
+      return one({
+        title: page ? `${d.title} p.${page}` : d.title,
+        summary: [d.format.toUpperCase(), d.pages ? `${d.pages} pages` : '', `${d.chars} characters`].filter(Boolean).join(' · '),
+      });
+    }
   }
 }
 
@@ -331,6 +344,10 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       }
       case 'codebase':
         return summarize(codebases(p.config).find((x) => x.name === b.id)!);
+      case 'document': {
+        const [name, page] = b.id.split('#p');
+        return page ? readDocument(p.dir, name, { pages: page }) : cardOf(p.dir, name);
+      }
     }
   })();
   // what an agent wrote down after looking at it (describe)
