@@ -11,6 +11,7 @@ import type { Project } from '../ops/project.ts';
 import { Library, type Example } from '../ops/library.ts';
 import { elementsAbout, notesOf } from '../ops/feedback.ts';
 import { trail } from '../ops/trail.ts';
+import { motionPresets } from '../ops/motion-presets.ts';
 import * as versions from '../ops/history.ts';
 import { mediaKind, probeReference } from '../ops/references.ts';
 import { codebases, inside, roleOf, splitCodeId, summarize } from '../ops/codebases.ts';
@@ -478,6 +479,8 @@ export class Chats {
       else if (found.length < ids.length) where += ` layers="${ids.join(', ')}"`;
       const scales = this.scalesOf(found.join('\n'));
       if (scales) body += '\n  ' + scales;
+      const motion = this.motionOf(found.join('\n'));
+      if (motion) body += '\n  ' + motion;
       const story = this.trailOf(composition, ids, self);
       if (story) body += '\n  ' + story;
       else where += ' trail="none"';
@@ -503,6 +506,38 @@ export class Chats {
       return steps.length > 1 ? [`${g}: ${steps.slice(0, 24).map(([k, t]) => `${k.slice(g.length + 1)} ${v(t.value)}`).join('; ')}`] : [];
     });
     return lines.length ? `<token-scales>\n    ${lines.join('\n    ')}\n  </token-scales>` : '';
+  }
+
+  /** The motion presets the pointed elements use, each step measured (what list_motion says of them), and every
+   * preset of the same roles by how long it takes to settle, so "faster" or "softer" picks one without listing. '' when
+   * they use none. */
+  private motionOf(text: string): string {
+    const all = motionPresets(this.project);
+    const named = new Set([...text.matchAll(/"use":"([\w-]+)"/g)].map((m) => m[1]));
+    const used = all.filter((m) => named.has(m.name));
+    if (!used.length) return '';
+    const settle = (m: (typeof all)[number]) => Math.max(0, ...m.steps.map((s) => ('settle' in s && typeof s.settle === 'number' ? s.settle : 0)));
+    const round = (x: unknown) => (typeof x === 'number' ? +x.toFixed(3) : x);
+    const lines = used.map((m) =>
+      `${m.name} (${m.role}): ${JSON.stringify(
+        m.steps.map((s) => {
+          const st = s as Record<string, unknown>;
+          return Object.fromEntries(
+            ['prop', 'from', 'to', 'by', 'ease', 'at', 'overshoot', 'settle'].filter((k) => st[k] !== undefined).map((k) => [k, round(st[k])]),
+          );
+        }),
+      )}`,
+    );
+    const roles = [...new Set(used.map((m) => m.role))];
+    const by = roles.map(
+      (r) =>
+        `${r} by settle: ${all
+          .filter((m) => m.role === r)
+          .sort((a, b) => settle(a) - settle(b))
+          .map((m) => `${m.name} ${+settle(m).toFixed(2)}s`)
+          .join(', ')}`,
+    );
+    return `<motion-used>\n    ${[...lines, ...by].join('\n    ')}\n  </motion-used>`;
   }
 
   /** The trail of the feedback on some elements (and the note pointed at), what trail answers for them: each note

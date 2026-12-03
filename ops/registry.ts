@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
 import { MG, applyPatch, Project, type Target } from './project.ts';
+import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
 import { check as lint, ci, keyFrames, layersAt, overStretch, proveGuard } from './verify.ts';
 import { codeRules, describeRules, fileOf as ruleFile, loadRule, runCodeRules } from './code-rules.ts';
@@ -1285,32 +1286,7 @@ export const OPERATIONS: Operation[] = [
       properties: { role: { type: 'string', enum: ['enter', 'exit', 'emphasis', 'hold', 'progress'] } },
     },
     positional: ['role'],
-    run: (ctx, i) => {
-      const t = ctx.project.taste();
-      const tokens = MG.flattenTokens(ctx.project.tokens());
-      return Object.entries(t.motion)
-        .filter(([, p]) => !i.role || p.role === i.role)
-        .map(([name, p]) => ({
-          name,
-          role: p.role,
-          description: p.description,
-          steps: p.steps.map((st) => {
-            const e = MG.easeSpec(st, tokens);
-            const k = e && MG.curveStats(e);
-            return {
-              ...st,
-              ...(e?.kind === 'spring'
-                ? { stiffness: e.k, damping: e.z, feel: MG.springFeel(e.k, e.z) }
-                : e?.kind === 'bezier'
-                  ? { bezier: e.p, dur: e.d }
-                  : e?.kind === 'curve'
-                    ? { curve: e.name, dur: e.d }
-                    : {}),
-              ...(k ? { overshoot: k.overshoot, settle: k.settle, peak: k.peak } : { unresolved: true }),
-            };
-          }),
-        }));
-    },
+    run: (ctx, i) => motionPresets(ctx.project, i.role),
   },
   {
     name: 'put_asset',

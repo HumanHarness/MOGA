@@ -79,7 +79,7 @@ globalThis.fetch = (async (url: Parameters<typeof fetch>[0], init?: RequestInit)
   }
 }) as typeof fetch;
 
-let requests: { input: number; cached: number }[] = [];
+let requests: { input: number; cached: number; output: number }[] = [];
 let answers: { tool: string; chars: number; ok: boolean; ms: number }[] = [];
 ENGINES.deepseek.turn = (i, on) => {
   const tools = desktopTools(i);
@@ -93,7 +93,7 @@ ENGINES.deepseek.turn = (i, on) => {
     },
   };
   return apiTurn({ url: DEEPSEEK.url, key, model: i.model ?? DEEPSEEK.model, provider: 'opencode-go' }, measured, i, (e) => {
-    if (e.kind === 'usage') requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead });
+    if (e.kind === 'usage') requests.push({ input: e.usage.input + e.usage.cacheRead + e.usage.cacheWrite, cached: e.usage.cacheRead, output: e.usage.output ?? 0 });
     on(e);
   });
 };
