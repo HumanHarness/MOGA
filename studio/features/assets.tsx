@@ -18,13 +18,12 @@ import {
   type ViewRef,
 } from 'nsh';
 import { Button as Press } from 'nsh/base';
-import { Button } from '../ui/button';
+import { Button, Hint, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
-import { Empty } from '../ui/surface';
+import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
 import { Icon, type IconName } from '../ui/icon';
-import { IconButton } from '../ui/button';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
 import { base64 } from '../file-url';
@@ -39,7 +38,6 @@ import { dialogBox } from '../ui/dialog';
 import { cornersOf } from '../ui/list';
 import { reloadTokens, tokenList } from './choices';
 import { kindOf, openTokens } from './tokens';
-import { Hint } from '../ui/button';
 import { OnlinePane } from './online';
 import { startPublish, startPublishFolder } from './account';
 
@@ -156,8 +154,9 @@ type Row = {
   bad?: number;
   verdict?: 'good' | 'bad';
   media?: Media;
-  /** A composition's or a video's length (s). */
+  /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
   duration?: number;
+  placeholder?: string;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
   /** A copy taken from another project. */
@@ -875,7 +874,7 @@ function RowMedia(props: { r: Row }) {
         class="h-10 w-14 overflow-hidden rounded-(--radius-sm) bg-muted"
         testID={`thumb-${r.name}`}
       >
-        <Image src={fileUrl(r.name)} class="h-full w-full object-cover" />
+        <Picture src={fileUrl(r.name)} placeholder={r.placeholder} class="h-full w-full object-cover" />
       </Press>
     );
   const sound = r.kind === 'media' && r.media === 'audio';
@@ -1098,8 +1097,9 @@ function ItemCard(props: { r: Row; width: number }) {
             >
               {r.type === 'fontFamily' ? 'Aa' : (r.value ?? '')}
             </Text>
-          ) : frameOf(r) ? (
-            <Image src={frameOf(r)} class="absolute inset-0 h-full w-full object-cover" />
+          ) : frameOf(r) || r.placeholder ? (
+            // a video's frame still being made: its blurred placeholder stands in meanwhile
+            <Picture src={frameOf(r)} placeholder={r.placeholder} class="absolute inset-0 h-full w-full object-cover" />
           ) : (
             <Icon name={iconOf(r)} size={24} tone="muted-foreground" />
           )}

@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { relPath } from './rel.ts';
+// a picture's blurred placeholder, which the library lists with its media (ops/placeholder.ts)
+export { withPlaceholders } from './placeholder.ts';
 
 export type MediaEntry = { path: string; bytes: number; hash: string };
 type Table = Record<string, MediaEntry>;
