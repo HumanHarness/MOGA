@@ -571,7 +571,17 @@ type Theme = 'light' | 'dark';
         const fps = C.meta.fps;
         try {
           const seed = Number(p.seed) || 1;
-          ce.renderAt?.(lt, props, { ...componentCtx(), fps, frame: Math.round(lt * fps), width: w, height: h, seed, random: seeded(seed) });
+          // duration: how long the element is on screen, so a component can time its exit to land at its end
+          ce.renderAt?.(lt, props, {
+            ...componentCtx(),
+            fps,
+            frame: Math.round(lt * fps),
+            width: w,
+            height: h,
+            duration: Math.max(0, l.end - l.start),
+            seed,
+            random: seeded(seed),
+          });
         } catch (err) {
           componentError(String(p.tag), err);
         }

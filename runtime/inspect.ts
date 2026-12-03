@@ -225,6 +225,24 @@ const SEEN = 0.2,
   const stage = document.getElementById('stage') as HTMLDivElement;
 
   // Render-level checks the data linter cannot do: real text boxes, safe area, contrast against what is behind.
+  // What a component draws: the union of its parts that show and have no parts of their own (a word, a bar, a plate)
+  function drawnBox(e: HTMLElement, toBox: (r: DOMRect) => Box): Box | null {
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const c of e.querySelectorAll<HTMLElement>('*')) {
+      if (c.childElementCount || c.tagName === 'STYLE') continue;
+      const r = c.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1 || Number(getComputedStyle(c).opacity) < 0.05) continue;
+      x0 = Math.min(x0, r.left);
+      y0 = Math.min(y0, r.top);
+      x1 = Math.max(x1, r.right);
+      y1 = Math.max(y1, r.bottom);
+    }
+    return x1 > x0 ? toBox(new DOMRect(x0, y0, x1 - x0, y1 - y0)) : null;
+  }
+
   window.MOGA.inspect = function inspect(t: number): Issue[] {
     const C = window.MOGA.compiled,
       theme = window.MOGA.theme;
@@ -255,13 +273,16 @@ const SEEN = 0.2,
         // a split line whose first character has not arrived is not on screen yet, whatever the layer's opacity
         if (l.props.split && Number(p['char:opacity'] ?? 1) < 0.1) continue;
         const where = { layer: l.id, t: +t.toFixed(3) };
-        if (p.opacity > 0.9 && !l.bleed && (box.x < sx - 1 || box.y < sy - 1 || box.x + box.w > W - sx + 1 || box.y + box.h > H - sy + 1))
+        // a component placed over the whole frame (a title card, a lower third) is judged by what it draws, not its box
+        // (nothing, between its entrance and exit: then there is nothing to check)
+        const drawn = l.type === 'component' ? drawnBox(e, toBox) : box;
+        if (drawn && p.opacity > 0.9 && !l.bleed && (drawn.x < sx - 1 || drawn.y < sy - 1 || drawn.x + drawn.w > W - sx + 1 || drawn.y + drawn.h > H - sy + 1))
           out.push({
             rule: 'layout/safe-area',
             severity: 'warn',
             ...where,
-            box,
-            message: `box ${box.x.toFixed(0)},${box.y.toFixed(0)} ${box.w.toFixed(0)}×${box.h.toFixed(0)} leaves the title-safe area`,
+            box: drawn,
+            message: `box ${drawn.x.toFixed(0)},${drawn.y.toFixed(0)} ${drawn.w.toFixed(0)}×${drawn.h.toFixed(0)} leaves the title-safe area`,
             fix: 'Move it inward or mark the layer "bleed": true if it is meant to run off-frame.',
           });
         if (l.type === 'text') {

@@ -1,0 +1,33 @@
+{
+  "title": "Subtitle track",
+  "description": "Subtitles: one line at a time, centred at the foot (or head) of the title-safe area on a plate that reads over any picture, cut on and off with the speech (no animation). A line starts at its cue, or right after the line before; it stays at least its reading time where the next line allows, and never overlaps it. Keyframe lift to clear a lower third. Place it over the whole frame, on top.",
+  "properties": {
+    "lines": {
+      "type": "array",
+      "description": "The lines in order, one sentence or less each (two short lines at most once wrapped)",
+      "default": ["Place one element.", "Key the few things it exposes.", "Then say what to change."],
+      "items": { "type": "string", "x-m3e-text": true }
+    },
+    "cues": {
+      "type": "array",
+      "description": "When each line starts, in seconds from the element's start (the same order as lines; a missing one follows the line before)",
+      "default": [],
+      "items": { "type": "number" }
+    },
+    "size": { "type": "number", "description": "Type size in px at 1080p", "default": 40, "minimum": 24, "maximum": 72 },
+    "position": {
+      "type": "string",
+      "description": "At the foot of the frame, or the head (when the foot carries something)",
+      "enum": ["bottom", "top"],
+      "default": "bottom"
+    },
+    "lift": {
+      "type": "number",
+      "description": "Px at 1080p the track moves away from its edge; keyframe it up on a spring while a lower third or a caption sits there, and back after",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 400,
+      "x-m3e-animatable": true
+    }
+  }
+}

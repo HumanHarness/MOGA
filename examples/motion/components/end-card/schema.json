@@ -1,0 +1,26 @@
+{
+  "title": "End card",
+  "description": "The closing card: a name or headline, a call to action on a filled pill and an optional line under it (an address, a date). They arrive one after another and hold to the end, pushing in very slowly. Keyframe press to tap the button. Put it last, over the whole frame.",
+  "properties": {
+    "title": { "type": "string", "description": "The name or headline", "default": "MOGA", "x-m3e-text": true },
+    "action": { "type": "string", "description": "The call to action, 1-4 words (empty: no button)", "default": "Try it free", "x-m3e-text": true },
+    "note": { "type": "string", "description": "A line under it: an address, a date (empty: none)", "default": "trymoga.app", "x-m3e-text": true },
+    "start": { "type": "number", "description": "Seconds into the element the title starts rising", "default": 0.2, "minimum": 0 },
+    "press": {
+      "type": "number",
+      "description": "How far the button is pressed, 0 to 1. Keyframe 0 to 1 and back over about 0.25 s for a tap",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    },
+    "focus": {
+      "type": "number",
+      "description": "1: fully present; keyframe toward 0.3 to push it back",
+      "default": 1,
+      "minimum": 0,
+      "maximum": 1,
+      "x-m3e-animatable": true
+    }
+  }
+}
