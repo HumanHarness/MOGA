@@ -15,7 +15,7 @@ A video with its own size, frame rate and length, made of elements and other com
 _Avoid_: scene, group, precomp, sub-composition, clip, shot
 
 **Element**:
-One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code or shape.
+One thing a composition shows or plays, with its own start and end in that composition: a video, audio, text, image, code, shape or adjustment.
 _Avoid_: layer, track, item, node
 
 **Video element**:
@@ -37,6 +37,10 @@ _Avoid_: picture layer, bitmap
 **Code element**:
 An element drawn by code: one of the project's components, a sandboxed page, or a captured piece of a website.
 _Avoid_: component layer, html layer, kit component, effect
+
+**Adjustment element**:
+An element that colour-grades everything drawn before it in its composition (exposure, contrast, saturation, white balance, curve, a LUT), mixed in by its opacity; what comes after it is drawn over it ungraded.
+_Avoid_: adjustment layer, grade layer, filter, effect layer
 
 **Shape element**:
 An element that is a filled or stroked box or path.

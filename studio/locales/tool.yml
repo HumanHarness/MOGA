@@ -192,6 +192,16 @@ tool.add_note:
   de: 'Notiz hinzufügen'
   fr: 'Ajouter une note'
   pt: 'Adicionar nota'
+tool.add_adjustment:
+  en: 'Add color grade'
+  zh: '添加调色'
+  zh-Hant: '新增調色'
+  ja: 'カラーグレードを追加'
+  ko: '색 보정 추가'
+  es: 'Añadir etalonaje'
+  de: 'Farbkorrektur hinzufügen'
+  fr: 'Ajouter un étalonnage'
+  pt: 'Adicionar correção de cor'
 tool.add_site:
   en: 'Add website'
   zh: '添加参考网站'

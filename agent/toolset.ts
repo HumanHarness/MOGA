@@ -100,7 +100,10 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
+  [
+    'Make and change',
+    ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_adjustment', 'add_sound', 'use_template'],
+  ],
   ['Design tokens', ['put_token', 'delete_token', 'import_tokens']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],

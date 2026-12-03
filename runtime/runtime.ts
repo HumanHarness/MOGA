@@ -25,12 +25,14 @@ import {
   nestedTime,
 } from '../core/core.ts';
 import type { CompiledGroup } from '../core/types.ts';
-import { gainAt } from '../core/types.ts';
 import type { Compiled, CompiledLayer, Doc, StageComponent, TokenTree } from '../core/types.ts';
 import './protocol.ts';
 import { Footage, drawFrame } from './footage.ts';
 import * as diag from './diag.ts';
 import { CodeFrame } from './code.ts';
+import { Sounds } from './sound.ts';
+import { loadCubes, makePass, splitWorlds, type Pass } from './adjust.ts';
+import { gradeOf, type Cube } from '../core/grade.ts';
 import { groupLook, sceneBlurrer, svgDefs } from './transitions.ts';
 import { seeded, settled } from './component-ctx.ts';
 const SVG = 'http://www.w3.org/2000/svg';
@@ -186,11 +188,15 @@ type Theme = 'light' | 'dark';
     return v;
   }
 
+  let cubes = new Map<string, Cube | null>();
   let pending: Promise<void>[] = [];
   function makeView(root: HTMLDivElement, C: Compiled, depth = 0): View {
     const nodes = new Map<string, LayerEl>(),
       sceneEls = new Map<string, HTMLDivElement>(),
-      worldEls = new Map<string, HTMLDivElement>(),
+      // a group's world, split at each adjustment element (runtime/adjust.ts splitWorlds)
+      worldEls = new Map<string, HTMLDivElement[]>(),
+      grounds = new Map<string, HTMLElement>(),
+      passes = new Map<string, Pass>(),
       subs: View[] = [];
     function cssVars() {
       // components read --md-sys-* from the token stylesheet (m3e.css), selected by mode and seed
@@ -263,7 +269,7 @@ type Theme = 'light' | 'dark';
       const world = document.createElement('div');
       world.className = 'world';
       se.appendChild(world);
-      worldEls.set(g.id, world);
+      worldEls.set(g.id, [world]);
       const byId = new Map(g.layers.map((l) => [l.id, l]));
       for (const ch of g.children) {
         if (ch.group !== undefined) {
@@ -323,6 +329,9 @@ type Theme = 'light' | 'dark';
         else se.insertBefore(e, world);
         nodes.set(l.id, e);
       }
+      const marks = g.children.flatMap((ch) => (ch.layer !== undefined && byId.get(ch.layer)?.type === 'adjustment' ? [ch.layer] : []));
+      const ground = splitWorlds(se, worldEls.get(g.id)!, marks, nodes, passes, () => makePass(C.meta.width, C.meta.height, passes.size + depth * 1000));
+      if (ground) grounds.set(g.id, ground);
     }
 
     function paintUnits(e: LayerEl & { _units?: string }, l: CompiledLayer, text: string, lt: number) {
@@ -744,7 +753,7 @@ type Theme = 'light' | 'dark';
           outDur: next(scene)?.transition?.dur || 0.001,
         });
         se.style.filter = look.filter;
-        worldEls.get(scene.id)!.style.filter = look.worldFilter;
+        for (const w of worldEls.get(scene.id)!) w.style.filter = look.worldFilter;
         se.style.clipPath = look.clip;
         se.style.webkitMaskImage = look.mask;
         se.style.maskImage = look.mask;
@@ -755,18 +764,27 @@ type Theme = 'light' | 'dark';
         se.style.transform = look.tr;
         se.style.opacity = String(look.op);
         // the composition paints its ground; a group only the one it names
-        se.style.background = scene.background
+        (grounds.get(scene.id) ?? se).style.background = scene.background
           ? resolve(scene.background, C.tokens, theme)
           : scene.parent === null
             ? resolve(C.meta.background || '{md.sys.color.surface}', C.tokens, theme)
             : '';
         const cam = cameraAt(scene, lt);
         // the camera puts world point (x, y) at the frame centre, zoomed
-        worldEls.get(scene.id)!.style.transform =
+        const placed =
           (look.drift ? `translateX(${look.drift}px) ` : '') +
           (cam ? `translate(${C.meta.width / 2}px,${C.meta.height / 2}px) scale(${cam.zoom}) translate(${-cam.x}px,${-cam.y}px)` : '');
+        for (const w of worldEls.get(scene.id)!) w.style.transform = placed;
         for (const l of scene.layers) {
           const e = nodes.get(l.id)!;
+          if (l.type === 'adjustment') {
+            // outside its window the pass still draws what is under it, ungraded
+            e.style.display = 'none';
+            const live = layerLive(l, scene, t);
+            const p = live ? layerProps(l, t - l.start, C, theme) : {};
+            passes.get(l.id)?.set(gradeOf(p), live ? clamp(Number(p.opacity ?? 1)) : 0, live ? (cubes.get(String(p.lut ?? '')) ?? null) : null);
+            continue;
+          }
           // outside its own window it is gone (a code layer stays in layout, see hideScene)
           if (!layerLive(l, scene, t)) {
             if (l.type === 'code') e.style.visibility = 'hidden';
@@ -835,8 +853,8 @@ type Theme = 'light' | 'dark';
     if (gen !== playGen) return;
     // with sound, the sound card's clock is the clock (what is heard is never ahead of or behind the picture);
     // without, or where the page may not play sound, the page's
-    const heard = await startSounds(n0 / fps);
-    if (gen !== playGen) return stopSounds();
+    const heard = await sounds.start(C.meta.sounds ?? [], n0 / fps);
+    if (gen !== playGen) return sounds.stop();
     const t0 = performance.now();
     const elapsed = heard ?? (() => (performance.now() - t0) / 1000);
     let last = -1;
@@ -934,7 +952,7 @@ type Theme = 'light' | 'dark';
   function pause() {
     scrubbing = false;
     playGen++;
-    stopSounds();
+    sounds.stop();
     clearTimeout(idle);
     if (decoded.size || opening.size) idle = setTimeout(release, IDLE);
     if (!playing) return lastT;
@@ -943,74 +961,7 @@ type Theme = 'light' | 'dark';
     return lastT;
   }
 
-  // The composition's sounds while it plays, mixed as a render mixes them (ops/render.ts mixSounds) for the stretch
-  // from the playhead on: each starts at its `at`, from `in` seconds into its file, for `dur`, at `volume`, with
-  // linear fades. Returns the time heard since the playhead (the sound card's clock, less its output latency), or
-  // null when there is nothing to hear or the page may not play sound yet.
-  let audio: AudioContext | null = null;
-  const sounds = new Map<string, Promise<AudioBuffer | null>>();
-  let voices: AudioBufferSourceNode[] = [];
-  async function startSounds(from: number): Promise<(() => number) | null> {
-    const list = C.meta.sounds ?? [];
-    if (!list.length || typeof AudioContext === 'undefined') return null;
-    audio ??= new AudioContext();
-    const ctx = audio;
-    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
-    if (ctx.state !== 'running') return null;
-    const bufs = await Promise.all(
-      list.map((x) => {
-        if (!sounds.has(x.src))
-          sounds.set(
-            x.src,
-            fetch(local(x.src))
-              .then((r) => r.arrayBuffer())
-              .then((b) => ctx.decodeAudioData(b))
-              .catch(() => null),
-          );
-        return sounds.get(x.src)!;
-      }),
-    );
-    // scheduled a little ahead, so every sound starts on the same sample
-    const t0 = ctx.currentTime + 0.05;
-    list.forEach((x, i) => {
-      const buf = bufs[i];
-      const at = (x.at ?? 0) - from;
-      const skip = (x.in ?? 0) + Math.max(0, -at);
-      const dur = Math.max(0, (x.dur ?? Infinity) - Math.max(0, -at));
-      if (!buf || !(dur > 0) || skip >= buf.duration) return;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const gain = ctx.createGain();
-      const vol = x.gain ? 1 : (x.volume ?? 1);
-      const start = t0 + Math.max(0, at);
-      const len = Math.min(dur, buf.duration - skip);
-      gain.gain.setValueAtTime(x.fadeIn ? 0 : vol, start);
-      if (x.fadeIn) gain.gain.linearRampToValueAtTime(vol, start + x.fadeIn);
-      if (x.fadeOut && Number.isFinite(dur)) {
-        gain.gain.setValueAtTime(vol, start + Math.max(0, dur - x.fadeOut));
-        gain.gain.linearRampToValueAtTime(0, start + dur);
-      }
-      src
-        .connect(envelope(ctx, x, start, Math.max(0, -at)))
-        .connect(gain)
-        .connect(ctx.destination);
-      src.start(start, skip, len);
-      voices.push(src);
-    });
-    const late = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
-    return () => ctx.currentTime - t0 - late;
-  }
-  /** A keyframed volume (gain points) as a gain that follows it, from `off` seconds into the sound at `start`. */
-  function envelope(ctx: BaseAudioContext, x: { gain?: [number, number][]; volume?: number }, start: number, off: number): GainNode {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(x.gain ? gainAt(x, off) : 1, start);
-    for (const [t, v] of x.gain ?? []) if (t > off) g.gain.linearRampToValueAtTime(v, start + t - off);
-    return g;
-  }
-  function stopSounds() {
-    for (const v of voices) v.stop();
-    voices = [];
-  }
+  const sounds = new Sounds(local);
 
   const clips = new Map<string, Promise<string>>();
   // a clip that cannot play (a format the browser lacks, bytes that do not decode) fires `error` and never the event
@@ -1092,11 +1043,20 @@ type Theme = 'light' | 'dark';
     // page never paints the new document with the old view)
     if (next.doc.components) await loadComponents(next);
     else own.clear();
+    cubes = await loadCubes(
+      [next, ...Object.values(next.nested || {})].flatMap((c) =>
+        layersOf(c)
+          .filter((l) => l.type === 'adjustment' && l.props.lut)
+          .map((l) => String(l.props.lut)),
+      ),
+      local,
+    );
     C = next;
     theme = C.meta.theme || theme;
     view = makeView(stage, C);
     window.TOTAL = duration(C);
     window.FRAMES = C.frames;
+    window.SETTLE = stage.querySelector('canvas.adjust') ? 1 : 0;
     const docs = [C, ...Object.values(C.nested || {})];
     // a kept site's own fonts, then its frozen pieces
     for (const href of new Set(docs.flatMap((c) => c.meta.fonts ?? []))) {

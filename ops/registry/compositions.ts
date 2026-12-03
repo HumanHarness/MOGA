@@ -4,6 +4,7 @@
 import { MEDIA_REF, pathOf } from '../media-ids.ts';
 import fs from 'node:fs';
 import path from 'node:path';
+import { GRADE_OPERATIONS } from './grade.ts';
 import { elementOf, evenSides, formatSize, listOf, mediaRef, mutateComposition } from './editing.ts';
 import { S } from './inputs.ts';
 import { MG, applyPatch, type PatchOp } from '../project.ts';
@@ -197,6 +198,7 @@ export const COMPOSITION_OPERATIONS: Operation[] = [
       return { composition: i.composition, element: id, box: { x: l.props.x, y: l.props.y, w: l.props.w, h: l.props.h }, bytes: html.length };
     },
   },
+  ...GRADE_OPERATIONS,
   {
     name: 'add_sound',
     fr: 'FR1',

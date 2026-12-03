@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Browser, LaunchOptions } from 'playwright';
+import type { Compiled } from '../core/types.ts';
 
 const playwrightVersion = () => {
   try {
@@ -81,4 +82,18 @@ export async function launchChromium(options?: LaunchOptions): Promise<Browser> 
       `MOGA renders with Playwright's Chromium, which is not downloaded yet. Run once: ${chromiumInstall()}, or the doctor operation with fix (moga doctor --fix), which downloads it.`,
     );
   }
+}
+
+/** The first Chromium that draws HTML into a canvas (on by default), which an adjustment element's grade needs. */
+export const HTML_IN_CANVAS = 157;
+/** The browser, unless the composition has an adjustment element and the browser is too old to grade it: its frames
+ * would come out ungraded (runtime/adjust.ts falls back to a filter without the LUT), unlike the preview. */
+export function checkGrading(b: Browser, c: Compiled): Browser {
+  const graded = [c, ...Object.values(c.nested ?? {})].some((x) => x.groups.some((g) => g.layers.some((l) => l.type === 'adjustment')));
+  const major = parseInt(b.version(), 10);
+  if (graded && major < HTML_IN_CANVAS)
+    throw new Error(
+      `this composition has an adjustment element, which renders only in Chromium ${HTML_IN_CANVAS} or newer; MOGA's Chromium is ${b.version()}. Update it: ${chromiumInstall()}`,
+    );
+  return b;
 }
