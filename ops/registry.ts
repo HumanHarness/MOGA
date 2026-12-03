@@ -1972,8 +1972,12 @@ export const OPERATIONS: Operation[] = [
           const l = elementOf(d, x.element);
           if (x.props)
             for (const [k, v] of Object.entries(x.props as Record<string, unknown>)) {
-              if (v === null) delete (l.props ??= {})[k];
-              else (l.props ??= {})[k] = v as never;
+              if (v === null) {
+                delete (l.props ??= {})[k];
+                // "attr:<prop>": null removes the attr however it was set, so the component's default shows
+                const attrs = (l.props as { attrs?: Record<string, unknown> }).attrs;
+                if (k.startsWith('attr:') && attrs) delete attrs[k.slice(5)];
+              } else (l.props ??= {})[k] = v as never;
             }
           if (x.start !== undefined) l.start = x.start;
           if (x.end !== undefined) l.end = x.end;
@@ -4893,10 +4897,29 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR8',
     description: 'Start a conversation with an agent, optionally about one composition.',
     mutates: true,
-    input: { type: 'object', properties: { engine: ENGINE, model: MODEL, provider: PROVIDER, composition: S.composition, title: { type: 'string' } } },
+    input: {
+      type: 'object',
+      properties: {
+        engine: ENGINE,
+        model: MODEL,
+        provider: PROVIDER,
+        composition: S.composition,
+        title: { type: 'string' },
+        mode: {
+          enum: ['lite'],
+          description:
+            'Experiment: lite gives a small model (DeepSeek or a provider key) only get_composition, patch_composition and a cut edit_elements, with a short system prompt listing the components: it places components, keys what they expose and times them',
+        },
+      },
+    },
     run: (ctx, i) =>
       ctx.chats.create(
-        { engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'), model: i.model, provider: i.provider },
+        {
+          engine: i.engine || (i.provider ? 'api' : ENGINES.api.available().ok ? 'api' : 'deepseek'),
+          model: i.model,
+          provider: i.provider,
+          ...(i.mode ? { mode: i.mode } : {}),
+        },
         i.composition,
         i.title,
       ),

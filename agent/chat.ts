@@ -29,6 +29,7 @@ import type { Doc, Layer, Time } from '../core/types.ts';
 export const HEARTBEAT = { ms: 15_000 };
 import { ENGINES, type EngineId, type ToolCall, type TurnEvent, type TurnResult } from './engines.ts';
 import type { Answers, Question, Transcript } from './turn.ts';
+import { LITE_MODE, liteSystem, type ChatMode } from './lite.ts';
 
 export type Region = { x: number; y: number; w: number; h: number };
 /** Where a judged example sits: what, when and where on screen, so an agent can go straight to it. */
@@ -106,12 +107,14 @@ export type Chat = {
   model?: string;
   provider?: string;
   composition?: string;
+  /** lite: a small model's conversation, with a few tools and a short system prompt (lite.ts). */
+  mode?: ChatMode;
   session?: string;
   createdAt: string;
   messages: Message[];
 };
 /** Who answers: an engine, and the model (and, for the api engine, the model service) it answers with. */
-export type Target = { engine: EngineId; model?: string; provider?: string };
+export type Target = { engine: EngineId; model?: string; provider?: string; mode?: ChatMode };
 /** A skill: what "/name" asks for. A guide (front matter `kind: guide`) is also listed to the agent on every turn, so it
  * reads the one that fits a film before building it (lookup skill:<name>), without anyone typing "/name". */
 export type Skill = { name: string; description: string; body: string; source: 'moga' | 'project'; kind?: 'guide' };
@@ -260,6 +263,7 @@ export class Chats {
       ...(t.model ? { model: t.model } : {}),
       ...(t.engine === 'api' && t.provider ? { provider: t.provider } : {}),
       ...(composition ? { composition } : {}),
+      ...(t.mode ? { mode: t.mode } : {}),
       createdAt: now(),
       messages: [],
     });
@@ -336,7 +340,7 @@ export class Chats {
       parts.push(brief ? `<mention kind="${r.kind}" id="${r.scene ? r.scene + '/' : ''}${r.id}"/>` : this.describeRef(r, c.composition));
     // the composition the person is on, as it is now, so a turn starts editing instead of reading it
     const on = m.refs?.find((r) => r.kind === 'composition' && r.focus)?.id ?? c.composition;
-    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) ? '\n' + this.catalog() : ''));
+    if (!brief && on) parts.push(now ?? this.current(on) + (APPEND_ONLY.has(c.engine) && c.mode !== LITE_MODE ? '\n' + this.catalog() : ''));
     parts.push(m.text);
     return parts.join('\n\n');
   }
@@ -610,7 +614,8 @@ export class Chats {
   /** The standing instructions of a conversation: how to work, kept short, the same on every turn (it opens every
    * request, so a change would void the provider's cache of all that follows). What depends on the turn goes in
    * the message: the composition the person is on, and how to treat a kind of thing once they point at it. */
-  system(_c?: Chat): string {
+  system(c?: Chat): string {
+    if (c?.mode === LITE_MODE) return liteSystem(this.project.name, this.project.components());
     const parts = [
       `You are the agent inside MOGA, working on the motion-graphics project "${this.project.name}". Read and change the project only through MOGA's tools (they keep its history, its checks and the app in step): search finds or lists anything it holds by kind (compositions, assets, templates, media, references, feedback, rules, tokens, presets, components…), lookup opens one, remove deletes one. Your file tools are for code: the product's codebase and lint/<id>.ts. To change a text file in the project (TASTE.md, a skill, a note), use edit or write, never a shell command: they go ahead without asking, a command that writes waits for the person. Not every MOGA operation is loaded: load_tools lists the others.`,
       `Work quickly, in few steps. Most requests are one or two edits:
@@ -725,6 +730,7 @@ export class Chats {
         .turn(
           {
             system: this.system(c),
+            ...(c.mode ? { mode: c.mode } : {}),
             prompt: history ? `${history}\n\n${prompt}` : prompt,
             session: c.session,
             ...(context ? { transcript: context.transcript } : {}),
