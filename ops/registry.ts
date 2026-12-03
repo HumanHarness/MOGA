@@ -83,6 +83,32 @@ import { ffmpeg } from './ffmpeg.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
+/** Kinds search lists through the operation that already lists them (its filter is that operation's own input), and
+ * indexed kinds that one lists when a filter asks for more than words: examples by verdict or score, missing references. */
+const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any) => unknown[] }> = {
+  token: { op: () => 'list_tokens' },
+  preset: { op: () => 'list_motion' },
+  component: { op: () => 'list_components' },
+  package: { op: (i) => (i.filter?.outdated ? 'hub_outdated' : 'list_packages') },
+  skill: { op: () => 'list_skills' },
+  project: { op: () => 'list_projects' },
+  codebase: { op: () => 'list_codebases' },
+  code: { op: () => 'browse', fixed: { kind: ['code'], deep: true }, rows: (r) => r.items },
+  site: { op: () => 'list_sites' },
+  style: { op: () => 'list_styles' },
+  note: { op: () => 'list_notes' },
+  feature: { op: () => 'list_features', rows: (r) => r.features },
+  dimension: { op: () => 'list_dimensions' },
+  plugin: { op: () => 'list_plugins' },
+  computer_file: { op: () => 'find_media' },
+  hub_package: { op: () => 'hub_search' },
+  example: { op: () => 'list_examples' },
+  feedback: { op: () => 'list_examples' },
+  reference: { op: (i) => (i.filter?.missing ? 'missing_references' : 'list_references') },
+  phrase: { op: () => 'list_phrases' },
+};
+/** Every kind search takes: what its index holds and what it lists through LISTS. */
+const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.keys(LISTS)])];
 
 // Inputs are checked against each operation's JSON Schema before run() sees them.
 export type In = Record<string, any>;
@@ -119,6 +145,47 @@ const clipsOf = (d: Doc) =>
     .filter((l) => l.type === 'video' && path.isAbsolute(String(l.props?.src)))
     .map((l) => path.resolve(String(l.props!.src)));
 /** Whether two files hold the same bytes, read a megabyte at a time. */
+/** One kind of search, listed by the operation that lists it: words go to its own query when it has one, else every
+ * word must match somewhere in an item; filter is checked against that operation's input. */
+async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
+  const l = LISTS[kind]!;
+  const name = l.op(i);
+  const op = OPS[name]!;
+  const props = ((op.input as { properties?: Record<string, unknown> }).properties ?? {}) as Record<string, unknown>;
+  const filter: In = { ...i.filter };
+  if (name === 'hub_outdated') delete filter.outdated;
+  if (name === 'missing_references') delete filter.missing;
+  const unknown = Object.keys(filter).filter((k) => !(k in props));
+  if (unknown.length)
+    throw new Error(
+      `search kind ${kind}: filter takes ${
+        Object.keys(props)
+          .filter((k) => !['q', 'query', 'words', 'composition'].includes(k))
+          .join(', ') || 'nothing'
+      }, not ${unknown.join(', ')}`,
+    );
+  const q = String(i.q ?? '').trim();
+  const asks = ['q', 'query', 'words'].find((k) => k in props);
+  const input: In = {
+    ...l.fixed,
+    ...filter,
+    ...(i.composition && 'composition' in props ? { composition: i.composition } : {}),
+    ...(q && asks ? { [asks]: q } : {}),
+  };
+  const r = await registry.run(name, input, ctx);
+  let rows = (l.rows ? l.rows(r) : Array.isArray(r) ? r : (Object.values(r as object).find(Array.isArray) ?? [r])) as Record<string, unknown>[];
+  if (q && !asks) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    rows = rows.filter((row) => {
+      const text = JSON.stringify(row);
+      return words.every((w) => textScore(text, w) > 0);
+    });
+  }
+  const tagged = i.tag ? rows.filter((row) => Array.isArray(row.tags) && row.tags.some((t) => String(t).toLowerCase() === String(i.tag).toLowerCase())) : rows;
+  const limited = q || i.limit ? tagged.slice(0, i.limit ?? 20) : tagged;
+  return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
+}
+
 function sameBytes(a: string, b: string) {
   if (fs.statSync(a).size !== fs.statSync(b).size) return false;
   const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
@@ -170,17 +237,17 @@ const S = {
   name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$' },
   composition: { type: 'string', description: 'Composition name (file in compositions/ without .json)' },
   asset: { type: 'string', description: 'Asset name (file in assets/ without .json)' },
-  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (list_references)' },
+  reference: { type: 'string', description: 'A reference video: its path in the project, e.g. media/ref.mov (search kind reference)' },
   scores: {
     type: 'object',
     additionalProperties: { type: 'integer', minimum: 1, maximum: 5 },
-    description: 'Scores from 1 to 5 on the dimensions the library defines (list_dimensions), e.g. { "可读性": 2, "节奏": 4 }',
+    description: 'Scores from 1 to 5 on the dimensions the library defines (search kind dimension), e.g. { "可读性": 2, "节奏": 4 }',
   },
   phrases: {
     type: 'array',
     items: { type: 'string' },
     description:
-      'Reusable feedback: phrase ids or texts (list_phrases). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
+      'Reusable feedback: phrase ids or texts (search kind phrase). An existing text is linked, not copied; a new one becomes a phrase. Their tags are added.',
   },
   theme: { type: 'string', enum: ['light', 'dark'] },
   t: { type: 'number', minimum: 0, description: 'Time in seconds' },
@@ -592,7 +659,7 @@ export const OPERATIONS: Operation[] = [
     name: 'info',
     fr: 'FR1',
     description:
-      'Project summary: name, compositions with their duration, assets, token count. A quick first look at a project; browse lists every item in it.',
+      'Project summary: name, compositions with their duration, assets, token count. A quick first look at a project; search lists every item in it.',
     input: { type: 'object', properties: {} },
     run: (ctx) => ({
       id: projects.idOf(ctx.project.dir),
@@ -659,8 +726,8 @@ export const OPERATIONS: Operation[] = [
     name: 'get_asset',
     fr: 'FR1',
     description:
-      'Read one asset definition in full (description, type, props, anim, motion), as put_asset writes it. list_assets lists the names and where each is used.',
-    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Asset name from list_assets' } } },
+      'Read one asset definition in full (description, type, props, anim, motion), as put_asset writes it. search kind asset lists the names and where each is used.',
+    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Asset name (search kind asset)' } } },
     positional: ['name'],
     run: (ctx, i) => ctx.project.get('assets', i.name),
   },
@@ -842,7 +909,7 @@ export const OPERATIONS: Operation[] = [
       const schema = ctx.project.components()[i.tag];
       if (!schema) {
         const broken = readProjectComponents(ctx.project.dir).problems.find((p) => p.tag === i.tag);
-        throw new Error(broken?.error ?? `unknown component "${i.tag}" (list_components)`);
+        throw new Error(broken?.error ?? `unknown component "${i.tag}" (search kind component)`);
       }
       const dur = i.dur ?? 2;
       const anim =
@@ -977,7 +1044,7 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (list_components, preview_component).",
+      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (search kind component, preview_component).",
     mutates: true,
     input: {
       type: 'object',
@@ -1099,7 +1166,7 @@ export const OPERATIONS: Operation[] = [
     openWorld: true,
     fr: 'FR1',
     description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in hub_outdated. Only its publisher can (hub_sign_in).',
+      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
     input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
     positional: ['name', 'reason'],
     run: (_ctx, i) => hub.yank(i.name, i.reason),
@@ -1198,7 +1265,7 @@ export const OPERATIONS: Operation[] = [
     name: 'hub_update',
     fr: 'FR1',
     description:
-      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; hub_outdated shows them the new one. Needs hub_sign_in.",
+      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; search kind package with filter {outdated: true} shows them the new one. Needs hub_sign_in.",
     input: {
       type: 'object',
       required: ['name'],
@@ -1381,7 +1448,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as list_references gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
+      'Create or replace a whole composition document: { version: 2, meta, elements } (a version 1 document is turned into this on the way in). Footage is an element of type "video" (props src: a path under media/, or the absolute path of a linked video, as search kind reference gives it; in, start, rate, fit); music, voice-over and effects are elements of type "audio" (props src, in, volume, fadeIn, fadeOut; start and end place them; see add_sound).',
     mutates: true,
     input: {
       type: 'object',
@@ -1459,7 +1526,7 @@ export const OPERATIONS: Operation[] = [
       required: ['composition', 'nested'],
       properties: {
         composition: S.composition,
-        nested: { type: 'string', description: 'The composition to place inside (list_compositions)' },
+        nested: { type: 'string', description: 'The composition to place inside (search kind composition)' },
         into: { type: 'string', description: 'A composition nested inline in this one to put it in (default: this composition itself)' },
         id: { type: 'string', description: "Element id (default: the nested composition's name)" },
         x: { type: 'number', description: 'Centre x in px (default: the frame centre)' },
@@ -1477,7 +1544,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['composition', 'nested'],
     run: (ctx, i) => {
-      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (list_compositions)`);
+      if (!ctx.project.list('compositions').includes(i.nested)) throw new Error(`composition "${i.nested}" does not exist (search kind composition)`);
       const outer = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? i.nested;
       const props: Record<string, unknown> = { composition: i.nested, x: i.x ?? outer.width / 2, y: i.y ?? outer.height / 2 };
@@ -1733,7 +1800,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      "Set an element's motion presets, or several elements' at once with elements: motion: [{ use, at, by? }] (use: a preset from list_motion; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
+      "Set an element's motion presets, or several elements' at once with elements: motion: [{ use, at, by? }] (use: a preset from search kind preset; at: from the element's start, seconds, \"12f\" or \"1b\"; by: how far, replacing the preset's relative distance). It replaces the element's list, and the asset's; [] means no preset motion, null goes back to the asset's.",
     mutates: true,
     input: {
       type: 'object',
@@ -1963,7 +2030,7 @@ export const OPERATIONS: Operation[] = [
     name: 'features',
     fr: 'FR3',
     description:
-      "What can be measured about an element (or every element of a composition nested in this one): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and the composition it is in (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; list_features explains the colour and layout ones.",
+      "What can be measured about an element (or every element of a composition nested in this one): its entrance (preset, time, time after the cut, spring, overshoot, settle, peak speed, distance), text (size at 1080p, length, split, stagger, typing rate), blur peak, press, its colour (color.*: OKLCH lightness, chroma, hue and family, distance from the brand colours, a text's contrast against what is behind it) and place (layout.*: distance to the frame edge and to its nearest neighbour, how far off the nearest alignment line, area), and the composition it is in (transition in and out, length, background, hue families, strongest chroma, fill, visual balance, margin, type scale). Taste rules and cases speak in these names; search kind feature explains the colour and layout ones.",
     input: { type: 'object', required: ['composition'], properties: { composition: S.composition, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -2188,7 +2255,7 @@ export const OPERATIONS: Operation[] = [
       }
       if (i.kind === 'component') {
         const f = componentFiles(ctx.project.dir, i.name);
-        if (!f.source) throw new Error(`no project component "${i.name}" (list_components)`);
+        if (!f.source) throw new Error(`no project component "${i.name}" (search kind component)`);
         return {
           kind: 'component',
           name: i.name,
@@ -2517,10 +2584,10 @@ export const OPERATIONS: Operation[] = [
         asset: S.asset,
         reference: S.reference,
         open: { type: 'boolean', description: 'Only open lessons' },
-        dimension: { type: 'string', description: 'Only marks scored on this dimension (list_dimensions), between min and max' },
+        dimension: { type: 'string', description: 'Only marks scored on this dimension (search kind dimension), between min and max' },
         min: { type: 'integer', minimum: 1, maximum: 5, description: 'Lowest score on dimension' },
         max: { type: 'integer', minimum: 1, maximum: 5, description: 'Highest score on dimension' },
-        phrase: { type: 'string', description: 'Only marks that say this phrase (its id, list_phrases)' },
+        phrase: { type: 'string', description: 'Only marks that say this phrase (its id, search kind phrase)' },
       },
     },
     run: (ctx, i) => new Library(ctx.project).examples(i).map(({ snapshot: _s, ...e }) => e),
@@ -2641,22 +2708,43 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find anything in the project by words, in brief: compositions, assets, reference videos, pictures, sounds and subtitles under media/, feedback (comments, findings and good / bad marks, by address, note, tags, @mentions and phrases), templates, reusable feedback phrases, lint and taste rules (rule), and earlier changes in the history (commit: by message, operation, the feedback it answered and what it was based on). Each hit is a ref (feedback:<id>, rule:<id>, commit:<id>, asset:<name>…) with a title and a one-line detail: pick the few that matter and open each with lookup, as a web search is followed by opening a page. Every word must match somewhere (name, path, description, note, tag), as written or, for Chinese, by its pinyin (卡片: "kapian" or "kp"); an inverted index answers it. No words lists everything of the kinds asked (newest change first). #word (or tag) keeps hits with that tag. "good" / "bad" (or 好 / 不好) narrow examples by verdict; 可读性<=2 (or >=, =, <, >) keeps marks scored that way on a dimension. kind keeps one kind or a list of kinds. Best matches first. The Studio\'s Ctrl/⌘+K palette asks this.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"); without q, every item of kind. kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
     input: {
       type: 'object',
-      required: ['q'],
       properties: {
-        q: { type: 'string', description: 'Words, e.g. "button bad", "reference good 卡片", "teaser/endcard"' },
+        q: { type: 'string', description: 'Words, e.g. "button bad", "卡片"' },
         kind: {
-          anyOf: [{ enum: [...SEARCH_KINDS, 'feedback'] }, { type: 'array', items: { enum: [...SEARCH_KINDS, 'feedback'] } }],
-          description: 'One kind, or a list of kinds',
+          anyOf: [{ enum: ALL_SEARCH_KINDS }, { type: 'array', items: { enum: ALL_SEARCH_KINDS } }],
+          description: "One kind, or a list of kinds (default: the project's own things)",
         },
+        filter: { type: 'object', description: 'Options of that kind' },
+        composition: { type: 'string', description: 'Only things in or about this composition' },
+        folder: { type: 'string', description: 'Library folder ("" the top)' },
         tag: { type: 'string', description: 'Keep hits with this tag (as #tag in q)' },
-        limit: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+        limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Most results (default 20 with q, all without)' },
       },
     },
     positional: ['q'],
     run: async (ctx, i) => {
+      const asked: string[] = i.kind === undefined ? [] : [i.kind].flat();
+      // a library folder: what browse shows there
+      if (i.folder !== undefined)
+        return OPS.browse!.run(ctx, {
+          folder: i.folder,
+          deep: !!(i.q || i.tag),
+          ...(asked.length ? { kind: asked.filter((k) => (KINDS as readonly string[]).includes(k)) } : {}),
+          ...(i.q ? { q: i.q } : {}),
+          ...(i.tag ? { tag: i.tag } : {}),
+        });
+      // kinds another operation lists: always for those the index does not hold, and for indexed ones a filter asks of
+      const indexed = new Set<string>([...SEARCH_KINDS, 'feedback']);
+      const listed = asked.filter((k) => LISTS[k] && (!indexed.has(k) || (i.filter && Object.keys(i.filter).length)));
+      const out: unknown[] = [];
+      for (const k of listed) out.push(...(await listKind(ctx, k, i)));
+      const rest = asked.filter((k) => !listed.includes(k));
+      if (asked.length && !rest.length) return out;
+      if (asked.length) i.kind = rest;
+      i.q = i.q ?? '';
       const lib = new Library(ctx.project);
       // #tag in the words, or tag: hits with that tag
       const tagged = [...String(i.q).matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!.toLowerCase());
@@ -2777,15 +2865,18 @@ export const OPERATIONS: Operation[] = [
         all.map((h) => ({ key: keyOf(h), fields: fieldsOf(h) })),
         terms,
       );
-      return (
-        all
-          .filter((h) => found.has(keyOf(h)))
+      const inComposition = (h: Hit) =>
+        !i.composition || h.address === i.composition || h.address.startsWith(i.composition + '/') || h.address.startsWith(i.composition + '@');
+      return [
+        ...out,
+        ...all
+          .filter((h) => found.has(keyOf(h)) && inComposition(h))
           .filter((h) => want(h.kind) && hasTags(h) && (!verdict || h.verdict === verdict) && (!cmp.length || (h.kind === 'example' && okScore(h.scores))))
           // in brief: a title and one line, so a page of hits stays small; lookup has the rest
           .map((h) => ({ ...h, ref: refOf(h), title: refs.brief(h.title, 80), ...(h.detail ? { detail: refs.brief(h.detail) } : {}), score: score(h) }))
           .sort((a, b) => b.score - a.score)
-          .slice(0, i.limit ?? 20)
-      );
+          .slice(0, i.limit ?? 20),
+      ];
     },
   },
   {
@@ -2807,7 +2898,7 @@ export const OPERATIONS: Operation[] = [
     name: 'link_reference',
     fr: 'FR1',
     description:
-      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as list_references does.',
+      'Use a video where it already is on disk as a reference, without copying it (kept in moga.json "references"). Returns it as search kind reference does.',
     mutates: true,
     input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'Absolute path of the video' } } },
     positional: ['path'],
@@ -2843,7 +2934,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video element that used from now use to. Returns the video as list_references does.',
+      'A linked video was moved or renamed: from is the path the project knows it by, to where it is now (absolute). The link and every video element that used from now use to. Returns the video as search kind reference does.',
     mutates: true,
     input: {
       type: 'object',
@@ -2893,7 +2984,7 @@ export const OPERATIONS: Operation[] = [
     name: 'list_media',
     fr: 'FR1',
     description:
-      "Pictures, sounds and subtitle files under media/ (videos are list_references): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
+      "Pictures, sounds and subtitle files under media/ (videos are search kind reference): path in the project (media/…; an image element's src is it with a leading /), name, kind and size in bytes. These are what a person @-mentions by name in the Studio.",
     input: { type: 'object', properties: {} },
     run: (ctx) => listMedia(ctx.project.dir),
   },
@@ -2918,7 +3009,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_file',
     fr: 'FR1',
     description:
-      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with list_references, and a video element names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (listed with browse as media); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
+      'Bring a file into the project, by what it is: a folder of code is linked as a codebase (link_codebase); a video given by path is linked where it is, never copied (copy=true copies it; it lists with search kind reference, and a video element names it by its absolute path); a video given as data, an image, sound or subtitle file goes under media/ (search kind media lists it); an asset definition (.json: { description, type, props, anim }) becomes an asset of that name, checked as put_asset checks it; a skill (.md with a name and description in its front matter, or a SKILL.md) goes to skills/<name>/SKILL.md, for "/name"; a composition or an asset exported as one file (<name>.moga.zip, export_item zip) is imported as import_item imports it; a component package (.mogapkg, pack_component) as import_package imports it. data is the file\'s bytes in base64, or path an absolute path to copy from. An existing file of that name is kept unless replace=true (the same bytes again import as the file already there). Returns { kind, name, path }.',
     mutates: true,
     input: {
       type: 'object',
@@ -2948,7 +3039,7 @@ export const OPERATIONS: Operation[] = [
       const media = mediaKind(base);
       // a video on this computer is used where it is, as an editor references its footage: nothing is copied (an
       // hour of video is several GB), it plays at once, and a layer names it by its absolute path. If it moves,
-      // missing_references says so and relink_reference points the project at it again.
+      // search kind reference with filter {missing: true} says so and relink_reference points the project at it again.
       if (media === 'video' && i.path && !i.data && !i.copy) {
         const r = (await registry.run('link_reference', { path: path.resolve(i.path) }, ctx)) as { path: string };
         return { kind: media, name: base, path: r.path };
@@ -3105,7 +3196,7 @@ export const OPERATIONS: Operation[] = [
       type: 'object',
       required: ['path'],
       properties: {
-        path: { type: 'string', description: 'The reference, e.g. media/ref.mov (list_references)' },
+        path: { type: 'string', description: 'The reference, e.g. media/ref.mov (search kind reference)' },
         examples: { enum: ['keep', 'delete'], default: 'keep', description: 'keep: marks on it stay and list as gone; delete: they go too' },
       },
     },
@@ -3260,7 +3351,7 @@ export const OPERATIONS: Operation[] = [
     fr: 'FR1',
     description: 'Stop using a website as a reference: its pictures and values under sites/<name>/ are removed.',
     mutates: true,
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name from list_sites' } } },
+    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'Site name (search kind site)' } } },
     positional: ['name'],
     run: (ctx, i) => {
       removeSite(ctx.project.dir, i.name);
@@ -3547,7 +3638,7 @@ export const OPERATIONS: Operation[] = [
   {
     name: 'make_folder',
     fr: 'FR1',
-    description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; browse shows it.',
+    description: 'Make a folder in the project library (a path: "片头/卡片" makes both levels). move_to_folder puts items in it; search with folder shows it.',
     mutates: true,
     input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string', description: 'Folder path, levels split by /' } } },
     positional: ['folder'],
@@ -3658,8 +3749,8 @@ export const OPERATIONS: Operation[] = [
     name: 'get_example',
     fr: 'FR1',
     description:
-      'One judged example in full: its verdict, note, scores, address, snapshot (exactly what was judged) and its frame as an image. list_examples lists the ids.',
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id from list_examples' } } },
+      'One judged example in full: its verdict, note, scores, address, snapshot (exactly what was judged) and its frame as an image. search kind example lists the ids.',
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     image: true,
     run: (ctx, i) => {
@@ -3672,9 +3763,9 @@ export const OPERATIONS: Operation[] = [
     destructive: true,
     fr: 'FR1',
     description:
-      'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves list_examples and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
+      'Delete a judged example (a good or bad mark) whose judgement no longer holds: it leaves search kind example and the cases distill and check_examples read. The deletion is a commit: restore brings it back.',
     mutates: true,
-    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id from list_examples' } } },
+    input: { type: 'object', required: ['id'], properties: { id: { type: 'string', description: 'Example id (search kind example)' } } },
     positional: ['id'],
     run: (ctx, i) => {
       new Library(ctx.project).remove(i.id);
@@ -3775,8 +3866,8 @@ export const OPERATIONS: Operation[] = [
     name: 'get_template',
     fr: 'FR1',
     description:
-      'Read one template in full (its nested compositions or track, the assets it brings, where it was promoted from) before putting it in a composition with use_template. list_templates lists the names.',
-    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Template name from list_templates' } } },
+      'Read one template in full (its nested compositions or track, the assets it brings, where it was promoted from) before putting it in a composition with use_template. search kind template lists the names.',
+    input: { type: 'object', required: ['name'], properties: { name: { ...S.name, description: 'Template name (search kind template)' } } },
     positional: ['name'],
     run: (ctx, i) => new Library(ctx.project).template(i.name),
   },
@@ -4443,7 +4534,7 @@ export const OPERATIONS: Operation[] = [
     name: 'motion',
     fr: 'FR3',
     description:
-      'Motion table of a composition or an asset: every keyframed move with its element, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. list_motion lists the presets to move with; features measures one element.',
+      'Motion table of a composition or an asset: every keyframed move with its element, time, preset and role (none = hand-keyed), from → to, spring (stiffness, damping, and by feel: bounce and perceived duration), overshoot, settle seconds and peak edge speed in px/s at 1080p. The numbers the motion rules audit. search kind preset lists the presets to move with; features measures one element.',
     input: { type: 'object', properties: { composition: S.composition, asset: S.asset, element: S.element } },
     positional: ['composition'],
     run: (ctx, i) => {
@@ -4900,7 +4991,7 @@ export const OPERATIONS: Operation[] = [
       required: ['composition'],
       properties: {
         composition: S.composition,
-        example: { type: 'string', description: 'A mark on a reference video (list_examples { reference }): its stretch and region are compared' },
+        example: { type: 'string', description: 'A mark on a reference video (search kind example { reference }): its stretch and region are compared' },
         reference: { type: 'string', description: 'Reference video: a path in the project (media/ref.mov) or an absolute path' },
         t: { ...S.time, description: 'Start in the composition (default: ref_t)' },
         ref_t: { type: 'number', minimum: 0, description: 'Start in the reference, seconds' },
@@ -4972,7 +5063,7 @@ export const OPERATIONS: Operation[] = [
     name: 'indexed_folders',
     fr: 'FR1',
     description:
-      'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with list_projects (found: that folder) without being opened first, so work continues on another computer from the files alone.',
+      'The folders this person keeps projects in (a synced drive, a shared disk): every project in one lists with search kind project (found: that folder) without being opened first, so work continues on another computer from the files alone.',
     input: { type: 'object', properties: {} },
     run: () => projects.indexedFolders(),
   },
@@ -4982,7 +5073,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Index a folder this person keeps projects in (a synced drive, a shared disk), so list_projects lists every project in it without opening each; remove=true stops indexing it (its files stay). Kept in the MOGA home, not in a project; indexing a folder twice changes nothing. Returns the indexed folders.',
+      'Index a folder this person keeps projects in (a synced drive, a shared disk), so search kind project lists every project in it without opening each; remove=true stops indexing it (its files stay). Kept in the MOGA home, not in a project; indexing a folder twice changes nothing. Returns the indexed folders.',
     input: {
       type: 'object',
       required: ['dir'],
@@ -5000,7 +5091,7 @@ export const OPERATIONS: Operation[] = [
     idempotent: true,
     fr: 'FR1',
     description:
-      'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where list_projects finds it on any computer that indexes that folder. Returns where it went.',
+      'Copy this project (its folder, all but out/) to <to>/<its name>: by default into the first indexed folder, where search kind project finds it on any computer that indexes that folder. Returns where it went.',
     input: { type: 'object', properties: { to: { type: 'string', description: 'The folder to put it in (default: the first indexed folder)' } } },
     run: (ctx, i) => projects.exportProject(ctx.project.dir, i.to),
   },
@@ -5080,7 +5171,7 @@ export const OPERATIONS: Operation[] = [
     name: 'import_item',
     fr: 'FR1',
     description:
-      "Copy a composition or an asset into this project from another project (project: its id, from list_projects, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its elements use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
+      "Copy a composition or an asset into this project from another project (project: its id, from search kind project, with kind and name) or from an exported bundle (bundle: a .moga folder, or a .moga.zip file, from export_item; kind and name default to what it holds): with the assets its elements use, its media files, the translations of its strings and the project tokens it names (added only where this project lacks them; ones already here win). The copy is this project's own: editing it never changes the original. It remembers where it came from (meta.from / from: project, name, version). An asset already here and the same is shared; one that differs is copied as <name>-2 and the copy points at it. as names the copy (a free name is found otherwise). kind taste brings another project's taste (its TASTE.md: motion presets and limits, rules learned from feedback with their cases, tokens, its prose, its own style package, and the rule files in rules/*.md, added where missing): with no TASTE.md here it is taken whole, otherwise only what is missing is added and what this taste already says is kept. Read warnings: what may not read the same here.",
     mutates: true,
     input: {
       type: 'object',
@@ -5094,7 +5185,7 @@ export const OPERATIONS: Operation[] = [
     },
     positional: ['bundle'],
     run: (ctx, i) => {
-      if (!i.project === !i.bundle) throw new Error('give project (an id from list_projects) or bundle (a .moga folder), one of them');
+      if (!i.project === !i.bundle) throw new Error('give project (an id from search kind project) or bundle (a .moga folder), one of them');
       if (i.bundle) {
         // a zipped bundle (export_item zip) is unpacked into a temp folder first, removed once it is copied
         const zipped = fs.statSync(i.bundle, { throwIfNoEntry: false })?.isFile() ? exchange.unzipBundle(i.bundle) : null;
@@ -5501,7 +5592,7 @@ for (const o of OPERATIONS)
       type: 'array',
       items: { type: 'string' },
       description:
-        'Ids of the feedback this change answers (notes and marks from list_notes, list_examples or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
+        'Ids of the feedback this change answers (notes and marks from search kind note, search kind example or the conversation). When the person keeps the change it joins the record of that feedback, and when they then mark the feedback resolved it is the fix; when they take it back, the feedback opens again.',
     };
     // and how sure the agent is of it: the person's threshold decides which changes stand by themselves
     o.input.properties.confidence = {
@@ -5750,7 +5841,7 @@ export const registry = {
           return true;
         }
       });
-      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (list_notes and list_examples list it)`);
+      if (missing.length) throw new Error(`no feedback "${missing.join('", "')}" (search kind note and search kind example list it)`);
     }
     // so are the refs it is based on, each kept as its full ref (a commit by its whole id)
     if (who.basis) {

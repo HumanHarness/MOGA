@@ -9,18 +9,7 @@
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = [
-  'get_composition',
-  'elements_at',
-  'trail',
-  'set_props',
-  'set_motion',
-  'patch_composition',
-  'look',
-  'list_assets',
-  'list_motion',
-  'list_tokens',
-];
+export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -41,25 +30,30 @@ export const STUDIO_ONLY = new Set(
     'beta beta_redeem beta_apply beta_tags beta_related_tags beta_invites beta_sign_out analytics set_analytics track ' +
     'list_prices set_price list_engines list_agent_models list_providers set_provider list_models usage ' +
     'list_chats get_chat new_chat chat_send stop_chat answer_agent rename_chat delete_chat ' +
-    'review_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height'
+    'review_change review_note set_note_status rate_example set_dimension remove_dimension set_phrase reveal undo_state clip_height ' +
+    // their MOGA Hub account: signing in, publishing under their name, their profile; and freeing disk space
+    // translations: another language is its own composition, laid out for it
+    'list_strings put_strings ' +
+    'hub_sign_in hub_sign_in_check hub_sign_out hub_me hub_profile hub_mine hub_publish hub_update hub_yank hub_unlist hub_relist hub_delete clean'
   ).split(' '),
 );
-/** Operations another one already covers for an agent: browse lists every kind, lookup opens any ref, remove deletes
- * any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an agent
- * names one, but load_tools does not list them. */
+/** Operations another one already covers for an agent: search finds and lists every kind, lookup opens any ref, remove
+ * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
+ * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
   still: 'look',
   preview: 'look',
   sheet: 'look',
   reference_frame: 'look',
-  list_compositions: 'browse',
-  list_references: 'browse',
-  list_media: 'browse',
-  list_codebases: 'browse',
-  list_sites: 'browse',
-  list_templates: 'browse',
-  list_examples: 'browse',
-  list_styles: 'taste',
+  ...Object.fromEntries(
+    (
+      'browse list_assets list_compositions list_tokens list_motion list_components list_packages list_styles list_notes list_examples ' +
+      'list_dimensions list_phrases list_references missing_references list_media find_media list_codebases list_sites list_templates ' +
+      'list_plugins list_skills list_projects list_features hub_search hub_outdated'
+    )
+      .split(' ')
+      .map((n) => [n, 'search']),
+  ),
   get_asset: 'lookup',
   get_template: 'lookup',
   get_example: 'lookup',
@@ -150,7 +144,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
     const code = CODE.test(prompt);
     for (const t of byName.values()) if (CORE.includes(t.name) || t.name === 'read' || (code && FILE.has(t.name))) on.add(t.name);
     // a skill or a message that names an operation will use it: send it from the start
-    for (const name of byName.keys()) if (!on.has(name) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
+    for (const name of byName.keys()) if (!on.has(name) && !(name in REPLACED) && name.includes('_') && new RegExp(`\\b${name}\\b`).test(prompt)) on.add(name);
   }
   // written from the full list, so the text is the same whatever was sent
   const rest = [...byName.keys()].filter((n) => !on.has(n) && !(n in REPLACED));
@@ -167,7 +161,7 @@ export function toolset(all: Tool[], prompt = '', sent?: string[]): Toolset {
   };
   const runner = {
     name: RUN,
-    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. browse { kind }, remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
+    description: `Call any operation in ${LOAD}'s list by name with its input. When its line there says enough (e.g. remove { kind, id }) call it directly; read its schema with ${LOAD} first only when you do not know its input (a wrong input answers with the schema).`,
     parameters: {
       type: 'object',
       required: ['name', 'input'],

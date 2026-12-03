@@ -7,7 +7,7 @@ The person @-mentioned a website (`<mention kind="site">`) and wants its promo: 
 
 A promo is not a tour of screenshots and not a deck. It tells a short story in moving type and shapes, and shows the product's real pieces (its logo, its main button, its cards, its input) as live elements that assemble, move and get used.
 
-1. Read the site. The mention lists its `<part>`s (each band of the page as real markup: `html` is what an html layer takes, with its heading and words) and inside each its `<element>`s (a heading, a button, an input, a card, a logo, each its own `html`, with its size). Look at a `<picture>` (`path`) to see how it looks, but never put a picture in the film. Write down, in your reply:
+1. Read the site. The mention lists its `<part>`s (each band of the page as real markup: `html` is what an html element takes, with its heading and words) and inside each its `<element>`s (a heading, a button, an input, a card, a logo, each its own `html`, with its size). Look at a `<picture>` (`path`) to see how it looks, but never put a picture in the film. Write down, in your reply:
    - the promise: the hero heading and its line under it, in the site's words;
    - the problem it answers (say it from the site's own words; if the site never names one, the plain opposite of its promise);
    - three or four features, each with the words its part uses and the element that shows it;
