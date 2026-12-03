@@ -9,3 +9,4 @@ One file per user-facing feature. Each has four sections: `Sub-features`, `How t
 | Feedback: notes, trail, fixes and verdicts | CLI, HTTP, MCP, Studio | no | [feedback.md](feedback.md) |
 | One registry, every surface (CLI, HTTP, MCP parity) | CLI, HTTP, MCP | no | [surfaces.md](surfaces.md) |
 | Agent conversation in the Studio | HTTP, Studio | yes | [agent-conversation.md](agent-conversation.md) |
+| Descriptions: find media by what it shows | CLI, HTTP, MCP | no | [descriptions.md](descriptions.md) |

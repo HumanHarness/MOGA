@@ -19,6 +19,7 @@ import { phrases } from './ratings.ts';
 import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
+import { descriptionOf } from './descriptions.ts';
 
 export const REF_KINDS = ['rule', 'taste', 'feedback', 'commit', 'composition', 'asset', 'template', 'phrase', 'reference', 'media', 'skill'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
@@ -148,6 +149,8 @@ export function describe(ctx: Context, ref: string): RefBrief {
     }
     case 'media': {
       const m = listMedia(p.dir).find((x) => x.path === id);
+      // a video under media/ is listed as a reference
+      if (!m && listReferences(p.dir, p.config.references).some((x) => x.path === id)) return describe(ctx, `reference:${id}`);
       if (!m) throw new Error(`no media "${id}"`);
       return one({ title: m.name, summary: m.kind });
     }
@@ -261,7 +264,9 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       }
     }
   })();
-  return { ...b, detail };
+  // what an agent wrote down after looking at it (describe)
+  const said = ['media', 'reference', 'asset', 'composition'].includes(b.kind) ? descriptionOf(p, `${b.kind}:${b.id}`) : undefined;
+  return { ...b, detail, ...(said ? { described: said } : {}) };
 }
 
 /** A value in a field diff, short enough to read: long JSON is cut. */

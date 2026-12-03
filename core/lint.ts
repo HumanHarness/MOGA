@@ -58,6 +58,10 @@ export const RULES: Record<string, { sev: Severity; doc: string }> = {
     sev: 'warn',
     doc: 'The transition out of a group starts while its last entrance is still landing (less than 0.4 s after it settles), so the cut shows up before the shot has been seen.',
   },
+  'continuity/handoff': {
+    sev: 'error',
+    doc: 'Something new comes in on top of something that is still leaving: its box covers part of a layer that is fading out, and both can be seen. Let the old one go first, or bring the new one in elsewhere.',
+  },
   'copy/product-name': {
     sev: 'error',
     doc: "A string names a placeholder or another product's brand instead of the project's product (moga.json forbiddenNames).",

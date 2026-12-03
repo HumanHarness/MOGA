@@ -161,9 +161,9 @@ export const beginnerTour: { id: string; title: string; steps: TourStep[] } = {
     },
     {
       id: 'remembered',
-      target: 'id:history-filter-feedback',
+      target: 'id:history >> text:卡片弹得太厉害，像玩具',
       title: '记住了',
-      body: '点「反馈」，只看反馈和它带来的修改。',
+      body: '你说的话排在最上面，下面是它带来的修改。点一下，时间线跳到你说的地方。',
       after: '这条反例存好了，以后每次检查都会对照。',
       open: 'history',
       action: 'press',
