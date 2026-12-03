@@ -51,6 +51,7 @@ import {
   type Stack,
   type Target,
 } from './panels';
+import { ImportsCard } from './features/imports';
 import { error, info, launching, loadChats, loadProject, mode, notice, type Notice, uiLangTag } from './store';
 import { op, projectId, WEB, type ProjectEntry } from './api';
 import { bindShortcuts } from './shortcuts';
@@ -427,6 +428,8 @@ function App() {
       <GuideLayer />
       {/* what a shortcut just did (撤回了…), for a moment, over the bottom of the window */}
       <Snackbar />
+      {/* everything coming in (files, Hub downloads), each with how far it has got, until the last one is in */}
+      <ImportsCard />
       {/* the launch, over everything: the mark, then a zoom through it into the app */}
       <If when={first()}>
         <Splash />

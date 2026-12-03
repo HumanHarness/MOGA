@@ -38,7 +38,7 @@ import {
 import { ApprovalPicker } from './review';
 import { ModelMenu } from './model-menu';
 import { chipOf, chipsIn, draftEditor, recallKeys, sends, wordsOf, keyOf, lookOf, syncChips, type Draft } from './draft';
-import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './assets';
+import { importBytes, importFiles, importPaths, importPicked, refOfImport, type Imported } from './imports';
 import { Starters } from './starters';
 import { KeySetup } from './providers';
 import { t as tr } from 'nsh/i18n';

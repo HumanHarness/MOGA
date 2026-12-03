@@ -6,13 +6,14 @@
 import { computed, Image, signal, Text, View, type JSX } from 'nsh';
 import { Dialog } from 'nsh/base';
 import { t as tr } from 'nsh/i18n';
-import { Button } from '../ui/button';
+import { Button, IconButton } from '../ui/button';
 import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Icon } from '../ui/icon';
 import { Picker } from '../ui/select';
 import { Switch } from '../ui/switch';
 import { LinearProgress } from '../ui/progress';
+import { cloudJob, fraction, openFromHub, status, stopJob } from './imports';
 import { dialogBox } from '../ui/dialog';
 import { concentric } from '../ui/shape';
 import { op, type ProjectEntry } from '../api';
@@ -239,11 +240,25 @@ function PublicCard(props: { c: ProjectCard; onOpen: (c: ProjectCard) => void })
         </Text>
       </View>
       {opening() === c.id ? (
+        // the import module's line for its download: how far the whole project has got, and stop
         <View class="gap-(--space-1)">
-          <LinearProgress testID={`explore-progress-${c.id}`} />
-          <Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {tr('cloud.opening', { size: bytes(c.size) })}
-          </Text>
+          <LinearProgress value={() => (cloudJob(c.id) ? fraction(cloudJob(c.id)!) : null)} testID={`explore-progress-${c.id}`} />
+          <View class="flex-row items-center gap-(--space-2)">
+            <Text
+              class="flex-1 truncate tabular-nums text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground"
+              testID={`explore-status-${c.id}`}
+            >
+              {cloudJob(c.id) ? status(cloudJob(c.id)!) : tr('cloud.opening', { size: bytes(c.size) })}
+            </Text>
+            <IconButton
+              icon="x"
+              label={tr('imports.stop', { name: c.title })}
+              size="sm"
+              disabled={!cloudJob(c.id)}
+              onPress={() => stopJob(cloudJob(c.id)!.id)}
+              testID={`explore-stop-${c.id}`}
+            />
+          </View>
         </View>
       ) : (
         <View class="flex-row">
@@ -290,11 +305,14 @@ export function loadShelves() {
 /** The person's cloud projects, then public projects to explore; enter goes into a project once it is here. only shows
  * one of the two: the start screen puts the person's own beside the projects opened lately, and the Hub's below. */
 export function ProjectShelves(props: { enter: (id: string) => unknown; only?: 'mine' | 'explore' }) {
-  const open = async (id: string) => {
+  const open = async (id: string, c?: ProjectCard) => {
     const w = here();
     opening.set(id);
     try {
-      const p = await op<ProjectEntry>('cloud_open', { id });
+      // a public project downloads as a job of the import module, its bar following the whole project's files
+      const p = c
+        ? await openFromHub({ id, title: c.title, size: c.size }, () => op<ProjectEntry>('cloud_open', { id }))
+        : await op<ProjectEntry>('cloud_open', { id });
       await w.run(() => props.enter(p.id));
     } catch (e) {
       w.run(() => tell((e as Error).message));
@@ -347,7 +365,7 @@ export function ProjectShelves(props: { enter: (id: string) => unknown; only?: '
         <Shelf title={tr('cloud.discover')} body={tr('cloud.discover_body')} testID="launch-explore">
           <View class="flex-row flex-wrap gap-(--space-3)">
             {explore().map((c) => (
-              <PublicCard c={c} onOpen={(x) => void open(x.id)} />
+              <PublicCard c={c} onOpen={(x) => void open(x.id, x)} />
             ))}
           </View>
         </Shelf>

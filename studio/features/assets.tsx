@@ -7,6 +7,7 @@ import { Chip } from '../ui/chip';
 import { TextField } from '../ui/field';
 import { Empty, Picture } from '../ui/surface';
 import { Enter } from '../ui/motion';
+import { LinearProgress } from '../ui/progress';
 import { Icon } from '../ui/icon';
 import { Picker, SplitButton } from '../ui/select';
 import { op, fileUrl, outUrl, type Example } from '../api';
@@ -26,8 +27,8 @@ import { ExportPicked } from './library-export';
 import { t as tr } from 'nsh/i18n';
 import { bind, here, perScope, scoped } from '../scope';
 import { allFolders, Crumbs, carried, dragProps, dropFill, dropProps, enter, makeFolder, moveRows, pickedRows, renameFolder } from './assets-folders';
-import { codePath, importBytes, importFiles, importPaths, importPicked, linkCodebase, linking } from './assets-import';
-export { chooseFiles, importBytes, importFiles, importPaths, importPicked, refOfImport } from './assets-import';
+import { codePath, linkCodebase, linking } from './assets-import';
+import { fraction, ImportPlaceholder, importBytes, importFiles, importFromProject, importPaths, importPicked, pending, type Job } from './imports';
 import { ClashDialog, importTokens } from './assets-tokens';
 import { ActiveFilters, FilterMenu } from './assets-filters';
 export { LibraryViewSwitch } from './assets-filters';
@@ -109,13 +110,17 @@ async function importRow(r: Row) {
   importing.set(keyOf(r));
   const w = here();
   try {
-    const got = await op<{ name: string }>('import_item', { project: r.project.id, kind: r.kind, name: r.name });
+    // a job like any import: on the imports card while it copies, and kept there with why if it fails
+    const from = r.project.id;
+    const got = await w.run(() => importFromProject(r.title, () => op<{ name: string }>('import_item', { project: from, kind: r.kind, name: r.name })));
     await w.run(refresh);
     await w.run(browse);
     w.run(() => {
       if (r.kind === 'composition' || r.kind === 'asset') openTab({ kind: r.kind, name: got.name });
       tell(tr('library.copied_in', { title: r.title }));
     });
+  } catch {
+    // the imports card says why
   } finally {
     w.run(() => importing.set(''));
   }
@@ -433,7 +438,7 @@ function SwatchStrip(props: { colors: string[] }) {
 }
 
 /** The cards in as many columns as fit, each the same width. */
-function Grid(props: { rows: Row[] }) {
+function Grid(props: { rows: Row[]; coming?: Job[] }) {
   const width = signal(0);
   const GAP = 8;
   const cols = () => Math.max(1, Math.floor((width() + GAP) / (CARD_MIN + GAP)));
@@ -441,7 +446,26 @@ function Grid(props: { rows: Row[] }) {
   const w = () => Math.floor((width() - GAP * (cols() - 1)) / cols()) - 1;
   return (
     <View class="flex-row flex-wrap gap-(--space-3)" onLayout={bind((e) => width.set(e.bounds.size.width))} testID="library-grid">
+      {/* files still coming in first, where they will land */}
+      {width() ? (props.coming ?? []).map((j) => <ImportPlaceholder j={j} width={w()} radius={PICTURE_RADIUS} />) : null}
       {width() ? props.rows.map((r) => <ItemCard r={r} width={w()} />) : null}
+    </View>
+  );
+}
+
+/** A file still coming in, as a row in the list view: its kind, its name over how far it has got. */
+function ImportingRow(props: { j: Job }) {
+  const j = () => props.j;
+  return (
+    <View
+      class="flex-row items-center gap-(--space-3) rounded-(--radius-lg) bg-surface-container px-(--space-3) py-(--space-2)"
+      testID={`importing-${j().name}`}
+    >
+      <Icon name="upload" size={20} tone="primary" />
+      <View class="flex-1 gap-(--space-1)">
+        <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) font-medium text-muted-foreground">{j().name}</Text>
+        <LinearProgress value={() => fraction(j())} />
+      </View>
     </View>
   );
 }
@@ -518,6 +542,8 @@ function addVia(v: string) {
 }
 
 export function AssetsPane() {
+  // files on their way in show where they will land: in this project's own library
+  const coming = () => (scope() === 'here' ? pending() : []);
   // the guide's demo rows count with the project's
   const counts = computed(() => {
     const c = listing()?.counts;
@@ -675,13 +701,24 @@ export function AssetsPane() {
                   {marks.map((e) => (
                     <ExampleCard e={e} />
                   ))}
-                  {view() === 'grid' ? <Grid rows={rest} /> : rest.map((r) => <ItemRow r={r} />)}
+                  {view() === 'grid' ? (
+                    <Grid rows={rest} coming={coming()} />
+                  ) : (
+                    <>
+                      {coming().map((j) => (
+                        <ImportingRow j={j} />
+                      ))}
+                      {rest.map((r) => (
+                        <ItemRow r={r} />
+                      ))}
+                    </>
+                  )}
                 </>
               );
             })()}
           </Enter>
         </If>
-        <If when={scope() !== 'online' && listing() && !listing()!.folders.length && !items().length}>
+        <If when={scope() !== 'online' && listing() && !listing()!.folders.length && !items().length && !coming().length}>
           <Empty
             icon="folder"
             title={

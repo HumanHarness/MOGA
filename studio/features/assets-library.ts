@@ -6,8 +6,11 @@ import { type IconName } from '../ui/icon';
 import { op } from '../api';
 import { examples, templates } from '../store';
 import { tokenList } from './choices';
+import type { Imported } from './imports';
 import { t as tr } from 'nsh/i18n';
 import { onScope, scoped, scopeEffect } from '../scope';
+
+export type { Imported };
 
 export type Kind =
   | 'composition'
@@ -260,8 +263,6 @@ scopeEffect(() => {
   tokenList(); // a token made, changed or copied in
   void browse();
 });
-/** What a file became in the project (import_file's answer): media of a kind, an asset, a skill. */
-export type Imported = { kind: 'video' | 'image' | 'audio' | 'subtitle' | 'lut' | 'asset' | 'composition' | 'component' | 'skill'; name: string; path: string };
 // another project's rows are keyed by it too: its token set "tokens" is not this project's
 /** The row being copied in from another project, while it is. */
 export const importing = scoped('');
