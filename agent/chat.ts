@@ -369,7 +369,9 @@ export class Chats {
       // a tree, as an editor's timeline shows it: each element on one line with when it shows on this composition's
       // clock, a nested composition with the elements it holds under it, each level front to back (the first line is on
       // top, unlike the array, where the last is drawn on top; the path is its place in the array)
-      lines.push('  (front to back: the first line of each level is drawn on top; times in seconds on this composition\'s clock; x and y are an element\'s centre)');
+      lines.push(
+        "  (front to back: the first line of each level is drawn on top; times in seconds on this composition's clock; x and y are an element's centre)",
+      );
       const span = new Map<string, string>();
       try {
         const c = this.project.compiled({ composition: name });
@@ -384,7 +386,7 @@ export class Chats {
           const pad = '  '.repeat(depth + 1);
           const at = `${base}/${li}`;
           const stated = l.start !== undefined || l.end !== undefined ? `${sec(l.start ?? 0)}–${l.end !== undefined ? sec(l.end) : 'end'}s` : '';
-          const when = span.get(l.id) ?? stated ? ` ${span.get(l.id) ?? stated}` : '';
+          const when = (span.get(l.id) ?? stated) ? ` ${span.get(l.id) ?? stated}` : '';
           if (isGroup(l)) {
             const tr = l.transition as { type?: string; dur?: number } | undefined;
             lines.push(

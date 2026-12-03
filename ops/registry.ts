@@ -1835,7 +1835,10 @@ export const OPERATIONS: Operation[] = [
           properties: {
             elements: { type: 'array', items: UNIT, minItems: 1 },
             edge: { enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
-            to: { type: 'string', description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id' },
+            to: {
+              type: 'string',
+              description: 'frame (default), safe (the title-safe area lint checks, 5 % in from each edge), selection (their joint box) or an element id',
+            },
           },
         }),
         distribute: oneOrMany({
@@ -1852,7 +1855,8 @@ export const OPERATIONS: Operation[] = [
     },
     run: async (ctx, i) => {
       const each: In[] = i.elements ?? [];
-      if (!each.length && !i.align && !i.distribute) throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
+      if (!each.length && !i.align && !i.distribute)
+        throw new Error('give elements, align or distribute: elements: [{ element: "headline", props: { fontSize: 140 } }]');
       // align and distribute: moves worked out from the boxes on screen, applied as x / y deltas
       const moves = new Map<string, { x?: number; y?: number }>();
       const aligns: { elements: Unit[]; edge: string; to?: string }[] = [i.align ?? []].flat();
@@ -1887,7 +1891,14 @@ export const OPERATIONS: Operation[] = [
         for (const al of aligns) {
           const bs = al.elements.map(boxOf);
           const to = al.to ?? 'frame';
-          const ref = to === 'frame' ? { x: 0, y: 0, w: W, h: H } : to === 'safe' ? { x: W * 0.05, y: H * 0.05, w: W * 0.9, h: H * 0.9 } : to === 'selection' ? boxOf(al.elements.flat()) : boxOf(to);
+          const ref =
+            to === 'frame'
+              ? { x: 0, y: 0, w: W, h: H }
+              : to === 'safe'
+                ? { x: W * 0.05, y: H * 0.05, w: W * 0.9, h: H * 0.9 }
+                : to === 'selection'
+                  ? boxOf(al.elements.flat())
+                  : boxOf(to);
           const e = al.edge;
           al.elements.forEach((u, k) => {
             const b = bs[k]!;

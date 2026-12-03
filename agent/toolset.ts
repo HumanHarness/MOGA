@@ -81,25 +81,10 @@ export const LOAD = 'load_tools';
 /** load_tools lists the operations it does not send by area, as names alone: a name says what it does, and the area
  * says what it is about (an operation in none is listed under Other). */
 export const AREAS: [string, string[]][] = [
-  [
-    'Make and change',
-    [
-      'new_composition',
-      'put_composition',
-      'put_asset',
-      'set_format',
-      'nest_composition',
-      'add_code',
-      'add_sound',
-      'move_element',
-      'set_keyframe',
-      'stagger_layers',
-      'use_template',
-    ],
-  ],
+  ['Make and change', ['new_composition', 'put_composition', 'put_asset', 'set_format', 'nest_composition', 'add_code', 'add_sound', 'use_template']],
   ['Components', ['new_component', 'put_component', 'preview_component']],
   ['Notes and examples', ['add_note', 'reply_note', 'resolve_note', 'mark_example', 'promote_example', 'guard_example', 'check_examples']],
-  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'timeline', 'compare']],
+  ['Taste and checks', ['taste', 'pick_variant', 'features', 'cases', 'distill', 'accept_rule', 'lint', 'check_lint_rule', 'motion', 'compare']],
   ['Versions', ['history', 'diff', 'changes', 'show', 'snapshot', 'restore', 'undo', 'redo']],
   [
     'Files, references, library',

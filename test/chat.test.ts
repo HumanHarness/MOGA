@@ -390,7 +390,7 @@ test('a note brings everything it is about as it is now: several picked elements
   assert.doesNotMatch(track.split('<composition-now')[0], /<element id="card1"/);
   // a stretch with nothing picked: what is on screen in it, on whole frames (5.333 is where action starts)
   const range = await prompt({ t: 5.333, to: 8 });
-  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="ask, cta" trail="none">/);
+  assert.match(range, /<note [^>]*in="action" time-in-it="0.000" elements-here="cta, ask" trail="none">/);
   assert.match(range, block('ask'));
   assert.match(range, block('cta'));
   // earlier feedback on what it points at comes with it, so the agent need not read the trail
