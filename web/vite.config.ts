@@ -12,6 +12,9 @@ import { parse as parseYaml } from 'yaml';
 const web = import.meta.dirname;
 const repo = path.resolve(web, '..');
 const node = (f: string) => path.join(web, 'src/node', f);
+// every file is compiled with the site's settings: studio/tsconfig.json extends one nsh generates (studio/.nsh/), which a
+// checkout without nsh (CI) does not have
+const TSCONFIG = path.join(web, 'tsconfig.json');
 
 // The stage page is runtime/stage.html with paths from web/, plus inspect (render-level checks) and the frame capture.
 function stagePage(): Plugin {
@@ -96,6 +99,7 @@ async function tileScript(): Promise<string> {
   const built = (await build({
     configFile: false,
     logLevel: 'warn',
+    tsconfig: TSCONFIG,
     build: { write: false, target: 'es2022', minify: true, rollupOptions: { input: path.join(web, 'src/boot-tile.ts') } },
   })) as { output: { type: string; code?: string }[] } | { output: { type: string; code?: string }[] }[];
   const chunks = [built]
@@ -340,6 +344,7 @@ function relayDev(): Plugin {
 
 export default defineConfig({
   root: web,
+  tsconfig: TSCONFIG,
   base: '/',
   resolve: {
     alias: [
