@@ -146,7 +146,7 @@ export const RUN = 'run';
 /** Taken by every edit (and run): the reply, said with the call that finishes the request, ends the turn when the
  * call lands and the lint of the turn is clean (api-chat.ts), so no request is spent only on saying it. */
 export const REPLY = 'reply';
-const replyField = { type: 'string', description: 'Your reply to the person, when this call finishes the request' };
+const replyField = { type: 'string', description: 'When this call finishes the request: your reply, one short line' };
 const withReply = (schema: unknown) => {
   const o = schema as { properties?: Record<string, unknown> };
   return o && typeof o === 'object' ? { ...o, properties: { ...o.properties, [REPLY]: replyField } } : schema;
