@@ -187,7 +187,9 @@ export type Layer = {
   camera?: Camera;
   /** A nested composition's space (inline, or a composition element naming another composition: core/collapse.ts):
    * "shared" puts its elements into the space of the composition it is in (one depth order, that composition's camera),
-   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. Default
+   * so an element outside it can pass between them; its own camera, ground, transition and box are not drawn. A
+   * composition element's resting x/y put the named composition's centre at that spot and its z sets it back, so each
+   * shot stands at its own place in one world. Default
    * "flat": it is a frame of its own, one flat card in the outer space. */
   space?: 'flat' | 'shared';
   /** An inline composition's colour label and icon, as a named one's meta.label and meta.icon. */

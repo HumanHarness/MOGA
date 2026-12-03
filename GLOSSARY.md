@@ -107,7 +107,7 @@ A composition whose camera has a lens: every element stays flat but is drawn in 
 _Avoid_: 3D layer, layer stack, z-order, track order
 
 **Shared space**:
-A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space.
+A nested composition marked to put its elements into the depth space of the composition it is in, so an element of that composition can pass in front of some of them and behind others. It keeps its own start and end, but has no camera, ground, transition or box of its own. A composition element naming another composition can be one too: it collapses into the outer space, standing where the element is placed (its x and y put the composition's centre there, its z sets it back).
 _Avoid_: shared group, merged precomp
 
 ### Motion and look

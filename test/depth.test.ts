@@ -9,6 +9,7 @@ import { createContext } from '../ops/context.ts';
 import { cameraProps, camOf, depthIndex, lensBlur, nearFade, project, spaceOf, zAt, type Cam } from '../core/depth.ts';
 import { lintDoc } from '../core/lint.ts';
 import type { Doc } from '../core/types.ts';
+import { readDoc } from '../core/collapse.ts';
 import { tmpProject } from './helpers.ts';
 
 const cam = (o: Partial<Cam> = {}): Cam => ({ x: 960, y: 540, zoom: 1, focus: 0, aperture: 30, z: 0, lens: 1200, ...o });
@@ -166,4 +167,48 @@ test('a composition element marked shared collapses: the elements of the composi
   assert.equal(spaceOf(c, g).id, '');
   await run('edit_elements', { composition: 'world', elements: [{ element: 'shot', props: { rate: 2 } }] });
   await assert.rejects(run('edit_elements', { composition: 'world', elements: [{ element: 'shot', space: 'shared' }] }), /cannot share/);
+});
+
+test('a shared composition element stands its shot where it is placed: x and y move its centre there, z sets it back', () => {
+  const shot = {
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+    elements: [
+      {
+        id: 'card',
+        type: 'shape',
+        props: { x: 600, y: 540, z: 100, w: 300, h: 200, fill: '#1e88e5' },
+        anim: [
+          { prop: 'x', from: 600, to: 800, at: 0, dur: 1 },
+          { prop: 'y', to: '+40', at: 1, dur: 1 },
+        ],
+      },
+      { id: 'bare', type: 'shape', props: { w: 10, h: 10, fill: '#000' } },
+    ],
+  };
+  const world = {
+    version: 2,
+    meta: { width: 1920, height: 1080, fps: 30, duration: 2 },
+    camera: { props: { lens: 1200 } },
+    elements: [
+      { id: 'far', type: 'composition', space: 'shared', props: { composition: 'shot', x: 3960, y: 1540, z: -500 } },
+      { id: 'home', type: 'composition', space: 'shared', props: { composition: 'shot', x: 960, y: 540 } },
+    ],
+    precomps: { shot },
+  };
+  const doc = readDoc(world as any) as Doc;
+  const [far, home] = doc.elements!.map((g) => Object.fromEntries(g.elements!.map((e) => [e.id, e])));
+  const at = (e: any) => [e.props.x, e.props.y, e.props.z];
+  assert.deepEqual(at(far['far-card']), [3600, 1540, -400]);
+  assert.deepEqual(
+    far['far-card'].anim!.map((a) => [a.from, a.to]),
+    [
+      [3600, 3800],
+      [undefined, '+40'],
+    ],
+  );
+  assert.deepEqual(at(far['far-bare']), [3000, 1000, -500]);
+  // placed at the centre, as every shared composition element so far: nothing moves
+  assert.deepEqual(at(home['home-card']), [600, 540, 100]);
+  assert.deepEqual(at(home['home-bare']), [undefined, undefined, undefined]);
 });
