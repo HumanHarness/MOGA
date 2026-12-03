@@ -135,6 +135,7 @@
         "runtime/stage.html",
         "runtime/runtime.ts",
         "runtime/footage.ts",
+        "runtime/transitions.ts",
         "runtime/code.ts",
         "runtime/diag.ts",
         "runtime/protocol.ts",
@@ -243,7 +244,7 @@
       "fr": "Let any actor perform every action through one contract.",
       "dp": "DP6 Operation registry, and the command line, agent tool server and web interface generated from it.",
       "level": 6,
-      "modules": ["ops/registry.ts", "ops/context.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
+      "modules": ["ops/registry.ts", "ops/registry/", "ops/operation.ts", "ops/context.ts", "ops/refs.ts", "cli/", "mcp/", "server/"],
       "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP5", "DP8", "DP10", "DP11", "DP12", "DP13"],
       "children": [
         {
@@ -275,12 +276,12 @@
       "dp": "DP9 Browser trial: the operation registry, the stage and the export running in one tab on an in-memory copy of the project kept in browser storage, driven by an agent on the person's own model key, served by a stateless edge worker that only relays providers browsers cannot reach.",
       "level": 8,
       "modules": ["web/"],
-      "dependsOn": ["DP1", "DP2", "DP3", "DP6", "DP7", "DP8", "DP11", "DP12", "DP13"]
+      "dependsOn": ["DP1", "DP2", "DP3", "DP4", "DP6", "DP7", "DP8", "DP11", "DP12", "DP13"]
     }
   ],
   "tooling": {
-    "$comment": "Not design parameters: they check the design, so they may read every level.",
-    "modules": ["scripts/", "test/", "app/vite.config.ts"]
+    "$comment": "Not design parameters: they check or build the design, so they may read every level.",
+    "modules": ["scripts/", "test/", "app/vite.config.ts", "web/vite.config.ts"]
   },
   "bannedInFR": [
     "react",

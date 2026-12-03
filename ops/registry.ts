@@ -8,7 +8,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Ajv, type ErrorObject, type ValidateFunction } from 'ajv';
+import { Ajv, type ErrorObject } from 'ajv';
+import { setRunner, type In, type Operation } from './operation.ts';
+import { PACKAGE_OPERATIONS } from './registry/packages.ts';
+import { HOME_OPERATIONS } from './registry/home.ts';
 import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
 import { contactSheet, lookSheet, PRESETS, type Progress, type Still } from './render.ts';
@@ -56,29 +59,13 @@ import * as review from './review.ts';
 import * as projects from './projects.ts';
 import * as exchange from './exchange.ts';
 import * as packages from './packages.ts';
-import * as bundles from './bundles.ts';
-import { readAny } from './package-format.ts';
-import * as hub from './hub.ts';
-import { cancelDownload, listDownloads, reportTo } from './download.ts';
 import { systemFonts } from './fonts.ts';
 import * as tokens from './tokens.ts';
 import { Project as ProjectDir } from './project.ts';
+import { workingFolders, workingIn } from '../agent/chat.ts';
 import { ENGINES } from '../agent/engines.ts';
 import { PROVIDERS, hasKey, keyOf, listModelInfo, providerOf, readProviders, writeProviders } from '../agent/providers.ts';
-import { PERIODS, usageReport } from './usage.ts';
-import { PRICES_AS_OF, prices, setPrice } from './pricing.ts';
-import { logBundle, queryLog } from './log-store.ts';
-import { analyticsStatus, EVENTS, setAnalytics, track } from './analytics.ts';
-import {
-  apply as betaApply,
-  betaStatus,
-  invites as betaInvites,
-  redeem as betaRedeem,
-  signOut as betaSignOut,
-  relatedTags as betaRelatedTags,
-  tags as betaTags,
-} from './beta.ts';
-import { logError, log, newCallId, scope as currentScope, withScope, type Entry } from '../core/log.ts';
+import { logError, log, newCallId, scope as currentScope, withScope } from '../core/log.ts';
 import type { Compiled, Doc, Layer, LayerType, Note } from '../core/types.ts';
 import { propType, propsGuide, unknownProp } from '../core/props.ts';
 import { TRANSITIONS } from '../core/types.ts';
@@ -91,6 +78,8 @@ import { relPath } from './rel.ts';
 import { runScript } from './script.ts';
 import { ffmpeg } from './ffmpeg.ts';
 import { describedLine, describedRef, describedWords, descriptionOf, readDescriptions, writeDescription } from './descriptions.ts';
+
+export type { In, Operation } from './operation.ts';
 
 /** What search finds. */
 const SEARCH_KINDS = ['composition', 'asset', 'reference', 'media', 'example', 'template', 'phrase', 'rule', 'commit'] as const;
@@ -121,43 +110,11 @@ const LISTS: Record<string, { op: (i: In) => string; fixed?: In; rows?: (r: any)
 /** Every kind search takes: what its index holds and what it lists through LISTS. */
 const ALL_SEARCH_KINDS = [...new Set([...SEARCH_KINDS, 'feedback', ...Object.keys(LISTS)])];
 
-// Inputs are checked against each operation's JSON Schema before run() sees them.
-export type In = Record<string, any>;
 /** An element id, or a list of ids that move as one (a card and its label). */
 type Unit = string | string[];
 const UNIT = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
 /** One object, or a list of them. */
 const oneOrMany = (o: Record<string, unknown>) => ({ anyOf: [o, { type: 'array', items: o }] });
-export type Operation = {
-  name: string;
-  fr: string;
-  description: string;
-  input: { type: 'object'; required?: string[]; properties: Record<string, unknown> };
-  positional?: string[];
-  image?: boolean;
-  mutates?: boolean;
-  /** A change that runs long and changes the project through other operations (an agent's turn): it does not hold the
-   * project's lock (history.exclusive), or those operations would wait for it. */
-  unlocked?: boolean;
-  /** Changes something outside the project's history: files it writes (out/, another folder), the MOGA home, the Studio, a
-   * job, or a service. With mutates, it decides whether MCP calls the operation read-only. */
-  writes?: boolean;
-  /** Deletes or takes down something (MCP destructiveHint). */
-  destructive?: boolean;
-  /** Calling it again with the same input changes nothing more (MCP idempotentHint; read-only operations always are). */
-  idempotent?: boolean;
-  /** Reaches a service on the internet (MCP openWorldHint): MOGA Hub, a website, a Git remote. */
-  openWorld?: boolean;
-  /** Writes the history itself (restore and snapshot are not wrapped in a commit of their own). */
-  keepsHistory?: boolean;
-  /** The slow part of a change that needs nothing of the project's but to read it (a download, a page opened, a clone, a
-   * proof run): done before the change takes the project's lock, so other changes (a person's drag in the Studio, the
-   * agent of another conversation) do not wait for it. What it returns is `run`'s third argument; `run` then only
-   * writes, under the lock. */
-  prepare?: (ctx: Context, i: In) => Promise<unknown>;
-  run: (ctx: Context, i: In, prepared?: any) => unknown;
-  validate?: ValidateFunction;
-};
 
 // every good and bad case in the project, measured
 // Every judged case: review notes with a verdict, and the library's marks on a composition (one store for judgements).
@@ -1205,466 +1162,7 @@ export const OPERATIONS: Operation[] = [
     },
   },
   // ------------------------------------------------------------------ write
-  {
-    name: 'pack_folder',
-    fr: 'FR1',
-    description:
-      "Pack a library folder into one bundle anyone can import with import_package: what is filed in it and every folder below that is this project's own, its components (components/<tag>/), skills (skills/<name>/), code rules (lint/<id>.ts) and the rules written in TASTE.md, at out/packages/<name>-<version>.mogapkg (or in `to`). A package holds code, text, data, fonts and pictures only (no video or sound), up to 8 MB and 200 files, and each component must build on its own. name defaults to the folder's name (give one when that is not lowercase letters, digits and -), title to the folder's name, license to MIT; the cover is the first component's (preview_component's last frame). Returns the file, the manifest (items) and skipped: what the folder holds that a bundle leaves out, with why.",
-    input: {
-      type: 'object',
-      required: ['folder', 'version'],
-      properties: {
-        folder: { type: 'string', description: 'A library folder, e.g. 片头/卡片' },
-        version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, e.g. @acme/motion-kit' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: { type: 'boolean', default: true, description: "Put the first component's light and dark covers in it" },
-      },
-    },
-    positional: ['folder', 'version'],
-    run: async (ctx, i) => {
-      const warnings: string[] = [];
-      const { items } = bundles.folderContents(ctx.project, i.folder);
-      const first = items.find((x) => x.kind === 'component');
-      const previews = first && i.preview !== false ? await coverOf(ctx, first.name, warnings) : undefined;
-      const { bytes, manifest, skipped } = bundles.packFolder(ctx.project, i.folder, { ...(i as bundles.BundleOptions), previews });
-      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, packages.fileName(manifest));
-      fs.writeFileSync(file, bytes);
-      const { files, ...m } = manifest;
-      return {
-        file,
-        bytes: bytes.length,
-        ...m,
-        files: Object.keys(files),
-        previews: Object.keys(previews ?? {}),
-        ...(skipped.length ? { skipped } : {}),
-        ...(warnings.length ? { warnings } : {}),
-      };
-    },
-  },
-  {
-    name: 'folder_bundle',
-    fr: 'FR1',
-    description:
-      "What pack_folder would put in a bundle of a library folder (items: its components, skills and rules of this project's own, from that folder and every folder below) and what it leaves out (skipped, with why). Reads only.",
-    input: { type: 'object', required: ['folder'], properties: { folder: { type: 'string' } } },
-    positional: ['folder'],
-    run: (ctx, i) => bundles.folderContents(ctx.project, i.folder),
-  },
-  {
-    name: 'pack_component',
-    writes: true,
-    fr: 'FR1',
-    description:
-      "Pack a project component (components/<tag>/) into one package file anyone can import into another project with import_package: out/packages/<name>-<version>.mogapkg, or in the folder `to`. It must build on its own (its own files only, nothing from this project's node_modules). name defaults to the tag (an optional @scope/: @acme/price-ticker), version is major.minor.patch, title and description default to the schema's, license to MIT. The same folder always packs to the same bytes and hash. Returns the file and the manifest (name, version, hash, files).",
-    input: {
-      type: 'object',
-      required: ['tag', 'version'],
-      properties: {
-        tag: { type: 'string' },
-        version: { type: 'string', description: 'e.g. 1.0.0' },
-        name: { type: 'string', description: 'Package name, default the tag; e.g. @acme/price-ticker' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        to: { type: 'string', description: 'The folder to write it in (default out/packages)' },
-        preview: {
-          type: 'boolean',
-          default: true,
-          description: 'Put light and dark covers in it (the settled last frame, from preview_component), shown on its card',
-        },
-      },
-    },
-    positional: ['tag', 'version'],
-    run: async (ctx, i) => {
-      const warnings: string[] = [];
-      const previews = i.preview !== false ? await coverOf(ctx, i.tag, warnings) : undefined;
-      const { bytes, manifest } = packages.packComponent(ctx.project.dir, i.tag, { ...(i as packages.PackOptions), previews });
-      const dir = i.to ? path.resolve(ctx.project.dir, i.to) : path.join(ctx.outDir, 'packages');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, packages.fileName(manifest));
-      fs.writeFileSync(file, bytes);
-      const { files, ...m } = manifest;
-      return { file, bytes: bytes.length, ...m, files: Object.keys(files), previews: Object.keys(previews ?? {}), ...(warnings.length ? { warnings } : {}) };
-    },
-  },
-  {
-    name: 'import_package',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Import a component package (a .mogapkg from pack_component) into this project, from a file (path), a web address (url, https) or its bytes (data, base64). It is checked whole first (every file's hash and the package hash), copied into components/<tag>/ (as: another tag) and recorded in moga.json packages { name, version, hash }: the copy is the project's own, renders never read the package again, and nothing changes when the package is updated or taken down. The same content already here is left as it is (already); another version of the same package replaces one not changed here (replaced); a component changed here, or another one under that tag, needs as or replace. Use it like any project component afterwards (search kind component, preview_component).",
-    mutates: true,
-    input: {
-      type: 'object',
-      properties: {
-        path: { type: 'string', description: 'A .mogapkg file' },
-        url: { type: 'string', description: 'https://…/<name>-<version>.mogapkg' },
-        data: { type: 'string', description: 'The file, base64' },
-        as: { type: 'string', description: 'Import under this tag instead of the one it was packed as' },
-        replace: { type: 'boolean', default: false, description: 'Overwrite what is under the tag, changes made here included' },
-      },
-    },
-    positional: ['path'],
-    // a download is made before the project's lock is taken
-    prepare: async (_ctx, i) => {
-      if ([i.path, i.url, i.data].filter(Boolean).length !== 1) throw new Error('give one of path (a .mogapkg file), url or data (base64)');
-      const fromUrl = !i.path && !i.data && /^[a-z]+:\/\//i.test(i.url ?? '');
-      return fromUrl ? await packages.fetchPackage(i.url, { project: path.resolve(_ctx.project.dir), ...reportTo(_ctx) }) : undefined;
-    },
-    run: (ctx, i, fetched?: Uint8Array) => {
-      const fromUrl = !!fetched;
-      const bytes = i.data ? Buffer.from(i.data, 'base64') : fetched ? fetched : fs.readFileSync(path.resolve(ctx.project.dir, i.path ?? i.url));
-      if (readAny(bytes).manifest.kind === 'bundle')
-        return bundles.importBundle(ctx.project, bytes, { replace: i.replace, url: fromUrl ? i.url : undefined, folder: i.as });
-      return packages.importPackage(ctx.project, bytes, { as: i.as, replace: i.replace, url: fromUrl ? i.url : undefined });
-    },
-  },
-  {
-    name: 'list_packages',
-    fr: 'FR1',
-    description:
-      "The component packages imported into this project (moga.json packages), by tag: name, version, hash, the address it came from, and whether its folder was changed here since (modified: it is the project's own from then on) or is gone (missing).",
-    input: { type: 'object', properties: {} },
-    run: (ctx) => packages.packageStatus(ctx.project),
-  },
-  {
-    name: 'hub_search',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Search MOGA Hub, the online library of component packages (no sign-in): words match a package's name, title, description or tag; with none, every package. sort orders them: updated (default, the newest first), new (first published), hot (most downloads in the last 7 days), rising (the biggest gain over the 7 days before, at least 3 downloads this week), downloads (all time) or favorites. Each result: name, tag, title, description, version, size, imports (every download), favorites, recent (downloads this week, for hot and rising), preview pictures (light, dark) and, when this project has it, imported { tag, version }. Bring one in with hub_import. Fails when offline; nothing local depends on it.",
-    input: {
-      type: 'object',
-      properties: {
-        query: { type: 'string' },
-        sort: { type: 'string', enum: [...hub.HUB_SORTS], default: 'updated' },
-        limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 },
-      },
-    },
-    positional: ['query'],
-    run: (ctx, i) => hub.searchFor(ctx.project, i.query ?? '', i.limit ?? 30, i.sort ?? 'updated'),
-  },
-  {
-    name: 'hub_info',
-    openWorld: true,
-    fr: 'FR1',
-    description: 'One package on MOGA Hub: what search shows, and every version (listed, or taken down with the reason).',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/stat-tile' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.info(i.name),
-  },
-  {
-    name: 'hub_import',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      "Import a package from MOGA Hub: <name> (its newest version) or <name>@<version>. It is downloaded, checked whole and copied into components/<tag>/ like import_package (as: another tag; replace: overwrite changes made here), pinned by its hash in moga.json packages. The copy is the project's own from then on.",
-    mutates: true,
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: { name: { type: 'string', description: '<name> or <name>@<version>' }, as: { type: 'string' }, replace: { type: 'boolean', default: false } },
-    },
-    positional: ['name'],
-    prepare: (ctx, i) => hub.fetchFromHub(ctx.project, i.name, reportTo(ctx)),
-    run: (ctx, i, fetched: hub.HubFetch) => hub.importFetched(ctx.project, fetched, { as: i.as, replace: i.replace }),
-  },
-  {
-    name: 'downloads',
-    writes: true,
-    fr: 'FR1',
-    description:
-      'Downloads under way for this project (hub_import, import_package url), then the last few that ended: id, label (the package), status (downloading, retrying, checking, done, failed, cancelled), received and total bytes, rate (bytes a second), attempt, resumedFrom (bytes kept from an earlier try) and error. cancel: <id> stops one; the operation that started it fails with "cancelled" and nothing is left behind. A dropped connection is retried by itself and continues where it stopped.',
-    input: { type: 'object', properties: { cancel: { type: 'string', description: 'The id of a download to stop' } } },
-    run: (ctx, i) => (i.cancel ? cancelDownload(i.cancel) : listDownloads(path.resolve(ctx.project.dir))),
-  },
-  {
-    name: 'hub_outdated',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'The imported packages MOGA Hub has a newer version of (latest), or took down (takenDown: why), with whether the copy here was changed (modified). Update one with hub_import <name> (replace: true if modified and the changes may go).',
-    input: { type: 'object', properties: {} },
-    run: (ctx) => hub.outdated(ctx.project),
-  },
-  {
-    name: 'hub_publish',
-    writes: true,
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'Publish a project component (tag) or a library folder as a bundle (folder: its components, skills and rules) to MOGA Hub: packs it (pack_component or pack_folder: version, name, title, description, license, with light and dark previews) and sends it; it is listed at once for anyone to import, under the name of whoever signed in. A name belongs to whoever published it first; a version once published never changes: publish a new version instead. Needs an account (hub_sign_in), or MOGA_HUB_TOKEN.',
-    input: {
-      type: 'object',
-      required: ['version'],
-      properties: {
-        tag: { type: 'string' },
-        folder: { type: 'string', description: 'A library folder to publish as a bundle, instead of tag' },
-        cover: { type: 'string', description: 'A picture file for its card, in place of the packed covers (as hub_cover)' },
-        cover_data: { type: 'string', description: 'The cover itself, base64' },
-        version: { type: 'string' },
-        name: { type: 'string', description: 'e.g. @acme/price-ticker (default the tag)' },
-        title: { type: 'string' },
-        description: { type: 'string' },
-        license: { type: 'string', default: 'MIT' },
-        preview: { type: 'boolean', default: true },
-      },
-    },
-    positional: ['tag', 'version'],
-    run: async (ctx, i) => {
-      if (!i.tag === !i.folder) throw new Error('give tag (a component) or folder (a bundle), one of them');
-      const packed = (await registry.run(i.folder ? 'pack_folder' : 'pack_component', i, ctx)) as { file: string; warnings?: string[]; skipped?: unknown[] };
-      const r = await hub.publish(new Uint8Array(fs.readFileSync(packed.file)));
-      const cover = i.cover || i.cover_data ? (await hub.setCover(r.name, coverBytes(ctx, { image: i.cover, image_data: i.cover_data }))).cover : undefined;
-      return {
-        ...r,
-        file: packed.file,
-        ...(cover ? { cover } : {}),
-        ...(packed.warnings ? { warnings: packed.warnings } : {}),
-        ...(packed.skipped ? { skipped: packed.skipped } : {}),
-      };
-    },
-  },
-  {
-    name: 'hub_yank',
-    writes: true,
-    destructive: true,
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'Take a version down from MOGA Hub (<name>@<version>, with a reason): it leaves search and can no longer be downloaded; projects that imported it keep their copy and see why in search kind package with filter {outdated: true}. Only its publisher can (hub_sign_in).',
-    input: { type: 'object', required: ['name', 'reason'], properties: { name: { type: 'string' }, reason: { type: 'string', minLength: 1 } } },
-    positional: ['name', 'reason'],
-    run: (_ctx, i) => hub.yank(i.name, i.reason),
-  },
-  {
-    name: 'hub_sign_in',
-    fr: 'FR1',
-    description:
-      'Sign in to MOGA Hub to publish (searching and importing need no account). Returns a code and the page to confirm it on (verification_uri_complete: open it; the person signs in with Google or GitHub there). With wait (the CLI default when run in a terminal), it waits for the confirmation and keeps the session in the MOGA home; otherwise finish with hub_sign_in_check.',
-    input: {
-      type: 'object',
-      properties: { wait: { type: 'boolean', default: false, description: 'Wait here until the code is confirmed (up to its expiry)' } },
-    },
-    run: async (_ctx, i) => {
-      const s = await hub.signIn();
-      if (!i.wait) return s;
-      process.stderr.write(`Open ${s.verification_uri_complete} and confirm ${s.user_code}\n`);
-      let every = (s.interval || 5) * 1000;
-      const until = Date.now() + (s.expires_in || 300) * 1000;
-      while (Date.now() < until) {
-        await new Promise((r) => setTimeout(r, every));
-        const r = await hub.signInCheck(s.device_code);
-        if ('user' in r) return r;
-        if (r.slow) every += 5000;
-      }
-      throw new Error('the code expired before it was confirmed; sign in again');
-    },
-  },
-  {
-    name: 'hub_sign_in_check',
-    fr: 'FR1',
-    description:
-      'Whether the code from hub_sign_in was confirmed: { pending: true } (ask again after its interval; slow: wait longer), or { user } once it was, the session then kept on this computer for every Hub call.',
-    input: { type: 'object', required: ['device_code'], properties: { device_code: { type: 'string' } } },
-    positional: ['device_code'],
-    run: (_ctx, i) => hub.signInCheck(i.device_code),
-  },
-  {
-    name: 'hub_sign_out',
-    fr: 'FR1',
-    description: 'Sign out of MOGA Hub on this computer (the session ends on the Hub too).',
-    input: { type: 'object', properties: {} },
-    run: () => hub.signOut(),
-  },
-  {
-    name: 'hub_me',
-    fr: 'FR1',
-    description: 'Who is signed in to MOGA Hub on this computer: { user: { id, name, email, avatar } }, or { user: null }.',
-    input: { type: 'object', properties: {} },
-    run: async () => ({ user: await hub.me() }),
-  },
-  {
-    name: 'hub_profile',
-    fr: 'FR1',
-    description:
-      'Change what MOGA Hub shows on your packages: name (1 to 40 characters) and/or avatar (a PNG or JPEG file up to 512 KB; "" removes it). Starts from what the Google or GitHub sign-in brought.',
-    input: {
-      type: 'object',
-      properties: {
-        name: { type: 'string' },
-        avatar: { type: 'string', description: 'A picture file, or "" for none' },
-        avatar_data: { type: 'string', description: 'The picture itself, base64 (instead of avatar)' },
-      },
-    },
-    run: (ctx, i) =>
-      hub.setProfile({
-        name: i.name,
-        avatar: i.avatar_data
-          ? new Uint8Array(Buffer.from(i.avatar_data, 'base64'))
-          : i.avatar === undefined
-            ? undefined
-            : i.avatar === ''
-              ? null
-              : new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, i.avatar))),
-      }),
-  },
-  {
-    name: 'hub_mine',
-    fr: 'FR1',
-    description:
-      'What you published on MOGA Hub, newest first, each with imports (every download) and projects (how many different projects imported it). Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
-    run: async (ctx) => {
-      const r = await hub.myPackages();
-      // local: this project has the component under its tag, so hub_update can publish its next version from here
-      const here = new Set(folders(ctx.project));
-      return {
-        packages: r.packages.map((c) => ({
-          ...c,
-          local: c.kind === 'bundle' ? !!c.folder && here.has(c.folder) : fs.existsSync(path.join(ctx.project.dir, 'components', c.tag)),
-        })),
-      };
-    },
-  },
-  {
-    name: 'hub_favorites',
-    openWorld: true,
-    fr: 'FR1',
-    description:
-      'The MOGA Hub packages you keep as favorites, newest first: each { name, title, favorited, available, package }. A package taken off the Hub stays on the list with available: false and unavailable (deleted, unlisted or taken-down) until you remove it with hub_unfavorite. Needs hub_sign_in.',
-    input: { type: 'object', properties: {} },
-    run: () => hub.favorites(),
-  },
-  {
-    name: 'hub_favorite',
-    openWorld: true,
-    idempotent: true,
-    fr: 'FR1',
-    description:
-      'Keep a MOGA Hub package as a favorite (it must be on the Hub); its favorites count goes up by one. Answers { name, favorited, favorites }. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string', description: 'e.g. @moga/motion' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setFavorite(i.name, true),
-  },
-  {
-    name: 'hub_unfavorite',
-    openWorld: true,
-    idempotent: true,
-    fr: 'FR1',
-    description: 'Stop keeping a MOGA Hub package as a favorite, also one no longer on the Hub. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setFavorite(i.name, false),
-  },
-  {
-    name: 'hub_update',
-    fr: 'FR1',
-    description:
-      "Publish this project's copy of one of your MOGA Hub packages as its next version: the component under the package's tag (or tag), or for a bundle the library folder it was packed from (or folder), is packed with the same name, title, description and license, as the patch after the newest version ever published (or version). Fails when nothing changed since the newest version. Projects that imported an earlier version keep their copy; search kind package with filter {outdated: true} shows them the new one. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string', description: 'The package, e.g. @acme/price-ticker' },
-        tag: { type: 'string', description: "The project component to publish (default the package's tag)" },
-        folder: { type: 'string', description: "A bundle's library folder (default the one it was packed from)" },
-        version: { type: 'string', description: 'Default: the patch after the newest' },
-        preview: { type: 'boolean', default: true, description: 'New light and dark covers' },
-      },
-    },
-    positional: ['name'],
-    run: async (ctx, i) => {
-      const pkg = await hub.info(i.name);
-      const bundle = pkg.kind === 'bundle';
-      const tag = i.tag ?? pkg.tag;
-      const folder = i.folder ?? pkg.folder ?? '';
-      const what = bundle ? `folder ${folder}` : tag;
-      if (pkg.version) {
-        const now = bundle
-          ? bundles.packFolder(ctx.project, folder, { version: pkg.version, name: i.name }).manifest.files
-          : packages.packComponent(ctx.project.dir, tag, { version: pkg.version, name: i.name }).manifest.files;
-        const was = (await hub.manifestOf(i.name, pkg.version)).files;
-        const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([f, h]) => was[f] === h);
-        if (same && !i.version) throw new Error(`${what} has not changed since ${i.name}@${pkg.version}`);
-      }
-      const version = i.version ?? hub.nextVersion(pkg.versions.map((v) => v.version));
-      const r = (await registry.run(
-        'hub_publish',
-        { ...(bundle ? { folder } : { tag }), version, name: i.name, title: pkg.title, description: pkg.description, license: pkg.license, preview: i.preview },
-        ctx,
-      )) as Record<string, unknown>;
-      return { ...r, previous: pkg.version };
-    },
-  },
-  {
-    name: 'hub_cover',
-    fr: 'FR1',
-    description:
-      "Choose the cover on one of your MOGA Hub packages' cards, in place of the light and dark covers packed with each version: image (a PNG, JPEG or WebP file) or image_data (its bytes, base64), up to 2 MB; 16:9 fills the card (1600×900 is a good size), anything else is cropped to the middle. reset: true goes back to the packed covers. Kept across new versions. Needs hub_sign_in.",
-    input: {
-      type: 'object',
-      required: ['name'],
-      properties: {
-        name: { type: 'string' },
-        image: { type: 'string', description: 'A picture file' },
-        image_data: { type: 'string', description: 'The picture itself, base64' },
-        reset: { type: 'boolean', default: false },
-      },
-    },
-    positional: ['name', 'image'],
-    run: (ctx, i) => {
-      if ([i.image, i.image_data, i.reset].filter(Boolean).length !== 1) throw new Error('give image, image_data or reset: true, one of them');
-      return hub.setCover(i.name, i.reset ? null : coverBytes(ctx, i));
-    },
-  },
-  {
-    name: 'read_picture',
-    fr: 'FR1',
-    description:
-      'A PNG, JPEG or WebP file on this computer as { type, size, data } (data: its bytes, base64), up to 2 MB: what a picture dropped on the desktop Studio becomes, as a cover to show and send to hub_cover.',
-    input: { type: 'object', required: ['path'], properties: { path: { type: 'string', description: 'The picture file' } } },
-    positional: ['path'],
-    run: (ctx, i) => {
-      const bytes = fs.readFileSync(path.resolve(ctx.project.dir, i.path));
-      const type = pictureType(bytes);
-      if (!type) throw new Error(`${path.basename(i.path)} is not a PNG, JPEG or WebP picture`);
-      if (bytes.length > 2 * 1024 * 1024) throw new Error(`${path.basename(i.path)} is over 2 MB`);
-      return { type, size: bytes.length, data: bytes.toString('base64') };
-    },
-  },
-  {
-    name: 'hub_unlist',
-    fr: 'FR1',
-    description:
-      'Take one of your packages off MOGA Hub, every version at once: it leaves search and can no longer be downloaded, until hub_relist puts it back. Projects that imported it keep their copy. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, false),
-  },
-  {
-    name: 'hub_relist',
-    fr: 'FR1',
-    description: 'Put a package you took off MOGA Hub (hub_unlist) back: it is in search and can be imported again. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.setListed(i.name, true),
-  },
-  {
-    name: 'hub_delete',
-    fr: 'FR1',
-    description:
-      'Delete one of your packages from MOGA Hub for good: every version, its covers and its import counts. Projects that imported it keep their copy (it is theirs); the name becomes free for anyone. To hide it for a while instead, hub_unlist. Needs hub_sign_in.',
-    input: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
-    positional: ['name'],
-    run: (_ctx, i) => hub.remove(i.name),
-  },
+  ...PACKAGE_OPERATIONS,
   {
     name: 'taste',
     fr: 'FR1',
@@ -1949,7 +1447,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).',
+      'Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item\'s id instead of its index, and an element\'s id or name finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). Give each element you add a short name people would call it ("name": "标题"), unique in the composition: tools take it wherever they take an id. A nested composition\'s transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris, ink, slide, cover, uncover, cube, flip, split, clock, wipe or zoom-through (taste says what each does on the frame).',
     mutates: true,
     input: {
       type: 'object',
@@ -4973,233 +4471,7 @@ export const OPERATIONS: Operation[] = [
       return { provider: p.id, live: r.live, model: s.models[p.id] ?? p.models[0] ?? null, models };
     },
   },
-  {
-    name: 'usage',
-    fr: 'FR10',
-    description:
-      "What the agents' model calls used and cost over a period (today by hour, 7d and 4w by day, 12w by week, in local time): totals; one bar per hour, day or week split by model (or by service with by: provider); each service and model with its calls, input, cache read, cache write and output tokens, its price and its cost in US dollars; and the latest calls. Covers conversations on every engine, in every project. Each call's cost is what its service reported (OpenRouter, OpenCode Go at list price, Claude Code), else its model's official price from list_prices, else nothing (unpriced); costs are split by kind (spend: input, cacheRead, cacheWrite, output) in the price's proportions, with cacheSaved, what the cache saved against full input price. A plan (Claude Code, Codex, OpenCode Go) shows what the same tokens cost at list price.",
-    input: {
-      type: 'object',
-      properties: {
-        period: { enum: PERIODS, default: '7d' },
-        by: { enum: ['model', 'provider'], default: 'model' },
-        recent: { type: 'integer', minimum: 0, maximum: 200, default: 20, description: 'How many of the latest calls to list' },
-      },
-    },
-    positional: ['period'],
-    run: (_ctx, i) => usageReport({ period: i.period, by: i.by, recent: i.recent }),
-  },
-  {
-    name: 'logs',
-    fr: 'FR11',
-    description:
-      "What MOGA did, step by step: every change an operation made, each agent turn and tool call, and every error with its reference (E-7F3A, the one shown beside an error message). Entries come from every MOGA process on this computer (the app's server, the command line, each agent's tool server), newest last, with the call and turn they belong to and how long they took. ref finds an error and every entry of the same call or agent turn; level keeps that level and above (debug adds every read). Kept 7 days in the MOGA home.",
-    input: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$', description: 'An error reference: that error and the steps of its call or turn' },
-        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'info' },
-        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
-        limit: { type: 'integer', minimum: 1, maximum: 2000, default: 100 },
-      },
-    },
-    positional: ['ref'],
-    run: (_ctx, i) => queryLog({ hours: i.hours, level: i.level, ref: i.ref, limit: i.limit }),
-  },
-  {
-    name: 'export_logs',
-    writes: true,
-    fr: 'FR11',
-    description:
-      "Pack the log into one file to attach to a bug report: the steps of the last hours (or of one error's call or turn, with ref), the system and MOGA's version, with secrets and the home folder taken out. entries adds the app's own steps (the Studio and the stage send theirs). Returns the file's path and, in a project, its URL under /files/.",
-    input: {
-      type: 'object',
-      properties: {
-        ref: { type: 'string', pattern: '^[Ee]-[0-9A-Fa-f]{4}$' },
-        level: { enum: ['debug', 'info', 'warn', 'error'], default: 'debug' },
-        hours: { type: 'number', minimum: 0, maximum: 168, default: 24 },
-        version: { type: 'string', description: "The app's version, as the app knows it" },
-        entries: { type: 'array', items: { type: 'object' }, maxItems: 5000, description: "The app's own log entries" },
-      },
-    },
-    positional: ['ref'],
-    run: (ctx, i) => {
-      const bundle = logBundle({ hours: i.hours, level: i.level, ref: i.ref, version: i.version, extra: i.entries as Entry[] | undefined });
-      const name = `moga-log-${bundle.exportedAt.replace(/[:.]/g, '-')}${i.ref ? '-' + String(i.ref).toUpperCase() : ''}.json`;
-      const dir = ctx.outDir ? path.join(ctx.outDir, 'logs') : path.join(projects.home(), 'logs', 'exports');
-      fs.mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, name);
-      fs.writeFileSync(file, JSON.stringify(bundle, null, 2));
-      return { path: file, ...(ctx.outDir ? { url: `/files/logs/${name}` } : {}), counts: bundle.counts };
-    },
-  },
-  {
-    name: 'analytics',
-    fr: 'FR12',
-    description:
-      'Whether anonymous usage analytics is on: available (false in tests, CI, with MOGA_ANALYTICS=0 or a build without a key), enabled (true, false, or null when the person was not asked yet) and the events that can be sent. Nothing is sent unless enabled is true. Events carry names and numbers only (an operation, a tool, how long it took), never text, file or project names.',
-    input: { type: 'object', properties: {} },
-    run: () => analyticsStatus(),
-  },
-  {
-    name: 'set_analytics',
-    writes: true,
-    idempotent: true,
-    fr: 'FR12',
-    description:
-      "Turn anonymous usage analytics on or off for this computer (kept in the MOGA home; the app, the command line and agents follow it). Only a person's own answer sets it: an agent never turns it on.",
-    input: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' } } },
-    positional: ['enabled'],
-    run: (_ctx, i) => setAnalytics(i.enabled),
-  },
-  {
-    name: 'track',
-    writes: true,
-    fr: 'FR12',
-    description:
-      "Record one usage event from the app (app_opened, settings_opened, logs_exported, …), when the person turned analytics on. Properties outside the event's list, and any value that is not a short name, a number or a boolean, are dropped. Returns whether it was taken.",
-    input: {
-      type: 'object',
-      required: ['event'],
-      properties: { event: { enum: Object.keys(EVENTS) }, props: { type: 'object' } },
-    },
-    run: (_ctx, i) => ({ taken: track(i.event, i.props ?? {}) }),
-  },
-  {
-    name: 'beta',
-    fr: 'FR13',
-    description:
-      'Whether this computer may use the MOGA beta: unlocked, the member (email, name) and, when locked, why (none). Unlocking is once: the pass is kept in the MOGA home, checked on this computer only (never with the network) and never runs out; only signing out forgets it. The released app and app.trymoga.app ask for a code while this is locked; a build from source does not.',
-    input: { type: 'object', properties: {} },
-    run: () => betaStatus(),
-  },
-  {
-    name: 'beta_redeem',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "Unlock the beta with an invite code (MOGA-XXXX-XXXX; case, dashes and look-alike letters do not matter) and the person's email. The same email and code sign in again on any computer. A new member who did not join the waitlist with that email is refused with need_profile until name, about and useCase are given. Other refusals: invalid_code, used_code (someone else's), expired_code, revoked, offline.",
-    input: {
-      type: 'object',
-      required: ['code', 'email'],
-      properties: {
-        code: { type: 'string' },
-        email: { type: 'string' },
-        name: { type: 'string' },
-        about: { type: 'string', description: 'Who they are.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        appVersion: { type: 'string' },
-      },
-    },
-    positional: ['code', 'email'],
-    run: (_ctx, i) => betaRedeem({ ...i, code: i.code, email: i.email }),
-  },
-  {
-    name: 'beta_apply',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "Join the MOGA beta waitlist for someone without an invite code: who they are (tags), where they publish, how to reach them and what they want to make. MOGA solves the website's robot check on this computer, then sends it; the code arrives by email once the application is approved. Refusals: invalid_email (or another invalid_<field>), captcha, slow_down, offline.",
-    input: {
-      type: 'object',
-      required: ['email', 'name', 'useCase'],
-      properties: {
-        email: { type: 'string' },
-        name: { type: 'string' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'Who they are: tag ids from beta_tags (vtuber, editor, …) or new labels, at most 8.' },
-        platforms: {
-          type: 'array',
-          items: {
-            type: 'string',
-            enum: ['youtube', 'bilibili', 'douyin', 'tiktok', 'xiaohongshu', 'kuaishou', 'weibo', 'x', 'instagram', 'twitch', 'niconico', 'other'],
-          },
-          description: 'Where they publish.',
-        },
-        contactType: { type: 'string', enum: ['x', 'discord', 'wechat', 'telegram', 'xiaohongshu', 'line', 'qq', 'other'], description: 'Where contact is.' },
-        contact: { type: 'string', description: 'Their handle there (an @handle, a WeChat ID, …).' },
-        about: { type: 'string', description: 'Anything else: videos they made, their channel.' },
-        useCase: { type: 'string', description: 'What they want to make with MOGA.' },
-        links: { type: 'string', description: 'Their work: a site, GitHub, videos.' },
-        lang: { type: 'string', description: 'The language the invite email is written in (zh, en, …).' },
-      },
-    },
-    run: (_ctx, i) => betaApply({ ...i, email: i.email, name: i.name, useCase: i.useCase }),
-  },
-  {
-    name: 'beta_tags',
-    fr: 'FR13',
-    description:
-      'The tags people chose for who they are on the beta waitlist, most chosen first, each with how many chose it (count). A seeded tag (seed: true) is named by its id (vtuber, editor, …); a new tag shows once three people chose it.',
-    input: { type: 'object', properties: {} },
-    run: () => betaTags(),
-  },
-  {
-    name: 'beta_related_tags',
-    fr: 'FR13',
-    description:
-      'The tags people most often chose together with one tag on the beta waitlist (in the same application), most first, each with how many applications carry both (together) and its own count: what the waitlist form suggests once that tag is chosen. Only tags that show.',
-    input: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string', description: 'The tag: its id from beta_tags (vtuber) or its words.' },
-        limit: { type: 'number', description: 'How many, 1 to 20 (6).' },
-      },
-    },
-    positional: ['id'],
-    run: (_ctx, i) => betaRelatedTags({ id: i.id, limit: i.limit }),
-  },
-  {
-    name: 'beta_invites',
-    writes: true,
-    fr: 'FR13',
-    description:
-      "The member's own invite codes to give to friends (made up to their quota the first time they look), each with its link, whether it was used and by whom. Needs the beta unlocked on this computer.",
-    input: { type: 'object', properties: {} },
-    run: () => betaInvites(),
-  },
-  {
-    name: 'beta_sign_out',
-    writes: true,
-    idempotent: true,
-    fr: 'FR13',
-    description: "Forget this computer's beta pass: the released app asks for the invite code and email again.",
-    input: { type: 'object', properties: {} },
-    run: () => betaSignOut(),
-  },
-  {
-    name: 'list_prices',
-    fr: 'FR10',
-    description: `What each model costs, in US dollars per million tokens: input (not from the cache), cacheRead, cacheWrite and output. Built-in prices are as the makers listed them in ${PRICES_AS_OF}; source "mine" is one set with set_price. A model id matches its entry without a provider prefix ("deepseek/deepseek-v4.1-flash" is "deepseek-v4.1-flash") or by the longest entry it starts with.`,
-    input: { type: 'object', properties: {} },
-    run: () => ({ asOf: PRICES_AS_OF, prices: prices() }),
-  },
-  {
-    name: 'set_price',
-    writes: true,
-    idempotent: true,
-    fr: 'FR10',
-    description:
-      "Override a model's official price, in US dollars per million tokens (a negotiated rate, a model MOGA has no price for), kept in the MOGA home, not the project. Prices cost calls whose service reports no cost, and split every cost by kind. Cache prices left out cost as input. With remove, go back to the built-in price (or none). Past calls are costed again at the new price.",
-    input: {
-      type: 'object',
-      required: ['model'],
-      properties: {
-        model: { type: 'string' },
-        input: { type: 'number', minimum: 0 },
-        output: { type: 'number', minimum: 0 },
-        cacheRead: { type: 'number', minimum: 0 },
-        cacheWrite: { type: 'number', minimum: 0 },
-        remove: { type: 'boolean' },
-      },
-    },
-    positional: ['model'],
-    run: (_ctx, i) => {
-      if (i.remove) return { price: setPrice(i.model, null) };
-      if (i.input === undefined || i.output === undefined) throw new Error('give input and output prices (US dollars per million tokens), or remove');
-      return { price: setPrice(i.model, { input: i.input, output: i.output, cacheRead: i.cacheRead, cacheWrite: i.cacheWrite }) };
-    },
-  },
+  ...HOME_OPERATIONS,
   {
     name: 'list_skills',
     fr: 'FR8',
@@ -6003,9 +5275,17 @@ export const OPERATIONS: Operation[] = [
     name: 'list_projects',
     fr: 'FR1',
     description:
-      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
+      'Every project this person works on (kept in the MOGA home, MOGA_HOME or ~/.moga), the one opened last first: id, folder, name; a project whose folder is gone is marked missing, and one the AI is still answering in (on this server, after its window went back to the start screen) is marked working. The Studio opens each in its own window, and the HTTP API serves one at /p/<id>/.',
     input: { type: 'object', properties: {} },
-    run: () => projects.listProjects(),
+    run: () => projects.listProjects().map((p) => (workingIn(p.dir) ? { ...p, working: true } : p)),
+  },
+  {
+    name: 'working_projects',
+    fr: 'FR1',
+    description:
+      'The projects the AI is answering in on this server right now, however the turn was started (a window, another window, MCP, the HTTP API): id and folder each. Read from memory, so cheap to ask often; the Studio asks every few seconds to mark them on its windows.',
+    input: { type: 'object', properties: {} },
+    run: () => workingFolders().map((dir) => ({ id: projects.idOf(dir), dir })),
   },
   {
     name: 'open_project',
@@ -6647,6 +5927,7 @@ export const OPERATIONS: Operation[] = [
 /** Operations about the person's projects rather than one of them: they run before any project is picked. */
 export const ANY_PROJECT = new Set([
   'list_projects',
+  'working_projects',
   'open_project',
   'new_project',
   'indexed_folders',
@@ -6880,30 +6161,6 @@ const LINT_AFTER = new Set([
   'edit_elements',
 ]);
 
-/** A chosen cover's bytes, from a file or base64. */
-/** png, jpeg or webp, from a picture's first bytes; '' for anything else. */
-const pictureType = (b: Uint8Array) =>
-  b[0] === 0x89 && b[1] === 0x50 ? 'png' : b[0] === 0xff && b[1] === 0xd8 ? 'jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'webp' : '';
-const coverBytes = (ctx: Context, i: { image?: string; image_data?: string }) =>
-  new Uint8Array(i.image_data ? Buffer.from(i.image_data, 'base64') : fs.readFileSync(path.resolve(ctx.project.dir, i.image!)));
-
-/** A component's light and dark covers: the last frame of preview_component, where its animation has settled, so it
- * shows the component whole. A failure is a warning: the package goes without a cover. */
-async function coverOf(ctx: Context, tag: string, warnings: string[]): Promise<Record<string, Uint8Array> | undefined> {
-  try {
-    const pv = (await registry.run('preview_component', { tag, theme: 'both', frames: 2 }, ctx)) as {
-      frames: { file: string; theme: string }[];
-      errors: string[];
-    };
-    if (pv.errors.length) throw new Error(`it threw while drawing: ${pv.errors[0]}`);
-    const last = new Map(pv.frames.map((f) => [f.theme, f.file]));
-    return Object.fromEntries([...last].map(([theme, f]) => [`${theme}.png`, new Uint8Array(fs.readFileSync(path.resolve(ctx.project.dir, f)))]));
-  } catch (e) {
-    warnings.push(`packed without a preview: ${(e as Error).message}`);
-    return undefined;
-  }
-}
-
 export const registry = {
   operations: OPERATIONS,
   describe: () => OPERATIONS.map((o) => ({ name: o.name, fr: o.fr, description: o.description, mutates: !!o.mutates, input: o.input })),
@@ -7015,3 +6272,6 @@ export const registry = {
     return result;
   },
 };
+
+// operations in ops/registry/ call each other through runOperation, which goes through here
+setRunner((name, input, ctx) => registry.run(name, input, ctx));

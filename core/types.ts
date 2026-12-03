@@ -38,7 +38,23 @@ export type MotionUse = { use: string; at?: Time; by?: number };
 /** Where a stagger starts: the first or last unit, the centre, the edges (outside in), a seeded random order, a unit's index, or a point [x, y] as fractions of the group's box. */
 export type StaggerFrom = 'first' | 'last' | 'center' | 'edges' | 'random' | number | [number, number];
 /** How a group replaces the group before it. blur: the outgoing group defocuses while the next one comes into focus over it. iris: the next group opens in a circle from the centre. */
-export type TransitionType = 'cut' | 'fade' | 'push' | 'zoom' | 'blur' | 'iris' | 'ink';
+export type TransitionType =
+  | 'cut'
+  | 'fade'
+  | 'push'
+  | 'zoom'
+  | 'blur'
+  | 'iris'
+  | 'ink'
+  | 'slide'
+  | 'cover'
+  | 'uncover'
+  | 'cube'
+  | 'flip'
+  | 'split'
+  | 'clock'
+  | 'wipe'
+  | 'zoom-through';
 export type Transition = { type: TransitionType; dur?: Time };
 /** What each transition does on the frame, as the stage paints it (runtime/runtime.ts): what the agent is told. */
 export const TRANSITIONS: Record<TransitionType, string> = {
@@ -49,6 +65,15 @@ export const TRANSITIONS: Record<TransitionType, string> = {
   blur: 'the last composition defocuses and washes out over the first half; after a beat of empty ground the next arrives from a blur, drifting in from the right',
   iris: 'the next composition opens in a circle from the centre over the last one',
   ink: 'the last shot defocuses and burns out to white; after a white beat the next pulls back from 1.8x, already sharp (the one that flashes white on purpose)',
+  slide: 'PowerPoint Push: both shots travel a full width left together, the next pushing the last out, motion-blurred as they move',
+  cover: 'the next slides in from the right over the last, which holds and dims a little under it, motion-blurred as it moves',
+  uncover: 'the last slides away to the left, on top, uncovering the next already in place under it, motion-blurred as it moves',
+  cube: 'Keynote Cube: the two shots are faces of a box that turns a quarter to the left, pulling back a little mid-turn',
+  flip: 'the shot turns over like a card about its vertical axis, the next on its back, dipping away at the edge-on moment',
+  split: 'PowerPoint Split: the next opens from a vertical line in the middle outward to both sides',
+  clock: "PowerPoint Clock: a hand sweeps round from 12 o'clock and the next shot fills in behind it",
+  wipe: 'the next is wiped on from the left behind a soft edge a tenth of the frame wide',
+  'zoom-through': 'the camera flies through the last shot (it swells and blurs out) into the next, which settles from small out of a blur',
 };
 /** video: a clip from media/ or a linked video by its absolute path (props src, in = clip seconds at start, start = element seconds it begins, rate, fit). To fast-forward a wait, key in linearly (to: in + extra seconds, ease linear, dur): the clip then plays 1 + extra / dur times as fast. */
 /** shape: an SVG path (props d, in a w × h box) stroked with stroke / strokeWidth and filled with fill; draw (0–1) is how much of the stroke shows from drawStart (0–1), as Anime.js createDrawable: key draw from 0 with the draw-in preset to draw a line on. */
