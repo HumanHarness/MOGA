@@ -29,7 +29,7 @@ const flag = (k: string) => {
 const run = (cmd: string, args: string[], cwd = ROOT) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 /** What the engine's CLI keeps as installed packages; everything else is bundled into dist/moga.js. */
-const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/'];
+const KEEP = ['playwright', '@anthropic-ai/claude-agent-sdk', 'esbuild', '@fontsource/', 'three'];
 
 /** The CLI bundled with its packages but KEEP, for Node to load as one file. */
 async function bundleCli(outfile: string) {

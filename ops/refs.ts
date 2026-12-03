@@ -192,7 +192,7 @@ export const describeAll = (ctx: Context, refs: string[]): (RefBrief & { gone?: 
 export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail: unknown } {
   const b = describe(ctx, ref);
   const p = ctx.project;
-  const cap = (s: string) => (s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s);
+  const cap = (s: string, n = max) => (s.length > n ? `${s.slice(0, n)}\n… (${s.length - n} more characters)` : s);
   const detail = ((): unknown => {
     switch (b.kind) {
       case 'rule': {
@@ -263,7 +263,8 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
       }
       case 'skill': {
         const s = ctx.chats.skills().find((x) => x.name === b.id)!;
-        return { source: s.source, body: cap(s.body) };
+        // a skill is instructions to follow: read whole (a guide runs to a few thousand words)
+        return { source: s.source, body: cap(s.body, Math.max(max, 16000)) };
       }
     }
   })();

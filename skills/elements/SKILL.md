@@ -1,0 +1,109 @@
+---
+name: elements
+kind: guide
+description: The project has no composition to copy from yet (a new or empty project). Read first for the shape of a composition and what each element takes, so you build at once instead of searching MOGA's source.
+---
+
+Everything below is what `put_composition` and `patch_composition` take. Do not read MOGA's own source or examples to find it: build from this, and lint (when your turn ends) names any prop that is wrong.
+
+## A composition
+
+```json
+{
+  "version": 2,
+  "meta": { "width": 1920, "height": 1080, "fps": 30, "duration": 12, "theme": "dark", "background": "{md.sys.color.surface}" },
+  "elements": [
+    {
+      "id": "s1",
+      "type": "composition",
+      "start": 0,
+      "end": 4,
+      "background": "{md.sys.color.surface}",
+      "elements": [
+        {
+          "id": "glow",
+          "type": "shape",
+          "props": { "x": 960, "y": 540, "w": 1400, "h": 1400, "radius": 700, "fill": "{md.sys.color.primary-container}", "opacity": 0.35 },
+          "allow": { "overlap": "background glow" }
+        },
+        {
+          "id": "title",
+          "type": "text",
+          "props": {
+            "text": "钱，去哪了？",
+            "x": 960,
+            "y": 500,
+            "w": 1600,
+            "fontSize": 140,
+            "fontWeight": 700,
+            "color": "{md.sys.color.on-surface}",
+            "split": "char",
+            "stagger": 0.04
+          },
+          "motion": [{ "use": "chars-rise", "at": 0.2 }],
+          "idle": true
+        },
+        {
+          "id": "rule",
+          "type": "shape",
+          "props": { "x": 960, "y": 620, "w": 240, "h": 8, "radius": 4, "fill": "{md.sys.color.primary}" },
+          "motion": [{ "use": "draw", "at": 0.6 }]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "type": "composition",
+      "start": 4,
+      "end": 12,
+      "transition": { "type": "push", "dur": 0.5 },
+      "elements": [
+        {
+          "id": "card",
+          "type": "shape",
+          "props": { "x": 960, "y": 560, "w": 900, "h": 560, "radius": 48, "fill": "{md.sys.color.surface-container-high}", "shadow": true },
+          "motion": [{ "use": "rise", "at": 0.3 }],
+          "idle": true
+        },
+        {
+          "id": "amount",
+          "type": "text",
+          "props": { "text": "¥2,520", "x": 960, "y": 520, "fontSize": 120, "fontWeight": 700, "color": "{md.sys.color.primary}", "split": "char" },
+          "motion": [{ "use": "chars-rise", "at": 0.5 }]
+        },
+        {
+          "id": "spin",
+          "type": "shape",
+          "props": { "x": 1500, "y": 300, "w": 120, "h": 120, "radius": 24, "fill": "{md.sys.color.tertiary}" },
+          "anim": [{ "prop": "rotate", "to": 180, "at": 0.4, "dur": 1.2, "ease": "{md.sys.motion.spring.expressive.spatial.default}" }]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **Times** are seconds (`2.5`), frames (`"75f"`) or beats (`"4b"`, with `meta.bpm`). A nested composition's `start`/`end` place it in its parent; times inside it count from its own start.
+- **Position:** `x`, `y` are an element's centre in its composition's pixels; `w`, `h` its box. A section is a nested composition (`type: "composition"` with its own `elements`, `background`, `transition`, `camera`); `transition.type` is `fade`, `push`, `zoom`, `wipe` and more (`taste` lists them).
+- **Colours, sizes, eases** are tokens in braces: `{md.sys.color.primary}`, `on-surface`, `surface-container-high`, `primary-container`, `tertiary`…, `{md.sys.shape.corner.full}`, `{video.type.display-medium}`, `{md.sys.motion.spring.expressive.spatial.default}`. A raw `#hex` works too; a colour is one string, never `{light, dark}`.
+- **Motion:** `motion: [{ "use": "<preset>", "at": s }]` with a preset from `<motion-presets>` (pop, rise, fade, fade-out, sink, grow, draw, squish, tap, chars-rise, chars-in, tracking-in, type-on, breathe…), `by` for a distance. **Keyframes:** `anim: [{ "prop", "to", "at", "dur", "ease" }]` on `x`, `y`, `w`, `h`, `scale`, `rotate`, `opacity`, `blur`, a colour, `clipX/Y/W/H/R` and any number. `idle: true` keeps an element gently alive.
+- **`allow`:** an element that overlaps others on purpose says why (`"allow": { "overlap": "…" }`), or lint reports the overlap.
+
+## Element types and their main props
+
+| type          | props                                                                                                                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`        | `text`, `x`, `y`, `w` (wraps inside), `fontSize`, `fontWeight`, `font` (family), `color`, `align`, `letterSpacing`, `opacity`, `split` (`char`/`word`, for chars-* presets), `stagger`  |
+| `shape`       | a box: `w`, `h`, `fill`, `radius` (half of w = circle), `stroke`, `strokeWidth`, `shadow`, `rotate`; with `d` (an SVG path in a w × h box) a drawn shape; `draw` animates its stroke on |
+| `rect`        | `w`, `h`, `fill`, `radius`, `rotate`                                                                                                                                                    |
+| `image`       | `src` (`/media/<file>`), `w`, `h`, `radius`, `fit`                                                                                                                                      |
+| `video`       | `src`, `in` (seconds into the file), `start`, `rate`, `w`, `h`, `fit`                                                                                                                   |
+| `audio`       | `src`, `in`, `volume`, `fadeIn`, `fadeOut` (or `add_sound`)                                                                                                                             |
+| `code`        | `html`, `w`, `h`, `seed` (`add_code`: three.js, canvas, shaders; the three-d and generative guides)                                                                                     |
+| `component`   | `tag`, `attrs` (`search` kind component lists the project's)                                                                                                                            |
+| `composition` | its own `elements`, or `props.composition` naming another composition to nest                                                                                                           |
+
+## Build fast
+
+1. `new_composition` (format, fps, duration) once, then one `put_composition` with the whole film, or one per section plus the film that nests them.
+2. Lint runs when your turn ends and names what to fix (a prop, an overlap, text off the safe area). `look` at two or three moments to see it.
