@@ -93,7 +93,7 @@ An audio element's volume keyframed over its time (a duck under a voice, a swell
 _Avoid_: envelope, automation
 
 **Param**:
-A number a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases.
+A value a code element's page draws by (`param:<name>`), keyframed like any prop and read by the page at each time, so the page's moves keep MOGA's eases. The element declares each in `params` (its type, range, unit, the name a person reads, and a default); the Studio's knobs for it are made from that.
 _Avoid_: uniform, variable
 
 **Token**:

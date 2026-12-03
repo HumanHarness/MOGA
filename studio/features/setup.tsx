@@ -1,7 +1,9 @@
 // The choices a person makes once and may change in Settings: the language the Studio speaks, light, dark or the
 // system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen asks them first; Settings shows the same controls.
-import { Text, View } from 'nsh';
-import { Button as Press } from 'nsh/base';
+import { signal, Storage, Text, View } from 'nsh';
+import { Button as Press, Dialog } from 'nsh/base';
+import { Button } from '../ui/button';
+import { dialogBox } from '../ui/dialog';
 import { Segmented } from '../ui/tabs';
 import { Picker } from '../ui/select';
 import { appearance, mode, saveSettings, scheme, setMode, uiLang, UI_LANGUAGES, type Appearance } from '../store';
@@ -89,8 +91,8 @@ export function SeedPick() {
   );
 }
 
-/** A preset drawn small: its panels as blocks in their places (chat on the left, the preview, the timeline under it,
- * the library on the right; for chat only, the history with its small before/after where the preview would be). */
+/** A preset drawn small: its panels as blocks in their places (chat on the left, the preview, the timeline under it;
+ * for chat only, the history with its small before/after where the preview would be). */
 function Sketch(props: { id: Preset }) {
   const side = 'w-5 rounded-(--radius-xs) bg-muted-foreground/25';
   return (
@@ -107,7 +109,6 @@ function Sketch(props: { id: Preset }) {
           {props.id === 'simple' ? null : <View class="h-3 rounded-(--radius-xs) bg-muted-foreground/25" />}
         </View>
       )}
-      {props.id === 'pro' ? <View class="w-4 rounded-(--radius-xs) bg-tertiary/45" /> : null}
     </View>
   );
 }
@@ -135,5 +136,47 @@ export function PresetPick() {
         </Press>
       ))}
     </View>
+  );
+}
+
+/** The layout is asked the first time a project opens, not on the start screen: by then the person knows what they
+ * came to make. `moga.setup` is `look` from the start screen's confirm until the layout is picked, then `done` (an
+ * older Studio wrote `done` at once, and is not asked). */
+const layoutOpen = signal(false);
+let answered: (() => void) | null = null;
+/** Asks for the layout when it was never picked; resolves once it is (or right away). */
+export async function askLayout() {
+  if ((await Storage.getItem('moga.setup').catch(() => 'done')) !== 'look') return;
+  layoutOpen.set(true);
+  await new Promise<void>((r) => (answered = r));
+}
+function doneLayout() {
+  layoutOpen.set(false);
+  void Storage.setItem('moga.setup', 'done');
+  answered?.();
+  answered = null;
+}
+
+export function LayoutDialog() {
+  return (
+    <Dialog
+      open={layoutOpen()}
+      // closed without a pick: the layout it opened with stays, and is not asked again
+      onOpenChange={({ open }) => !open && doneLayout()}
+      accessibilityLabel={tr('preset.ask_title')}
+      style={dialogBox(720)}
+      class="m-auto gap-(--space-4) rounded-(--radius-xl) bg-surface-container-high p-(--space-6) shadow-lg"
+      backdropClass="absolute inset-0 bg-scrim/40"
+      testID="layout-dialog"
+    >
+      <View class="gap-(--space-1)">
+        <Text class="text-(length:--type-title-large) leading-(--type-title-large-line) text-foreground">{tr('preset.ask_title')}</Text>
+        <Text class="text-(length:--type-body-medium) leading-(--type-body-medium-line) text-muted-foreground">{tr('preset.ask_body')}</Text>
+      </View>
+      <PresetPick />
+      <View class="flex-row justify-end">
+        <Button label={tr('preset.ask_go')} icon="check" onPress={() => (applyPreset(preset()), doneLayout())} testID="layout-go" />
+      </View>
+    </Dialog>
   );
 }

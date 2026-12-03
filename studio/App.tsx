@@ -56,6 +56,7 @@ import { FormatDialog } from './features/format';
 import { ExportDialog, ExportsPane, EXPORTS } from './features/export';
 import { ChangelogDialog, showWhatsNew } from './features/changelog';
 import { AnalyticsDialog, askAnalytics } from './features/consent';
+import { LayoutDialog } from './features/setup';
 import { AccountDialogs } from './features/account';
 import { BetaLock, untilUnlocked } from './features/beta';
 import { followProject } from './features/live';
@@ -410,6 +411,7 @@ function App() {
       <If when={first()}>
         <ChangelogDialog />
         <AnalyticsDialog />
+        <LayoutDialog />
         <AccountDialogs />
       </If>
       <GuideLayer />

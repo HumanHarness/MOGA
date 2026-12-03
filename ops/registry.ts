@@ -475,6 +475,27 @@ function dropMarks(ctx: Context, on: (e: Example) => boolean, what: 'keep' | 'de
 // ---- a mark on a stretch keeps the stretch as a clip: rendered after the mark is saved, so marking stays instant
 const clipping = new Set<Promise<void>>();
 /** Resolves when every clip being kept has been written (tests, and a CLI run that should not exit early). */
+/** A code element's values declared for a person to tune: by the name its page reads (MOGA_CODE.params.<name>). */
+const CODE_PARAMS = {
+  type: 'object',
+  description:
+    'The values the page reads, declared by name: what a person tunes them with in the Studio. Each: type (number, color, boolean, text or choice), label (the name a person sees, in their language, e.g. "镜头角度"), and for a number min, max, step and unit (°, px, s, %), for a choice its options; default is the value it starts at (set as the "param:<name>" prop). E.g. { "angle": { "type": "number", "label": "镜头角度", "min": 0, "max": 360, "unit": "°", "default": 30 } }',
+  additionalProperties: {
+    type: 'object',
+    properties: {
+      type: { enum: ['number', 'color', 'boolean', 'text', 'choice'] },
+      label: { type: 'string' },
+      min: { type: 'number' },
+      max: { type: 'number' },
+      step: { type: 'number', exclusiveMinimum: 0 },
+      unit: { type: 'string' },
+      options: { type: 'array', items: { type: 'string' } },
+      default: {},
+    },
+    required: ['type'],
+  },
+} as const;
+
 export const clipsSettled = () => Promise.allSettled(clipping).then(() => undefined);
 
 /** The seconds a mark covers on its own clock, or undefined for a single frame. */
@@ -1840,7 +1861,7 @@ export const OPERATIONS: Operation[] = [
     name: 'add_code',
     fr: 'FR1',
     description:
-      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed; start; motion; keyframes) like any element.',
+      'Add a code element: a page you write (HTML, CSS, JavaScript) drawn into a box, for what keyframes cannot say: three.js and WebGL 3D, shaders, canvas, particles and physics, GSAP, Lottie, CSS animations. It runs in a sandboxed frame (no network to the project, no operations) and gets `window.MOGA_CODE` = { fps, width, height, seed, theme, colors: { "md.sys.color.primary": "#…", … }, t }. How it is driven (`drive`, default auto, picked from what the page offers): seek — set `window.seek = (t) => { … }` and draw time t (seconds from the element\'s start); any frame in any order, the fastest and the one to prefer, e.g. three.js: pose the scene for t and call renderer.render. adapter — no seek and no clock of its own: GSAP timelines, Lottie and CSS / Web Animations are seeked to t for you. clock — anything else (requestAnimationFrame loops, timers, Date, performance.now, stateful simulations): its clocks are virtual and step exactly one frame at a time, so frames are the same every run, but reaching a time means stepping there from the start (scrubbing back reloads the page). Math.random is seeded by `seed` in every mode. three.js is there already: `import * as THREE from "three"` and its addons from "three/addons/…" in a module script (the skill:three-d guide). Load other libraries from the project (import_file, then "/media/<file>" in an import or a script src) rather than the network. Values the page moves by (a camera angle, a progress, a speed) can be MOGA keyframes instead of numbers in the code, so each segment has its own curve like any keyframe (a bezier [x1, y1, x2, y2], a spring, a named curve): declare each in params (its type, range, unit and the name a person sees: what the Studio\'s knobs for it are made from; a person tunes these, so declare every value the page reads), set props "param:<name>" and keyframe "param:<name>" with edit_elements, and the page reads them at t as `MOGA_CODE.params.<name>` and as seek\'s second argument, `window.seek = (t, params) => { … }`. To shape a move inside the code instead, `MOGA_CODE.bezier(u, [x1, y1, x2, y2])` is the same speed curve a keyframe takes (u from 0 to 1). The element is type "code" with props.html; change it later with edit_elements (props html, drive, seed, params; start; motion; keyframes) like any element.',
     mutates: true,
     input: {
       type: 'object',
@@ -1859,6 +1880,7 @@ export const OPERATIONS: Operation[] = [
         drive: { enum: ['auto', 'seek', 'adapter', 'clock'], default: 'auto' },
         seed: { type: 'integer', minimum: 1, description: 'Seed for Math.random (default 1)' },
         radius: { type: 'number', minimum: 0, description: 'Corner radius of the box in px' },
+        params: CODE_PARAMS,
       },
     },
     positional: ['composition'],
@@ -1868,7 +1890,10 @@ export const OPERATIONS: Operation[] = [
       const meta = ctx.project.compiled({ composition: i.composition }).meta;
       const id = i.id ?? 'code';
       const props: Record<string, unknown> = { html, x: i.x ?? meta.width / 2, y: i.y ?? meta.height / 2, w: i.w ?? meta.width, h: i.h ?? meta.height };
-      for (const k of ['start', 'seed', 'radius']) if (i[k] !== undefined) props[k] = i[k];
+      for (const k of ['start', 'seed', 'radius', 'params']) if (i[k] !== undefined) props[k] = i[k];
+      // each value declared starts at its default, as a param:<name> prop a keyframe can move
+      for (const [name, d] of Object.entries((i.params ?? {}) as Record<string, { default?: unknown }>))
+        if (d.default !== undefined) props[`param:${name}`] = d.default;
       if (i.drive && i.drive !== 'auto') props.drive = i.drive;
       mutateComposition(ctx, i.composition, (d) => {
         if (MG.findElement(d, id)) throw new Error(`${i.composition} has an element "${id}" already: pass another id`);

@@ -23,7 +23,7 @@ import { goTo, openPackFile } from './projects';
 import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
-import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
+import { AppearancePick, askLayout, LanguagePick, SeedPick } from './setup';
 import { t as tr } from 'nsh/i18n';
 import { here, scoped, type Win } from '../scope';
 import { openProject } from '../windows';
@@ -38,6 +38,7 @@ async function enter(id: string): Promise<Win> {
   leave();
   if (stay) return openProject(id);
   if (info()?.id !== id) await goTo(id);
+  await w.run(askLayout);
   return w;
 }
 
@@ -58,7 +59,8 @@ void Storage.getItem('moga.setup')
   .then((v) => setUp.set(v === 'done'));
 const confirmSetup = () => {
   setUp.set(true);
-  void Storage.setItem('moga.setup', 'done');
+  // the layout is asked when a project first opens
+  void Storage.setItem('moga.setup', 'look');
 };
 
 const ago = (iso: string) => {
@@ -362,7 +364,10 @@ function Page() {
   const sample = async () => {
     leave();
     const w = here();
-    if (isSample(info()?.name) || (await openSample())) w.run(() => startGuide());
+    if (isSample(info()?.name) || (await openSample())) {
+      await w.run(askLayout);
+      w.run(() => startGuide());
+    }
   };
   const shown = () => (everything() ? all() : all().slice(0, 4));
   return (
@@ -401,12 +406,6 @@ function Page() {
               <View class="gap-(--space-2)">
                 <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">{tr('settings.seed')}</Text>
                 <SeedPick />
-              </View>
-              <View class="gap-(--space-2)">
-                <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground">
-                  {tr('settings.section.panels')}
-                </Text>
-                <PresetPick />
               </View>
               <View class="flex-row justify-end">
                 <Button label={tr('launcher.look_done')} icon="check" onPress={confirmSetup} testID="launch-look-done" />

@@ -1,4 +1,5 @@
-// The start screen, on every launch: the first time, how the window looks and which panels it starts with; then the
+// The start screen, on every launch: the first time, the language and how the window looks (the panels it starts with
+// are asked when a project first opens); then the
 // sample project (the onboarding's way in), a new project, a new project the AI makes, a project folder, and the
 // projects opened lately.
 import { expect, open, test } from 'nsh/test';
@@ -21,12 +22,11 @@ for (const colorScheme of ['light', 'dark'] as const)
       storage: { 'moga.ask-analytics': 'off', 'moga.settings': ZH, 'moga.onboarded': '1', ...SEEN },
     });
     await app.waitFor('id:launcher', { timeout: 20000 });
-    // the first time, only the look and the panels: the ways in wait until they are confirmed
+    // the first time, only the language and the look: the ways in wait until they are confirmed
     await app.waitFor('id:launch-look', { timeout: 10000 });
     for (const id of ['sample', 'new', 'ai']) expect(app.shows(`id:launch-${id}`)).toBe(false);
     await app.wait(2500); // the launch's zoom
     await app.screenshot(out(`launcher-look-${colorScheme}`));
-    await app.press('id:preset-simple');
     await app.press('id:launch-look-done');
     await app.waitUntil(() => !app.shows('id:launch-look'), { timeout: 3000 });
     // then the ways in, and no API key until the AI is the way in
@@ -37,7 +37,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:launch-ai');
     await app.waitFor('id:launch-ask');
     await app.screenshot(out(`launcher-ai-${colorScheme}`));
-    // a new project: its name, then the Studio on it, in the simple layout picked above (no timeline)
+    // a new project: its name, then the Studio on it, in the simple layout picked as it opens (no timeline)
     await app.press('id:launch-new');
     await app.waitFor('id:launch-field');
     expect(app.shows('id:launch-ask')).toBe(false);
@@ -46,6 +46,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.screenshot(out(`launcher-new-${colorScheme}`));
     await app.press('id:launch-go');
     await app.waitUntil(() => !app.shows('id:launcher'), { timeout: 10000 });
+    // the first project opened asks which way to work: chat only, chat and preview, or with the timeline
+    await app.waitFor('id:layout-dialog', { timeout: 10000 });
+    await app.wait(600);
+    await app.screenshot(out(`launcher-layout-${colorScheme}`));
+    await app.press('id:preset-simple');
+    await app.press('id:layout-go');
+    await app.waitUntil(() => !app.shows('id:layout-dialog'), { timeout: 3000 });
     await app.wait(500);
     expect(app.shows('id:timeline')).toBe(false);
     await app.screenshot(out(`launcher-simple-studio-${colorScheme}`));
