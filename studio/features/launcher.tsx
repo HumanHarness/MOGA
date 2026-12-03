@@ -6,15 +6,15 @@
 // the Studio opens on the agent at work; files dropped, pasted or picked there come into the new project's library and
 // go along with the first message, so a film can start from what the person already has), and on the desktop a
 // project folder. A card's form opens under the cards, so
-// the API key is asked for only when the AI is the way in. Then the projects opened lately. The web build opens on the
-// same page.
+// the API key is asked for only when the AI is the way in. Opened from `moga serve` (the npm package), what MOGA still
+// needs on this computer (./doctor). Then the projects opened lately. The web build opens on the same page.
 import { effect, Notifications, Scroll, signal, Storage, Text, untracked, View, type JSX } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { Button } from '../ui/button';
 import { TextField } from '../ui/field';
 import { Icon, type IconName } from '../ui/icon';
 import { LogoMark } from '../ui/logo';
-import { op, WEB, type ChatSummary, type EngineId, type ProjectEntry } from '../api';
+import { op, SERVED, WEB, type ChatSummary, type EngineId, type ProjectEntry } from '../api';
 import {
   chat,
   chats,
@@ -40,6 +40,7 @@ import { reachable } from './beta';
 import { isSample, openSample, startGuide } from './guide';
 import { chooseFiles, importFiles, importPaths, refOfImport, type Imported } from './assets';
 import { AppearancePick, LanguagePick, PresetPick, SeedPick } from './setup';
+import { DoctorNotice } from './doctor';
 import { t as tr } from 'nsh/i18n';
 import { here, onScope, scopeEffect, scoped, scopedComputed, type Win } from '../scope';
 import { openProject } from '../windows';
@@ -566,6 +567,11 @@ function Page() {
               </View>
             </If>
           </View>
+
+          {/* from the npm package nothing came installed: what is still missing, and how to get it */}
+          <If when={SERVED}>
+            <DoctorNotice />
+          </If>
 
           <If when={all().length > 0}>
             <Section title={tr('launcher.recent')}>

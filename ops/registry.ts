@@ -14,6 +14,7 @@ import { PACKAGE_OPERATIONS } from './registry/packages.ts';
 import { HOME_OPERATIONS } from './registry/home.ts';
 import { ENGINE_OPERATIONS } from './registry/engines.ts';
 import { CHAT_OPERATIONS } from './registry/chats.ts';
+import { SETUP_OPERATIONS } from './registry/setup.ts';
 import { MOTION_LIST, S, UNIT, type Unit, background, langSuffix, needTarget, oneOrMany, range, rel, stretch, target, toFrame } from './registry/inputs.ts';
 import { MG, applyPatch, Project, type PatchOp, type Target } from './project.ts';
 import { motionPresets } from './motion-presets.ts';
@@ -4199,6 +4200,7 @@ export const OPERATIONS: Operation[] = [
   ...ENGINE_OPERATIONS,
   ...HOME_OPERATIONS,
   ...CHAT_OPERATIONS,
+  ...SETUP_OPERATIONS,
   // ------------------------------------------------------------------ languages
   {
     name: 'list_strings',
@@ -5478,6 +5480,7 @@ export const ANY_PROJECT = new Set([
   'beta_related_tags',
   'beta_invites',
   'beta_sign_out',
+  'doctor',
 ]);
 
 /** An issue as a caller reads it: the rules say layer, the tools say element. */
