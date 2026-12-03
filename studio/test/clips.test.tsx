@@ -19,7 +19,6 @@ for (const colorScheme of ['light', 'dark'] as const)
     });
     await app.waitFor('id:stage', { timeout: 15000 });
     await app.press('id:rail-history');
-    await app.press('id:history-filter-feedback');
     await app.waitFor('label:播放当时的片段', { timeout: 10000 });
     await app.press('label:播放当时的片段 >> nth=0');
     await app.waitFor('label:停止播放片段', { timeout: 5000 });

@@ -48,7 +48,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.screenshot(out(`feedback-link-accepted-${colorScheme}`));
     // the comments: a resolved one says which change fixed it, the logo's says its change is kept but not marked resolved
     await app.waitFor('id:history', { timeout: 10000 });
-    await app.press('id:history-filter-feedback');
     await app.wait(1500);
     await app.screenshot(out(`feedback-link-comments-${colorScheme}`));
     // the pointer over a bad mark: its toolbar (make a rule, quote, resolve) floats over the row's top right
@@ -56,8 +55,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await app.wait(600);
     await app.screenshot(out(`feedback-link-comments-hover-${colorScheme}`));
     // the history: one agent run is one list card; the pointer over a step offers taking back that step alone
-    await app.press('id:history-filter-changes');
-    await app.hover('id:history >> text:结尾 logo 放大到 260，看得清 >> nth=1');
+    await app.hover('id:history >> text:按下只缩放 0.96，圆角不变');
     await app.wait(600);
     await app.screenshot(out(`feedback-link-history-${colorScheme}`));
   }, 90000);

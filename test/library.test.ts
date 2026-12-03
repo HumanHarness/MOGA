@@ -116,7 +116,7 @@ test('a bad element that comes back unchanged fails lint; changing it clears the
   });
   const repeat = async () => (await run('lint', { composition: 'teaser', render: false })).issues.filter((x: any) => x.rule === 'example/repeat');
   assert.deepEqual(
-    (await repeat()).map((x: any) => [x.layer, x.example, x.severity]),
+    (await repeat()).map((x: any) => [x.element, x.example, x.severity]),
     [['cta', e.id, 'error']],
   );
   // the same element in another composition is caught too
