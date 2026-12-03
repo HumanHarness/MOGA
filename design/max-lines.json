@@ -5,7 +5,6 @@
     "ops/registry.ts": 5811,
     "studio/features/chat.tsx": 1624,
     "studio/features/assets.tsx": 1612,
-    "studio/features/timeline.tsx": 1533,
     "studio/features/preview.tsx": 1482,
     "runtime/runtime.ts": 1191,
     "test/ops.test.ts": 1137,
