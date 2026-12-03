@@ -900,7 +900,7 @@ export const OPERATIONS: Operation[] = [
     positional: ['ref', 'value'],
     run: (ctx, i) => {
       const known = MG.flattenTokens(ctx.project.tokens())[tokens.pathOf(i.ref).join('.')];
-      const ref = tokens.putToken(ctx.project, i, known);
+      const ref = tokens.putToken(ctx.project, i as Parameters<typeof tokens.putToken>[1], known);
       return { token: ref, uses: tokens.usesOf(ctx.project, ref).reduce((s, u) => s + u.count, 0) };
     },
   },
