@@ -6,6 +6,7 @@
 import { batch, computed, effect, openUrl, signal, Text, untracked, View } from 'nsh';
 import { Button as Press } from 'nsh/base';
 import { TextField } from '../ui/field';
+import { KeyField } from '../ui/key-field';
 import { Button } from '../ui/button';
 import { BrandIcon, brandOf, providerBrand, type Brand } from '../ui/brand';
 import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
@@ -160,7 +161,7 @@ export function ProviderSettings() {
         <TextField value={url()} onChange={url.set} label={tr('providers.url')} placeholder={tr('providers.url_hint')} testID="settings-url" />
       </If>
       <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
-        <TextField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
+        <KeyField value={key()} onChange={key.set} onSubmit={() => void save()} label="API key" placeholder={keyHint()} testID="settings-key" />
       </If>
       <View class="flex-row flex-wrap items-center gap-(--space-2)">
         <Button
@@ -432,14 +433,7 @@ export function KeySetup() {
           </If>
         </View>
         <If when={!row()?.local} else={<Text class="text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{keyHint()}</Text>}>
-          <TextField
-            value={key()}
-            onChange={key.set}
-            onSubmit={() => !empty() && void save()}
-            label="API key"
-            placeholder={keyHint()}
-            testID="chat-setup-key"
-          />
+          <KeyField value={key()} onChange={key.set} onSubmit={() => !empty() && void save()} label="API key" placeholder={keyHint()} testID="chat-setup-key" />
         </If>
       </View>
       <View class="gap-(--space-2)">

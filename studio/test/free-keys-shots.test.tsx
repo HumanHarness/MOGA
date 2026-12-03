@@ -24,6 +24,13 @@ for (const colorScheme of ['light', 'dark'] as const)
     expect(app.texts().some((t) => t.startsWith('glm-4.7-flash'))).toBe(true);
     expect(app.shows('id:chat-setup-free-note')).toBe(true);
     await app.screenshot(out(`free-setup-zhipu-${colorScheme}`));
+    // a pasted key shows only its first and last four characters; pressing it shows it whole to fix
+    await app.paste('id:chat-setup-key', { text: 'a1b2c3d4e5f6.Zz9Yy8Xx7Ww6Vv5' });
+    await app.waitFor('id:chat-setup-key-hidden', { timeout: 3000 });
+    expect(app.texts()).toContain('a1b2••••••6Vv5');
+    await app.screenshot(out(`free-setup-key-hidden-${colorScheme}`));
+    await app.press('id:chat-setup-key-hidden');
+    await app.waitFor('id:chat-setup-key', { timeout: 3000 });
     await app.press('id:chat-setup-free-gemini');
     await app.wait(300);
     expect(app.texts().some((t) => t.startsWith('gemini-3.8-flash'))).toBe(true);
