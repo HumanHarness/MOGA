@@ -26,6 +26,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.press('id:format-save');
     await app.waitFor('id:format-dialog', { timeout: 5000, state: 'gone' });
     await app.press('id:clock-unit');
+    await app.clear('id:clock');
     await app.type('id:clock', '120');
     await app.submit('id:clock');
     await app.waitUntil(() => app.value('id:clock') === '120', { timeout: 3000 });

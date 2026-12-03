@@ -1,18 +1,18 @@
-// The composer's model: a concrete model to answer with, never just a product. As Tobs' model menu does, Claude Code's
-// and Codex's models are listed as their logins list them, each group saying whether a subscription (its plan) or an
-// API key pays for it, and then every model of each service there is a key for, always on that key. One field to
-// type into filters them all; Up and Down move, Return takes one. The button says the model's short name beside its
-// maker's mark (only the mark where the composer is narrow), the model in full and who serves it in its tooltip.
-import { computed, signal, Text, View } from 'nsh';
-import { Command, Popover, type CommandItem } from 'nsh/base';
+// The composer's model: a concrete model to answer with, never just a product, picked in the same picker as Settings'
+// model service (model-picker.tsx): the makers down the left, their models on the right. Claude Code's and Codex's
+// models are listed as their logins list them, each saying whether a subscription (its plan) or an API key pays for
+// it, and every model of each service there is a key for, always on that key. The button says the model's short name
+// beside its maker's mark (only the mark where the composer is narrow), the model in full and who serves it in its
+// tooltip.
+import { computed, Text, View } from 'nsh';
 import { t as tr } from 'nsh/i18n';
 import type { Engine, ModelGroup, Pick } from '../api';
 import { BrandIcon, brandOf, engineBrand, shortModelName, type Brand } from '../ui/brand';
 import { Hint } from '../ui/button';
-import { Icon } from '../ui/icon';
 import { spot } from '../ui/spot';
 import { agentModels, engineLabel, engines, loadAgentModels, nextEngine, nextPick, sendingPick, sendingTo } from '../store';
 import { scopedComputed } from '../scope';
+import { bareModel, bareName, ModelPicker, OTHER, type PickerRow } from './model-picker';
 
 const SEP = '\u0001';
 /** A row's id: the engine, the service (api), the model. */
@@ -70,55 +70,62 @@ export const answering = scopedComputed(() => {
 });
 
 export function ModelMenu(props: { compact?: boolean; label: string; testID?: string }) {
-  const open = signal(false);
-  const query = signal('');
   const take = (id: string) => {
     const { engine, pick } = fromRow(id);
     nextEngine.set(engine);
     nextPick.set(pick);
-    open.set(false);
   };
   // the guide and tests pick a row without opening the menu, as a press on it would
   const at = spot(props.testID, undefined, { choose: (v) => take(v) });
-  const rows = computed(() => {
-    const groups = agentModels() ?? [];
-    const chosen = answering()?.row;
-    return groups.flatMap((g): CommandItem[] => {
+  const rows = computed(() =>
+    (agentModels() ?? []).flatMap((g): PickerRow[] => {
       const heading = groupHeading(g);
+      const serviceBrand = g.engine === 'api' ? brandOf({ provider: g.provider }) : engineBrand({ id: g.engine, label: g.label });
+      // a login that is not ready, or a service that lists nothing: under its own mark, saying why
       if (!g.ok || !g.models.length)
-        return [{ id: rowId(g.engine, g.provider), label: g.ok ? tr('chat.models_none') : g.detail, group: heading, disabled: true }];
+        return [
+          {
+            id: rowId(g.engine, g.provider),
+            label: g.ok ? tr('chat.models_none') : g.detail,
+            family: serviceBrand ?? OTHER,
+            brand: serviceBrand,
+            service: heading,
+            serviceBrand,
+            disabled: true,
+          },
+        ];
       return g.models.map((m) => {
-        const id = rowId(g.engine, g.engine === 'api' ? g.provider : '', m.id);
+        const brand = modelBrand(g, m.id, m.name);
         return {
-          id,
-          label: m.name ?? m.id,
-          // a pasted id, the service's name and how it is paid for find it too
-          keywords: [m.id, g.label, heading],
-          group: heading,
-          checked: id === chosen,
+          id: rowId(g.engine, g.engine === 'api' ? g.provider : '', m.id),
+          label: g.engine === 'api' ? (m.name ? bareName(m.name) : bareModel(m.id)) : (m.name ?? m.id),
+          family: brand ?? OTHER,
+          brand,
+          service: heading,
+          serviceBrand,
+          // a pasted id and the service's own name for it find it too
+          keywords: [m.id, m.name ?? '', g.label],
         };
       });
-    });
-  });
-  const info = (id: string) => {
-    const { engine, pick } = fromRow(id);
-    const g = (agentModels() ?? []).find((x) => x.engine === engine && (engine !== 'api' || x.provider === pick.provider));
-    const m = g?.models.find((x) => x.id === pick.model);
-    return { g, m };
-  };
+    }),
+  );
   return (
-    <Popover
+    <ModelPicker
       class="min-w-0 shrink"
-      open={open()}
-      onOpenChange={({ open: o }) => {
-        open.set(o);
+      rows={rows()}
+      chosen={answering()?.row ?? null}
+      onPick={take}
+      onOpenChange={(o) => {
         if (o) void loadAgentModels();
-        else query.set('');
       }}
       placement="top"
       align="end"
-      offset={6}
-      popupClass="w-96 rounded-(--radius) bg-surface-container-highest p-(--space-2) shadow-lg"
+      loading={agentModels() === null}
+      label={props.label}
+      placeholder={tr('chat.setup.search')}
+      empty={agentModels() === null ? tr('chat.models_loading') : tr('chat.models_none')}
+      testPrefix={props.testID ?? 'model'}
+      menuTestID={props.testID ? `${props.testID}-menu` : undefined}
       trigger={
         <View
           ref={at}
@@ -136,65 +143,6 @@ export function ModelMenu(props: { compact?: boolean; label: string; testID?: st
           )}
         </View>
       }
-    >
-      <Command
-        items={rows()}
-        query={query()}
-        onQueryChange={({ query: q }) => query.set(q)}
-        onSelect={({ id }) => take(id)}
-        onCancel={() => open.set(false)}
-        autoFocus
-        loading={agentModels() === null}
-        placeholder={tr('chat.models_search')}
-        accessibilityLabel={props.label}
-        searchAccessibilityLabel={tr('chat.models_search')}
-        testID={props.testID ? `${props.testID}-menu` : undefined}
-        searchBarClass="h-10 flex-row items-center gap-(--space-2) rounded-(--radius-sm) bg-muted px-(--space-3) mb-(--space-2)"
-        searchPrefix={<Icon name="search" size={16} tone="muted-foreground" />}
-        searchClass="flex-1 h-10 text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground placeholder:text-muted-foreground"
-        listClass="max-h-96"
-        groupClass="px-(--space-3) pt-(--space-3) pb-(--space-1)"
-        separator={false}
-        itemClass="group rounded-(--radius-sm) px-(--space-3) py-(--space-2) focus:bg-secondary-container disabled:opacity-60"
-        renderGroup={(h) => {
-          const g = (agentModels() ?? []).find((x) => groupHeading(x) === h.heading);
-          return (
-            <View class="flex-row items-center gap-(--space-2)">
-              {g ? (
-                <BrandIcon brand={g.engine === 'api' ? brandOf({ provider: g.provider }) : engineBrand({ id: g.engine, label: g.label })} size={16} />
-              ) : null}
-              <Text class="truncate text-(length:--type-label-medium) leading-(--type-label-medium-line) font-medium text-muted-foreground">{h.heading}</Text>
-            </View>
-          );
-        }}
-        renderItem={(e) => {
-          const { g, m } = info(e.id);
-          const id = fromRow(e.id).pick.model;
-          return (
-            <View class="flex-row items-center gap-(--space-3)">
-              {g && id ? (
-                <BrandIcon brand={modelBrand(g, id, m?.name)} size={18} />
-              ) : (
-                <Icon name="circle-exclamation-point" size={18} tone="muted-foreground" />
-              )}
-              <View class="min-w-0 flex-1">
-                <Text class="truncate text-(length:--type-body-medium) leading-(--type-body-medium-line) text-foreground group-checked:font-semibold group-checked:text-primary">
-                  {e.label}
-                </Text>
-                {m && m.name && m.name !== m.id ? (
-                  <Text class="truncate text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">{m.id}</Text>
-                ) : null}
-              </View>
-              {e.checked ? <Icon name="check" size={18} tone="primary" /> : null}
-            </View>
-          );
-        }}
-        empty={
-          <Text class="px-(--space-3) py-(--space-2) text-(length:--type-body-small) leading-(--type-body-small-line) text-muted-foreground">
-            {agentModels() === null ? tr('chat.models_loading') : tr('chat.models_none')}
-          </Text>
-        }
-      />
-    </Popover>
+    />
   );
 }

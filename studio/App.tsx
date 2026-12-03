@@ -7,7 +7,8 @@
 // Each project open is a window of its own (windows.ts), all drawn here from one engine: each window's components work
 // in its scope (scope.ts), so its project, tabs, conversation and layout are its own.
 import { cleanup, colorScheme, computed, createMotion, effect, Image, mount, signal, Storage, Text, token, untracked, View, type ViewRef } from 'nsh';
-import { Button as Press, ResizablePanel, ResizablePanelGroup } from 'nsh/base';
+import { Button as Press, ResizablePanel, ResizablePanelGroup, type ResizeHandleContext } from 'nsh/base';
+import { ClosingHint, handleState } from './ui/collapse';
 import { Window } from 'nsh/desktop';
 import { InPanel } from './ui/spot';
 import { bind, focusScope, here, onScope, perScope, scoped, scopes, ScopeContext, settle, type Win } from './scope';
@@ -36,6 +37,7 @@ import {
   dockBack,
   dragAt,
   draggingPanel,
+  draggingTab,
   dropAt,
   floating,
   frontOf,
@@ -258,12 +260,17 @@ function Part(props: { n: Node }) {
       handleClass={n.axis === 'row' ? H_HANDLE : V_HANDLE}
       handleAccessibilityLabel={n.axis === 'row' ? tr('layout.resize_width') : tr('layout.resize_height')}
       onResize={(e) => setSizes(n.id, e.sizes)}
+      // held past where a part can shrink, the part is drawn going away; let go then, it closes (ui/collapse.tsx)
+      renderHandle={bind((h: ResizeHandleContext) => {
+        handleState(n.id, n.axis, MIN_SIZE(n.axis), h);
+        return <View />;
+      })}
     >
       {n.kids.map((k, i) => (
         <ResizablePanel
           ref={bind((r: ViewRef) => refs().parts.set(`${n.id}:${i}`, r))}
           size={saved()?.[i] ?? want(k, n.axis, n.kids)}
-          minSize={n.axis === 'row' ? 280 : 160}
+          minSize={MIN_SIZE(n.axis)}
           class="flex"
         >
           <Part n={k} />
@@ -273,7 +280,7 @@ function Part(props: { n: Node }) {
   );
 }
 
-const dropId = (t: Target) => ('edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
+const dropId = (t?: Target) => (!t ? 'drop-tab' : 'edge' in t ? `drop-window-${t.edge}` : 'split' in t ? 'drop-gap' : `drop-${t.where}`);
 /** Where a dragged panel would land: the room it would take there, filled in, saying what happens; in a header, a
  * bar between the tabs where it goes in. */
 function DropHint() {
@@ -316,7 +323,7 @@ function DropHint() {
 
 /** The dragged panel's icon and title, under the pointer. */
 function DragChip() {
-  const p = () => panels().find((x) => x.id === draggingPanel());
+  const p = () => panels().find((x) => x.id === draggingPanel()) ?? draggingTab();
   return (
     <If when={dragAt() && p()}>
       <View
@@ -331,6 +338,8 @@ function DragChip() {
   );
 }
 
+/** The smallest a part of a split gets along its axis; dragged past it, it closes. */
+const MIN_SIZE = (axis: 'row' | 'col') => (axis === 'row' ? 280 : 160);
 const H_HANDLE = 'w-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 const V_HANDLE = 'h-0.5 rounded-(--radius-full) group-hover:bg-primary/40 group-active:bg-primary';
 
@@ -407,7 +416,10 @@ function App() {
           <SettingsScreen />
         </If>
       </View>
-      <If when={draggingPanel()}>
+      <View class="absolute inset-0" style={{ pointerEvents: 'none' }}>
+        <ClosingHint />
+      </View>
+      <If when={draggingPanel() || draggingTab()}>
         <View class="absolute inset-0 bg-surface-container-highest/40" style={{ pointerEvents: 'none' }}>
           <DropHint />
           <DragChip />

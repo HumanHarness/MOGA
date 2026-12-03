@@ -40,6 +40,9 @@ export type Row = {
   /** A composition's or a video's length (s); placeholder: its picture's blurred stand-in (a ThumbHash). */
   duration?: number;
   placeholder?: string;
+  /** When its file was made and last changed (ms), for what is kept in a file. */
+  created?: number;
+  modified?: number;
   /** In another project (the 所有工程 view): 导入 copies it here. */
   project?: { id: string; name: string };
   /** A copy taken from another project. */
@@ -241,6 +244,51 @@ export const parentOf = (path: string) => (path.includes('/') ? path.slice(0, pa
 /** The folder whose name is being typed (its path), as a new folder's is the moment it is made. */
 export const renaming = scoped<string | null>(null);
 export const newName = scoped('');
+/** The order the library lists in: as the project keeps them (kind by kind), or by name, length, when made or when
+ * last changed, ascending or descending. Kept for the next time, like the view. */
+export type Sort = 'default' | 'name' | 'duration' | 'created' | 'modified';
+export type Order = 'asc' | 'desc';
+export const SORTS: { id: Sort; icon: IconName }[] = [
+  { id: 'default', icon: 'shapes' },
+  { id: 'name', icon: 'arrow-down-a-z' },
+  { id: 'duration', icon: 'timer' },
+  { id: 'created', icon: 'calendar-plus' },
+  { id: 'modified', icon: 'calendar-clock' },
+];
+export const SORT_LABEL = (s: Sort) => tr(`library.sort.${s}`);
+/** Which way each order starts: names A→Z and lengths shortest first, times newest first. */
+export const firstOrder = (s: Sort): Order => (s === 'created' || s === 'modified' ? 'desc' : 'asc');
+export const sort = scoped<Sort>('default');
+export const order = scoped<Order>('asc');
+onScope(
+  (w) =>
+    void Storage.getItem('moga.library-sort').then((v) => {
+      const [s, o] = (v ?? '').split(':');
+      if (SORTS.some((x) => x.id === s)) sort.of(w).set(s as Sort);
+      if (o === 'asc' || o === 'desc') order.of(w).set(o);
+    }),
+);
+export function setSort(s: Sort, o: Order = s === sort() ? order() : firstOrder(s)) {
+  sort.set(s);
+  order.set(o);
+  void Storage.setItem('moga.library-sort', `${s}:${o}`);
+}
+/** How long ago a time was, in the words the conversations list uses. */
+const since = (t: number) => {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return tr('time.just_now');
+  if (s < 3600) return tr('time.minutes_ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return tr('time.hours_ago', { n: Math.floor(s / 3600) });
+  return tr('time.days_ago', { n: Math.floor(s / 86400) });
+};
+/** A row's detail with what the order is by, when the detail does not say it already: a sound's length, or how long
+ * ago it was made or last changed. */
+export function sortedDetail(r: Row, detail: string) {
+  const s = sort();
+  const t = s === 'created' || s === 'modified' ? r[s] : undefined;
+  const note = t ? since(t) : s === 'duration' && r.kind === 'media' && r.duration !== undefined ? `${r.duration.toFixed(1)} s` : '';
+  return note ? `${detail} · ${note}` : detail;
+}
 export async function browse() {
   if (scope() === 'online') return;
   const set = listing.set;
@@ -250,6 +298,7 @@ export async function browse() {
     // 素材 covers the videos brought in to learn from, and the product's codebases, too
     kind: (kinds().length ? kinds() : SHOWN).flatMap((k) => (k === 'asset' ? ['asset', 'component', 'reference', 'media', 'codebase', 'site'] : [k])),
     ...(query().trim() ? { q: query().trim() } : {}),
+    ...(sort() !== 'default' ? { sort: sort(), order: order() } : {}),
   });
   set(got);
 }
@@ -258,6 +307,8 @@ scopeEffect(() => {
   scope();
   kinds();
   query();
+  sort();
+  order();
   examples(); // re-read when anything is judged or changed
   templates();
   tokenList(); // a token made, changed or copied in
