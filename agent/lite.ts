@@ -129,7 +129,7 @@ ${CLOSING}`;
 }
 
 const TOOLS = `- The message has <composition-now>: each element with its id, JSON Patch path, time and props. Trust it; get_composition only for what it cuts.
-- Add or remove elements and nested compositions: patch_composition. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.
+- Add or remove elements and nested compositions: patch_composition. A new element goes in at /elements/- (the end) or /elements/<index>; an id in a path names one that exists. Change existing ones (props, start/end, keyframes): edit_elements. Each takes every change in one call.
 - A composition marked sequence plays its parts in order: each part has dur, not start and end, and starts where the one before it ends. Insert a part at its place in the list, trim it with dur, and give what sits over a part (a subtitle, a strap, a cutaway, music) attach {"to": part id, "at": seconds into it} and dur instead of times; it moves with its part.`;
 const CLOSING = `Do the whole request in as few calls as you can. Pass your reply (a line or two, in the person's language: what you made or changed) as reply on the last call. When the turn ends, lint renders what changed and sends back errors: fix them.`;
 
@@ -140,9 +140,9 @@ ${TOOLS}
 Elements (times in seconds on the clock of the composition that holds them; a shot or sound lasts from start to end):
 - video {"id":"s1","type":"video","start":0,"end":3,"bleed":true,"props":{"src":"media/a.webm","in":0,"x":960,"y":540,"w":1920,"h":1080,"fit":"cover"}}: in = the second of the clip shown at its start. A video plays no sound: to hear it, add its file as audio with the same start, end and in.
 - image: as video without in.
-- audio {"id":"music","type":"audio","start":0,"end":12,"props":{"src":"media/m.mp3","in":0,"volume":1,"fadeIn":0,"fadeOut":0}}: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds.
+- audio {"id":"music","type":"audio","start":0,"end":12,"props":{"src":"media/m.mp3","in":0,"volume":1,"fadeIn":0,"fadeOut":0}}: volume 1 as recorded, about 0.25 under a voice; fadeIn and fadeOut in seconds. An element has one volume: for music that is low under a voice and full elsewhere, split it into pieces end to end, each in = the first piece's in + seconds since the music began. Music that ends with the film fades out (fadeOut about 1.5 on its last piece).
 - text {"id":"sub1","type":"text","start":0,"end":3,"props":{"text":"…","x":960,"y":980,"fontSize":48,"color":"#ffffff","fontWeight":600,"shadow":true}}: a subtitle at the foot, a name strap at the lower left (x about 420, y about 900).
-Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, so no gap opens (a ripple). A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set meta.duration (add /meta/duration) to where the cut ends, except in a sequence, whose length follows from its parts.
+Later elements draw on top. Shots go end to end: each starts where the one before ends. Shortening a shot moves every later shot (and its sound) earlier by the same amount, start and end both, so no gap opens and each keeps its length (a ripple). E.g. shots 0–3, 3–6, 6–9 with the second cut by 1 s: 0–3, 3–5, 5–8. A cutaway is a picture on top for a stretch while the sound under it carries on. At b beats a minute a beat is 60/b s. Set meta.duration (add /meta/duration) to where the cut ends, except in a sequence, whose length follows from its parts.
 Media in the project:
 ${media || '(none)'}
 ${CLOSING}`;

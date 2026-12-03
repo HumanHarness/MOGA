@@ -129,3 +129,13 @@ test('changes from two processes at once both land: each waits for the project l
   const ids = (ctx.project.get('compositions', 'seq').elements ?? []).map((l) => l.id).sort();
   assert.equal(ids.length, 11, ids.join(','));
 });
+
+test('dur outside a sequence is refused: start and end say when a shot plays there', async () => {
+  const ctx = createContext(tmpProject());
+  const run = (name: string, input: Record<string, unknown>): Promise<any> => registry.run(name, input, ctx);
+  await run('put_composition', {
+    name: 't',
+    composition: { meta: { fps: 30, width: 1920, height: 1080 }, elements: [{ id: 'a', type: 'shape', start: 0, end: 2, props: { fill: '#000000' } }] },
+  });
+  await assert.rejects(run('edit_elements', { composition: 't', elements: [{ element: 'a', dur: 1 }], confidence: 'high' }), /not in a sequence/);
+});
