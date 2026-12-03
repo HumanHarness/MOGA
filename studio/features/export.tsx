@@ -450,7 +450,7 @@ export async function download(out: string, name: string) {
 // ---------------------------------------------------------------- files
 
 /** What goes out as a file rather than a video: a composition or an asset as a .moga folder another project imports
- * (`export_item`), a project component as a .mogapkg (`pack_component`), or the whole project as one .moga file
+ * (`export_item`; on the web a .moga.zip file, since a page can only download files), a project component as a .mogapkg (`pack_component`), or the whole project as one .moga file
  * (`pack_project`). Each is written at once, so the list shows it done (or failed) beside the videos. */
 type FileKind = 'composition' | 'asset' | 'component' | 'project';
 export type FileEntry = {
@@ -470,8 +470,6 @@ export type FileEntry = {
 };
 export const files = scoped<FileEntry[]>([]);
 const patchFile = (key: number, p: Partial<FileEntry>) => files.update((q) => q.map((e) => (e.key === key ? { ...e, ...p } : e)));
-/** A .moga folder can't be downloaded from a page: on the web only single files go out (a package, the project). */
-export const fileKinds = (): FileKind[] => (WEB ? ['component', 'project'] : ['composition', 'asset', 'component', 'project']);
 const KIND: Record<FileKind, () => string> = {
   composition: () => tr('export.kind_composition'),
   asset: () => tr('export.kind_asset'),
@@ -495,13 +493,22 @@ export async function exportFile(kind: FileKind, name = '') {
   const title = kind === 'composition' ? titleOf(name) : kind === 'project' ? (info()?.name ?? '') : name;
   files.update((q) => [
     ...q,
-    { key, kind, name, title, file: kind === 'component' ? `${name}.mogapkg` : `${name || title}.moga`, status: 'running', at: clock() },
+    {
+      key,
+      kind,
+      name,
+      title,
+      file: kind === 'component' ? `${name}.mogapkg` : `${name || title}.moga${WEB && kind !== 'project' ? '.zip' : ''}`,
+      status: 'running',
+      at: clock(),
+    },
   ]);
   openPanel(EXPORTS);
   try {
     let out: string;
     let bytes: number | undefined;
-    if (kind === 'composition' || kind === 'asset') out = (await op<{ bundle: string }>('export_item', { kind, name }, w)).bundle;
+    if (kind === 'composition' || kind === 'asset')
+      ({ bundle: out, bytes } = await op<{ bundle: string; bytes?: number }>('export_item', { kind, name, ...(WEB ? { zip: true } : {}) }, w));
     else if (kind === 'component') {
       const c = await op<{ package?: { version: string; modified: boolean } }>('list_components', { tag: name }, w);
       ({ file: out, bytes } = await op<{ file: string; bytes: number }>('pack_component', { tag: name, version: nextVersion(c.package) }, w));
@@ -527,18 +534,17 @@ const picked = scopedComputed(() => {
   return { name: one.layer, asset: t.asset, component: t.component };
 });
 
+/** On the web a bundle goes out as one .moga.zip file: the menu says so. */
+const zipped = (label: string) => (WEB ? label.replace('.moga)', '.moga.zip)').replace('.moga）', '.moga.zip）') : label);
 /** The 导出 menu: every other way out, each disabled while it has nothing to take. */
 const moreItems = () => {
   const p = picked();
   const n = openComps().length;
-  const kinds = fileKinds();
   return [
     { value: 'tabs', title: tr('export.render_tabs', { n }), icon: 'film' as const, disabled: n < 2 },
     { value: 'dialog', title: tr('export.render_settings'), icon: 'sliders-horizontal' as const, disabled: !composition() },
-    ...(kinds.includes('composition')
-      ? [{ value: 'composition', title: tr('export.file_composition'), icon: 'clapperboard' as const, disabled: !composition() }]
-      : []),
-    ...(kinds.includes('asset') ? [{ value: 'asset', title: tr('export.file_asset'), icon: 'shapes' as const, disabled: !p?.asset }] : []),
+    { value: 'composition', title: zipped(tr('export.file_composition')), icon: 'clapperboard' as const, disabled: !composition() },
+    { value: 'asset', title: zipped(tr('export.file_asset')), icon: 'shapes' as const, disabled: !p?.asset },
     { value: 'component', title: tr('export.file_component'), icon: 'file-code' as const, disabled: !p?.component },
     { value: 'project', title: tr('export.file_project'), icon: 'box' as const },
   ];
@@ -925,7 +931,7 @@ function Offers() {
             </View>
           </View>
         </If>
-        <If when={p() && (p()!.component || (p()!.asset && fileKinds().includes('asset')))}>
+        <If when={p() && (p()!.component || p()!.asset)}>
           <Text class="px-(--space-1) text-(length:--type-body-small) leading-(--type-body-small-line) font-medium text-muted-foreground">
             {tr('export.picked', { name: p()!.name })}
           </Text>
@@ -939,7 +945,7 @@ function Offers() {
                 testID="export-offer-component"
               />
             </If>
-            <If when={p()!.asset && fileKinds().includes('asset')}>
+            <If when={p()!.asset}>
               <Offer
                 icon="shapes"
                 title={tr('export.offer_asset')}
@@ -989,7 +995,7 @@ function Shortcuts() {
           testID="export-quick-component"
         />
       </If>
-      <If when={p()?.asset && fileKinds().includes('asset')}>
+      <If when={p()?.asset}>
         <Chip
           label={tr('export.quick_asset', { name: p()!.asset! })}
           icon="shapes"
