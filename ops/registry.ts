@@ -186,6 +186,27 @@ async function listKind(ctx: Context, kind: string, i: In): Promise<unknown[]> {
   return limited.map((row) => ({ ...row, kind, ...(row.kind !== undefined && row.kind !== kind && row.type === undefined ? { type: row.kind } : {}) }));
 }
 
+/** Where a box sits in a frame of width × height: its center and four corners, the ninth of the frame it is in (place:
+ * top-left … center … bottom-right) and its distance to each edge, so moving it "to the top right" is arithmetic. */
+export function geometry(b: { x: number; y: number; w: number; h: number }, width: number, height: number) {
+  const cx = Math.round(b.x + b.w / 2);
+  const cy = Math.round(b.y + b.h / 2);
+  const col = cx < width / 3 ? 'left' : cx > (2 * width) / 3 ? 'right' : 'center';
+  const row = cy < height / 3 ? 'top' : cy > (2 * height) / 3 ? 'bottom' : 'middle';
+  const place = row === 'middle' ? col : col === 'center' ? row : `${row}-${col}`;
+  return {
+    center: [cx, cy],
+    corners: { tl: [b.x, b.y], tr: [b.x + b.w, b.y], bl: [b.x, b.y + b.h], br: [b.x + b.w, b.y + b.h] },
+    place,
+    margin: { left: b.x, right: width - b.x - b.w, top: b.y, bottom: height - b.y - b.h },
+  };
+}
+/** An element as elements_at answers it, with where its box sits (and, over a stretch, where it went). */
+function withPlace(e: Record<string, any>, width: number, height: number) {
+  const to = e.boxTo ? geometry(e.boxTo, width, height) : undefined;
+  return { ...e, ...(e.box ? geometry(e.box, width, height) : {}), ...(to ? { placeTo: to.place, centerTo: to.center } : {}) };
+}
+
 function sameBytes(a: string, b: string) {
   if (fs.statSync(a).size !== fs.statSync(b).size) return false;
   const [fa, fb] = [fs.openSync(a, 'r'), fs.openSync(b, 'r')];
@@ -1659,7 +1680,7 @@ export const OPERATIONS: Operation[] = [
     name: 'patch_composition',
     fr: 'FR1',
     description:
-      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and elements_at show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
+      "Apply an RFC 6902 JSON Patch (add, replace, remove, test) to a composition. In a list, a path step may be an item's id instead of its index, and an element's id finds it however deep it is nested: /elements/card1/props/x (the element ids get_composition and timeline show). A nested composition's transition in is { type, dur } on it: type cut, fade, push, zoom, blur, iris or ink (taste says what each does on the frame).",
     mutates: true,
     input: {
       type: 'object',
@@ -2420,10 +2441,52 @@ export const OPERATIONS: Operation[] = [
     name: 'timeline',
     fr: 'FR1',
     description:
-      'A composition (or one asset on its own) as a timeline: the compositions nested in it with their times, and tracks (every element showing the same asset, or one inline element id; composition names the composition file an element shows, component the project component a component element draws) with the time each part is on screen. Judged examples and review notes are listed where they sit. Read-only.',
-    input: { type: 'object', properties: { composition: S.composition, asset: S.asset, reference: S.reference } },
-    positional: ['composition'],
-    run: (ctx, i) => {
+      'Read a composition along its time, read-only. With t (seconds, "80f" or "4b"; or a list of times), or with element alone (then half-way through its time): what is on screen, each element with its box, center and four corners in composition pixels, where it sits in the frame (place: top-left … center … bottom-right) and its margin to each edge, the nested composition it is in and the asset it shows; element also gives that element in full (props, keyframes, motion) with its JSON Patch path. With t and to: every element seen in that stretch, when it is first and last on screen and where it went (boxTo). Without either: the nested compositions with their times and tracks (every element showing the same asset) with when each part is on screen, judged examples and review notes. region keeps elements overlapping a rectangle. One call usually answers where something is and how far to move it.',
+    input: {
+      type: 'object',
+      properties: {
+        composition: S.composition,
+        asset: S.asset,
+        reference: S.reference,
+        t: { anyOf: [S.time, { type: 'array', items: S.time, minItems: 1, maxItems: 20 }], description: 'A time, or a list of times: what is on screen then' },
+        to: { ...S.time, description: 'End of a stretch from t' },
+        element: { type: 'string', description: 'Also read this element (or nested composition) in full' },
+        region: {
+          type: 'object',
+          required: ['x', 'y', 'w', 'h'],
+          properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+          description: 'Only elements overlapping this rectangle, in composition pixels',
+        },
+      },
+    },
+    positional: ['composition', 't'],
+    run: async (ctx, i) => {
+      const whole = i.element && i.composition ? OPS.get_composition!.run(ctx, { name: i.composition, element: i.element }) : undefined;
+      // an element alone: where it sits half-way through its time on screen, so one call answers "where is it"
+      if (i.t === undefined && i.element && i.composition && whole) {
+        const c = ctx.project.compiled(target(i));
+        const part = c.groups.flatMap((g) => g.layers).find((l) => l.id === i.element) ?? c.groups.find((g) => g.id === i.element);
+        if (part) i.t = +((part.start + part.end) / 2).toFixed(3);
+      }
+      if (i.t !== undefined) {
+        const seen = (await OPS.elements_at!.run(ctx, {
+          ...(i.composition ? { composition: i.composition } : { asset: i.asset }),
+          t: i.t,
+          ...(i.to !== undefined ? { to: i.to } : {}),
+          ...(i.region ? { region: i.region } : {}),
+        })) as Record<string, any>;
+        const c = ctx.project.compiled(target(i));
+        const placed = (r: Record<string, any>) => ({
+          ...r,
+          elements: (r.elements as Record<string, any>[]).map((e) => withPlace(e, c.meta.width, c.meta.height)),
+        });
+        const out = Array.isArray(seen) ? seen.map(placed) : placed(seen);
+        return whole
+          ? { size: { width: c.meta.width, height: c.meta.height }, at: out, element: whole }
+          : Array.isArray(out)
+            ? out
+            : { size: { width: c.meta.width, height: c.meta.height }, ...out };
+      }
       if (i.reference) {
         // a reference is pixels: one track, the whole video, with the marks made on it
         const r = probeReference(ctx.project.dir, i.reference);
@@ -2486,6 +2549,8 @@ export const OPERATIONS: Operation[] = [
         notes: i.composition ? placeNotes(ctx, i.composition, c, notesOf(ctx.project, i.composition)) : [],
         // a copy taken from another project says where from
         from: (i.composition ? ctx.project.get('compositions', i.composition).meta?.from : ctx.project.get('assets', i.asset!).from) ?? null,
+
+        ...(whole ? { element: whole } : {}),
       };
     },
   },

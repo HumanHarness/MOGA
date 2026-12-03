@@ -9,7 +9,7 @@
 type Tool = { name: string; description?: string; inputSchema: unknown };
 
 /** What the agent reaches for on almost every turn: read, edit, check, look, find feedback. */
-export const CORE = ['get_composition', 'elements_at', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search'];
+export const CORE = ['get_composition', 'timeline', 'trail', 'set_props', 'set_motion', 'patch_composition', 'look', 'search'];
 /** The app's own operations: a conversation inside MOGA has no use for them. */
 export const APP_ONLY = new Set(
   (
@@ -41,6 +41,7 @@ export const STUDIO_ONLY = new Set(
  * deletes any kind. They stay operations (the Studio, the CLI and a person's own agent use them) and still run when an
  * agent names one, but neither MCP's tool list nor load_tools offers them. */
 export const REPLACED: Record<string, string> = {
+  elements_at: 'timeline',
   still: 'look',
   preview: 'look',
   sheet: 'look',

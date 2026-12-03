@@ -16,8 +16,8 @@ import { DEEPSEEK } from '../agent/engines.ts';
 import { modelKey, prices } from '../ops/pricing.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown };
-type Task = { text: string; reply?: string; doc?: Check };
+type Check = { composition: string; element: string; prop: string; is?: unknown; not?: unknown; min?: number; max?: number };
+type Task = { text: string; reply?: string; doc?: Check | Check[] };
 const TASKS: Task[] = [
   { text: '项目里有哪些合成？', reply: 'teaser' },
   { text: '主色 primary 这个颜色 token 现在的值是多少？', reply: '#4e5e8c' },
@@ -40,6 +40,14 @@ const TASKS: Task[] = [
     },
   },
   { text: '把 teaser 里 card2 的颜色换成主色 primary 的 token', doc: { composition: 'teaser', element: 'card2', prop: 'fill', is: '{md.sys.color.primary}' } },
+  { text: 'teaser 第二幕的 label2 在画面的什么位置？', reply: '中|center|middle' },
+  {
+    text: '把 teaser 第二幕的 card3 移到画面右上角',
+    doc: [
+      { composition: 'teaser', element: 'card3', prop: 'x', min: 1280 },
+      { composition: 'teaser', element: 'card3', prop: 'y', max: 360 },
+    ],
+  },
 ];
 
 const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: { runs: { type: 'string', default: '1' }, only: { type: 'string' } } });
@@ -132,9 +140,17 @@ async function run(task: Task) {
   let done: boolean | undefined;
   if (task.reply) done = new RegExp(task.reply, 'i').test(reply);
   if (task.doc) {
-    const d = ctx.project.get('compositions', task.doc.composition) as unknown as { elements: El[] };
-    const v = valueOf(find(d.elements, task.doc.element), task.doc.prop);
-    done = (task.doc.is === undefined || same(v, task.doc.is)) && (task.doc.not === undefined || !same(v, task.doc.not));
+    const ok = (k: Check) => {
+      const d = ctx.project.get('compositions', k.composition) as unknown as { elements: El[] };
+      const v = valueOf(find(d.elements, k.element), k.prop);
+      return (
+        (k.is === undefined || same(v, k.is)) &&
+        (k.not === undefined || !same(v, k.not)) &&
+        (k.min === undefined || Number(v) >= k.min) &&
+        (k.max === undefined || Number(v) <= k.max)
+      );
+    };
+    done = [task.doc].flat().every(ok);
   }
   await client.close();
   await ctx.renderer.close();

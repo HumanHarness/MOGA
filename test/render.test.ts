@@ -243,6 +243,28 @@ test('elements_at says what is on screen at a time and where; a region narrows i
   assert.deepEqual(await run('layers_at', { composition: 'teaser', t: 6.2 }), all);
 });
 
+test('timeline at a time says where each element sits: center, corners, place in the frame, margins; element reads it in full', async () => {
+  const at = await run('timeline', { composition: 'teaser', t: 4 });
+  assert.deepEqual(at.size, { width: 1920, height: 1080 });
+  const card1 = at.elements.find((e: any) => e.element === 'card1');
+  const card3 = at.elements.find((e: any) => e.element === 'card3');
+  assert.equal(card1.place, 'left');
+  assert.equal(card3.place, 'right');
+  assert.deepEqual(card1.center, [card1.box.x + card1.box.w / 2, card1.box.y + card1.box.h / 2].map(Math.round));
+  assert.deepEqual(card1.corners.br, [card1.box.x + card1.box.w, card1.box.y + card1.box.h]);
+  assert.equal(card1.margin.right, 1920 - card1.box.x - card1.box.w);
+  // over a stretch, where it went; with element, that element in full
+  const moved = await run('timeline', { composition: 'teaser', t: 2, to: 3.2, element: 'headline' });
+  const headline = moved.at.elements.find((e: any) => e.element === 'headline');
+  assert.ok(headline.boxTo && headline.placeTo);
+  assert.equal(moved.element.element.id, 'headline');
+  assert.match(moved.element.path, /^\/elements\//);
+  // element alone: where it sits half-way through its time, in the same call
+  const alone = await run('timeline', { composition: 'teaser', element: 'card3' });
+  assert.equal(alone.at.elements.find((e: any) => e.element === 'card3').place, 'right');
+  assert.equal(alone.element.element.id, 'card3');
+});
+
 test('elements_at takes a list of times, or a stretch, and leaves out what is pushed off the frame', async () => {
   const two = await run('elements_at', { composition: 'teaser', t: [1, '80f'] });
   assert.deepEqual(

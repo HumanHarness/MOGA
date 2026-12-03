@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MG } from '../ops/project.ts';
-import { registry } from '../ops/registry.ts';
+import { geometry, registry } from '../ops/registry.ts';
 import { createContext } from '../ops/context.ts';
 import { tmpProject } from './helpers.ts';
 import { arrival, compareSeries, type FrameStats } from '../ops/compare.ts';
@@ -842,4 +842,14 @@ test('a nested composition named as a composition goes to the composition that h
   assert.equal(r.elements.find((e: any) => e.id === 'team').elements.find((e: any) => e.id === 'card1').props.fill, '{md.sys.color.secondary}');
   assert.equal((await run('get_composition', { name: 'team' })).path, '/elements/1');
   await assert.rejects(run('get_composition', { name: 'nope' }), /composition "nope" not found/);
+});
+
+test('geometry: a box in the frame as center, corners, the ninth it sits in and its margins', () => {
+  const g = geometry({ x: 1500, y: 800, w: 300, h: 200 }, 1920, 1080);
+  assert.deepEqual(g.center, [1650, 900]);
+  assert.deepEqual(g.corners, { tl: [1500, 800], tr: [1800, 800], bl: [1500, 1000], br: [1800, 1000] });
+  assert.equal(g.place, 'bottom-right');
+  assert.deepEqual(g.margin, { left: 1500, right: 120, top: 800, bottom: 80 });
+  assert.equal(geometry({ x: 860, y: 490, w: 200, h: 100 }, 1920, 1080).place, 'center');
+  assert.equal(geometry({ x: 860, y: 10, w: 200, h: 100 }, 1920, 1080).place, 'top');
 });
