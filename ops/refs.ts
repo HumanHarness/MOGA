@@ -6,6 +6,7 @@
 //   feedback:<id>           a comment, finding or good / bad mark
 //   commit:<id>             an earlier change in the history
 //   composition:<name>  asset:<name>  template:<name>  phrase:<id>  reference:<path>  media:<path>  skill:<name>
+//   token:<id>  component:<tag>  site:<name>  codebase:<name>
 // Finding them is two steps, as a web search is followed by opening a page: search returns refs with a title and a
 // line of summary; lookup returns one in full.
 import { filePath } from './media-ids.ts';
@@ -21,8 +22,27 @@ import { listMedia, listReferences } from './references.ts';
 import { RULES } from '../core/lint.ts';
 import { elementIds } from '../core/core.ts';
 import { descriptionOf } from './descriptions.ts';
+import * as tokens from './tokens.ts';
+import { listSites } from './sites.ts';
+import { codebases, summarize } from './codebases.ts';
 
-export const REF_KINDS = ['rule', 'taste', 'feedback', 'commit', 'composition', 'asset', 'template', 'phrase', 'reference', 'media', 'skill'] as const;
+export const REF_KINDS = [
+  'rule',
+  'taste',
+  'feedback',
+  'commit',
+  'composition',
+  'asset',
+  'template',
+  'phrase',
+  'reference',
+  'media',
+  'skill',
+  'token',
+  'component',
+  'site',
+  'codebase',
+] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 /** A ref in a few words: enough to show it as a chip, or to choose whether to open it. */
 export type RefBrief = { ref: string; kind: RefKind; id: string; title: string; summary?: string; tags?: string[] };
@@ -162,7 +182,37 @@ export function describe(ctx: Context, ref: string): RefBrief {
       if (!s) throw new Error(`no skill "${id}"`);
       return one({ title: `/${s.name}`, summary: brief(s.description) });
     }
+    case 'token': {
+      const n = ownToken(p, id);
+      const name = (n.$extensions as { name?: unknown } | undefined)?.name;
+      return one({
+        title: typeof name === 'string' && name ? name : id,
+        summary: brief(`${String(n.$type ?? '')} · ${typeof n.$value === 'string' ? n.$value : JSON.stringify(n.$value)}`),
+      });
+    }
+    case 'component': {
+      const c = p.components()[id];
+      if (!c) throw new Error(`no component "${id}"`);
+      return one({ title: c.title || id, summary: brief(c.description) });
+    }
+    case 'site': {
+      const w = listSites(p.dir).find((x) => x.name === id);
+      if (!w) throw new Error(`no site "${id}"`);
+      return one({ title: w.title || id, summary: w.url });
+    }
+    case 'codebase': {
+      const c = codebases(p.config).find((x) => x.name === id);
+      if (!c) throw new Error(`no codebase "${id}"`);
+      return one({ title: id, summary: c.path });
+    }
   }
+}
+
+/** A token of the project's own file, by its id (brand.primary or {brand.primary}). */
+function ownToken(p: Context['project'], id: string) {
+  const n = tokens.at(tokens.readOwn(p), tokens.pathOf(id));
+  if (!n) throw new Error(`no token "${id}"`);
+  return n;
 }
 
 /** The refs that name nothing (an id made up would link the change to nothing). */
@@ -266,10 +316,25 @@ export function open(ctx: Context, ref: string, max = 4000): RefBrief & { detail
         // a skill is instructions to follow: read whole (a guide runs to a few thousand words)
         return { source: s.source, body: cap(s.body, Math.max(max, 16000)) };
       }
+      case 'token': {
+        const { $extensions: ext, ...n } = ownToken(p, b.id);
+        const { name, dark } = (ext ?? {}) as { name?: unknown; dark?: unknown };
+        return { ...n, ...(name !== undefined ? { name } : {}), ...(dark !== undefined ? { dark } : {}), uses: tokens.usesOf(p, `{${b.id}}`) };
+      }
+      case 'component': {
+        const c = p.components()[b.id]!;
+        return { title: c.title, description: c.description, properties: c.properties };
+      }
+      case 'site': {
+        const { sections: _s, parts: _p, ...w } = listSites(p.dir).find((x) => x.name === b.id)!;
+        return w;
+      }
+      case 'codebase':
+        return summarize(codebases(p.config).find((x) => x.name === b.id)!);
     }
   })();
   // what an agent wrote down after looking at it (describe)
-  const said = ['media', 'reference', 'asset', 'composition'].includes(b.kind) ? descriptionOf(p, `${b.kind}:${b.id}`) : undefined;
+  const said = ['media', 'reference', 'asset', 'composition', 'component'].includes(b.kind) ? descriptionOf(p, `${b.kind}:${b.id}`) : undefined;
   return { ...b, detail, ...(said ? { described: said } : {}) };
 }
 

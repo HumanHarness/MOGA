@@ -3266,7 +3266,7 @@ export const OPERATIONS: Operation[] = [
     name: 'search',
     fr: 'FR1',
     description:
-      'Find or list anything in brief, each hit with a ref to open with lookup. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"); without q, every item of kind. kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
+      'Find or list anything in brief, each hit with a ref to open with lookup. Without kind, q looks through everything in the library: compositions (title, description, element ids, names and text), assets, reference videos and media (with what describe said of them), feedback, phrases, templates, tokens (id, name, type and value), components, skills, websites and codebases, each also by the library folder it is filed in; rules and commits only for words. q: words in any language, all must match (full-text; Chinese also by pinyin, 卡片 as "kapian"; ids like brand.primary too); without q, every item of kind. kind narrows, and token, component, skill, site and codebase asked for by kind come in full from their own list (token with resolved values). kind: composition, asset, reference (videos), media, feedback (comments, findings, good/bad marks), note (a composition\'s review notes), template, phrase, rule, commit (history), token (resolved values), preset (motion presets), component, package, skill, style, feature, dimension, plugin, codebase, code (files in linked codebases), site, project, computer_file (on this computer, to import), hub_package (MOGA Hub). filter: that kind\'s options, e.g. {verdict: "bad", open: true} for feedback, {status: "open"} for note, {role: "enter"} for preset, {type: "color"} for token, {missing: true} for reference, {outdated: true} for package. folder: what is filed in a library folder. #tag in q keeps tagged hits; 可读性<=2 keeps marks scored so.',
     input: {
       type: 'object',
       properties: {
@@ -3401,6 +3401,54 @@ export const OPERATIONS: Operation[] = [
           ...(f.verdict ? { verdict: f.verdict } : {}),
         })),
         ...lib.templates().map((t) => ({ kind: 'template', id: t.name, title: t.name, address: `template:${t.name}`, detail: `${t.kind} · ${t.description}` })),
+        // the rest of the library, for a search without kind: tokens by id, name and value, components, skills, websites
+        // and codebases (asked for by kind, each comes from its own list, in full)
+        ...(want('token') ? tokens.leaves(tokens.readOwn(ctx.project)) : []).map(([k, n]) => {
+          const { name } = (n.$extensions ?? {}) as { name?: unknown };
+          const v = typeof n.$value === 'string' || typeof n.$value === 'number' ? String(n.$value) : JSON.stringify(n.$value);
+          const label = typeof name === 'string' && name ? name : undefined;
+          return {
+            kind: 'token',
+            id: k,
+            title: label ?? k,
+            address: `token:${k}`,
+            detail: [String(n.$type ?? ''), v, ...(label ? [k] : []), ...(typeof n.$description === 'string' ? [n.$description] : [])]
+              .filter(Boolean)
+              .join(' · '),
+          };
+        }),
+        ...(want('component') ? Object.entries(ctx.project.components()) : []).map(([tag, c]) => {
+          const ds = said_(`component:${tag}`);
+          return {
+            kind: 'component',
+            id: tag,
+            title: c.title || tag,
+            address: `component:${tag}`,
+            detail: ds.line || (c.description ?? ''),
+            words: ds.words,
+          };
+        }),
+        ...(want('skill') ? ctx.chats.skills() : []).map((k) => ({
+          kind: 'skill',
+          id: k.name,
+          title: '/' + k.name,
+          address: `skill:${k.name}`,
+          detail: k.description ?? '',
+        })),
+        ...(want('site') ? listSites(ctx.project.dir) : []).map((w) => ({
+          kind: 'site',
+          id: w.name,
+          title: w.title || w.name,
+          address: `site:${w.name}`,
+          detail: w.url,
+        })),
+        ...(want('codebase') ? codebases(ctx.project.config) : []).map((c) => ({
+          kind: 'codebase',
+          id: c.name,
+          title: c.name,
+          address: `codebase:${c.name}`,
+          detail: c.path,
+        })),
         // rules and the history only when asked for, or for words: a bare palette query is about the project's things
         ...(want('rule') && (kinds || terms.length || tagged.length)
           ? refs.rules(ctx).map((r) => ({ kind: 'rule', id: r.id, title: r.title, address: r.ref, detail: r.summary, tags: r.tags }))
@@ -3428,7 +3476,10 @@ export const OPERATIONS: Operation[] = [
             : h.kind === 'reference' || h.kind === 'media'
               ? `${h.kind}:${h.id}`
               : h.address;
-      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? [])];
+      // a hit is also found by the library folder it is filed in ("品牌" finds what sits in 品牌/)
+      const where = filed(ctx.project);
+      const folderOf = (h: Hit) => where[`${h.kind}:${h.id}`] ?? '';
+      const fieldsOf = (h: Hit) => [h.id, h.title, h.address, h.detail ?? '', ...(h.tags ?? []), ...(h.words ?? []), folderOf(h)];
       // a word inside the name, title or address counts for more than one inside the detail or a tag
       const score = (h: Hit) => {
         let s = 0;
@@ -6190,7 +6241,7 @@ export const OPERATIONS: Operation[] = [
     name: 'lookup',
     fr: 'FR1',
     description:
-      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
+      "Open what a ref names, in full: a lint or taste rule (its doc, bound and cases), the taste, a piece of feedback (its note, thread and attempts), an earlier change (who, why, the feedback it answered, what it was based on and each field before and after), an asset, a composition's outline, a template, a phrase, a reference or media file, a skill, a token (its value, name and where it is used), a component, a website, a codebase. search finds refs in brief; open only the few that matter. Several refs at once: ref takes a list. Name the ones a change follows in basis on that change.",
     input: {
       type: 'object',
       required: ['ref'],
@@ -6198,7 +6249,7 @@ export const OPERATIONS: Operation[] = [
         ref: {
           anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 }],
           description:
-            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>',
+            'rule:layout/collision, rule:taste/<id>, rule:project/<id>, taste, feedback:<id>, commit:<id>, asset:<name>, composition:<name>, template:<name>, phrase:<id>, reference:<path>, media:<id or path>, skill:<name>, token:<id>, component:<tag>, site:<name>, codebase:<name>',
         },
       },
     },
