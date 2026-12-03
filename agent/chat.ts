@@ -477,8 +477,6 @@ export class Chats {
       body = found.map((b) => '\n  ' + b).join('');
       if (!picked) where += ` elements-here="${ids.join(', ')}"`;
       else if (found.length < ids.length) where += ` layers="${ids.join(', ')}"`;
-      const scales = this.scalesOf(found.join('\n'));
-      if (scales) body += '\n  ' + scales;
       const motion = this.motionOf(found.join('\n'));
       if (motion) body += '\n  ' + motion;
       const story = this.trailOf(composition, ids, self);
@@ -489,23 +487,6 @@ export class Chats {
       if (ls.length) where = ` layers="${ls.join(', ')}"`;
     }
     return body || text ? `<${tag} ${attrs}${where}>${text}${body}${body ? '\n' : ''}</${tag}>` : `<${tag} ${attrs}${where}/>`;
-  }
-
-  /** The other steps of each token scale the pointed elements use (a size from {video.type.*}, a corner from
-   * {md.sys.shape.corner.*}), so "bigger" or "rounder" picks the next one without listing tokens. Colour roles come
-   * with the index's catalog. '' when they use none. */
-  private scalesOf(text: string): string {
-    const groups = [...new Set((text.match(/\{[a-z][\w.-]*\}/g) ?? []).map((r) => r.slice(1, r.lastIndexOf('.'))))].filter(
-      (g) => g.includes('.') && !g.startsWith('md.sys.color'),
-    );
-    if (!groups.length) return '';
-    const flat = flattenTokens(this.project.tokens());
-    const v = (x: unknown) => (typeof x === 'object' ? JSON.stringify(x) : String(x));
-    const lines = groups.flatMap((g) => {
-      const steps = Object.entries(flat).filter(([k]) => k.startsWith(g + '.') && !k.slice(g.length + 1).includes('.'));
-      return steps.length > 1 ? [`${g}: ${steps.slice(0, 24).map(([k, t]) => `${k.slice(g.length + 1)} ${v(t.value)}`).join('; ')}`] : [];
-    });
-    return lines.length ? `<token-scales>\n    ${lines.join('\n    ')}\n  </token-scales>` : '';
   }
 
   /** The motion presets the pointed elements use, each step measured (what list_motion says of them), and every
