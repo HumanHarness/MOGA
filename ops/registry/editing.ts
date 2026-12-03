@@ -1,0 +1,134 @@
+// What the operations that change a composition share: change one under the project's lock with the new props and
+// names checked (mutateComposition), find an element or the list a new one goes into, a size from a format, and how a
+// layer names a media file. Part of the operation registry (DP6).
+import { idOf } from '../media-ids.ts';
+import { MG, Project } from '../project.ts';
+import type { Context } from '../context.ts';
+import type { Doc, Layer, LayerType } from '../../core/types.ts';
+import { propType, unknownProp } from '../../core/props.ts';
+
+/** How a layer names a file: "media:<id>", or its path while it is not on disk. */
+export const mediaRef = (dir: string, p: string) => {
+  const id = idOf(dir, p);
+  return id ? `media:${id}` : p;
+};
+/** Video encoders want even sides. */
+export function evenSides(i: { width?: number; height?: number }) {
+  for (const v of [i.width, i.height]) if (v !== undefined && v % 2) throw new Error(`a side of ${v} px: sizes must be even (1920, 1080)`);
+}
+/** A size from a named format (and an orientation that turns it), else width × height as given, else the fallback. */
+export function formatSize(i: { format?: string; orientation?: string; width?: number; height?: number }, fallback: { width: number; height: number }) {
+  const f = i.format ? MG.FORMATS[i.format] : undefined;
+  if (i.format && !f) throw new Error(`unknown format "${i.format}" (${Object.keys(MG.FORMATS).join(', ')})`);
+  let width = i.width ?? f?.width ?? fallback.width,
+    height = i.height ?? f?.height ?? fallback.height;
+  if ((i.orientation === 'portrait' && width > height) || (i.orientation === 'landscape' && height > width)) [width, height] = [height, width];
+  return { width, height };
+}
+// Each element by id, with the props and keyframed props it has.
+export function propsById(d: Doc): Map<string, { l: Layer; group: boolean; keys: Set<string> }> {
+  const out = new Map<string, { l: Layer; group: boolean; keys: Set<string> }>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      const group = MG.isGroup(l);
+      out.set(l.id, { l, group, keys: new Set([...Object.keys(l.props ?? {}), ...(l.anim ?? []).flatMap((g) => (g.prop ? [g.prop] : []))]) });
+      if (group) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+  return out;
+}
+
+// A prop an element's type does not have is ignored when it paints, so an edit that adds one fails instead, naming the
+// prop the type has for it. Props an element had before the edit are left alone.
+export function newPropsCheck(ctx: Context, was: Doc, next: Doc): void {
+  const before = propsById(was);
+  const assets = ctx.project.assets() as Record<string, { type?: LayerType }>;
+  let schemas: ReturnType<Project['components']> | undefined;
+  const bad: string[] = [];
+  for (const [id, { l, group, keys }] of propsById(next)) {
+    const old = before.get(id)?.keys;
+    const added = [...keys].filter((k) => !old?.has(k));
+    const oldAttrs = Object.keys((before.get(id)?.l.props?.attrs as object) ?? {});
+    const addedAttrs = Object.keys((l.props?.attrs as object) ?? {}).filter((k) => !oldAttrs.includes(k));
+    const audio = (l.type ?? (l.use ? assets[l.use]?.type : undefined)) === 'audio';
+    // a sound's level is keyframed (its volume curve); its other props are read once, so a keyframe there would not be heard
+    if (audio)
+      for (const g of l.anim ?? [])
+        if (g.prop && g.prop !== 'volume' && !before.get(id)?.l.anim?.some((h) => h.prop === g.prop))
+          bad.push(`${id}: of a sound's props only volume is keyframed (not ${g.prop}): key volume for its curve, or fadeIn and fadeOut (seconds)`);
+    if (!added.length && !addedAttrs.length) continue;
+    const t = propType(l.type ?? (l.use ? assets[l.use]?.type : undefined), group);
+    const tag = t === 'component' ? String(l.props?.tag ?? '') : '';
+    const attrs = tag ? Object.keys(((schemas ??= ctx.project.components())[tag]?.properties as object) ?? {}) : undefined;
+    const known = attrs?.length ? attrs : undefined;
+    for (const k of added) {
+      const why = unknownProp(t, k, known);
+      if (why) bad.push(`${id}: ${why}`);
+    }
+    if (known) for (const k of addedAttrs) if (!known.includes(k)) bad.push(`${id}: component ${tag} has no attr "${k}": its attrs are ${known.join(', ')}`);
+  }
+  if (bad.length) throw new Error(bad.join('\n'));
+}
+
+// A name stands for its element wherever an id goes, so it names one element: no other has it as its name or its id.
+export function namesCheck(d: Doc, ids: string[]): void {
+  const taken = new Map<string, string>();
+  const walk = (ls: Layer[]) => {
+    for (const l of ls) {
+      if (l.name !== undefined) {
+        const n = l.name;
+        if (typeof n !== 'string' || !n.trim()) throw new Error(`${l.id}: a name is a non-empty string`);
+        const other = taken.get(n) ?? (ids.includes(n) && n !== l.id ? n : undefined);
+        if (other !== undefined) {
+          let k = 2;
+          while (taken.has(`${n} ${k}`) || ids.includes(`${n} ${k}`)) k++;
+          throw new Error(`${l.id}: the name "${n}" is taken by ${other}: names are unique in a composition, e.g. "${n} ${k}"`);
+        }
+        taken.set(n, l.id);
+      }
+      if (MG.isGroup(l)) walk(l.elements!);
+    }
+  };
+  walk(d.elements ?? []);
+}
+
+export function mutateComposition(ctx: Context, name: string, fn: (d: Doc) => Doc | void, create = false): Doc {
+  const have = ctx.project.list('compositions');
+  // only put_composition makes a new one: an edit to a name that is not a composition would write into a new, empty
+  // document nobody sees (a nested composition is an element of its composition, not a composition of its own)
+  if (!have.includes(name) && !create) {
+    const inside = have.find((n) => MG.elementIds(ctx.project.get('compositions', n) as Doc).includes(name));
+    throw new Error(
+      inside
+        ? `"${name}" is an element of composition "${inside}", not a composition: change it there (its elements are reached by id, or by its JSON Patch path from get_composition ${inside} --element ${name})`
+        : `no composition "${name}": there are ${have.join(', ')} (put_composition makes a new one)`,
+    );
+  }
+  const draft: Doc = have.includes(name) ? structuredClone(ctx.project.get('compositions', name)) : { version: MG.DOC_VERSION, elements: [] };
+  const was = MG.migrate(structuredClone(draft));
+  const next = MG.migrate(fn(draft) || draft);
+  next.version = MG.DOC_VERSION;
+  newPropsCheck(ctx, was, next);
+  // element ids name an element anywhere in the composition, so two may not share one
+  const ids = MG.elementIds(next);
+  const twice = ids.find((x, k) => ids.indexOf(x) !== k);
+  if (twice !== undefined) throw new Error(`two elements have the id "${twice}": element ids are unique in a composition`);
+  namesCheck(next, ids);
+  // throws on a broken doc, or one that nests itself (through the compositions it nests)
+  MG.compile(ctx.project.withPrecomps({ ...next, assets: ctx.project.assets() }, ctx.project.assets(), undefined, name), ctx.project.tokens());
+  return ctx.project.put('compositions', name, next);
+}
+/** An element of a document by its id (unique in a composition), to edit in place. */
+export const elementOf = (doc: Doc, id: string): Layer => {
+  const f = MG.findElement(doc, id);
+  if (!f) throw new Error(`element "${id}" not found (elements: ${MG.elementIds(doc).slice(0, 30).join(', ')})`);
+  return f.el;
+};
+/** The list a new element goes into: a nested composition's (into), or the composition's own. */
+export const listOf = (doc: Doc, into?: string): Layer[] => {
+  if (!into) return (doc.elements ??= []);
+  const g = elementOf(doc, into);
+  if (!MG.isGroup(g)) throw new Error(`"${into}" is not a composition nested in this one`);
+  return g.elements!;
+};
