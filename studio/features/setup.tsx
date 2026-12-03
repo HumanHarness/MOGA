@@ -1,6 +1,12 @@
 // The choices a person makes once and may change in Settings: the language the Studio speaks, light, dark or the
 // system's appearance, the colour the Studio is tinted with, and which layout to start from. The start screen asks them first; Settings shows the same controls.
-import { signal, Storage, Text, View } from 'nsh';
+import { Image, signal, Storage, Text, View } from 'nsh';
+import chatLight from '../presets/chat-light.webp';
+import chatDark from '../presets/chat-dark.webp';
+import simpleLight from '../presets/simple-light.webp';
+import simpleDark from '../presets/simple-dark.webp';
+import defaultLight from '../presets/default-light.webp';
+import defaultDark from '../presets/default-dark.webp';
 import { Button as Press, Dialog } from 'nsh/base';
 import { Button } from '../ui/button';
 import { dialogBox } from '../ui/dialog';
@@ -91,24 +97,16 @@ export function SeedPick() {
   );
 }
 
-/** A preset drawn small: its panels as blocks in their places (chat on the left, the preview, the timeline under it;
- * for chat only, the history with its small before/after where the preview would be). */
-function Sketch(props: { id: Preset }) {
-  const side = 'w-5 rounded-(--radius-xs) bg-muted-foreground/25';
+/** Each layout as it really looks (test/layout-shots.test.tsx makes them), in the light or dark it is seen in. */
+const SHOTS: Record<Preset, { light: typeof chatLight; dark: typeof chatLight }> = {
+  chat: { light: chatLight, dark: chatDark },
+  simple: { light: simpleLight, dark: simpleDark },
+  default: { light: defaultLight, dark: defaultDark },
+};
+function Shot(props: { id: Preset }) {
   return (
-    <View class="h-14 w-24 flex-row gap-(--space-1) rounded-(--radius-sm) bg-surface-container-highest p-(--space-1)">
-      <View class={side} />
-      {/* chat only: the history at the right, its before/after frames inside it, no preview */}
-      {props.id === 'chat' ? (
-        <View class="flex-1 gap-(--space-1) rounded-(--radius-xs) bg-muted-foreground/25 p-(--space-1)">
-          <View class="h-5 rounded-(--radius-xs) bg-primary/45" />
-        </View>
-      ) : (
-        <View class="flex-1 gap-(--space-1)">
-          <View class="flex-1 rounded-(--radius-xs) bg-primary/45" />
-          {props.id === 'simple' ? null : <View class="h-3 rounded-(--radius-xs) bg-muted-foreground/25" />}
-        </View>
-      )}
+    <View class="w-full overflow-hidden rounded-(--radius-sm) bg-surface-container-highest" style={{ aspectRatio: 1.6 }}>
+      <Image src={SHOTS[props.id][mode()]} class="h-full w-full object-cover" testID={`preset-shot-${props.id}`} />
     </View>
   );
 }
@@ -124,7 +122,7 @@ export function PresetPick() {
           accessibilityLabel={`${p.title}：${p.body}`}
           testID={`preset-${p.id}`}
         >
-          <Sketch id={p.id} />
+          <Shot id={p.id} />
           <View class="items-center gap-(--space-1)">
             <Text class="text-(length:--type-label-large) leading-(--type-label-large-line) font-medium text-foreground group-selected:text-on-secondary-container">
               {p.title}
