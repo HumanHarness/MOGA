@@ -229,7 +229,8 @@ export async function exclusiveDir<T>(projectDir: string, fn: () => T | Promise<
       // released meanwhile
     }
   }, lockTiming.beatMs);
-  beat.unref();
+  // the tab's timers are numbers, with no unref
+  beat.unref?.();
   try {
     return await holding.run(projectDir, () => guarded(projectDir, fn));
   } finally {
